@@ -264,6 +264,28 @@
             android:visibility="gone"
             tools:listitem="@layout/item_chat_user_recommendation" />
 
+        <TextView
+            android:id="@+id/draftPreview"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:alpha="0.94"
+            android:background="?attr/colorSurfaceContainerHigh"
+            android:breakStrategy="high_quality"
+            android:focusable="false"
+            android:focusableInTouchMode="false"
+            android:gravity="start|center_vertical"
+            android:importantForAccessibility="no"
+            android:lineSpacingExtra="2dp"
+            android:maxHeight="180dp"
+            android:paddingStart="12dp"
+            android:paddingTop="8dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="8dp"
+            android:scrollbars="none"
+            android:textAppearance="?attr/textAppearanceBodyLarge"
+            android:textColor="?attr/colorOnSurface"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/messageView"
             android:layout_width="match_parent"
