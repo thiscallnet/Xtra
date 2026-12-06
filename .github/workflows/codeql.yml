@@ -60,15 +60,17 @@ jobs:
         with:
           cache-provider: basic
       - name: Build for CodeQL
-        # CodeQL only needs a compilable release graph; publishing validates the real ID.
-        # CodeQL tracing increases packaging memory pressure, so keep the build single-worker.
+        # Compile production sources without packaging an APK. Do not reuse cached compiler outputs:
+        # CodeQL must observe the compiler invocations to extract source code.
+        # Keep the build single-worker because CodeQL tracing increases memory pressure.
         env:
           CI_GRADLE_JVM_ARGS: '-Xmx6g -Dfile.encoding=UTF-8'
         shell: bash
         run: |
           set -euo pipefail
           bash .github/scripts/run-gradle-build.sh codeql 25 \
-            --no-build-cache --max-workers=1 assembleRelease \
+            --no-build-cache --max-workers=1 \
+            :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac \
             -PtwitchPublicClientId=codeql-placeholder
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
