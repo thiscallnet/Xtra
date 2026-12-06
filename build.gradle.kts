@@ -2,3 +2,9 @@
 tasks.register("clean", Delete::class) {
     delete(rootProject.layout.buildDirectory)
 }
+
+tasks.register("devBuild") {
+    group = "build"
+    description = "Build the debug APK for local development."
+    dependsOn(":app:assembleDebug")
+}
