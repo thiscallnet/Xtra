@@ -2100,7 +2100,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     marginEnd = 0
                 }
                 if (isMaximized) {
-                    setChatLayoutVisibility(View.VISIBLE)
+                    setChatLayoutVisibility(if (isChatOpen) View.VISIBLE else View.GONE)
                 } else {
                     setChatLayoutVisibility(View.GONE)
                     val (minimizedScaleX, minimizedScaleY) = getScaleValues()
@@ -5525,7 +5525,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             }
             refreshPlayerHudLayout()
             if (isPortrait) {
-                setChatLayoutVisibility(View.VISIBLE)
+                setChatLayoutVisibility(if (isChatOpen) View.VISIBLE else View.GONE)
             } else {
                 hideStatusBar()
                 if (isChatOpen) {
