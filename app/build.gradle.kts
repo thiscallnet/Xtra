@@ -1,6 +1,10 @@
+import groovy.json.JsonOutput
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.Property
+import org.gradle.api.tasks.CacheableTask
 import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 
 plugins {
@@ -72,6 +76,9 @@ if (customGeckoViewAar != null) {
 
 require(applicationVersionCode in 1..2_100_000_000) {
     "versionCode must be between 1 and 2,100,000,000"
+}
+require(applicationVersionName.matches(Regex("[0-9]+(\\.[0-9]+)*"))) {
+    "versionName must be numeric dot-separated segments"
 }
 require(applicationBuildNumber >= 0) { "ciBuildNumber must be non-negative" }
 
@@ -205,9 +212,43 @@ abstract class PrintVersionInfoTask : DefaultTask() {
     }
 }
 
+@CacheableTask
+abstract class WriteReleaseMetadataTask : DefaultTask() {
+    @get:Input
+    abstract val versionName: Property<String>
+
+    @get:Input
+    abstract val versionCode: Property<Int>
+
+    @get:Input
+    abstract val buildNumber: Property<Int>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun writeMetadata() {
+        val metadata = mapOf(
+            "versionName" to versionName.get(),
+            "versionCode" to versionCode.get(),
+            "buildNumber" to buildNumber.get(),
+        )
+        val file = outputFile.get().asFile
+        file.parentFile.mkdirs()
+        file.writeText(JsonOutput.toJson(metadata) + "\n")
+    }
+}
+
 tasks.register<PrintVersionInfoTask>("printVersionInfo") {
     versionName.set(printVersionName)
     versionCode.set(printVersionCode)
+}
+
+tasks.register<WriteReleaseMetadataTask>("writeReleaseMetadata") {
+    versionName.set(applicationVersionName)
+    versionCode.set(applicationVersionCode)
+    buildNumber.set(applicationBuildNumber)
+    outputFile.set(layout.buildDirectory.file("outputs/xtra-release-metadata.json"))
 }
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {

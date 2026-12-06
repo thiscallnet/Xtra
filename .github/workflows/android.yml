@@ -169,54 +169,6 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
-    - name: Determine application version
-      id: version
-      shell: bash
-      run: |
-        set -euo pipefail
-        read -r version base_version_code <<< "$(./gradlew --no-daemon -q :app:printVersionInfo)"
-        if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
-          echo "Unexpected application version: $version" >&2
-          exit 1
-        fi
-        if [[ ! "$base_version_code" =~ ^[0-9]+$ ]]; then
-          echo "Unexpected versionCode base: $base_version_code" >&2
-          exit 1
-        fi
-
-        version_code=$base_version_code
-        if (( version_code <= 0 || version_code > 2100000000 )); then
-          echo "Generated versionCode is outside the supported range: $version_code" >&2
-          exit 1
-        fi
-
-        build_number="$GITHUB_RUN_NUMBER"
-        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-          # PR APKs are validation artifacts, not distributed builds. Keep their
-          # embedded build number stable so release packaging and R8 can reuse
-          # Gradle task outputs across commits and reruns.
-          build_number=0
-        fi
-
-        {
-          echo "name=$version"
-          echo "code=$version_code"
-          echo "build=$build_number"
-        } >> "$GITHUB_OUTPUT"
-    - name: Write release metadata
-      env:
-        VERSION_NAME: ${{ steps.version.outputs.name }}
-        VERSION_CODE: ${{ steps.version.outputs.code }}
-        BUILD_NUMBER: ${{ steps.version.outputs.build }}
-      shell: bash
-      run: |
-        set -euo pipefail
-        jq -n \
-          --arg version_name "$VERSION_NAME" \
-          --argjson version_code "$VERSION_CODE" \
-          --argjson build_number "$BUILD_NUMBER" \
-          '{versionName: $version_name, versionCode: $version_code, buildNumber: $build_number}' \
-          > xtra-release-metadata.json
     - name: Download and verify pinned R1 GeckoView
       if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.XTRA_GECKOVIEW_R1_RELEASE_TAG != ''
       env:
@@ -240,9 +192,13 @@ jobs:
           echo "Repository variable TWITCH_PUBLIC_CLIENT_ID is required for release builds" >&2
           exit 1
         fi
+        build_number="$GITHUB_RUN_NUMBER"
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          # Keep PR metadata stable so release packaging and R8 can reuse task outputs.
+          build_number=0
+        fi
         build_args=(
-          "-PciVersionCode=${{ steps.version.outputs.code }}"
-          "-PciBuildNumber=${{ steps.version.outputs.build }}"
+          "-PciBuildNumber=$build_number"
           "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID}"
           # Full lintRelease runs as a separate required lane; omit its redundant release-only check here.
           -x
@@ -254,7 +210,38 @@ jobs:
           build_args+=("-PxtraGeckoViewAar=$r1_aar")
         fi
         bash .github/scripts/run-gradle-build.sh release 15 \
-          :app:assembleRelease "${build_args[@]}"
+          :app:writeReleaseMetadata :app:assembleRelease "${build_args[@]}"
+
+    - name: Read release metadata
+      id: version
+      shell: bash
+      run: |
+        set -euo pipefail
+        metadata_asset=app/build/outputs/xtra-release-metadata.json
+        if [[ ! -f "$metadata_asset" ]]; then
+          echo "Release metadata is missing: $metadata_asset" >&2
+          exit 1
+        fi
+        version_name="$(jq -er '.versionName | strings' "$metadata_asset")"
+        version_code="$(jq -er '.versionCode | numbers | tostring' "$metadata_asset")"
+        build_number="$(jq -er '.buildNumber | numbers | tostring' "$metadata_asset")"
+        if [[ ! "$version_name" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Unexpected application version: $version_name" >&2
+          exit 1
+        fi
+        if [[ ! "$version_code" =~ ^[0-9]+$ ]] || (( version_code <= 0 || version_code > 2100000000 )); then
+          echo "Generated versionCode is outside the supported range: $version_code" >&2
+          exit 1
+        fi
+        if [[ ! "$build_number" =~ ^[0-9]+$ ]]; then
+          echo "Unexpected build number: $build_number" >&2
+          exit 1
+        fi
+        {
+          echo "name=$version_name"
+          echo "code=$version_code"
+          echo "build=$build_number"
+        } >> "$GITHUB_OUTPUT"
 
     - name: Inspect release APKs
       if: always()
@@ -278,7 +265,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        metadata_asset=xtra-release-metadata.json
+        metadata_asset=app/build/outputs/xtra-release-metadata.json
         if [[ ! -f "$metadata_asset" ]]; then
           echo "Release metadata is missing: $metadata_asset" >&2
           exit 1
