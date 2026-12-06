@@ -6,7 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.github.andreyasadchy.xtra.model.ui.TwitchDrop
 import com.github.andreyasadchy.xtra.model.ui.TwitchDropCampaign
 import com.github.andreyasadchy.xtra.repository.DropsInventoryState
-import com.github.andreyasadchy.xtra.repository.DropsRepository
+import com.github.andreyasadchy.xtra.repository.DropsPageRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,7 +36,7 @@ data class DropsPageUiState(
 
 data class DropsClaimResult(val success: Boolean)
 
-class DropsViewModel(private val repository: DropsRepository) : ViewModel() {
+class DropsViewModel(private val repository: DropsPageRepository) : ViewModel() {
     private val _uiState = MutableStateFlow(DropsPageUiState())
     val uiState: StateFlow<DropsPageUiState> = _uiState.asStateFlow()
     private val claimEvents = Channel<DropsClaimResult>(Channel.BUFFERED)
@@ -99,16 +99,26 @@ class DropsViewModel(private val repository: DropsRepository) : ViewModel() {
                         }
                     }
                     val inventory = inventoryDeferred.await()
+                    val autoClaimError = if (inventory.error == null) {
+                        autoClaimReadyDropsIfEnabled()
+                    } else {
+                        null
+                    }
                     val campaigns = campaignsDeferred.await()
+                    val currentInventory = if (inventory.error == null) {
+                        repository.inventory.value
+                    } else {
+                        inventory
+                    }
                     val dashboardError = repository.dashboardError.value
                     _uiState.update {
                         it.copy(
-                            inventory = inventory,
+                            inventory = currentInventory,
                             campaigns = mergeLoadedCampaignDetails(campaigns),
-                            error = inventory.error ?: dashboardError,
+                            error = currentInventory.error ?: autoClaimError ?: dashboardError,
                             dashboardError = dashboardError,
                             campaignsLoaded = it.campaignsLoaded ||
-                                (inventory.authenticated && dashboardError == null),
+                                (currentInventory.authenticated && dashboardError == null),
                         )
                     }
                 }
@@ -118,6 +128,23 @@ class DropsViewModel(private val repository: DropsRepository) : ViewModel() {
         }.also { job ->
             job.invokeOnCompletion { refreshJob = null }
         }
+    }
+
+    fun autoClaimReadyDrops() {
+        viewModelScope.launch {
+            autoClaimReadyDropsIfEnabled()?.let { error ->
+                _uiState.update { it.copy(error = error) }
+            }
+        }
+    }
+
+    private suspend fun autoClaimReadyDropsIfEnabled(): Throwable? = try {
+        repository.autoClaimCompletedDropsIfEnabled()
+        null
+    } catch (error: CancellationException) {
+        throw error
+    } catch (error: Exception) {
+        error
     }
 
     private fun mergeLoadedCampaignDetails(
@@ -192,7 +219,7 @@ class DropsViewModel(private val repository: DropsRepository) : ViewModel() {
     }
 
     companion object {
-        fun factory(repository: DropsRepository) = object : ViewModelProvider.Factory {
+        fun factory(repository: DropsPageRepository) = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T = DropsViewModel(repository) as T
         }

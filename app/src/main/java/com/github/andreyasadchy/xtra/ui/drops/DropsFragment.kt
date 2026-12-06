@@ -193,6 +193,7 @@ class DropsFragment : Fragment(), Scrollable {
         binding.autoClaim.isChecked = requireContext().prefs().getBoolean(C.CHAT_DROPS_AUTO_CLAIM, false)
         binding.autoClaim.setOnCheckedChangeListener { _, enabled ->
             requireContext().prefs().edit { putBoolean(C.CHAT_DROPS_AUTO_CLAIM, enabled) }
+            if (enabled) viewModel.autoClaimReadyDrops()
         }
         binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_inventory_tab))
         binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_all_campaigns_tab))
