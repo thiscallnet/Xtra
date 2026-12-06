@@ -4,7 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
-import android.text.Editable
+import android.text.Spannable
 import android.text.Spanned
 import android.text.style.ReplacementSpan
 import android.widget.TextView
@@ -62,18 +62,15 @@ internal class ChatInputEmoteRenderer(
     }
 
     fun render() {
-        val editable = textView.text as? Editable ?: return
-        val existingSpans = editable
-            .getSpans(0, editable.length, ChatInputEmoteSpan::class.java)
+        val spannable = textView.text as? Spannable ?: return
+        val existingSpans = spannable
+            .getSpans(0, spannable.length, ChatInputEmoteSpan::class.java)
             .associateBy { span ->
-                SpanPlacement(
-                    start = editable.getSpanStart(span),
-                    end = editable.getSpanEnd(span),
-                )
+                SpanPlacement(start = spannable.getSpanStart(span), end = spannable.getSpanEnd(span))
             }
             .toMutableMap()
         val observedKeys = LinkedHashSet<ChatAssetKey>()
-        val emojiMatches = EmojiPickerCatalog.findAliasMatches(editable)
+        val emojiMatches = EmojiPickerCatalog.findAliasMatches(spannable)
         emojiMatches.forEach { match ->
             val placement = SpanPlacement(match.start, match.end)
             val spec = Twemoji.asset(match.item.value)
@@ -81,9 +78,9 @@ internal class ChatInputEmoteRenderer(
             if (existing == null || !existing.matches(spec, match.item.value)) {
                 existing?.let { span ->
                     span.dispose()
-                    editable.removeSpan(span)
+                    spannable.removeSpan(span)
                 }
-                editable.setSpan(
+                spannable.setSpan(
                     ChatInputEmoteSpan(
                         textView = textView,
                         assets = assets,
@@ -98,16 +95,16 @@ internal class ChatInputEmoteRenderer(
             }
             observedKeys += spec.key
         }
-        chatInputEmoteTokens(editable).forEach { token ->
+        chatInputEmoteTokens(spannable).forEach { token ->
             val emote = emotesByName[token.text] ?: return@forEach
             val placement = SpanPlacement(token.start, token.end)
             val existing = existingSpans.remove(placement)
             if (existing == null || !existing.matches(emote.asset, token.text)) {
                 existing?.let { span ->
                     span.dispose()
-                    editable.removeSpan(span)
+                    spannable.removeSpan(span)
                 }
-                editable.setSpan(
+                spannable.setSpan(
                     ChatInputEmoteSpan(
                         textView = textView,
                         assets = assets,
@@ -125,7 +122,7 @@ internal class ChatInputEmoteRenderer(
 
         existingSpans.values.forEach { span ->
             span.dispose()
-            editable.removeSpan(span)
+            spannable.removeSpan(span)
         }
 
         observers.keys.toList().filterNot(observedKeys::contains).forEach { key ->
@@ -136,10 +133,10 @@ internal class ChatInputEmoteRenderer(
 
     fun dispose() {
         detachObservers()
-        val editable = textView.text as? Editable ?: return
-        editable.getSpans(0, editable.length, ChatInputEmoteSpan::class.java).forEach { span ->
+        val spannable = textView.text as? Spannable ?: return
+        spannable.getSpans(0, spannable.length, ChatInputEmoteSpan::class.java).forEach { span ->
             span.dispose()
-            editable.removeSpan(span)
+            spannable.removeSpan(span)
         }
     }
 
