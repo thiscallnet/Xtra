@@ -968,6 +968,7 @@
     <string name="player_rewind_seconds">Putar ulang %1$d detik</string>
     <string name="player_fast_forward">Maju cepat</string>
     <string name="player_fast_forward_seconds">Maju cepat %1$d detik</string>
+    <string name="player_skip_muted_segment">Lewati segmen yang dibisukan</string>
     <string name="player_minimize">Minimalkan pemutar</string>
     <string name="player_download">Unduh</string>
     <string name="player_follow">Ikuti saluran</string>

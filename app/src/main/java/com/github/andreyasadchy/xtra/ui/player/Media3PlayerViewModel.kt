@@ -19,6 +19,7 @@ import com.github.andreyasadchy.xtra.model.NotificationUser
 import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.VideoQuality
+import com.github.andreyasadchy.xtra.model.video.MutedSegment
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow
@@ -109,6 +110,63 @@ class Media3PlayerViewModel(
     val streamOfflineImage = MutableStateFlow<String?>(null)
     private var offlineImageJob: Job? = null
     private var offlineImageLoaded = false
+    val mutedSegments = MutableStateFlow<List<MutedSegment>?>(null)
+    private var mutedSegmentsVideoId: String? = null
+    private var mutedSegmentsJob: Job? = null
+
+    fun loadMutedSegments(videoId: String?, networkLibrary: String?) {
+        if (videoId.isNullOrBlank()) {
+            mutedSegmentsJob?.cancel()
+            mutedSegmentsJob = null
+            mutedSegmentsVideoId = null
+            mutedSegments.value = null
+            return
+        }
+        if (mutedSegmentsVideoId == videoId &&
+            (mutedSegmentsJob?.isActive == true || mutedSegments.value != null)
+        ) return
+
+        mutedSegmentsJob?.cancel()
+        mutedSegmentsVideoId = videoId
+        mutedSegments.value = null
+
+        mutedSegmentsJob = viewModelScope.launch {
+            val gqlResponse = try {
+                graphQLRepository.loadVideoMutedSegments(
+                    networkLibrary = networkLibrary,
+                    headers = TwitchApiHelper.getWebGQLHeaders(applicationContext),
+                    videoId = videoId,
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+            if (mutedSegmentsVideoId != videoId) return@launch
+            val gqlVideo = gqlResponse?.data?.video
+            if (gqlResponse?.errors.isNullOrEmpty() && gqlVideo?.id == videoId && gqlVideo.muteInfo != null) {
+                mutedSegments.value = gqlVideo.muteInfo.mutedSegmentConnection?.nodes.orEmpty()
+                return@launch
+            }
+
+            try {
+                // Twitch's official Helix field is a fallback for accounts with a user token.
+                val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
+                if (!helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
+                    val segments = helixRepository.getVideos(
+                        networkLibrary = networkLibrary,
+                        headers = helixHeaders,
+                        ids = listOf(videoId),
+                    ).data.firstOrNull()?.mutedSegments.orEmpty()
+                    if (mutedSegmentsVideoId == videoId) mutedSegments.value = segments
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep the timeline clean if the optional metadata request fails.
+            }
+        }
+    }
 
     fun loadStreamOfflineImage(channelId: String?, channelLogin: String?) {
         if (offlineImageJob?.isActive == true || offlineImageLoaded) return

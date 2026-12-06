@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">%1$d Sekunden zurückspulen</string>
     <string name="player_fast_forward">Schneller Vorlauf</string>
     <string name="player_fast_forward_seconds">%1$d Sekunden vorspulen</string>
+    <string name="player_skip_muted_segment">Stumme Stelle überspringen</string>
     <string name="player_minimize">Player minimieren</string>
     <string name="player_download">Herunterladen</string>
     <string name="player_follow">Kanal folgen</string>

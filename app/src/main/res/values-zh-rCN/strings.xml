@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">快退 %1$d 秒</string>
     <string name="player_fast_forward">快进</string>
     <string name="player_fast_forward_seconds">快进 %1$d 秒</string>
+    <string name="player_skip_muted_segment">跳过静音片段</string>
     <string name="player_minimize">最小化播放器</string>
     <string name="player_download">下载</string>
     <string name="player_follow">关注频道</string>

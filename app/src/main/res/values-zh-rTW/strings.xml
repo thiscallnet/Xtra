@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">快轉 %1$d 秒</string>
     <string name="player_fast_forward">快轉</string>
     <string name="player_fast_forward_seconds">快轉 %1$d 秒</string>
+    <string name="player_skip_muted_segment">跳過靜音片段</string>
     <string name="player_minimize">最小化玩家</string>
     <string name="player_download">下載</string>
     <string name="player_follow">追蹤頻道</string>

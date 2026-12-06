@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">إرجاع%1$dثانية</string>
     <string name="player_fast_forward">تقديم سريع</string>
     <string name="player_fast_forward_seconds">تقديم سريع%1$dثانية</string>
+    <string name="player_skip_muted_segment">تخطي الجزء المكتوم</string>
     <string name="player_minimize">تصغير المشغل</string>
     <string name="player_download">تنزيل</string>
     <string name="player_follow">متابعة القناة</string>

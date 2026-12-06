@@ -968,6 +968,7 @@
     <string name="player_rewind_seconds">%1$d saniye geri sar</string>
     <string name="player_fast_forward">Hızlı ileri</string>
     <string name="player_fast_forward_seconds">%1$d saniye ileri sar</string>
+    <string name="player_skip_muted_segment">Sessize alınan bölümü atla</string>
     <string name="player_minimize">Oynatıcıyı simge durumuna küçült</string>
     <string name="player_download">İndir</string>
     <string name="player_follow">Kanalı takip et</string>

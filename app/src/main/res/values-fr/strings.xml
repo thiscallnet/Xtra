@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">Rembobinage %1$d secondes</string>
     <string name="player_fast_forward">Avance rapide</string>
     <string name="player_fast_forward_seconds">Avance rapide %1$d secondes</string>
+    <string name="player_skip_muted_segment">Passer le segment muet</string>
     <string name="player_minimize">Réduire le lecteur</string>
     <string name="player_download">Télécharger</string>
     <string name="player_follow">Suivre la chaîne</string>
