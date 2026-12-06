@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">Ativar bate-papo</string>
     <string name="settings_chat_appearance">Aparência</string>
     <string name="settings_chat_emotes_badges">Emotes e emblemas</string>
+    <string name="settings_chat_rules_category">Regras do chat do canal</string>
+    <string name="settings_chat_rules_auto_show">Mostrar regras do chat automaticamente</string>
+    <string name="settings_chat_rules_auto_show_summary">Mostra as regras do canal na primeira vez que abrir a transmissão. Você também pode abri-las pelo menu do player.</string>
     <string name="settings_chat_features">Recursos do Twitch</string>
     <string name="settings_chat_history_page">Histórico</string>
     <string name="settings_chat_translation_page">Tradução</string>

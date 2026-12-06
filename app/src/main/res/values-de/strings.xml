@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">Chat aktivieren</string>
     <string name="settings_chat_appearance">Aussehen</string>
     <string name="settings_chat_emotes_badges">Emotes und Abzeichen</string>
+    <string name="settings_chat_rules_category">Kanal-Chatregeln</string>
+    <string name="settings_chat_rules_auto_show">Chatregeln automatisch anzeigen</string>
+    <string name="settings_chat_rules_auto_show_summary">Kanalregeln beim ersten Öffnen des Streams anzeigen. Du kannst sie weiterhin über das Player-Menü öffnen.</string>
     <string name="settings_chat_features">Twitch-Funktionen</string>
     <string name="settings_chat_history_page">Verlauf</string>
     <string name="settings_chat_translation_page">Übersetzung</string>

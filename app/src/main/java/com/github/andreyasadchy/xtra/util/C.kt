@@ -217,6 +217,7 @@ object C {
     const val PLAYER_MENU_QUALITY = "player_menu_quality"
     const val PLAYER_MENU_SPEED = "player_menu_speed"
     const val PLAYER_MENU_VIEWER_LIST = "player_menu_viewer_list"
+    const val PLAYER_CHAT_RULES_AUTO_SHOW = "player_chat_rules_auto_show"
     const val PLAYER_CHAT_RULES_SEEN = "player_chat_rules_seen"
     const val PLAYER_MENU_GAMES = "player_menu_games"
     const val PLAYER_MENU_BOOKMARK = "player_menu_bookmark"

@@ -912,6 +912,9 @@
     <string name="settings_enable_chat">Habilitar chat</string>
     <string name="settings_chat_appearance">Apariencia</string>
     <string name="settings_chat_emotes_badges">Gestos e insignias</string>
+    <string name="settings_chat_rules_category">Reglas del chat del canal</string>
+    <string name="settings_chat_rules_auto_show">Mostrar las reglas del chat automáticamente</string>
+    <string name="settings_chat_rules_auto_show_summary">Mostrar las reglas del canal la primera vez que abras su directo. También puedes abrirlas desde el menú del reproductor.</string>
     <string name="settings_chat_features">Funciones de Twitch</string>
     <string name="settings_chat_history_page">Historial</string>
     <string name="settings_chat_translation_page">Traducción</string>
