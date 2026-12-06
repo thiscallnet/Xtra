@@ -333,6 +333,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var quickEmojisEnabled = true
     private var usernameRecommendationsEnabled = true
     private var chatInputEmoteRenderer: ChatInputEmoteRenderer? = null
+    private var draftPreviewEmoteRenderer: ChatInputEmoteRenderer? = null
     private var draftPreviewUpdateGeneration = 0
     private val recommendationEngine = EmoteRecommendationEngine()
     private val usernameRecommendationEngine = UsernameRecommendationEngine()
@@ -1195,17 +1196,25 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             userRecommendationStrip.adapter = null
                             userRecommendationStrip.isVisible = false
                         }
-                        val app = requireContext().applicationContext as XtraApp
-                        chatInputEmoteRenderer = if (
+                        val renderInputEmotes =
                             useChatV2 && requireContext().prefs().getBoolean(C.CHAT_INPUT_EMOTES, true)
-                        ) {
-                            ChatInputEmoteRenderer(
+                        if (renderInputEmotes) {
+                            val app = requireContext().applicationContext as XtraApp
+                            val assets = app.xtraModule.chatAssetRepository
+                            val animateGifs = requireContext().prefs().getBoolean(C.ANIMATED_EMOTES, true)
+                            chatInputEmoteRenderer = ChatInputEmoteRenderer(
                                 textView = editText,
-                                assets = app.xtraModule.chatAssetRepository,
-                                animateGifs = requireContext().prefs().getBoolean(C.ANIMATED_EMOTES, true),
+                                assets = assets,
+                                animateGifs = animateGifs,
+                            )
+                            draftPreviewEmoteRenderer = ChatInputEmoteRenderer(
+                                textView = draftPreview,
+                                assets = assets,
+                                animateGifs = animateGifs,
                             )
                         } else {
-                            null
+                            chatInputEmoteRenderer = null
+                            draftPreviewEmoteRenderer = null
                         }
                         if (useChatV2) {
                             viewLifecycleOwner.lifecycleScope.launch {
@@ -1257,6 +1266,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                             currentRecommendationQuery = result.query
                                             currentRecommendations = result.recommendations
                                             chatInputEmoteRenderer?.setCatalog(result.catalog)
+                                            draftPreviewEmoteRenderer?.setCatalog(result.catalog)
                                             updateChatDraftPreview()
                                             if (queryChanged) {
                                                 recommendationStrip.stopScroll()
@@ -1273,6 +1283,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                         viewModel.emoteRecommendationCatalogFor(channelId, channelLogin, useV2 = true)
                                             .collectLatest { catalog ->
                                                 chatInputEmoteRenderer?.setCatalog(catalog?.catalog)
+                                                draftPreviewEmoteRenderer?.setCatalog(catalog?.catalog)
                                                 updateChatDraftPreview()
                                             }
                                     }
@@ -2954,12 +2965,19 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 !isChatDraftOverflowing(activeEditText)
             ) {
                 activePreview.isGone = true
-                if (activePreview.text.isNotEmpty()) activePreview.text = ""
+                if (activePreview.text.isNotEmpty()) {
+                    draftPreviewEmoteRenderer?.dispose()
+                    activePreview.setText("", TextView.BufferType.SPANNABLE)
+                }
                 activePreview.scrollTo(0, 0)
                 return@doOnPreDraw
             }
 
-            if (activePreview.text.toString() != activeDraft) activePreview.text = activeDraft
+            if (activePreview.text.toString() != activeDraft) {
+                draftPreviewEmoteRenderer?.dispose()
+                activePreview.setText(activeDraft, TextView.BufferType.SPANNABLE)
+                draftPreviewEmoteRenderer?.render()
+            }
             activePreview.isVisible = true
             activePreview.doOnPreDraw {
                 if (_binding !== activeBinding || updateGeneration != draftPreviewUpdateGeneration) {
@@ -4613,6 +4631,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         autoCompleteAdapter = null
         chatInputEmoteRenderer?.dispose()
         chatInputEmoteRenderer = null
+        draftPreviewEmoteRenderer?.dispose()
+        draftPreviewEmoteRenderer = null
         currentRecommendations = emptyList()
         currentRecommendationQuery = null
         currentCommandRecommendations = emptyList()
