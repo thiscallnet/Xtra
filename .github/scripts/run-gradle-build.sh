@@ -46,7 +46,6 @@ trap cleanup EXIT
 gradle_command=(
   ./gradlew
   --no-daemon
-  --profile
   --console=plain
   --stacktrace
   "-Dorg.gradle.jvmargs=$jvm_args"

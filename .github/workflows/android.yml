@@ -190,10 +190,18 @@ jobs:
           exit 1
         fi
 
+        build_number="$GITHUB_RUN_NUMBER"
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          # PR APKs are validation artifacts, not distributed builds. Keep their
+          # embedded build number stable so release packaging and R8 can reuse
+          # Gradle task outputs across commits and reruns.
+          build_number=0
+        fi
+
         {
           echo "name=$version"
           echo "code=$version_code"
-          echo "build=$GITHUB_RUN_NUMBER"
+          echo "build=$build_number"
         } >> "$GITHUB_OUTPUT"
     - name: Write release metadata
       env:
