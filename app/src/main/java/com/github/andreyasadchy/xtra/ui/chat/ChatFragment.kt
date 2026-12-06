@@ -3931,7 +3931,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         pendingChatSubmission = null
         composerSubmissionInProgress = false
         when (result) {
-            is ChatSendResult.Success -> {
+            is ChatSendResult.Success, ChatSendResult.AutoModHeld -> {
                 currentBinding.editText.text.clear()
                 currentBinding.editText.isEnabled = messagingEnabled
                 resetMessageComposerAction()
@@ -3940,6 +3940,13 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 currentBinding.editText.clearFocus()
                 toggleEmoteMenu(false)
                 chatV2Renderer?.jumpToNewest()
+                if (result == ChatSendResult.AutoModHeld) {
+                    Snackbar.make(
+                        currentBinding.root,
+                        getString(R.string.chat_automod_held),
+                        Snackbar.LENGTH_LONG,
+                    ).show()
+                }
             }
             is ChatSendResult.Failure -> {
                 if (currentBinding.editText.text.isBlank()) {

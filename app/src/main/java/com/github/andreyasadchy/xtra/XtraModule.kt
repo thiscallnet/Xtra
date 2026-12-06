@@ -18,6 +18,12 @@ import com.github.andreyasadchy.xtra.db.GameFeedMigrations
 import com.github.andreyasadchy.xtra.db.NotificationMigrations
 import com.github.andreyasadchy.xtra.db.EmoteUsageMigrations
 import com.github.andreyasadchy.xtra.db.ViewingStatsMigrations
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsField
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
 import com.github.andreyasadchy.xtra.repository.AuthRepository
 import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.ChannelSortRepository
@@ -911,6 +917,35 @@ class XtraModule(private val application: Application) {
                 val accountId = appContext.tokenPrefs().getString(C.USER_ID, null)
                 val helixHeaders = TwitchApiHelper.getHelixHeaders(appContext)
                 val network = appContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
+                val useEventSub = !spec.anonymousMode &&
+                        !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() &&
+                        (appContext.prefs().getBoolean(C.DEBUG_EVENT_SUB_CHAT, false) ||
+                                (!accountId.isNullOrBlank() && "user:read:chat" in scopes))
+                val autoModSkipReason = when {
+                    spec.anonymousMode -> "anonymous_mode"
+                    accountId.isNullOrBlank() -> "missing_account"
+                    "user:read:chat" !in scopes -> "missing_scope"
+                    !useEventSub -> "eventsub_unavailable"
+                    else -> null
+                }
+                if (autoModSkipReason != null && diagnosticsLogger.isEnabled) {
+                    listOf("channel.chat.user_message_hold", "channel.chat.user_message_update")
+                        .forEach { subscriptionType ->
+                            diagnosticsLogger.event(
+                                category = DiagnosticsCategory.CHAT,
+                                severity = DiagnosticsSeverity.INFO,
+                                transport = DiagnosticsTransport.EVENTSUB,
+                                operation = "chat_automod_subscription",
+                                event = "subscription_skipped",
+                                phase = DiagnosticsPhase.RESULT,
+                                code = autoModSkipReason,
+                                fields = listOf(
+                                    DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, subscriptionType),
+                                    DiagnosticsField(DiagnosticsFieldKey.STATE, autoModSkipReason),
+                                ),
+                            )
+                        }
+                }
                 // Do not send account-backed 7TV presence for anonymous chat sessions.
                 val sevenTvPresence = accountId?.takeIf(String::isNotBlank)
                     ?.takeIf { !spec.anonymousMode }
@@ -930,11 +965,7 @@ class XtraModule(private val application: Application) {
                         // EventSub is required for structured Twitch chat fragments such as
                         // GIFs. Keep the developer switch useful for v2 as well; a failed
                         // subscription still falls back to IRC in TwitchChatTransport.
-                        useEventSub = !spec.anonymousMode &&
-                                !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() &&
-                                (appContext.prefs().getBoolean(C.DEBUG_EVENT_SUB_CHAT, false) ||
-                                        (!accountId.isNullOrBlank() &&
-                                                "user:read:chat" in scopes)),
+                        useEventSub = useEventSub,
                         accountId = accountId,
                         gqlClientId = appContext.prefs().getString(C.GQL_CLIENT_ID_WEB, C.DEFAULT_GQL_CLIENT_ID_WEB),
                         gqlToken = appContext.tokenPrefs().getString(C.GQL_TOKEN_WEB, null),
@@ -1002,9 +1033,9 @@ class XtraModule(private val application: Application) {
                     ),
                     trustManager = trustManager,
                     createSubscription = { headers, subscription, sessionId ->
-                        helixRepository.createEventSubSubscription(
+                        helixRepository.createEventSubSubscriptionResult(
                             network, headers, subscription, sessionId,
-                        )?.let { error("EventSub ${subscription.type} rejected: $it") }
+                        )
                     },
                 )
             },

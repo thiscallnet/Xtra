@@ -32,6 +32,7 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
+import com.github.andreyasadchy.xtra.repository.EventSubSubscriptionResult
 import com.github.andreyasadchy.xtra.repository.EventSubSubscriptionSpec
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.CancellationException
@@ -137,7 +138,7 @@ data class TwitchChatTransportConfig(
 class TwitchChatTransport(
     private val config: TwitchChatTransportConfig,
     private val trustManager: Lazy<X509TrustManager>,
-    private val createSubscription: suspend (Map<String, String>, EventSubSubscriptionSpec, String?) -> Unit = { _, _, _ -> },
+    private val createSubscription: suspend (Map<String, String>, EventSubSubscriptionSpec, String?) -> EventSubSubscriptionResult? = { _, _, _ -> null },
 ) : com.github.andreyasadchy.xtra.ui.chat.v2.transport.ChatTransport {
     private val parseDropCount = AtomicLong()
 
@@ -303,10 +304,21 @@ class TwitchChatTransport(
                             enableAutoModUserEvents = config.enableAutoModUserEvents,
                         ).forEach { subscription ->
                             try {
-                                createSubscription(config.helixHeaders, subscription, sessionId)
+                                val result = createSubscription(config.helixHeaders, subscription, sessionId)
+                                if (result != null && subscription.type in AUTO_MOD_USER_SUBSCRIPTIONS) {
+                                    recordAutoModSubscriptionResult(subscription.type, result)
+                                }
+                                if (result != null && !result.success &&
+                                    subscription.type !in OPTIONAL_SUBSCRIPTIONS
+                                ) {
+                                    error("EventSub ${subscription.type} rejected (HTTP ${result.statusCode})")
+                                }
                             } catch (error: CancellationException) {
                                 throw error
                             } catch (error: Throwable) {
+                                if (subscription.type in AUTO_MOD_USER_SUBSCRIPTIONS) {
+                                    recordAutoModSubscriptionFailure(subscription.type, error)
+                                }
                                 if (subscription.type !in OPTIONAL_SUBSCRIPTIONS) throw error
                                 // Optional capabilities must not tear down otherwise valid chat.
                             }
@@ -323,15 +335,37 @@ class TwitchChatTransport(
                 override suspend fun onUserMessageHold(event: org.json.JSONObject, timestamp: String?) {
                     if (event.optString("broadcaster_user_id") != config.channelId ||
                         config.accountId.isNullOrBlank() || event.optString("user_id") != config.accountId
-                    ) return
-                    TwitchChatEventParser.fromEventSubAutoModHold(event, timestamp)?.let { flowScope.send(it) }
+                    ) {
+                        recordAutoModEvent("channel.chat.user_message_hold", "filtered", "identity_mismatch")
+                        return
+                    }
+                    val autoModEvent = TwitchChatEventParser.fromEventSubAutoModHold(event, timestamp)
+                    if (autoModEvent == null) {
+                        recordAutoModEvent("channel.chat.user_message_hold", "parse_dropped", "invalid_payload")
+                        return
+                    }
+                    flowScope.send(autoModEvent)
+                    recordAutoModEvent("channel.chat.user_message_hold", "held", "forwarded")
                 }
 
                 override suspend fun onUserMessageUpdate(event: org.json.JSONObject, timestamp: String?) {
                     if (event.optString("broadcaster_user_id") != config.channelId ||
                         config.accountId.isNullOrBlank() || event.optString("user_id") != config.accountId
-                    ) return
-                    TwitchChatEventParser.fromEventSubAutoModUpdate(event, timestamp)?.let { flowScope.send(it) }
+                    ) {
+                        recordAutoModEvent("channel.chat.user_message_update", "filtered", "identity_mismatch")
+                        return
+                    }
+                    val autoModEvent = TwitchChatEventParser.fromEventSubAutoModUpdate(event, timestamp)
+                    if (autoModEvent == null) {
+                        recordAutoModEvent("channel.chat.user_message_update", "parse_dropped", "invalid_payload")
+                        return
+                    }
+                    flowScope.send(autoModEvent)
+                    recordAutoModEvent(
+                        "channel.chat.user_message_update",
+                        autoModEvent.message.autoModStatus?.name?.lowercase() ?: "unknown",
+                        "forwarded",
+                    )
                 }
 
                 override suspend fun onChannelPointsRewardRedemption(event: org.json.JSONObject, timestamp: String?) {
@@ -746,12 +780,76 @@ class TwitchChatTransport(
 
     private companion object {
         const val CHAT_DIAGNOSTIC_INTERVAL_MS = 60_000L
+        val AUTO_MOD_USER_SUBSCRIPTIONS = setOf(
+            "channel.chat.user_message_hold",
+            "channel.chat.user_message_update",
+        )
         val OPTIONAL_SUBSCRIPTIONS = setOf(
             "channel.channel_points_custom_reward_redemption.add",
             "channel.ban",
             "channel.unban",
             "channel.chat.user_message_hold",
             "channel.chat.user_message_update",
+        )
+    }
+
+    private fun recordAutoModSubscriptionResult(
+        subscriptionType: String,
+        result: EventSubSubscriptionResult,
+    ) {
+        config.diagnosticsLogger?.event(
+            category = DiagnosticsCategory.CHAT,
+            severity = if (result.success) DiagnosticsSeverity.INFO else DiagnosticsSeverity.WARN,
+            transport = DiagnosticsTransport.HELIX,
+            operation = "chat_automod_subscription",
+            event = if (result.success) "subscription_accepted" else "subscription_rejected",
+            phase = if (result.success) DiagnosticsPhase.RESULT else DiagnosticsPhase.ERROR,
+            httpStatus = result.statusCode,
+            code = if (result.success) null else when (result.statusCode) {
+                400 -> "invalid_subscription"
+                401, 403 -> "authorization_rejected"
+                429 -> "rate_limited"
+                else -> "http_error"
+            },
+            fields = listOf(
+                DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, subscriptionType),
+                DiagnosticsField(
+                    DiagnosticsFieldKey.STATE,
+                    if (result.success) "enabled" else "rejected",
+                ),
+            ),
+        )
+    }
+
+    private fun recordAutoModSubscriptionFailure(subscriptionType: String, error: Throwable) {
+        config.diagnosticsLogger?.event(
+            category = DiagnosticsCategory.CHAT,
+            severity = DiagnosticsSeverity.WARN,
+            transport = DiagnosticsTransport.HELIX,
+            operation = "chat_automod_subscription",
+            event = "subscription_failed",
+            phase = DiagnosticsPhase.ERROR,
+            code = if (error is java.io.IOException) "network_error" else "request_failed",
+            fields = listOf(
+                DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, subscriptionType),
+                DiagnosticsField(DiagnosticsFieldKey.STATE, "failed"),
+            ),
+        )
+    }
+
+    private fun recordAutoModEvent(subscriptionType: String, state: String, outcome: String) {
+        config.diagnosticsLogger?.event(
+            category = DiagnosticsCategory.CHAT,
+            severity = if (outcome == "forwarded") DiagnosticsSeverity.INFO else DiagnosticsSeverity.WARN,
+            transport = DiagnosticsTransport.EVENTSUB,
+            operation = "chat_automod_event",
+            event = outcome,
+            phase = if (outcome == "forwarded") DiagnosticsPhase.EVENT else DiagnosticsPhase.ERROR,
+            code = outcome.takeIf { it != "forwarded" },
+            fields = listOf(
+                DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, subscriptionType),
+                DiagnosticsField(DiagnosticsFieldKey.STATE, state),
+            ),
         )
     }
 }

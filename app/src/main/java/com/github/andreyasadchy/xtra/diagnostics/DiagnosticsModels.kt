@@ -30,6 +30,9 @@ enum class DiagnosticsTransport {
     UPDATER,
     AUTH,
     LOCAL,
+    EVENTSUB,
+    IRC,
+    WEBSOCKET,
 }
 
 enum class DiagnosticsPhase {
