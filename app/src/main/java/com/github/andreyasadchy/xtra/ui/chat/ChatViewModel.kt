@@ -196,6 +196,7 @@ internal fun isChannelPointRewardUnavailable(
 
 sealed interface ChatSendResult {
     data class Success(val messageId: String? = null) : ChatSendResult
+    data object AutoModHeld : ChatSendResult
     data class Failure(val message: String) : ChatSendResult
 }
 
@@ -7500,32 +7501,19 @@ class ChatViewModel(
             ?.takeIf { it.hydrated }
             ?.snapshot
         viewModelScope.launch {
+            val helixWriteScope = applicationContext.tokenPrefs()
+                .getString(C.TOKEN_SCOPES, null)
+                .orEmpty()
+                .split(Regex("\\s+"))
+                .any { it == "user:write:chat" }
+            val canUseHelixForStatus = helixWriteScope && !accountId.isNullOrBlank() &&
+                    !helixHeaders[C.HEADER_TOKEN].isNullOrBlank()
+            var attemptedTransport: DiagnosticsTransport? = null
             val result = try {
                 if (useApiChatMessages) {
                     when {
-                        !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
-                            val response = graphQLRepository.sendMessage(
-                                networkLibrary,
-                                gqlHeaders,
-                                channelId,
-                                message.toString(),
-                                replyId,
-                            )
-                            if (response.errors.isNullOrEmpty()) {
-                                onAcceptedOwnChatMessage(
-                                    SlowModeMessageIdentity(message = message.toString(), replyId = replyId),
-                                )
-                                ChatSendResult.Success()
-                            } else {
-                                val error = response.errors?.firstOrNull()?.message
-                                    ?: "Twitch rejected the message"
-                                publishChatNotice(error, channelId)
-                                ChatSendResult.Failure(
-                                    error,
-                                )
-                            }
-                        }
-                        !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
+                        canUseHelixForStatus -> {
+                            attemptedTransport = DiagnosticsTransport.HELIX
                             val response = helixRepository.sendMessage(
                                 networkLibrary,
                                 helixHeaders,
@@ -7535,6 +7523,7 @@ class ChatViewModel(
                                 replyId,
                             )
                             if (response.isSent) {
+                                recordChatSendStatus(DiagnosticsTransport.HELIX, "message_sent", "sent")
                                 onAcceptedOwnChatMessage(
                                     SlowModeMessageIdentity(
                                         messageId = response.messageId,
@@ -7544,28 +7533,13 @@ class ChatViewModel(
                                 )
                                 ChatSendResult.Success(response.messageId)
                             } else {
-                                if (diagnosticsLogger?.isEnabled == true) {
-                                    diagnosticsLogger.event(
-                                        category = DiagnosticsCategory.CHAT,
-                                        severity = DiagnosticsSeverity.WARN,
-                                        transport = DiagnosticsTransport.HELIX,
-                                        operation = "chat_send",
-                                        event = "message_rejected",
-                                        phase = DiagnosticsPhase.ERROR,
-                                        code = response.dropReasonCode
-                                            ?.takeIf { DIAGNOSTIC_CHAT_REJECTION_CODE.matches(it) },
-                                        fields = listOf(
-                                            DiagnosticsField(
-                                                DiagnosticsFieldKey.STATE,
-                                                if (response.dropReasonCode?.contains("automod", ignoreCase = true) == true) {
-                                                    "automod_held"
-                                                } else {
-                                                    "rejected"
-                                                },
-                                            ),
-                                        ),
-                                    )
-                                }
+                                val heldByAutoMod = response.dropReasonCode.equals("automod_held", ignoreCase = true)
+                                recordChatSendStatus(
+                                    DiagnosticsTransport.HELIX,
+                                    if (heldByAutoMod) "message_held" else "message_rejected",
+                                    if (heldByAutoMod) "automod_held" else "rejected",
+                                    response.dropReasonCode,
+                                )
                                 val dropMessage = response.dropReasonMessage?.takeIf { it.isNotBlank() }
                                     ?: response.dropReasonCode?.takeIf { it.isNotBlank() }?.let {
                                         "Twitch rejected the message ($it)."
@@ -7573,22 +7547,97 @@ class ChatViewModel(
                                     ?: response.errorMessage
                                     ?: "Twitch rejected the message"
                                 publishChatNotice(dropMessage, channelId, response.dropReasonCode)
-                                ChatSendResult.Failure(dropMessage)
+                                if (heldByAutoMod) ChatSendResult.AutoModHeld else ChatSendResult.Failure(dropMessage)
+                            }
+                        }
+                        !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
+                            attemptedTransport = DiagnosticsTransport.GQL
+                            val response = graphQLRepository.sendMessage(
+                                networkLibrary,
+                                gqlHeaders,
+                                channelId,
+                                message.toString(),
+                                replyId,
+                            )
+                            if (response.errors.isNullOrEmpty()) {
+                                recordChatSendStatus(DiagnosticsTransport.GQL, "message_sent", "accepted")
+                                onAcceptedOwnChatMessage(
+                                    SlowModeMessageIdentity(message = message.toString(), replyId = replyId),
+                                )
+                                ChatSendResult.Success()
+                            } else {
+                                val error = response.errors.firstOrNull()?.message
+                                    ?: "Twitch rejected the message"
+                                recordChatSendStatus(DiagnosticsTransport.GQL, "message_rejected", "rejected")
+                                publishChatNotice(error, channelId)
+                                ChatSendResult.Failure(error)
+                            }
+                        }
+                        !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
+                            attemptedTransport = DiagnosticsTransport.HELIX
+                            val response = helixRepository.sendMessage(
+                                networkLibrary,
+                                helixHeaders,
+                                accountId,
+                                channelId,
+                                message.toString(),
+                                replyId,
+                            )
+                            if (response.isSent) {
+                                recordChatSendStatus(DiagnosticsTransport.HELIX, "message_sent", "sent")
+                                onAcceptedOwnChatMessage(
+                                    SlowModeMessageIdentity(
+                                        messageId = response.messageId,
+                                        message = message.toString(),
+                                        replyId = replyId,
+                                    ),
+                                )
+                                ChatSendResult.Success(response.messageId)
+                            } else {
+                                val heldByAutoMod = response.dropReasonCode.equals("automod_held", ignoreCase = true)
+                                recordChatSendStatus(
+                                    DiagnosticsTransport.HELIX,
+                                    if (heldByAutoMod) "message_held" else "message_rejected",
+                                    if (heldByAutoMod) "automod_held" else "rejected",
+                                    response.dropReasonCode,
+                                )
+                                val dropMessage = response.dropReasonMessage?.takeIf { it.isNotBlank() }
+                                    ?: response.dropReasonCode?.takeIf { it.isNotBlank() }?.let {
+                                        "Twitch rejected the message ($it)."
+                                    }
+                                    ?: response.errorMessage
+                                    ?: "Twitch rejected the message"
+                                publishChatNotice(dropMessage, channelId, response.dropReasonCode)
+                                if (heldByAutoMod) ChatSendResult.AutoModHeld else ChatSendResult.Failure(dropMessage)
                             }
                         }
                         else -> ChatSendResult.Failure("Login required to send chat messages")
                     }
                 } else {
+                    val writeTransport = when {
+                        chatWriteIRCSocket != null -> DiagnosticsTransport.IRC
+                        chatWriteWebSocket != null -> DiagnosticsTransport.WEBSOCKET
+                        else -> null
+                    }
+                    attemptedTransport = writeTransport
                     val sent = when {
                         chatWriteIRCSocket != null -> chatWriteIRCSocket!!.send(message, replyId)
                         chatWriteWebSocket != null -> chatWriteWebSocket!!.send(message, replyId)
                         else -> false
+                    }
+                    writeTransport?.let { transport ->
+                        recordChatSendStatus(
+                            transport,
+                            if (sent) "message_sent" else "message_rejected",
+                            if (sent) "sent" else "rejected",
+                        )
                     }
                     if (sent) ChatSendResult.Success() else ChatSendResult.Failure("Chat write transport is unavailable")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                attemptedTransport?.let { recordChatSendStatus(it, "send_failed", "failed") }
                 ChatSendResult.Failure(e.message ?: "Unable to send chat message")
             }
             if (result is ChatSendResult.Success) {
@@ -7597,6 +7646,25 @@ class ChatViewModel(
             }
             onResult(result)
         }
+    }
+
+    private fun recordChatSendStatus(
+        transport: DiagnosticsTransport,
+        event: String,
+        state: String,
+        reasonCode: String? = null,
+    ) {
+        if (diagnosticsLogger?.isEnabled != true) return
+        diagnosticsLogger.event(
+            category = DiagnosticsCategory.CHAT,
+            severity = if (state == "sent" || state == "accepted") DiagnosticsSeverity.INFO else DiagnosticsSeverity.WARN,
+            transport = transport,
+            operation = "chat_send",
+            event = event,
+            phase = if (state == "sent" || state == "accepted") DiagnosticsPhase.RESULT else DiagnosticsPhase.ERROR,
+            code = reasonCode?.takeIf { DIAGNOSTIC_CHAT_REJECTION_CODE.matches(it) },
+            fields = listOf(DiagnosticsField(DiagnosticsFieldKey.STATE, state)),
+        )
     }
 
     private fun recordEmoteUsage(
