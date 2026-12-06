@@ -31,7 +31,9 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
-        cache-provider: 'basic'
+        cache-provider: 'enhanced'
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
       run: |
@@ -69,19 +71,14 @@ jobs:
           # installer stuck during the repeated ADB uploads.
           ./gradlew --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest
 
-  build:
+  unit_tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    outputs:
-      version_name: ${{ steps.version.outputs.name }}
-      version_code: ${{ steps.version.outputs.code }}
-      build_number: ${{ steps.version.outputs.build }}
+    timeout-minutes: 20
     steps:
     - name: Checkout sources
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
-        fetch-depth: 0
-        filter: blob:none
+        fetch-depth: 1
         persist-credentials: false
     - name: Setup Java
       uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
@@ -91,13 +88,82 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
-        cache-provider: 'basic'
+        cache-provider: 'enhanced'
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
       run: |
-        # One shared daemon sized for lint/tests, with Kotlin compiled inside it instead of a
-        # second JVM. Default daemons plus a separate Kotlin daemon per phase exhausted the
-        # 15 GB runner.
+        # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
+        mkdir -p "$HOME/.gradle"
+        {
+          echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
+          echo "kotlin.compiler.execution.strategy=in-process"
+        } >> "$HOME/.gradle/gradle.properties"
+    - name: Run JVM tests
+      timeout-minutes: 12
+      run: ./gradlew testDebugUnitTest --console=plain
+
+    - name: Check resource localization hygiene
+      run: python3 .github/scripts/check-resources.py
+
+  api_compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Setup Java
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      with:
+        cache-provider: 'enhanced'
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - name: Configure Gradle memory
+      shell: bash
+      run: |
+        # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
+        mkdir -p "$HOME/.gradle"
+        {
+          echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
+          echo "kotlin.compiler.execution.strategy=in-process"
+        } >> "$HOME/.gradle/gradle.properties"
+    - name: Check Android API compatibility
+      run: |
+        ./gradlew :app:lintRelease --console=plain
+
+  release_package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+    - name: Checkout sources
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        fetch-depth: 1
+        persist-credentials: false
+    - name: Setup Java
+      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+    - name: Setup Gradle
+      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
+      with:
+        cache-provider: 'enhanced'
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - name: Configure Gradle memory
+      shell: bash
+      run: |
+        # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
         mkdir -p "$HOME/.gradle"
         {
           echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
@@ -108,7 +174,7 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        read -r version base_version_code <<< "$(./gradlew -q :app:printVersionInfo)"
+        read -r version base_version_code <<< "$(./gradlew --no-daemon -q :app:printVersionInfo)"
         if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
           echo "Unexpected application version: $version" >&2
           exit 1
@@ -124,10 +190,18 @@ jobs:
           exit 1
         fi
 
+        build_number="$GITHUB_RUN_NUMBER"
+        if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+          # PR APKs are validation artifacts, not distributed builds. Keep their
+          # embedded build number stable so release packaging and R8 can reuse
+          # Gradle task outputs across commits and reruns.
+          build_number=0
+        fi
+
         {
           echo "name=$version"
           echo "code=$version_code"
-          echo "build=$GITHUB_RUN_NUMBER"
+          echo "build=$build_number"
         } >> "$GITHUB_OUTPUT"
     - name: Write release metadata
       env:
@@ -143,19 +217,6 @@ jobs:
           --argjson build_number "$BUILD_NUMBER" \
           '{versionName: $version_name, versionCode: $version_code, buildNumber: $build_number}' \
           > xtra-release-metadata.json
-    - name: Run JVM tests
-      timeout-minutes: 12
-      run: ./gradlew testDebugUnitTest --console=plain
-
-    - name: Check resource localization hygiene
-      run: python3 .github/scripts/check-resources.py
-
-    - name: Check Android API compatibility
-      run: |
-        ./gradlew :app:lintRelease --console=plain
-        # The release build runs its own JVM; free the shared daemon first.
-        ./gradlew --stop
-
     - name: Download and verify pinned R1 GeckoView
       if: github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && vars.XTRA_GECKOVIEW_R1_RELEASE_TAG != ''
       env:
@@ -183,6 +244,9 @@ jobs:
           "-PciVersionCode=${{ steps.version.outputs.code }}"
           "-PciBuildNumber=${{ steps.version.outputs.build }}"
           "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID}"
+          # Full lintRelease runs as a separate required lane; omit its redundant release-only check here.
+          -x
+          :app:lintVitalRelease
         )
         if [[ "$GITHUB_REF" == refs/heads/master && ( "$GITHUB_EVENT_NAME" == push || "$GITHUB_EVENT_NAME" == workflow_dispatch ) && -n "$R1_RELEASE_TAG" ]]; then
           r1_aar="$RUNNER_TEMP/r1-gecko/xtra-geckoview-twitch-auth-r1-universal.aar"
@@ -439,11 +503,33 @@ jobs:
         if-no-files-found: error
         retention-days: 14
 
+  # Preserve the existing required check while the build workloads run concurrently.
+  build:
+    if: always()
+    needs: [unit_tests, api_compatibility, release_package]
+    runs-on: ubuntu-latest
+    steps:
+    - name: Require all build jobs to pass
+      env:
+        UNIT_TESTS_RESULT: ${{ needs.unit_tests.result }}
+        API_COMPATIBILITY_RESULT: ${{ needs.api_compatibility.result }}
+        RELEASE_PACKAGE_RESULT: ${{ needs.release_package.result }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        for result in "$UNIT_TESTS_RESULT" "$API_COMPATIBILITY_RESULT" "$RELEASE_PACKAGE_RESULT"; do
+          if [[ "$result" != success ]]; then
+            echo "Required build job did not pass: $result" >&2
+            exit 1
+          fi
+        done
+        echo "All required build jobs passed."
+
+  # Keep the optional perf APK build from extending the required build's wall time.
   perf:
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/master') ||
       github.event_name == 'workflow_dispatch'
-    needs: build
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -460,7 +546,28 @@ jobs:
     - name: Setup Gradle
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
-        cache-provider: 'basic'
+        cache-provider: 'enhanced'
+        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - name: Determine application version
+      id: version
+      shell: bash
+      run: |
+        set -euo pipefail
+        read -r version base_version_code <<< "$(./gradlew --no-daemon -q :app:printVersionInfo)"
+        if [[ ! "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+          echo "Unexpected application version: $version" >&2
+          exit 1
+        fi
+        if [[ ! "$base_version_code" =~ ^[0-9]+$ ]]; then
+          echo "Unexpected versionCode base: $base_version_code" >&2
+          exit 1
+        fi
+        if (( base_version_code <= 0 || base_version_code > 2100000000 )); then
+          echo "Generated versionCode is outside the supported range: $base_version_code" >&2
+          exit 1
+        fi
+        echo "code=$base_version_code" >> "$GITHUB_OUTPUT"
     - name: Build performance APK
       env:
         CI_GRADLE_JVM_ARGS: '-Xmx6g -Dfile.encoding=UTF-8'
@@ -474,8 +581,8 @@ jobs:
         fi
         bash .github/scripts/run-gradle-build.sh perf 15 \
           :app:assemblePerf \
-          "-PciVersionCode=${{ needs.build.outputs.version_code }}" \
-          "-PciBuildNumber=${{ needs.build.outputs.build_number }}" \
+          "-PciVersionCode=${{ steps.version.outputs.code }}" \
+          "-PciBuildNumber=${{ github.run_number }}" \
           "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID}"
     - name: Collect perf diagnostics
       if: failure()
