@@ -731,6 +731,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         pipChatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == C.PLAYER_PIP_CHAT) refreshPipParams()
         }.also { requireContext().prefs().registerOnSharedPreferenceChangeListener(it) }
+        binding.portraitShowChat.setOnClickListener {
+            showController(force = true)
+            showChat()
+        }
         if (videoType == STREAM) {
             prepareChannelChatRules()
             viewLifecycleOwner.lifecycleScope.launch {
@@ -2110,6 +2114,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             applyChatOverlayBackgroundOpacity(isChatOpen)
             refreshPlayerControls()
             binding.playerControls.root.refreshAvailability()
+            updatePortraitShowChatButton()
             hideTvSecondaryActions()
             refreshHudLayout()
             dismissPlayer.setOnClickListener {
@@ -2727,6 +2732,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private fun setChatLayoutVisibility(visibility: Int) {
         binding.chatLayout.visibility = visibility
         chatFragment?.setV2RendererVisible(visibility == View.VISIBLE)
+        updatePortraitShowChatButton()
+    }
+
+    private fun updatePortraitShowChatButton() {
+        val currentBinding = _binding ?: return
+        val currentContext = context ?: return
+        currentBinding.portraitShowChat.isVisible =
+            chatFragment != null &&
+                isPortrait &&
+                isMaximized &&
+                !isInPictureInPicture() &&
+                !currentBinding.chatLayout.isVisible &&
+                currentContext.prefs().isChatEnabled()
     }
 
     private fun showChatLayout() {
@@ -5446,6 +5464,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             } else {
                 chatFragment?.setPipMode(false)
+                updatePortraitShowChatButton()
                 (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
                 useController = true
                 refreshPipParams()

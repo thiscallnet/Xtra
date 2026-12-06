@@ -299,5 +299,17 @@
             android:importantForAccessibility="no"
             android:translationZ="2dp" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/portraitShowChat"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="56dp"
+            android:elevation="4dp"
+            android:text="@string/player_show_chat"
+            android:visibility="gone"
+            app:icon="@drawable/baseline_speaker_notes_black_24" />
+
     </FrameLayout>
 </LinearLayout>
