@@ -22,6 +22,7 @@ import coil3.network.NetworkResponse
 import coil3.network.NetworkResponseBody
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.util.DebugLogger
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.settings.SettingsRestoreCoordinator
@@ -84,6 +85,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
+        BuildMetadata.initialize(this)
         com.github.andreyasadchy.xtra.player.hls.VaftPlaylistCapture.initialize(this)
         INSTANCE = this
         // Application.onCreate also runs in GeckoView's browser child processes.

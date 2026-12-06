@@ -64,6 +64,7 @@ import com.github.andreyasadchy.xtra.ui.main.WatchStreakReminderNotifier
 import com.github.andreyasadchy.xtra.repository.WatchStreakReminderStateStore
 import com.github.andreyasadchy.xtra.ui.settings.SettingsViewModel.Companion.SettingsViewModelFactory
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.HttpProxyAddress
 import com.github.andreyasadchy.xtra.util.PocketTouchGuard
 import com.github.andreyasadchy.xtra.util.SettingsMigration
@@ -726,7 +727,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
         )
         findPreference<Preference>("about_build")?.summary = getString(
             R.string.app_build_summary,
-            UpdateVersionDisplay.installed(BuildConfig.BUILD_TYPE, BuildConfig.CI_BUILD_NUMBER.toLong()),
+            UpdateVersionDisplay.installed(BuildConfig.BUILD_TYPE, BuildMetadata.ciBuildNumber),
         )
         findPreference<Preference>("about_package")?.summary = BuildConfig.APPLICATION_ID
         if (settingsScreen == SCREEN_PLAYER_GESTURES) {
@@ -1026,7 +1027,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
             true
         }
         findPreference<Preference>("about_version")?.apply {
-            summary = UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildConfig.CI_BUILD_NUMBER.toLong())
+            summary = UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildMetadata.ciBuildNumber)
             var taps = 0
             setOnPreferenceClickListener {
                 taps++
@@ -1535,7 +1536,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
     }
 
     private fun diagnosticInformation(): String = buildString {
-        appendLine("Xtra ${UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildConfig.CI_BUILD_NUMBER.toLong())} (version code ${BuildConfig.VERSION_CODE})")
+        appendLine("Xtra ${UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildMetadata.ciBuildNumber)} (version code ${BuildConfig.VERSION_CODE})")
         appendLine("Build: ${BuildConfig.BUILD_TYPE}")
         appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
