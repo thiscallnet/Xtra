@@ -56,7 +56,7 @@ enum class EmotePickerSection {
         get() = ordinal
 
     val supportsFavoriteToggle: Boolean
-        get() = this != RECENTS
+        get() = this != FAVORITES && this != EMOJI
 
     companion object {
         fun fromPosition(position: Int): EmotePickerSection = entries.getOrElse(position) { THIRD_PARTY }
@@ -118,7 +118,6 @@ class EmotesFragment : Fragment() {
             "4",
             "0",
             if (section.supportsFavoriteToggle) ::toggleFavorite else null,
-            consumeLongPress = section == EmotePickerSection.RECENTS,
         )
         val twitchAdapter = if (section == EmotePickerSection.TWITCH) {
             TwitchEmotesAdapter(
