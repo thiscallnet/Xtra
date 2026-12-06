@@ -231,7 +231,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun pendingAssetKeepsFinalGeometryAndRowRemainsVisible() = runBlocking {
+    fun pendingEmoteShowsTextFallbackWithoutChangingFinalGeometry() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val asset = CompletableDeferred<ChatImageHandle?>()
@@ -252,7 +252,7 @@ class ChatMessageTextViewTest {
                 val metrics = Paint.FontMetricsInt()
                 assertEquals(spec.compositionWidth, span.getSize(Paint(), spanned, 0, 1, metrics))
                 assertTrue(metrics.descent - metrics.ascent >= spec.compositionHeight)
-                assertFalse(hasVisiblePixels(draw(span, spanned, metrics)))
+                assertTrue(hasVisiblePixels(draw(span, spanned, metrics)))
             }
             asset.complete(ChatImageHandle { SolidDrawable(Color.RED) })
             withTimeout(2_000) {
@@ -724,7 +724,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun failedEmoteUsesTextOnlyAfterFailureWithoutHidingRow() = runBlocking {
+    fun emoteFallbackIsVisibleWhilePendingAndAfterFailure() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releaseFailure = CompletableDeferred<Unit>()
@@ -742,7 +742,7 @@ class ChatMessageTextViewTest {
                 val spanned = view.text as Spanned
                 span = spanned.getSpans(0, spanned.length, ReplacementSpan::class.java).single()
                 assertEquals(1f, view.alpha)
-                assertFalse(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
+                assertTrue(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
             }
 
             releaseFailure.complete(Unit)
@@ -849,7 +849,7 @@ class ChatMessageTextViewTest {
                 val spanned = view.text as Spanned
                 val span = spanned.getSpans(0, spanned.length, ReplacementSpan::class.java).single()
                 assertEquals(1f, view.alpha)
-                assertFalse(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
+                assertTrue(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
             }
 
             withTimeout(3_000) { secondStarted.await() }
@@ -858,7 +858,7 @@ class ChatMessageTextViewTest {
                 val spanned = view.text as Spanned
                 val span = spanned.getSpans(0, spanned.length, ReplacementSpan::class.java).single()
                 assertEquals(1f, view.alpha)
-                assertFalse(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
+                assertTrue(hasVisiblePixels(draw(span, spanned, Paint.FontMetricsInt())))
             }
 
             secondRelease.complete(Unit)

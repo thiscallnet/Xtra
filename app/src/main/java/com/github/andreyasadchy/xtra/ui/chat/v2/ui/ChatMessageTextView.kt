@@ -498,7 +498,7 @@ open class ChatMessageTextView private constructor(
                     output,
                     piece.asset,
                     piece.fallback,
-                    fallbackMode = ChatAssetFallbackMode.TEXT_ON_FAILURE,
+                    fallbackMode = ChatAssetFallbackMode.TEXT_WHILE_LOADING,
                     interaction = piece.interaction,
                 )
                 is ChatPiece.Gif -> appendAsset(
@@ -1769,6 +1769,7 @@ private enum class ChatAssetRenderState {
 private enum class ChatAssetFallbackMode {
     NONE,
     TEXT_ON_FAILURE,
+    TEXT_WHILE_LOADING,
 }
 
 private class ChatNamePaintSpan(
@@ -1875,9 +1876,7 @@ private class ChatAssetSpan(
                 fm.bottom = fm.descent
             }
         }
-        return if (renderState() == ChatAssetRenderState.FAILED &&
-            fallbackMode == ChatAssetFallbackMode.TEXT_ON_FAILURE
-        ) {
+        return if (renderState() == ChatAssetRenderState.FAILED && fallbackMode != ChatAssetFallbackMode.NONE) {
             maxOf(compositionWidth, fallbackWidth(paint))
         } else {
             compositionWidth
@@ -1886,11 +1885,31 @@ private class ChatAssetSpan(
 
     override fun draw(canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
         when (renderState()) {
-            ChatAssetRenderState.PENDING -> return
+            ChatAssetRenderState.PENDING -> {
+                if (fallbackMode == ChatAssetFallbackMode.TEXT_WHILE_LOADING) {
+                    drawPendingFallback(canvas, x, top, bottom, paint)
+                }
+            }
             ChatAssetRenderState.FAILED if fallbackMode == ChatAssetFallbackMode.NONE -> return
             ChatAssetRenderState.READY -> drawReady(canvas, x, top, bottom)
             ChatAssetRenderState.FAILED -> drawFallback(canvas, x, top, bottom, paint)
         }
+    }
+
+    /** Keeps a cold-cache emote readable without changing its final inline width. */
+    private fun drawPendingFallback(canvas: Canvas, x: Float, top: Int, bottom: Int, paint: Paint) {
+        val pendingPaint = TextPaint(fallbackPaint(paint)).apply {
+            alpha = (paint.alpha * PENDING_FALLBACK_ALPHA).roundToInt()
+            textAlign = Paint.Align.CENTER
+        }
+        val label = TextUtils.ellipsize(
+            fallback.trim().ifEmpty { "…" },
+            pendingPaint,
+            compositionWidth.toFloat(),
+            TextUtils.TruncateAt.END,
+        )
+        val baseline = (top + bottom) / 2f - (pendingPaint.ascent() + pendingPaint.descent()) / 2f
+        canvas.drawText(label.toString(), x + compositionWidth / 2f, baseline, pendingPaint)
     }
 
     private fun drawReady(canvas: Canvas, x: Float, top: Int, bottom: Int) {
@@ -1946,5 +1965,9 @@ private class ChatAssetSpan(
             paint.textSize.takeIf { it > 0f } ?: Float.MAX_VALUE,
             (compositionHeight * 0.5f).coerceAtLeast(8f),
         )
+    }
+
+    private companion object {
+        const val PENDING_FALLBACK_ALPHA = 0.62f
     }
 }
