@@ -132,6 +132,7 @@ import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.util.reduceDragSensitivity
 import com.github.andreyasadchy.xtra.util.tokenPrefs
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayout
@@ -1168,6 +1169,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             recommendationAdapter = EmoteRecommendationAdapter(
                                 assets = app.xtraModule.chatAssetRepository,
                                 clickListener = ::insertRecommendedEmote,
+                                favoriteToggleListener = ::toggleRecommendationFavorite,
+                                favoriteStatus = { recommendation ->
+                                    recommendation.emoji?.let { emoji -> viewModel.isFavorite(emoji) }
+                                        ?: viewModel.isFavorite(recommendation.emote)
+                                },
                             )
                             recommendationStrip.layoutManager = LinearLayoutManager(
                                 requireContext(),
@@ -1274,6 +1280,13 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                             }
                                             recommendationAdapter?.submitList(result.recommendations)
                                             updateRecommendationVisibility()
+                                        }
+                                    }
+                                }
+                                viewLifecycleOwner.lifecycleScope.launch {
+                                    repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                        viewModel.favoriteKeys.collectLatest {
+                                            recommendationAdapter?.refreshFavoriteActions()
                                         }
                                     }
                                 }
@@ -2714,6 +2727,50 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
         current.text.replace(start, end, insertion)
         current.setSelection((start + insertion.length).coerceIn(0, current.length()))
+    }
+
+    private fun toggleRecommendationFavorite(recommendation: EmoteRecommendation) {
+        val emoji = recommendation.emoji
+        if (emoji != null) {
+            val added = viewModel.toggleFavorite(emoji)
+            Snackbar.make(
+                binding.root,
+                getString(
+                    if (added) R.string.added_emoji_to_favorites else R.string.removed_emoji_from_favorites,
+                    emoji.alias,
+                ),
+                Snackbar.LENGTH_SHORT,
+            ).show()
+            return
+        }
+
+        val emote = recommendation.emote
+        if (viewModel.isFavorite(emote)) {
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.remove_emote_from_favorites)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.remove_emote_from_favorites) { _, _ ->
+                    if (viewModel.removeFavorite(emote) != null) {
+                        Snackbar.make(
+                            binding.root,
+                            getString(R.string.removed_emote_from_favorites, emote.name),
+                            Snackbar.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                .show()
+            return
+        }
+
+        val added = viewModel.toggleFavorite(emote) ?: return
+        Snackbar.make(
+            binding.root,
+            getString(
+                if (added) R.string.added_emote_to_favorites else R.string.removed_emote_from_favorites,
+                emote.name,
+            ),
+            Snackbar.LENGTH_SHORT,
+        ).show()
     }
 
     private fun insertRecommendedEmote(recommendation: EmoteRecommendation) {
