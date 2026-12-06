@@ -99,7 +99,6 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = applicationVersionCode
         versionName = applicationVersionName
-        buildConfigField("int", "CI_BUILD_NUMBER", applicationBuildNumber.toString())
         manifestPlaceholders["xtraBuildNumber"] = applicationBuildNumber
         buildConfigField("boolean", "PERF_DIAGNOSTICS", "false")
         manifestPlaceholders["profileableByShell"] = "false"

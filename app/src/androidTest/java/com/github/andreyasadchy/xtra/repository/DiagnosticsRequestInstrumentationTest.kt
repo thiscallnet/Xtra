@@ -1,10 +1,13 @@
 package com.github.andreyasadchy.xtra.repository
 
+import android.content.Context
+import android.content.pm.PackageManager
 import android.net.http.HttpEngine
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -30,6 +33,22 @@ class DiagnosticsRequestInstrumentationTest {
             it.setEnabled(true)
             it.clear()
         }
+    }
+
+    @Test
+    fun diagnosticsUseTheBuildNumberEmbeddedInTheManifest() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        @Suppress("DEPRECATION")
+        val applicationInfo = context.packageManager.getApplicationInfo(
+            context.packageName,
+            PackageManager.GET_META_DATA,
+        )
+        val metadata = requireNotNull(applicationInfo.metaData)
+        assertTrue(metadata.containsKey(BuildMetadata.CI_BUILD_NUMBER_METADATA_KEY))
+        assertEquals(
+            metadata.getInt(BuildMetadata.CI_BUILD_NUMBER_METADATA_KEY).toString(),
+            logger.environment().appBuild,
+        )
     }
 
     @After

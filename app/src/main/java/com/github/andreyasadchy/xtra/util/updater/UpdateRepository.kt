@@ -22,6 +22,7 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
@@ -1062,7 +1063,7 @@ class UpdateRepository(
         state = _state.value,
         installedVersion = UpdateVersionDisplay.installed(
             BuildConfig.VERSION_NAME,
-            BuildConfig.CI_BUILD_NUMBER.toLong(),
+            BuildMetadata.ciBuildNumber,
         ),
         assetName = preferences.getString(C.UPDATE_AVAILABLE_ASSET_NAME, null),
         lastSuccessfulCheck = lastSuccessfulCheck.takeIf { it > 0L },
@@ -1107,7 +1108,7 @@ class UpdateRepository(
 
     private val installedBuildNumber: Long?
         get() = UpdateVersionDisplay.installedBuildNumber(
-            BuildConfig.CI_BUILD_NUMBER.toLong(),
+            BuildMetadata.ciBuildNumber,
         )
 
     private fun beginUpdaterRequest(operation: String, state: String): DiagnosticsLogger.RequestToken? {

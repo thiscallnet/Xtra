@@ -27,6 +27,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.forEach
 import com.github.andreyasadchy.xtra.BuildConfig
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentUpdateSettingsBinding
 import com.github.andreyasadchy.xtra.ui.update.UpdateNotesBinder
@@ -262,12 +263,12 @@ class UpdateSettingsFragment : Fragment() {
         binding.statusTitle.text = getString(model.titleRes)
         binding.versionText.text = release?.displayVersion ?: getString(
             R.string.update_version,
-            UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildConfig.CI_BUILD_NUMBER.toLong()),
+            UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildMetadata.ciBuildNumber),
         )
         binding.currentVersionText.text = if (release != null && model.status != UpdateUiStatus.CURRENT) {
             getString(
                 R.string.update_current_version,
-                UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildConfig.CI_BUILD_NUMBER.toLong()),
+                UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildMetadata.ciBuildNumber),
             )
         } else ""
         binding.statusMessage.text = when (model.status) {

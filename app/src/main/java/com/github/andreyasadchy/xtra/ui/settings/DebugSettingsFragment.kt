@@ -23,6 +23,7 @@ import com.github.andreyasadchy.xtra.model.ui.TwitchDrop
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedSpecs
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationNotifier
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.util.updater.UpdateVersionDisplay
 import com.github.andreyasadchy.xtra.util.prefs
@@ -301,7 +302,7 @@ class DebugSettingsFragment : MaterialPreferenceFragment() {
     )
 
     private fun diagnosticInformation(): String = buildString {
-        appendLine("Xtra ${UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildConfig.CI_BUILD_NUMBER.toLong())} (version code ${BuildConfig.VERSION_CODE})")
+        appendLine("Xtra ${UpdateVersionDisplay.installed(BuildConfig.VERSION_NAME, BuildMetadata.ciBuildNumber)} (version code ${BuildConfig.VERSION_CODE})")
         appendLine("Build: ${BuildConfig.BUILD_TYPE}")
         appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")

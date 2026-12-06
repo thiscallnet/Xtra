@@ -5,6 +5,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.github.andreyasadchy.xtra.BuildConfig
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -89,7 +90,7 @@ class DiagnosticsLogger(
 
     fun environment(): DiagnosticsEnvironment = DiagnosticsEnvironment(
         appVersion = BuildConfig.VERSION_NAME,
-        appBuild = BuildConfig.CI_BUILD_NUMBER.toString(),
+        appBuild = BuildMetadata.ciBuildNumber.toString(),
         androidApi = Build.VERSION.SDK_INT,
         deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "unknown" },
         appearance = com.github.andreyasadchy.xtra.util.DeviceColorDiagnostics.lastApplied,

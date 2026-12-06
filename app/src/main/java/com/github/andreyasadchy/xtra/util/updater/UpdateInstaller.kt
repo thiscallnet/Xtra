@@ -7,6 +7,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PackageInstaller
 import android.os.Build
+import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.C
 import java.io.File
 import java.security.MessageDigest
@@ -52,7 +53,7 @@ class UpdateInstaller(private val context: Context) : UpdateInstallPreparer {
             // Equal version codes no longer identify a specific build. New APKs embed the
             // Actions build number; legacy APKs without it keep their existing checks.
             val metadata = archive.applicationInfo?.metaData
-            val buildNumberKey = "com.github.andreyasadchy.xtra.BUILD_NUMBER"
+            val buildNumberKey = BuildMetadata.CI_BUILD_NUMBER_METADATA_KEY
             if (archiveVersionCode == installedVersionCode && metadata?.containsKey(buildNumberKey) != true) {
                 throw UpdateException(UpdateError.IncompatibleApk)
             }
