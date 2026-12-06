@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">Перемотка назад %1$d секунд</string>
     <string name="player_fast_forward">Перемотка вперед</string>
     <string name="player_fast_forward_seconds">Перемотка вперед %1$d секунд</string>
+    <string name="player_skip_muted_segment">Пропустить заглушённый фрагмент</string>
     <string name="player_minimize">Свернуть плеер</string>
     <string name="player_download">Загрузить</string>
     <string name="player_follow">Следовать за каналом</string>

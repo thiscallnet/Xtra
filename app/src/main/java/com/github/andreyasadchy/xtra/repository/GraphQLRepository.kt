@@ -112,6 +112,7 @@ import com.github.andreyasadchy.xtra.model.gql.stream.ViewerCountResponse
 import com.github.andreyasadchy.xtra.model.gql.tag.TagResponse
 import com.github.andreyasadchy.xtra.model.gql.video.VideoGamesResponse
 import com.github.andreyasadchy.xtra.model.gql.video.VideoMessagesResponse
+import com.github.andreyasadchy.xtra.model.gql.video.VideoMutedSegmentsResponse
 import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.ui.ChannelPointRewardRedemption
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
@@ -1947,6 +1948,27 @@ class GraphQLRepository(
     suspend fun loadVideoMessages(networkLibrary: String?, headers: Map<String, String>, videoId: String?, offset: Int? = null, cursor: String? = null): VideoMessagesResponse = withContext(Dispatchers.IO) {
         val body = getVideoMessagesRequestBody(videoId, offset, cursor)
         json.decodeFromString<VideoMessagesResponse>(sendPersistedQuery(networkLibrary, headers, body))
+    }
+
+    suspend fun loadVideoMutedSegments(
+        networkLibrary: String?,
+        headers: Map<String, String>,
+        videoId: String,
+    ): VideoMutedSegmentsResponse = withContext(Dispatchers.IO) {
+        val body = buildJsonObject {
+            putJsonObject("extensions") {
+                putJsonObject("persistedQuery") {
+                    put("sha256Hash", "c67d32eba8f1c93b02e7efa6a278be46009e390ed5195c02dd0621e4c7ca14ac")
+                    put("version", 1)
+                }
+            }
+            put("operationName", "VideoPlayer_VODSeekbar")
+            putJsonObject("variables") {
+                put("includePrivate", false)
+                put("vodID", videoId)
+            }
+        }.toString()
+        json.decodeFromString(sendPersistedQuery(networkLibrary, headers, body))
     }
 
     suspend fun loadVideoGames(networkLibrary: String?, headers: Map<String, String>, videoId: String?): VideoGamesResponse = withContext(Dispatchers.IO) {

@@ -10,6 +10,7 @@ import android.view.ViewConfiguration
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.TimeBar
+import com.github.andreyasadchy.xtra.model.video.MutedSegment
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -35,6 +36,10 @@ class HudTimeBar @JvmOverloads constructor(
     private var edgeDurationMs = -1L
     private var edgePositionMs = 0L
     private var edgeBufferedPositionMs = 0L
+    private var mutedSegments: List<MutedSegment> = emptyList()
+    private var normalizedMutedRanges: List<MutedSegmentRange> = emptyList()
+    private var lastActiveMutedRange: MutedSegmentRange? = null
+    private var activeMutedRangeListener: ((MutedSegmentRange?) -> Unit)? = null
     private var initialized = false
     private var edgeMarkerListener: (() -> Unit)? = null
     private var deferredScrubDown: MotionEvent? = null
@@ -48,16 +53,19 @@ class HudTimeBar @JvmOverloads constructor(
     private val scrubStateListener = object : TimeBar.OnScrubListener {
         override fun onScrubStart(timeBar: TimeBar, position: Long) {
             edgePositionMs = position
+            notifyActiveMutedRangeChanged()
             notifyEdgeMarkerChanged()
         }
 
         override fun onScrubMove(timeBar: TimeBar, position: Long) {
             edgePositionMs = position
+            notifyActiveMutedRangeChanged()
             notifyEdgeMarkerChanged()
         }
 
         override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
             edgePositionMs = position
+            notifyActiveMutedRangeChanged()
             notifyEdgeMarkerChanged()
         }
     }
@@ -101,13 +109,31 @@ class HudTimeBar @JvmOverloads constructor(
     override fun setDuration(duration: Long) {
         edgeDurationMs = duration
         super.setDuration(duration)
+        rebuildMutedRanges()
+        notifyActiveMutedRangeChanged()
         notifyEdgeMarkerChanged()
     }
 
     override fun setPosition(position: Long) {
         edgePositionMs = position
         super.setPosition(position)
+        notifyActiveMutedRangeChanged()
         notifyEdgeMarkerChanged()
+    }
+
+    fun setMutedSegments(segments: List<MutedSegment>) {
+        if (mutedSegments == segments) return
+        mutedSegments = segments
+        rebuildMutedRanges()
+        notifyActiveMutedRangeChanged()
+        invalidate()
+    }
+
+    internal fun setActiveMutedRangeListener(listener: ((MutedSegmentRange?) -> Unit)?) {
+        activeMutedRangeListener = listener
+        val activeRange = activeMutedSegmentRange(normalizedMutedRanges, edgePositionMs)
+        lastActiveMutedRange = activeRange
+        listener?.invoke(activeRange)
     }
 
     override fun setBufferedPosition(bufferedPosition: Long) {
@@ -253,13 +279,39 @@ class HudTimeBar @JvmOverloads constructor(
         if (duration > 0L) {
             drawFraction(canvas, lineTop, heightPx, widthPx, edgeBufferedPositionMs.toFloat() / duration, edgeBufferedColor)
             drawFraction(canvas, lineTop, heightPx, widthPx, edgePositionMs.toFloat() / duration, edgePlayedColor)
-
+            drawMutedRanges(canvas, lineTop, heightPx, widthPx, duration)
         }
 
         // Preserve VAFT markers and any other semantics implemented by Media3.
         // Main bar/scrubber colors are transparent, so this cannot reintroduce
         // the inset line.
         super.onDraw(canvas)
+    }
+
+    private fun drawMutedRanges(
+        canvas: Canvas,
+        lineTop: Float,
+        lineBottom: Float,
+        widthPx: Float,
+        durationMs: Long,
+    ) {
+        trackPaint.color = MUTED_SEGMENT_COLOR
+        normalizedMutedRanges.forEach { range ->
+            val left = widthPx * (range.startMs.toFloat() / durationMs)
+            val right = widthPx * (range.endMs.toFloat() / durationMs)
+            if (right > left) canvas.drawRect(left, lineTop, right, lineBottom, trackPaint)
+        }
+    }
+
+    private fun rebuildMutedRanges() {
+        normalizedMutedRanges = normalizeMutedSegmentRanges(mutedSegments, edgeDurationMs)
+    }
+
+    private fun notifyActiveMutedRangeChanged() {
+        val activeRange = activeMutedSegmentRange(normalizedMutedRanges, edgePositionMs)
+        if (activeRange == lastActiveMutedRange) return
+        lastActiveMutedRange = activeRange
+        activeMutedRangeListener?.invoke(activeRange)
     }
 
     private fun drawFraction(
@@ -303,5 +355,9 @@ class HudTimeBar @JvmOverloads constructor(
         deferredScrubActive = false
         defaultTouchHandling = false
         parent?.requestDisallowInterceptTouchEvent(false)
+    }
+
+    private companion object {
+        const val MUTED_SEGMENT_COLOR = 0xFFFF4B4B.toInt()
     }
 }

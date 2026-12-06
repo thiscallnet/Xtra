@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player.hud
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -8,6 +9,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import com.github.andreyasadchy.xtra.R
+import com.google.android.material.button.MaterialButton
 import kotlin.math.roundToInt
 
 class HudTimelineContent @JvmOverloads constructor(
@@ -25,6 +28,9 @@ class HudTimelineContent @JvmOverloads constructor(
     private var liveRewindEnabled = false
     private var liveRewindPreviewFraction: Float? = null
     private var scrubPreview: TextView? = null
+    private var mutedSegmentSkipButton: MaterialButton? = null
+    private var mutedSegmentRange: MutedSegmentRange? = null
+    private var skipMutedSegmentAction: ((MutedSegmentRange) -> Unit)? = null
 
     init {
         clipChildren = false
@@ -54,11 +60,39 @@ class HudTimelineContent @JvmOverloads constructor(
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         addView(scrubPreview)
+
+        mutedSegmentSkipButton = MaterialButton(context).apply {
+            text = context.getString(R.string.player_skip_muted_segment)
+            contentDescription = context.getString(R.string.player_skip_muted_segment)
+            isAllCaps = false
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(0xFFFFFFFF.toInt())
+            backgroundTintList = ColorStateList.valueOf(0xFFB3261E.toInt())
+            cornerRadius = (16f * density).roundToInt()
+            insetTop = 0
+            insetBottom = 0
+            minWidth = 0
+            minimumWidth = 0
+            minHeight = 0
+            minimumHeight = (32f * density).roundToInt()
+            setPadding(
+                (12f * density).roundToInt(),
+                0,
+                (12f * density).roundToInt(),
+                0,
+            )
+            visibility = GONE
+            setOnClickListener {
+                mutedSegmentRange?.let { range -> skipMutedSegmentAction?.invoke(range) }
+            }
+        }
+        addView(mutedSegmentSkipButton)
     }
 
     fun setLiveRewindEnabled(enabled: Boolean): Boolean {
         if (liveRewindEnabled == enabled) return false
         liveRewindEnabled = enabled
+        if (enabled) setMutedSegmentSkipRange(null)
         if (!enabled) clearLiveRewindPreview()
         findViewById<TextView>(com.github.andreyasadchy.xtra.R.id.position)?.let { position ->
             position.gravity = Gravity.CENTER
@@ -70,6 +104,19 @@ class HudTimelineContent @JvmOverloads constructor(
         }
         requestLayout()
         return true
+    }
+
+    internal fun setMutedSegmentSkipRange(range: MutedSegmentRange?) {
+        if (mutedSegmentRange == range &&
+            mutedSegmentSkipButton?.visibility == if (range == null) GONE else VISIBLE
+        ) return
+        mutedSegmentRange = range
+        mutedSegmentSkipButton?.visibility = if (range == null) GONE else VISIBLE
+        requestLayout()
+    }
+
+    internal fun setOnSkipMutedSegment(action: ((MutedSegmentRange) -> Unit)?) {
+        skipMutedSegmentAction = action
     }
 
     fun setLiveRewindPreview(text: CharSequence, fraction: Float) {
@@ -104,6 +151,7 @@ class HudTimelineContent @JvmOverloads constructor(
         val duration = findViewById<View>(com.github.andreyasadchy.xtra.R.id.duration)
         val bottom = findViewById<View>(com.github.andreyasadchy.xtra.R.id.bottomLayout)
         val preview = scrubPreview
+        val skipButton = mutedSegmentSkipButton
         // Labels and the time bar share the complete touch-height view. The
         // time bar itself owns the bottom drawable position through Media3's
         // bar_gravity attribute.
@@ -151,9 +199,20 @@ class HudTimelineContent @JvmOverloads constructor(
                 MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
             )
         }
+        if (skipButton?.visibility == VISIBLE) {
+            skipButton.measure(
+                MeasureSpec.makeMeasureSpec((width - 16f * density).roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST),
+                MeasureSpec.makeMeasureSpec((40f * density).roundToInt(), MeasureSpec.AT_MOST),
+            )
+        } else {
+            skipButton?.measure(
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.EXACTLY),
+            )
+        }
         for (index in 0 until childCount) {
             val child = getChildAt(index)
-            if (child !== position && child !== duration && child !== bottom && child !== preview) {
+            if (child !== position && child !== duration && child !== bottom && child !== preview && child !== skipButton) {
                 measureChildWithMargins(child, widthMeasureSpec, 0, heightMeasureSpec, 0)
             }
         }
@@ -165,6 +224,7 @@ class HudTimelineContent @JvmOverloads constructor(
         val duration = findViewById<View>(com.github.andreyasadchy.xtra.R.id.duration)
         val timeline = findViewById<View>(com.github.andreyasadchy.xtra.R.id.bottomLayout)
         val preview = scrubPreview
+        val skipButton = mutedSegmentSkipButton
         if (liveRewindEnabled) {
             timeline?.layout(0, 0, width, height)
             position?.layout(0, 0, 0, 0)
@@ -189,9 +249,26 @@ class HudTimelineContent @JvmOverloads constructor(
             timeline?.layout(0, 0, width, height)
             preview?.layout(0, 0, 0, 0)
         }
+        if (skipButton?.visibility == VISIBLE) {
+            val fraction = mutedSegmentRange?.centerFraction ?: 0.5f
+            val centerX = width * fraction
+            val horizontalInset = (8f * density).roundToInt()
+            val maxLeft = (width - skipButton.measuredWidth - horizontalInset).coerceAtLeast(horizontalInset)
+            val left = (centerX - skipButton.measuredWidth / 2f)
+                .roundToInt()
+                .coerceIn(horizontalInset, maxLeft)
+            skipButton.layout(
+                left,
+                0,
+                left + skipButton.measuredWidth,
+                skipButton.measuredHeight,
+            )
+        } else {
+            skipButton?.layout(0, 0, 0, 0)
+        }
         for (index in 0 until childCount) {
             val child = getChildAt(index)
-            if (child !== position && child !== duration && child !== timeline && child !== preview) {
+            if (child !== position && child !== duration && child !== timeline && child !== preview && child !== skipButton) {
                 child.layout(0, 0, child.measuredWidth, child.measuredHeight)
             }
         }

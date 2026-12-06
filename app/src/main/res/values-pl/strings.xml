@@ -456,6 +456,7 @@
     <string name="player_rewind_seconds">Przewiń do tyłu o %1$d sekund</string>
     <string name="player_fast_forward">Przewiń do przodu</string>
     <string name="player_fast_forward_seconds">Przewiń do przodu o %1$d sekund</string>
+    <string name="player_skip_muted_segment">Pomiń wyciszony fragment</string>
     <string name="player_minimize">Minimalizuj odtwarzacz</string>
     <string name="player_download">Pobierz</string>
     <string name="player_follow">Śledź kanał</string>

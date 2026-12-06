@@ -956,6 +956,7 @@ Tap to search everywhere</string>
     <string name="player_rewind_seconds">Rewind %1$d seconds</string>
     <string name="player_fast_forward">Fast-forward</string>
     <string name="player_fast_forward_seconds">Fast-forward %1$d seconds</string>
+    <string name="player_skip_muted_segment">Skip muted</string>
     <string name="player_minimize">Minimize player</string>
     <string name="player_close" translatable="false">Close player</string>
     <string name="player_download">Download</string>

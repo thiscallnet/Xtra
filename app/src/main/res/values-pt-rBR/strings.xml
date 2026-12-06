@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">Retroceder %1$d segundos</string>
     <string name="player_fast_forward">Avançar</string>
     <string name="player_fast_forward_seconds">Avançar %1$d segundos</string>
+    <string name="player_skip_muted_segment">Pular trecho silenciado</string>
     <string name="player_minimize">Minimizar player</string>
     <string name="player_download">Baixar</string>
     <string name="player_follow">Seguir canal</string>

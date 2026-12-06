@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.model.helix.video
 
+import com.github.andreyasadchy.xtra.model.video.MutedSegment
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -20,4 +21,6 @@ class Video(
     @SerialName("view_count")
     val viewCount: Int? = null,
     val duration: String? = null,
+    @SerialName("muted_segments")
+    val mutedSegments: List<MutedSegment>? = null,
 )

@@ -479,6 +479,7 @@
     <string name="player_rewind_seconds">Pretočiť späť o %1$d sekúnd</string>
     <string name="player_fast_forward">Rýchly posun vpred</string>
     <string name="player_fast_forward_seconds">Rýchly posun dopredu o %1$d sekúnd</string>
+    <string name="player_skip_muted_segment">Preskočiť stlmenú časť</string>
     <string name="player_minimize">Minimalizovať prehrávač</string>
     <string name="player_download">Stiahnuť</string>
     <string name="player_follow">Sledovať kanál</string>

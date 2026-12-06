@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">%1$d 秒巻き戻し</string>
     <string name="player_fast_forward">早送り</string>
     <string name="player_fast_forward_seconds">%1$d 秒早送り</string>
+    <string name="player_skip_muted_segment">ミュート部分をスキップ</string>
     <string name="player_minimize">プレーヤーの最小化</string>
     <string name="player_download">ダウンロード</string>
     <string name="player_follow">チャンネルをフォロー</string>

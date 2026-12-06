@@ -786,6 +786,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         binding.playerLayout.interactionUnlockView = binding.playerControls.interactionLock
         binding.playerControls.root.interactionUnlockView = binding.playerControls.interactionLock
         binding.chatLayout.boundaryTimeBar = binding.playerControls.progressBar
+        binding.playerControls.timelineContent.setOnSkipMutedSegment { range ->
+            val position = getCurrentPosition()
+            if (position != null && range.contains(position)) seek(range.endMs)
+        }
+        binding.playerControls.progressBar.setActiveMutedRangeListener(
+            binding.playerControls.timelineContent::setMutedSegmentSkipRange,
+        )
         setInteractionLocked(isInteractionLocked, force = true)
         if (requireContext().isTelevision()) {
             controllerAutoHide = false
@@ -1740,6 +1747,17 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     }
                 }
                 if (videoType == VIDEO) {
+                    viewModel.loadMutedSegments(
+                        requireArguments().getString(KEY_VIDEO_ID),
+                        requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                    )
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        repeatOnLifecycle(Lifecycle.State.STARTED) {
+                            viewModel.mutedSegments.collectLatest { segments ->
+                                binding.playerControls.progressBar.setMutedSegments(segments.orEmpty())
+                            }
+                        }
+                    }
                     viewLifecycleOwner.lifecycleScope.launch {
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
                             viewModel.videoResult.collectLatest {
@@ -5423,6 +5441,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun minimize() {
+        if (!isAdded || view == null) return
         if (requireContext().isTelevision()) {
             (activity as? MainActivity)?.closePlayer() ?: close()
             return

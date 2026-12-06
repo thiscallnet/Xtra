@@ -967,6 +967,7 @@
     <string name="player_rewind_seconds">Riavvolgi %1$d secondi</string>
     <string name="player_fast_forward">Avanzamento veloce</string>
     <string name="player_fast_forward_seconds">Avanzamento veloce %1$d secondi</string>
+    <string name="player_skip_muted_segment">Salta segmento silenziato</string>
     <string name="player_minimize">Riduci a icona il lettore</string>
     <string name="player_download">Scarica</string>
     <string name="player_follow">Segui canale</string>

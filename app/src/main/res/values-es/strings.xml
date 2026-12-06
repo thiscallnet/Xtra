@@ -972,6 +972,7 @@
     <string name="player_rewind_seconds">Rebobinar %1$d segundos</string>
     <string name="player_fast_forward">Avance rápido</string>
     <string name="player_fast_forward_seconds">Avance rápido %1$d segundos</string>
+    <string name="player_skip_muted_segment">Saltar segmento silenciado</string>
     <string name="player_minimize">Minimizar reproductor</string>
     <string name="player_download">Descargar</string>
     <string name="player_follow">Seguir canal</string>
