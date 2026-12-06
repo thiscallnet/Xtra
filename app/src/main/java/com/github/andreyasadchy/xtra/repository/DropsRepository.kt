@@ -43,12 +43,24 @@ data class DropsInventoryState(
     val authenticated: Boolean = false,
 )
 
+interface DropsPageRepository {
+    val inventory: StateFlow<DropsInventoryState>
+    val dashboard: StateFlow<List<TwitchDropCampaign>>
+    val dashboardError: StateFlow<Throwable?>
+
+    suspend fun refreshInventory(force: Boolean = false): DropsInventoryState
+    suspend fun refreshDashboard(force: Boolean = false): List<TwitchDropCampaign>
+    suspend fun autoClaimCompletedDropsIfEnabled(): Int
+    suspend fun claim(drop: TwitchDrop): Boolean
+    suspend fun loadCampaignDetails(campaignId: String): TwitchDropCampaign?
+}
+
 class DropsRepository(
     private val context: Context,
     private val graphQLRepository: GraphQLRepository,
     private val metadataCache: MetadataCache,
     private val diagnosticsLogger: DiagnosticsLogger? = null,
-) {
+) : DropsPageRepository {
     private val inventoryRefreshMutex = Mutex()
     private val dashboardRefreshMutex = Mutex()
     private val claimMutex = Mutex()
@@ -91,11 +103,11 @@ class DropsRepository(
     private var dashboardLoaded = false
     private var cacheAccountId: String? = null
 
-    val inventory: StateFlow<DropsInventoryState> = _inventory.asStateFlow()
-    val dashboard: StateFlow<List<TwitchDropCampaign>> = _dashboard.asStateFlow()
-    val dashboardError: StateFlow<Throwable?> = _dashboardError.asStateFlow()
+    override val inventory: StateFlow<DropsInventoryState> = _inventory.asStateFlow()
+    override val dashboard: StateFlow<List<TwitchDropCampaign>> = _dashboard.asStateFlow()
+    override val dashboardError: StateFlow<Throwable?> = _dashboardError.asStateFlow()
 
-    suspend fun refreshInventory(force: Boolean = false): DropsInventoryState =
+    override suspend fun refreshInventory(force: Boolean): DropsInventoryState =
         inventoryRefreshMutex.withLock {
             val headers = TwitchApiHelper.getGQLHeaders(context, true)
             if (headers[C.HEADER_TOKEN].isNullOrBlank()) {
@@ -171,7 +183,7 @@ class DropsRepository(
             _inventory.value
         }
 
-    suspend fun refreshDashboard(force: Boolean = false): List<TwitchDropCampaign> =
+    override suspend fun refreshDashboard(force: Boolean): List<TwitchDropCampaign> =
         dashboardRefreshMutex.withLock {
             val headers = TwitchApiHelper.getGQLHeaders(context, true)
             if (headers[C.HEADER_TOKEN].isNullOrBlank()) {
@@ -228,7 +240,7 @@ class DropsRepository(
             }
         }
 
-    suspend fun loadCampaignDetails(campaignId: String): TwitchDropCampaign? {
+    override suspend fun loadCampaignDetails(campaignId: String): TwitchDropCampaign? {
         if (campaignId.isBlank()) return null
 
         val account = currentCampaignDetailsAccount() ?: return null
@@ -614,7 +626,7 @@ class DropsRepository(
         changed
     }
 
-    suspend fun claim(drop: TwitchDrop): Boolean {
+    override suspend fun claim(drop: TwitchDrop): Boolean {
         val success = claimMutex.withLock { claimWithoutReconciliation(drop) }
         if (success) refreshInventory(force = true)
         return success
@@ -687,6 +699,21 @@ class DropsRepository(
             )
         }
         return claimed
+    }
+
+    override suspend fun autoClaimCompletedDropsIfEnabled(): Int =
+        autoClaimCompletedDropsIfEnabled(MAX_AUTO_CLAIMS)
+
+    private suspend fun autoClaimCompletedDropsIfEnabled(maxClaims: Int): Int {
+        val current = inventory.value
+        if (!context.prefs().getBoolean(C.CHAT_DROPS_AUTO_CLAIM, false) ||
+            !current.authenticated ||
+            !current.loaded ||
+            current.error != null
+        ) {
+            return 0
+        }
+        return autoClaimCompletedDrops(maxClaims)
     }
 
     private suspend fun removeClaimedDrop(claimId: String) {
