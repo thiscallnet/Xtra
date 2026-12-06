@@ -68,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           bash .github/scripts/run-gradle-build.sh codeql 25 \
-            --max-workers=1 assembleRelease \
+            --no-build-cache --max-workers=1 assembleRelease \
             -PtwitchPublicClientId=codeql-placeholder
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
