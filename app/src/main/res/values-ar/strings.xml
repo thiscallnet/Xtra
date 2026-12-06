@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">تمكين الدردشة</string>
     <string name="settings_chat_appearance">المظهر</string>
     <string name="settings_chat_emotes_badges">التعبيرات والشارات</string>
+    <string name="settings_chat_rules_category">قواعد دردشة القناة</string>
+    <string name="settings_chat_rules_auto_show">عرض قواعد القناة تلقائيًا</string>
+    <string name="settings_chat_rules_auto_show_summary">اعرض قواعد القناة عند فتح بثها لأول مرة. يمكنك أيضًا فتحها من قائمة المشغّل.</string>
     <string name="settings_chat_features">ميزات Twitch</string>
     <string name="settings_chat_history_page">التاريخ</string>
     <string name="settings_chat_translation_page">الترجمة</string>

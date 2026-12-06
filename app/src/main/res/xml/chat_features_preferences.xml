@@ -1,4 +1,12 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
+    <PreferenceCategory android:title="@string/settings_chat_rules_category" app:iconSpaceReserved="false">
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="player_chat_rules_auto_show"
+            android:summary="@string/settings_chat_rules_auto_show_summary"
+            android:title="@string/settings_chat_rules_auto_show"
+            app:iconSpaceReserved="false" />
+    </PreferenceCategory>
     <PreferenceCategory android:title="@string/chat_message_highlights" app:iconSpaceReserved="false">
         <SwitchPreferenceCompat
             android:defaultValue="true"

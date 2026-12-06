@@ -908,6 +908,9 @@
     <string name="settings_enable_chat">Aktifkan obrolan</string>
     <string name="settings_chat_appearance">Penampilan</string>
     <string name="settings_chat_emotes_badges">Emote &amp; lencana</string>
+    <string name="settings_chat_rules_category">Aturan obrolan kanal</string>
+    <string name="settings_chat_rules_auto_show">Tampilkan aturan obrolan secara otomatis</string>
+    <string name="settings_chat_rules_auto_show_summary">Tampilkan aturan kanal saat pertama kali membuka siarannya. Kamu juga bisa membukanya dari menu pemutar.</string>
     <string name="settings_chat_features">Fitur Twitch</string>
     <string name="settings_chat_history_page">Riwayat</string>
     <string name="settings_chat_translation_page">Terjemahan</string>

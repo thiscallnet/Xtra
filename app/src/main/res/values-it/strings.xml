@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">Abilita chat</string>
     <string name="settings_chat_appearance">Aspetto</string>
     <string name="settings_chat_emotes_badges">Emote e badge</string>
+    <string name="settings_chat_rules_category">Regole della chat del canale</string>
+    <string name="settings_chat_rules_auto_show">Mostra automaticamente le regole della chat</string>
+    <string name="settings_chat_rules_auto_show_summary">Mostra le regole del canale la prima volta che apri la diretta. Puoi anche aprirle dal menu del lettore.</string>
     <string name="settings_chat_features">Funzionalità Twitch</string>
     <string name="settings_chat_history_page">Cronologia</string>
     <string name="settings_chat_translation_page">Traduzione</string>

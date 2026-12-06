@@ -908,6 +908,9 @@
     <string name="settings_enable_chat">Sohbeti etkinleştir</string>
     <string name="settings_chat_appearance">Görünüm</string>
     <string name="settings_chat_emotes_badges">İfadeler ve rozetler</string>
+    <string name="settings_chat_rules_category">Kanal sohbet kuralları</string>
+    <string name="settings_chat_rules_auto_show">Sohbet kurallarını otomatik göster</string>
+    <string name="settings_chat_rules_auto_show_summary">Yayınını ilk açtığınızda kanalın kurallarını gösterir. Kuralları oynatıcı menüsünden de açabilirsiniz.</string>
     <string name="settings_chat_features">Twitch özellikleri</string>
     <string name="settings_chat_history_page">Geçmiş</string>
     <string name="settings_chat_translation_page">Çeviri</string>

@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">Включить чат</string>
     <string name="settings_chat_appearance">Внешний вид</string>
     <string name="settings_chat_emotes_badges">Эмоции и значки</string>
+    <string name="settings_chat_rules_category">Правила чата канала</string>
+    <string name="settings_chat_rules_auto_show">Показывать правила чата автоматически</string>
+    <string name="settings_chat_rules_auto_show_summary">Показывать правила канала при первом открытии трансляции. Их также можно открыть в меню плеера.</string>
     <string name="settings_chat_features">Функции Twitch</string>
     <string name="settings_chat_history_page">История</string>
     <string name="settings_chat_translation_page">Перевод</string>

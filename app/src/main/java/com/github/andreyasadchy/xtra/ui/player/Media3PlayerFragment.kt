@@ -3248,11 +3248,22 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             autoChatRulesDialogQueued = false
             chatRulesChannelKey = key
         }
-        autoShowChatRulesForChannel = !hasSeenChatRules()
+        autoShowChatRulesForChannel = requireContext().prefs().getBoolean(
+            C.PLAYER_CHAT_RULES_AUTO_SHOW,
+            false,
+        ) && !hasSeenChatRules()
         when (chatRulesLoadState) {
-            ChatRulesLoadState.IDLE -> loadChannelChatRules(force = false)
+            ChatRulesLoadState.IDLE -> {
+                if (autoShowChatRulesForChannel) {
+                    loadChannelChatRules(force = false)
+                } else {
+                    updateChatRulesMenu()
+                }
+            }
             ChatRulesLoadState.LOADED -> maybeShowAutoChatRules()
-            ChatRulesLoadState.FAILED -> loadChannelChatRules(force = true)
+            ChatRulesLoadState.FAILED -> {
+                if (autoShowChatRulesForChannel) loadChannelChatRules(force = true)
+            }
             ChatRulesLoadState.LOADING -> Unit
         }
     }

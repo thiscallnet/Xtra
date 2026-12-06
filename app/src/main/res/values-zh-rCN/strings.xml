@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">启用聊天</string>
     <string name="settings_chat_appearance">外观</string>
     <string name="settings_chat_emotes_badges">表情和徽章</string>
+    <string name="settings_chat_rules_category">频道聊天规则</string>
+    <string name="settings_chat_rules_auto_show">自动显示聊天规则</string>
+    <string name="settings_chat_rules_auto_show_summary">首次打开频道直播时显示其规则。你也可以从播放器菜单中打开规则。</string>
     <string name="settings_chat_features">Twitch 功能</string>
     <string name="settings_chat_history_page">历史记录</string>
     <string name="settings_chat_translation_page">翻译</string>

@@ -399,6 +399,9 @@
     <string name="settings_enable_chat">Povolit chat</string>
     <string name="settings_chat_appearance">Vzhled</string>
     <string name="settings_chat_emotes_badges">Emoty a odznaky</string>
+    <string name="settings_chat_rules_category">Pravidla chatu kanálu</string>
+    <string name="settings_chat_rules_auto_show">Automaticky zobrazovat pravidla chatu</string>
+    <string name="settings_chat_rules_auto_show_summary">Zobrazit pravidla kanálu při prvním otevření jeho streamu. Stále je můžete otevřít v nabídce přehrávače.</string>
     <string name="settings_chat_features">Funkce Twitch</string>
     <string name="settings_chat_history_page">Historie</string>
     <string name="settings_chat_translation_page">Překlad</string>

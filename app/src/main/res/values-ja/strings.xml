@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">チャットを有効にする</string>
     <string name="settings_chat_appearance">外観</string>
     <string name="settings_chat_emotes_badges">エモートとバッジ</string>
+    <string name="settings_chat_rules_category">チャンネルチャットのルール</string>
+    <string name="settings_chat_rules_auto_show">チャットルールを自動的に表示</string>
+    <string name="settings_chat_rules_auto_show_summary">チャンネルの配信を初めて開いたときにルールを表示します。プレーヤーメニューからも開けます。</string>
     <string name="settings_chat_features">Twitch 機能</string>
     <string name="settings_chat_history_page">履歴</string>
     <string name="settings_chat_translation_page">翻訳</string>

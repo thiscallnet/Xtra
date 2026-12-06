@@ -907,6 +907,9 @@
     <string name="settings_enable_chat">Activar o chat</string>
     <string name="settings_chat_appearance">Aparición</string>
     <string name="settings_chat_emotes_badges">Emotes e insignias</string>
+    <string name="settings_chat_rules_category">Regras do chat da canle</string>
+    <string name="settings_chat_rules_auto_show">Mostrar as regras do chat automaticamente</string>
+    <string name="settings_chat_rules_auto_show_summary">Mostrar as regras da canle a primeira vez que abras a súa emisión. Tamén podes abrila no menú do reprodutor.</string>
     <string name="settings_chat_features">Funcións de Twitch</string>
     <string name="settings_chat_history_page">Historial</string>
     <string name="settings_chat_translation_page">Historial de traducións</string>

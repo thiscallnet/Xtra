@@ -377,6 +377,9 @@
     <string name="settings_enable_chat">Włącz czat</string>
     <string name="settings_chat_appearance">Wygląd</string>
     <string name="settings_chat_emotes_badges">Emoty i odznaki</string>
+    <string name="settings_chat_rules_category">Zasady czatu kanału</string>
+    <string name="settings_chat_rules_auto_show">Automatycznie pokazuj zasady czatu</string>
+    <string name="settings_chat_rules_auto_show_summary">Pokaż zasady kanału przy pierwszym otwarciu transmisji. Nadal możesz je otworzyć z menu odtwarzacza.</string>
     <string name="settings_chat_features">Funkcje Twitcha</string>
     <string name="settings_chat_history_page">Historia</string>
     <string name="settings_chat_translation_page">Tłumaczenie</string>

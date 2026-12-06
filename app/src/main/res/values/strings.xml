@@ -688,6 +688,9 @@ Metadata text</string>
     <string name="settings_color_picker_invalid">Use #RRGGBB, or #AARRGGBB when opacity is supported.</string>
     <string name="settings_chat_emotes_badges">Emotes &amp; badges</string>
     <string name="settings_chat_features">Twitch features</string>
+    <string name="settings_chat_rules_category">Channel chat rules</string>
+    <string name="settings_chat_rules_auto_show">Show chat rules automatically</string>
+    <string name="settings_chat_rules_auto_show_summary">Show a channel’s rules the first time you open its stream. You can still open them from the player menu.</string>
     <string name="settings_chat_history_page">History</string>
     <string name="settings_chat_translation_page">Translation</string>
     <string name="settings_chat_visibility">Message visibility</string>
