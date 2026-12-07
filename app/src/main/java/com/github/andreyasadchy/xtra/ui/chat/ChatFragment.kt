@@ -121,6 +121,7 @@ import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.multiview.MultiviewFragment
 import com.github.andreyasadchy.xtra.ui.player.Media3PlayerFragment
 import com.github.andreyasadchy.xtra.ui.view.AutoCompleteAdapter
+import com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.chat.PinnedMessageDismissalCache
@@ -1359,11 +1360,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                             updateChatDraftPreview()
                         }
-                        draftPreview.movementMethod = ScrollingMovementMethod.getInstance()
-                        draftPreview.isFocusable = false
-                        draftPreview.isFocusableInTouchMode = false
-                        draftPreview.isClickable = false
-                        draftPreview.isLongClickable = false
+                        configureDraftPreviewInteraction(draftPreview, editText)
                         updateCommandRecommendations()
                         if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                         editText.setTokenizer(SpaceTokenizer())
@@ -3004,6 +3001,73 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             _binding?.messageView?.isVisible == true &&
             !anonymousModeActive &&
             !composerSubmissionInProgress
+
+    private fun configureDraftPreviewInteraction(
+        preview: TextView,
+        editText: CursorAwareMultiAutoCompleteTextView,
+    ) {
+        preview.movementMethod = ScrollingMovementMethod.getInstance()
+        preview.isFocusable = false
+        preview.isFocusableInTouchMode = false
+        preview.isClickable = true
+        preview.isLongClickable = false
+
+        preview.setOnClickListener {
+            if (!editText.isEnabled) return@setOnClickListener
+            editText.requestFocus()
+            (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
+        }
+
+        val touchSlop = ViewConfiguration.get(requireContext()).scaledTouchSlop
+        var downX = 0f
+        var downY = 0f
+        var moved = false
+        preview.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = event.x
+                    downY = event.y
+                    moved = false
+                    false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!moved && (
+                            kotlin.math.abs(event.x - downX) > touchSlop ||
+                                kotlin.math.abs(event.y - downY) > touchSlop
+                            )
+                    ) {
+                        moved = true
+                    }
+                    false
+                }
+                MotionEvent.ACTION_UP -> {
+                    val wasTap = !moved
+                    if (wasTap && editText.isEnabled) {
+                        val textLayout = preview.layout
+                        if (textLayout != null && textLayout.height > 0) {
+                            val layoutY = (event.y + preview.scrollY - preview.totalPaddingTop)
+                                .roundToInt()
+                                .coerceIn(0, textLayout.height - 1)
+                            val line = textLayout.getLineForVertical(layoutY)
+                            val layoutX = event.x + preview.scrollX - preview.totalPaddingLeft
+                            val cursor = textLayout.getOffsetForHorizontal(line, layoutX)
+                                .coerceIn(0, editText.length())
+                            editText.setSelection(cursor)
+                        }
+                    }
+                    moved = false
+                    if (wasTap) preview.performClick()
+                    false
+                }
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    moved = true
+                    false
+                }
+                else -> false
+            }
+        }
+    }
 
     private fun updateChatDraftPreview() {
         val currentBinding = _binding ?: return
