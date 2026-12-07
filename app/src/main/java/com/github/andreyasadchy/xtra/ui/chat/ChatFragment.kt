@@ -9,7 +9,6 @@ import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
-import android.text.method.ScrollingMovementMethod
 import android.text.style.StyleSpan
 import android.text.format.DateUtils
 import android.text.method.LinkMovementMethod
@@ -35,7 +34,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -167,6 +165,7 @@ import kotlin.math.roundToInt
 
 private const val TWITCH_LISTENING_ONLY_BADGE_URL =
     "https://static-cdn.jtvnw.net/badges/v1/199a0dba-58f3-494e-a7fc-1fa0a1001fb8/3"
+private const val CHAT_COMPOSER_MAX_HEIGHT_RATIO = 0.75f
 
 internal fun shouldShowChatComposer(
     chatAvailable: Boolean,
@@ -335,8 +334,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var quickEmojisEnabled = true
     private var usernameRecommendationsEnabled = true
     private var chatInputEmoteRenderer: ChatInputEmoteRenderer? = null
-    private var draftPreviewEmoteRenderer: ChatInputEmoteRenderer? = null
-    private var draftPreviewUpdateGeneration = 0
     private val recommendationEngine = EmoteRecommendationEngine()
     private val usernameRecommendationEngine = UsernameRecommendationEngine()
     private val recommendationInput = MutableStateFlow(RecommendationInput())
@@ -556,12 +553,15 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         applyChatBackgroundAppearance()
         // A rebuilt view while the window is still in PiP must come back chrome-free.
         applyPipChrome()
+        binding.chatContentColumn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updateChatComposerMaxHeight()
+        }
+        binding.chatContentColumn.post { updateChatComposerMaxHeight() }
         // Settings opens over a player that is never paused, so onResume would not
         // pick up a changed edge padding until the player is reopened.
         chatPreferenceListener?.let { requireContext().prefs().unregisterOnSharedPreferenceChangeListener(it) }
         chatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == C.CHAT_SEND_ON_ENTER && isAdded) updateChatEditorImeAction()
-            if (key == C.CHAT_DRAFT_PREVIEW && isAdded) updateChatDraftPreview()
             if ((key == C.CHAT_EDGE_PADDING || key == C.CHAT_TRANSLATION_ITALIC ||
                     key == C.CHAT_TRANSLATION_TEXT_COLOR) && isAdded
             ) {
@@ -1214,14 +1214,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 assets = assets,
                                 animateGifs = animateGifs,
                             )
-                            draftPreviewEmoteRenderer = ChatInputEmoteRenderer(
-                                textView = draftPreview,
-                                assets = assets,
-                                animateGifs = animateGifs,
-                            )
                         } else {
                             chatInputEmoteRenderer = null
-                            draftPreviewEmoteRenderer = null
                         }
                         if (useChatV2) {
                             viewLifecycleOwner.lifecycleScope.launch {
@@ -1273,8 +1267,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                             currentRecommendationQuery = result.query
                                             currentRecommendations = result.recommendations
                                             chatInputEmoteRenderer?.setCatalog(result.catalog)
-                                            draftPreviewEmoteRenderer?.setCatalog(result.catalog)
-                                            updateChatDraftPreview()
                                             if (queryChanged) {
                                                 recommendationStrip.stopScroll()
                                                 recommendationStrip.scrollToPosition(0)
@@ -1297,8 +1289,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                         viewModel.emoteRecommendationCatalogFor(channelId, channelLogin, useV2 = true)
                                             .collectLatest { catalog ->
                                                 chatInputEmoteRenderer?.setCatalog(catalog?.catalog)
-                                                draftPreviewEmoteRenderer?.setCatalog(catalog?.catalog)
-                                                updateChatDraftPreview()
                                             }
                                     }
                                 }
@@ -1352,15 +1342,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             chatInputEmoteRenderer?.render()
                             updateComposerButtons()
                         })
-                        editText.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            updateChatDraftPreview()
-                        }
                         editText.onSelectionChangedListener = { _, _ ->
                             updateCommandRecommendations()
                             if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
-                            updateChatDraftPreview()
                         }
-                        configureDraftPreviewInteraction(draftPreview, editText)
                         updateCommandRecommendations()
                         if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                         editText.setTokenizer(SpaceTokenizer())
@@ -2992,7 +2977,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         binding.send.isEnabled = messagingEnabled && !anonymousModeActive && !blockedBySlowMode
         binding.clear.isVisible = !anonymousModeActive && !composerSubmissionInProgress && hasText
         binding.editText.isEnabled = canEditChatDraft()
-        updateChatDraftPreview()
         updateRecommendationVisibility()
     }
 
@@ -3002,142 +2986,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             !anonymousModeActive &&
             !composerSubmissionInProgress
 
-    private fun configureDraftPreviewInteraction(
-        preview: TextView,
-        editText: CursorAwareMultiAutoCompleteTextView,
-    ) {
-        preview.movementMethod = ScrollingMovementMethod.getInstance()
-        preview.isFocusable = false
-        preview.isFocusableInTouchMode = false
-        preview.isClickable = true
-        preview.isLongClickable = false
-
-        preview.setOnClickListener {
-            if (!editText.isEnabled) return@setOnClickListener
-            editText.requestFocus()
-            (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager)
-                .showSoftInput(editText, InputMethodManager.SHOW_IMPLICIT)
-        }
-
-        val touchSlop = ViewConfiguration.get(requireContext()).scaledTouchSlop
-        var downX = 0f
-        var downY = 0f
-        var moved = false
-        preview.setOnTouchListener { _, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    downX = event.x
-                    downY = event.y
-                    moved = false
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    if (!moved && (
-                            kotlin.math.abs(event.x - downX) > touchSlop ||
-                                kotlin.math.abs(event.y - downY) > touchSlop
-                            )
-                    ) {
-                        moved = true
-                    }
-                    false
-                }
-                MotionEvent.ACTION_UP -> {
-                    val wasTap = !moved
-                    if (wasTap && editText.isEnabled) {
-                        val textLayout = preview.layout
-                        if (textLayout != null && textLayout.height > 0) {
-                            val layoutY = (event.y + preview.scrollY - preview.totalPaddingTop)
-                                .roundToInt()
-                                .coerceIn(0, textLayout.height - 1)
-                            val line = textLayout.getLineForVertical(layoutY)
-                            val layoutX = event.x + preview.scrollX - preview.totalPaddingLeft
-                            val cursor = textLayout.getOffsetForHorizontal(line, layoutX)
-                                .coerceIn(0, editText.length())
-                            editText.setSelection(cursor)
-                        }
-                    }
-                    moved = false
-                    if (wasTap) preview.performClick()
-                    false
-                }
-                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    moved = true
-                    false
-                }
-                else -> false
-            }
-        }
-    }
-
-    private fun updateChatDraftPreview() {
+    private fun updateChatComposerMaxHeight() {
         val currentBinding = _binding ?: return
-        val editText = currentBinding.editText
-        val updateGeneration = ++draftPreviewUpdateGeneration
-        editText.doOnPreDraw {
-            if (updateGeneration != draftPreviewUpdateGeneration) return@doOnPreDraw
-            val activeBinding = _binding ?: return@doOnPreDraw
-            val activePreview = activeBinding.draftPreview
-            val activeEditText = activeBinding.editText
-            if (activeEditText !== editText) return@doOnPreDraw
+        val chatHeight = currentBinding.chatContentColumn.height
+        if (chatHeight <= 0) return
 
-            val activeDraft = activeEditText.text.toString()
-            val draftPreviewEnabled = requireContext().prefs().getBoolean(C.CHAT_DRAFT_PREVIEW, true)
-            if (!draftPreviewEnabled || activeDraft.isBlank() || !activeBinding.messageView.isVisible ||
-                !isChatDraftOverflowing(activeEditText)
-            ) {
-                activePreview.isGone = true
-                if (activePreview.text.isNotEmpty()) {
-                    draftPreviewEmoteRenderer?.dispose()
-                    activePreview.setText("", TextView.BufferType.SPANNABLE)
-                }
-                activePreview.scrollTo(0, 0)
-                return@doOnPreDraw
-            }
-
-            if (activePreview.text.toString() != activeDraft) {
-                draftPreviewEmoteRenderer?.dispose()
-                activePreview.setText(activeDraft, TextView.BufferType.SPANNABLE)
-                draftPreviewEmoteRenderer?.render()
-            }
-            activePreview.isVisible = true
-            activePreview.doOnPreDraw {
-                if (_binding !== activeBinding || updateGeneration != draftPreviewUpdateGeneration) {
-                    return@doOnPreDraw
-                }
-                val previewLayout = activePreview.layout ?: return@doOnPreDraw
-                val cursor = activeEditText.selectionStart.coerceIn(0, activeDraft.length)
-                val line = previewLayout.getLineForOffset(cursor)
-                val viewportHeight = activePreview.height - activePreview.compoundPaddingTop -
-                    activePreview.compoundPaddingBottom
-                if (viewportHeight <= 0) return@doOnPreDraw
-
-                val visibleTop = activePreview.scrollY
-                val visibleBottom = visibleTop + viewportHeight
-                val lineTop = previewLayout.getLineTop(line)
-                val lineBottom = previewLayout.getLineBottom(line)
-                val targetScrollY = when {
-                    lineTop < visibleTop -> lineTop
-                    lineBottom > visibleBottom -> lineBottom - viewportHeight
-                    else -> visibleTop
-                }
-                val maxScrollY = max(previewLayout.height - viewportHeight, 0)
-                activePreview.scrollTo(0, targetScrollY.coerceIn(0, maxScrollY))
-            }
+        val maxHeight = (chatHeight * CHAT_COMPOSER_MAX_HEIGHT_RATIO).roundToInt()
+            .coerceAtLeast(currentBinding.editText.minHeight)
+        if (currentBinding.editText.maxHeight != maxHeight) {
+            currentBinding.editText.maxHeight = maxHeight
         }
-    }
-
-    private fun isChatDraftOverflowing(editText: TextView): Boolean {
-        val layout = editText.layout ?: return false
-        if (layout.lineCount == 0) return false
-
-        val availableWidth = editText.width - editText.compoundPaddingLeft - editText.compoundPaddingRight
-        val availableHeight = editText.height - editText.compoundPaddingTop - editText.compoundPaddingBottom
-        if (availableWidth <= 0 || availableHeight <= 0) return false
-
-        val horizontalOverflow = (0 until layout.lineCount).any { line ->
-            layout.getLineMax(line) > availableWidth + 1f
-        }
-        return horizontalOverflow || layout.height > availableHeight + 1
     }
 
     private fun refreshMessagingEnabled() {
@@ -3325,8 +3183,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     params.width = controlSize
                     paramsChanged = true
                 }
-                if (params.height != ViewGroup.LayoutParams.MATCH_PARENT) {
-                    params.height = ViewGroup.LayoutParams.MATCH_PARENT
+                if (params.height != controlSize) {
+                    params.height = controlSize
                     paramsChanged = true
                 }
                 if (paramsChanged) control.layoutParams = params
@@ -3345,8 +3203,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 channelPointsParams.width = channelPointsWidth
                 paramsChanged = true
             }
-            if (channelPointsParams.height != ViewGroup.LayoutParams.MATCH_PARENT) {
-                channelPointsParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+            if (channelPointsParams.height != controlSize) {
+                channelPointsParams.height = controlSize
                 paramsChanged = true
             }
             if (paramsChanged) binding.channelPoints.layoutParams = channelPointsParams
@@ -4752,8 +4610,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         autoCompleteAdapter = null
         chatInputEmoteRenderer?.dispose()
         chatInputEmoteRenderer = null
-        draftPreviewEmoteRenderer?.dispose()
-        draftPreviewEmoteRenderer = null
         currentRecommendations = emptyList()
         currentRecommendationQuery = null
         currentCommandRecommendations = emptyList()

@@ -264,34 +264,13 @@
             android:visibility="gone"
             tools:listitem="@layout/item_chat_user_recommendation" />
 
-        <TextView
-            android:id="@+id/draftPreview"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:alpha="0.94"
-            android:background="?attr/colorSurfaceContainerHigh"
-            android:breakStrategy="high_quality"
-            android:focusable="false"
-            android:focusableInTouchMode="false"
-            android:gravity="start|center_vertical"
-            android:importantForAccessibility="no"
-            android:lineSpacingExtra="2dp"
-            android:maxHeight="180dp"
-            android:paddingStart="12dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="8dp"
-            android:scrollbars="none"
-            android:textAppearance="?attr/textAppearanceBodyLarge"
-            android:textColor="?attr/colorOnSurface"
-            android:visibility="gone" />
-
         <LinearLayout
             android:id="@+id/messageView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:baselineAligned="false"
+            android:gravity="bottom"
             android:orientation="horizontal"
             android:visibility="gone"
             app:layout_constraintBottom_toTopOf="@id/emoteMenu"
@@ -300,7 +279,7 @@
             <ImageButton
                 android:id="@+id/chatIdentity"
                 android:layout_width="48dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
                 android:background="?android:selectableItemBackgroundBorderless"
                 android:contentDescription="@string/chat_identity"
                 android:minWidth="48dp"
@@ -314,19 +293,22 @@
             <com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
                 android:id="@+id/editText"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:completionThreshold="1"
                 android:imeOptions="actionSend|flagNoFullscreen"
                 android:importantForAutofill="no"
-                android:inputType="textCapSentences|textAutoCorrect"
+                android:inputType="textCapSentences|textAutoCorrect|textMultiLine"
                 android:hint="@string/chat_message_hint"
+                android:maxHeight="180dp"
+                android:minHeight="48dp"
+                android:scrollHorizontally="false"
                 tools:visibility="visible" />
 
             <ImageButton
                 android:id="@+id/clear"
                 android:layout_width="48dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
                 android:background="?android:selectableItemBackground"
                 android:contentDescription="@string/chat_clear_input"
                 android:minWidth="48dp"
@@ -339,7 +321,7 @@
             <ImageButton
                 android:id="@+id/emotes"
                 android:layout_width="48dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
                 android:background="?android:selectableItemBackground"
                 android:contentDescription="@string/chat_open_emotes"
                 android:minWidth="48dp"
@@ -351,7 +333,7 @@
             <FrameLayout
                 android:id="@+id/channelPoints"
                 android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
                 android:clipChildren="false"
                 android:clipToPadding="false"
                 android:contentDescription="@string/channel_points"
@@ -360,6 +342,7 @@
                 android:focusable="true"
                 android:gravity="center_vertical"
                 android:minWidth="48dp"
+                android:minHeight="48dp"
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp"
                 android:paddingStart="8dp"
@@ -407,7 +390,7 @@
             <ImageButton
                 android:id="@+id/send"
                 android:layout_width="48dp"
-                android:layout_height="match_parent"
+                android:layout_height="48dp"
                 android:background="?android:selectableItemBackground"
                 android:contentDescription="@string/chat_send"
                 android:minWidth="48dp"

@@ -210,9 +210,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     # The send-on-Enter setting ships with default English wording until translated.
     "settings_chat_send_on_enter",
     "settings_chat_send_on_enter_summary",
-    # The full chat draft preview setting follows the same default-English fallback policy.
-    "settings_chat_draft_preview",
-    "settings_chat_draft_preview_summary",
     # PiP close playback setting ships with the default English wording until translated.
     "keep_playing_after_pip_closed",
     "keep_playing_after_pip_closed_summary",
