@@ -1,9 +1,12 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.ConnectivityManager
@@ -13,6 +16,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.text.format.DateUtils
 import android.util.Log
 import android.view.PixelCopy
@@ -22,7 +26,9 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -55,12 +61,15 @@ import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.databinding.PlaybackTroubleshooterSheetBinding
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsField
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFilter
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFormatter
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.model.PlaybackState
 import com.github.andreyasadchy.xtra.model.ui.Clip
@@ -86,11 +95,14 @@ import com.github.andreyasadchy.xtra.util.LivePlaybackSettings
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.httpProxyHost
+import com.github.andreyasadchy.xtra.util.httpProxyEnabled
 import com.github.andreyasadchy.xtra.util.httpProxyPort
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.isVaftEnabled
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.google.android.material.snackbar.Snackbar
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.common.util.concurrent.MoreExecutors
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.Futures
@@ -393,6 +405,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         updateVaftAdPreview()
     }
 
+    override fun onResume() {
+        super.onResume()
+        player?.let { controller ->
+            updateLivePlaybackTroubleshooter(controller, controller.playbackState)
+        }
+    }
+
     /** Plays the original stream in a tiny view while VAFT is replacing it, if the setting is on. */
     private fun updateVaftAdPreview() {
         val preview = view?.findViewById<VaftAdPreviewView>(R.id.vaftAdPreview) ?: return
@@ -492,6 +511,30 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var renderedDurationMs = Long.MIN_VALUE
     private var renderedPlaybackChrome: PlaybackChromeState? = null
     private val liveBufferHealthTrend = LiveBufferHealthTrend()
+    private var playbackTroubleshooterJob: Job? = null
+    private var playbackTroubleshooterRecoveryJob: Job? = null
+    private var playbackTroubleshooterDialog: Dialog? = null
+    private var playbackTroubleshooterMediaId: String? = null
+    private var playbackTroubleshooterEpisodeActive = false
+    private var playbackTroubleshooterHasReachedReady = false
+    private var playbackTroubleshooterProxyBypassActive = false
+    private var playbackTroubleshooterBufferingSinceMs: Long? = null
+    private var playbackTroubleshooterFailureSinceMs: Long? = null
+    private val playbackTroubleshooterRebufferTimesMs = mutableListOf<Long>()
+    private val playbackTroubleshooterFailureTimesMs = mutableListOf<Long>()
+    private var playbackTroubleshooterLastPromptAtMs: Long? = null
+    private var playbackTroubleshooterGeneration = 0L
+    private var playbackTroubleshooterNetworkSettingsMediaId: String? = null
+    private val playbackTroubleshooterNetworkSettingsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+            val expectedMediaId = playbackTroubleshooterNetworkSettingsMediaId
+            playbackTroubleshooterNetworkSettingsMediaId = null
+            if (expectedMediaId != null && isAdded && view != null &&
+                player?.currentMediaItem?.mediaId == expectedMediaId
+            ) {
+                restartPlayer("troubleshooter_network_settings")
+            }
+        }
     private var lastLiveBufferHealthDiagnosticMs = 0L
     private var hasEstablishedLiveBufferHealth = false
     private var lastLiveBufferHealthOffsetMs: Long? = null
@@ -1245,6 +1288,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 val listener = object : Player.Listener {
 
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        resetPlaybackTroubleshooterForMedia(mediaItem?.mediaId)
                         if (BuildConfig.DEBUG) {
                             lastMediaItemTransitionAtMs = SystemClock.elapsedRealtime()
                             Log.d(
@@ -1336,6 +1380,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             }
                         }
                         if (playbackState == Player.STATE_READY) {
+                            clearPlaybackTroubleshooterRecovery()
+                            playbackTroubleshooterFailureTimesMs.clear()
                             if (
                                 liveRewindFallbackVod != null &&
                                 player?.currentMediaItem?.localConfiguration?.uri?.toString() ==
@@ -1354,6 +1400,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         } else if (playbackState == Player.STATE_BUFFERING) {
                             updateLiveStallWatchdog(isBuffering = true)
                         }
+                        updateLivePlaybackTroubleshooter(controller, playbackState)
                         renderPlaybackChrome()
                         val showPlayButton = shouldShowPlaybackPlayButton(player)
                         setPipActions(!showPlayButton)
@@ -1375,6 +1422,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             )
                         }
                         if (!playWhenReady) {
+                            playbackTroubleshooterHasReachedReady = false
+                            playbackTroubleshooterRebufferTimesMs.clear()
+                            playbackTroubleshooterFailureTimesMs.clear()
+                            clearPlaybackTroubleshooterRecovery()
                             cancelLiveStallRecovery(resetBudget = true)
                         } else if (videoType == STREAM && player?.currentMediaItem != null &&
                             (player?.playbackState == Player.STATE_IDLE || player?.playerError != null)
@@ -1382,6 +1433,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             scheduleStreamRecovery(trigger = "play_resumed")
                         } else if (player?.playbackState == Player.STATE_BUFFERING) {
                             updateLiveStallWatchdog(isBuffering = true)
+                        }
+                        player?.let { currentPlayer ->
+                            updateLivePlaybackTroubleshooter(currentPlayer, currentPlayer.playbackState)
                         }
                         renderPlaybackChrome()
                         val showPlayButton = shouldShowPlaybackPlayButton(player)
@@ -1581,6 +1635,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
+                        player?.let { controller ->
+                            updateLivePlaybackTroubleshooterFailure(controller, error)
+                        }
                         Log.e(tag, "Player error", error)
                         val decoderFailure = error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED
                         if (BuildConfig.DEBUG) {
@@ -2140,6 +2197,711 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    private fun resetPlaybackTroubleshooterForMedia(mediaId: String?) {
+        if (playbackTroubleshooterMediaId == mediaId) return
+        playbackTroubleshooterMediaId = mediaId
+        playbackTroubleshooterProxyBypassActive = false
+        playbackTroubleshooterGeneration++
+        playbackTroubleshooterJob?.cancel()
+        playbackTroubleshooterJob = null
+        playbackTroubleshooterDialog?.dismiss()
+        playbackTroubleshooterDialog = null
+        playbackTroubleshooterEpisodeActive = false
+        playbackTroubleshooterHasReachedReady = false
+        playbackTroubleshooterBufferingSinceMs = null
+        clearPlaybackTroubleshooterRecovery()
+        playbackTroubleshooterRebufferTimesMs.clear()
+        playbackTroubleshooterFailureTimesMs.clear()
+        playbackTroubleshooterLastPromptAtMs = null
+    }
+
+    private fun clearPlaybackTroubleshooter() {
+        playbackTroubleshooterGeneration++
+        playbackTroubleshooterJob?.cancel()
+        playbackTroubleshooterJob = null
+        playbackTroubleshooterDialog?.dismiss()
+        playbackTroubleshooterDialog = null
+        playbackTroubleshooterEpisodeActive = false
+        playbackTroubleshooterHasReachedReady = false
+        playbackTroubleshooterBufferingSinceMs = null
+        clearPlaybackTroubleshooterRecovery()
+        playbackTroubleshooterRebufferTimesMs.clear()
+        playbackTroubleshooterFailureTimesMs.clear()
+        playbackTroubleshooterLastPromptAtMs = null
+        playbackTroubleshooterMediaId = null
+    }
+
+    private fun updateLivePlaybackTroubleshooter(controller: Player, playbackState: Int) {
+        if (videoType != STREAM) return
+        val mediaId = controller.currentMediaItem?.mediaId
+        if (mediaId == null) {
+            resetPlaybackTroubleshooterForMedia(null)
+            return
+        }
+        resetPlaybackTroubleshooterForMedia(mediaId)
+
+        if (!isPlaybackTroubleshooterEligible(controller)) {
+            playbackTroubleshooterEpisodeActive = false
+            playbackTroubleshooterBufferingSinceMs = null
+            clearPlaybackTroubleshooterRecovery()
+            playbackTroubleshooterFailureTimesMs.clear()
+            playbackTroubleshooterJob?.cancel()
+            playbackTroubleshooterJob = null
+            return
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        when (playbackState) {
+            Player.STATE_READY -> {
+                clearPlaybackTroubleshooterRecovery()
+                playbackTroubleshooterHasReachedReady = true
+                playbackTroubleshooterEpisodeActive = false
+                playbackTroubleshooterBufferingSinceMs = null
+                playbackTroubleshooterJob?.cancel()
+                playbackTroubleshooterJob = null
+            }
+            Player.STATE_BUFFERING -> {
+                clearPlaybackTroubleshooterRecovery()
+                if (!playbackTroubleshooterEpisodeActive) {
+                    playbackTroubleshooterEpisodeActive = true
+                    playbackTroubleshooterBufferingSinceMs = nowMs
+                    if (playbackTroubleshooterHasReachedReady) {
+                        playbackTroubleshooterRebufferTimesMs.removeAll {
+                            nowMs - it > PLAYBACK_TROUBLESHOOTER_REBUFFER_WINDOW_MS
+                        }
+                        playbackTroubleshooterRebufferTimesMs += nowMs
+                        if (playbackTroubleshooterRebufferTimesMs.size >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT) {
+                            showPlaybackTroubleshooter(
+                                mediaId = mediaId,
+                                recentRebufferCount = playbackTroubleshooterRebufferTimesMs.size,
+                                sustainedBufferingMs = null,
+                                requireBuffering = false,
+                            )
+                        }
+                    }
+                }
+                if (playbackTroubleshooterJob?.isActive != true) {
+                    val bufferingStartedAtMs = playbackTroubleshooterBufferingSinceMs ?: nowMs
+                    playbackTroubleshooterJob = viewLifecycleOwner.lifecycleScope.launch {
+                        delay(PLAYBACK_TROUBLESHOOTER_LONG_BUFFERING_MS)
+                        playbackTroubleshooterJob = null
+                        val currentPlayer = player
+                        if (currentPlayer === controller &&
+                            currentPlayer.currentMediaItem?.mediaId == mediaId &&
+                            playbackTroubleshooterEpisodeActive &&
+                            currentPlayer.playWhenReady && currentPlayer.playbackState == Player.STATE_BUFFERING
+                        ) {
+                            showPlaybackTroubleshooter(
+                                mediaId = mediaId,
+                                recentRebufferCount = playbackTroubleshooterRebufferTimesMs.size,
+                                sustainedBufferingMs = (SystemClock.elapsedRealtime() - bufferingStartedAtMs)
+                                    .coerceAtLeast(0L),
+                                requireBuffering = true,
+                            )
+                        }
+                    }
+                }
+            }
+            Player.STATE_IDLE -> {
+                playbackTroubleshooterEpisodeActive = false
+                playbackTroubleshooterBufferingSinceMs = null
+                playbackTroubleshooterJob?.cancel()
+                playbackTroubleshooterJob = null
+                val error = controller.playerError
+                if (controller.playWhenReady && error != null) {
+                    playbackTroubleshooterFailureSinceMs =
+                        playbackTroubleshooterFailureSinceMs ?: nowMs
+                    schedulePlaybackTroubleshooterRecovery(controller, mediaId, error)
+                } else {
+                    clearPlaybackTroubleshooterRecovery()
+                }
+            }
+            else -> {
+                clearPlaybackTroubleshooterRecovery()
+                playbackTroubleshooterEpisodeActive = false
+                playbackTroubleshooterBufferingSinceMs = null
+                playbackTroubleshooterJob?.cancel()
+                playbackTroubleshooterJob = null
+            }
+        }
+    }
+
+    private fun updateLivePlaybackTroubleshooterFailure(
+        controller: Player,
+        error: PlaybackException,
+    ) {
+        if (videoType != STREAM) return
+        val mediaId = controller.currentMediaItem?.mediaId ?: return
+        resetPlaybackTroubleshooterForMedia(mediaId)
+
+        if (!isPlaybackTroubleshooterEligible(controller)) {
+            playbackTroubleshooterFailureTimesMs.clear()
+            return
+        }
+
+        val nowMs = SystemClock.elapsedRealtime()
+        playbackTroubleshooterFailureTimesMs.removeAll {
+            nowMs - it > PLAYBACK_TROUBLESHOOTER_REBUFFER_WINDOW_MS
+        }
+        playbackTroubleshooterFailureTimesMs += nowMs
+        if (playbackTroubleshooterFailureTimesMs.size >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT) {
+            showPlaybackTroubleshooter(
+                mediaId = mediaId,
+                recentRebufferCount = 0,
+                sustainedBufferingMs = null,
+                repeatedPlaybackErrorCount = playbackTroubleshooterFailureTimesMs.size,
+                requireBuffering = false,
+                playerError = error,
+            )
+        } else {
+            playbackTroubleshooterFailureSinceMs = playbackTroubleshooterFailureSinceMs ?: nowMs
+            schedulePlaybackTroubleshooterRecovery(controller, mediaId, error)
+        }
+    }
+
+    private fun isPlaybackTroubleshooterEligible(controller: Player): Boolean {
+        val inPictureInPicture = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            isAdded && requireActivity().isInPictureInPictureMode
+        return videoType == STREAM && isResumed && view != null && controller.playWhenReady &&
+            !controller.isPlayingAd && !inPictureInPicture &&
+            !viewModel.waitingForLiveStream.value && !isLiveRewindActiveOrSwitching() &&
+            !viewModel.vaftAdActive && !vaftOwnsPlayback()
+    }
+
+    private fun schedulePlaybackTroubleshooterRecovery(
+        controller: Player,
+        mediaId: String,
+        error: PlaybackException,
+    ) {
+        if (playbackTroubleshooterRecoveryJob?.isActive == true) return
+        val recoveryStartedAtMs = playbackTroubleshooterFailureSinceMs ?: SystemClock.elapsedRealtime()
+        playbackTroubleshooterFailureSinceMs = recoveryStartedAtMs
+        playbackTroubleshooterRecoveryJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(PLAYBACK_TROUBLESHOOTER_LONG_BUFFERING_MS)
+            playbackTroubleshooterRecoveryJob = null
+            if (player === controller &&
+                controller.currentMediaItem?.mediaId == mediaId &&
+                controller.playWhenReady && controller.playbackState == Player.STATE_IDLE &&
+                (controller.playerError != null || streamRecoveryJob?.isActive == true)
+            ) {
+                showPlaybackTroubleshooter(
+                    mediaId = mediaId,
+                    recentRebufferCount = 0,
+                    sustainedBufferingMs = (SystemClock.elapsedRealtime() - recoveryStartedAtMs)
+                        .coerceAtLeast(0L),
+                    waitingForRecovery = true,
+                    requireBuffering = false,
+                    playerError = error,
+                )
+            }
+        }
+    }
+
+    private fun clearPlaybackTroubleshooterRecovery() {
+        playbackTroubleshooterRecoveryJob?.cancel()
+        playbackTroubleshooterRecoveryJob = null
+        playbackTroubleshooterFailureSinceMs = null
+    }
+
+    private fun showPlaybackTroubleshooter(
+        mediaId: String,
+        recentRebufferCount: Int,
+        sustainedBufferingMs: Long?,
+        repeatedPlaybackErrorCount: Int? = null,
+        waitingForRecovery: Boolean = false,
+        requireBuffering: Boolean,
+        playerError: PlaybackException? = null,
+    ) {
+        val nowMs = SystemClock.elapsedRealtime()
+        val lastPromptAtMs = playbackTroubleshooterLastPromptAtMs
+        if (lastPromptAtMs != null && nowMs - lastPromptAtMs < PLAYBACK_TROUBLESHOOTER_PROMPT_COOLDOWN_MS) return
+        if (!isAdded || !isResumed || view == null || childFragmentManager.isStateSaved ||
+            playbackTroubleshooterDialog?.isShowing == true
+        ) return
+        val controller = player ?: return
+        if (controller.currentMediaItem?.mediaId != mediaId) return
+
+        playbackTroubleshooterLastPromptAtMs = nowMs
+        playbackTroubleshooterJob?.cancel()
+        playbackTroubleshooterJob = null
+        clearPlaybackTroubleshooterRecovery()
+        val generation = ++playbackTroubleshooterGeneration
+        var attemptResolved = false
+        val fallbackMetrics = PlaybackVideoViewMetrics(
+            viewportWidth = videoOutputView.width.takeIf { it > 0 },
+            viewportHeight = videoOutputView.height.takeIf { it > 0 },
+            renderSurface = videoOutputView.javaClass.simpleName,
+        )
+        val fallbackJob = viewLifecycleOwner.lifecycleScope.launch {
+            delay(PLAYBACK_TROUBLESHOOTER_INFO_TIMEOUT_MS)
+            if (attemptResolved) return@launch
+            attemptResolved = true
+            val presented = presentPlaybackTroubleshooter(
+                generation = generation,
+                mediaId = mediaId,
+                recentRebufferCount = recentRebufferCount,
+                sustainedBufferingMs = sustainedBufferingMs,
+                repeatedPlaybackErrorCount = repeatedPlaybackErrorCount,
+                waitingForRecovery = waitingForRecovery,
+                requireBuffering = requireBuffering,
+                playerError = playerError,
+                info = null,
+                viewMetrics = fallbackMetrics,
+            )
+            if (!presented && generation == playbackTroubleshooterGeneration) {
+                playbackTroubleshooterLastPromptAtMs = null
+            }
+        }
+        requestVideoInfo { info, metrics ->
+            if (attemptResolved) return@requestVideoInfo
+            fallbackJob.cancel()
+            attemptResolved = true
+            val presented = presentPlaybackTroubleshooter(
+                generation = generation,
+                mediaId = mediaId,
+                recentRebufferCount = recentRebufferCount,
+                sustainedBufferingMs = sustainedBufferingMs,
+                repeatedPlaybackErrorCount = repeatedPlaybackErrorCount,
+                waitingForRecovery = waitingForRecovery,
+                requireBuffering = requireBuffering,
+                playerError = playerError,
+                info = info,
+                viewMetrics = metrics,
+            )
+            if (!presented && generation == playbackTroubleshooterGeneration) {
+                playbackTroubleshooterLastPromptAtMs = null
+            }
+        }
+    }
+
+    private fun presentPlaybackTroubleshooter(
+        generation: Long,
+        mediaId: String,
+        recentRebufferCount: Int,
+        sustainedBufferingMs: Long?,
+        repeatedPlaybackErrorCount: Int?,
+        waitingForRecovery: Boolean,
+        requireBuffering: Boolean,
+        playerError: PlaybackException?,
+        info: PlaybackVideoInfo?,
+        viewMetrics: PlaybackVideoViewMetrics,
+    ): Boolean {
+        val controller = player ?: return false
+        if (generation != playbackTroubleshooterGeneration || !isAdded || !isResumed || view == null ||
+            childFragmentManager.isStateSaved || controller.currentMediaItem?.mediaId != mediaId ||
+            playbackTroubleshooterDialog?.isShowing == true ||
+            !isPlaybackTroubleshooterEligible(controller) ||
+            (requireBuffering && controller.playbackState != Player.STATE_BUFFERING)
+        ) return false
+
+        val assessment = assessPlaybackTroubleshooting(info, playerError ?: controller.playerError)
+        val trigger = when {
+            repeatedPlaybackErrorCount != null ->
+                getString(R.string.playback_troubleshoot_repeated_errors, repeatedPlaybackErrorCount)
+            waitingForRecovery ->
+                getString(R.string.playback_troubleshoot_recovering, formatDurationMs(sustainedBufferingMs))
+            recentRebufferCount >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT ->
+                getString(R.string.playback_troubleshoot_repeated, recentRebufferCount)
+            else -> getString(
+                R.string.playback_troubleshoot_sustained,
+                formatDurationMs(sustainedBufferingMs),
+            )
+        }
+        val currentQualityIsAuto = viewModel.quality?.name.equals(AUTO_QUALITY, ignoreCase = true)
+        val primaryAction = when {
+            assessment.action == PlaybackTroubleshooterAction.TRY_AUTO && !currentQualityIsAuto ->
+                PlaybackTroubleshooterAction.TRY_AUTO
+            assessment.action == PlaybackTroubleshooterAction.CHOOSE_QUALITY ->
+                PlaybackTroubleshooterAction.CHOOSE_QUALITY
+            assessment.action == PlaybackTroubleshooterAction.TRY_AUTO ->
+                PlaybackTroubleshooterAction.CHOOSE_QUALITY
+            else -> PlaybackTroubleshooterAction.RETRY_STREAM
+        }
+        val preferences = requireContext().prefs()
+        val httpProxyEnabled = preferences.httpProxyEnabled()
+        val streamProxyEnabled = preferences.getBoolean(C.PLAYER_STREAM_PROXY, false)
+        val tokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
+        val proxySettingsEnabled = viewModel.useCustomProxy || viewModel.usingProxy ||
+            httpProxyEnabled || streamProxyEnabled || tokenProxyEnabled
+        val routeLabel = playbackTroubleshooterRouteLabel(info?.appProxyRoute)
+        val routeSnapshot = if (proxySettingsEnabled) {
+            getString(
+                R.string.playback_troubleshoot_route_snapshot,
+                getString(if (httpProxyEnabled) R.string.playback_troubleshoot_enabled else R.string.playback_troubleshoot_disabled),
+                getString(if (viewModel.useCustomProxy) R.string.playback_troubleshoot_enabled else R.string.playback_troubleshoot_disabled),
+                getString(if (viewModel.usingProxy) R.string.playback_troubleshoot_enabled else R.string.playback_troubleshoot_disabled),
+                getString(if (tokenProxyEnabled) R.string.playback_troubleshoot_enabled else R.string.playback_troubleshoot_disabled),
+                routeLabel,
+            )
+        } else if (info?.appProxyRoute != null) {
+            getString(R.string.playback_troubleshoot_route_only, routeLabel)
+        } else {
+            null
+        }
+        val secondaryAction = if (primaryAction == PlaybackTroubleshooterAction.RETRY_STREAM) {
+            PlaybackTroubleshooterAction.CHOOSE_QUALITY
+        } else {
+            PlaybackTroubleshooterAction.RETRY_STREAM
+        }
+        val primaryLabel = when (primaryAction) {
+            PlaybackTroubleshooterAction.TRY_AUTO -> R.string.playback_troubleshoot_try_auto
+            PlaybackTroubleshooterAction.CHOOSE_QUALITY -> R.string.playback_troubleshoot_quality_options
+            PlaybackTroubleshooterAction.RETRY_STREAM -> R.string.playback_troubleshoot_retry
+        }
+        val secondaryLabel = when (secondaryAction) {
+            PlaybackTroubleshooterAction.TRY_AUTO -> R.string.playback_troubleshoot_try_auto
+            PlaybackTroubleshooterAction.CHOOSE_QUALITY -> R.string.playback_troubleshoot_quality_options
+            PlaybackTroubleshooterAction.RETRY_STREAM -> R.string.playback_troubleshoot_retry
+        }
+        val details = buildString {
+            routeSnapshot?.let { appendLine(it) }
+            if (isEmpty()) append(getString(R.string.playback_troubleshoot_details_unavailable))
+        }
+        val dialog = BottomSheetDialog(requireContext())
+        val binding = PlaybackTroubleshooterSheetBinding.inflate(layoutInflater)
+        binding.title.text = assessment.title
+        binding.trigger.text = trigger
+        binding.message.text = assessment.message
+        binding.detailsText.text = details
+        binding.primaryAction.setText(primaryLabel)
+        binding.secondaryAction.setText(secondaryLabel)
+        binding.testDirectConnection.isVisible = proxySettingsEnabled
+        binding.testDirectConnectionSummary.isVisible = proxySettingsEnabled
+        val alternateStreamsDisabled = !preferences.isVaftEnabled()
+        binding.enableAlternateStreams.isVisible = alternateStreamsDisabled
+        binding.enableAlternateStreamsSummary.isVisible = alternateStreamsDisabled
+        binding.closeButton.setOnClickListener { dialog.dismiss() }
+        binding.primaryAction.setOnClickListener {
+            dialog.dismiss()
+            performPlaybackTroubleshooterAction(primaryAction)
+        }
+        binding.secondaryAction.setOnClickListener {
+            dialog.dismiss()
+            performPlaybackTroubleshooterAction(secondaryAction)
+        }
+        binding.testDirectConnection.setOnClickListener {
+            dialog.dismiss()
+            testPlaybackWithoutProxy()
+        }
+        binding.enableAlternateStreams.setOnClickListener {
+            dialog.dismiss()
+            enablePlaybackTroubleshooterAlternateStreams()
+        }
+        binding.openNetworkSettings.setOnClickListener {
+            dialog.dismiss()
+            openPlaybackTroubleshooterNetworkSettings(mediaId)
+        }
+        binding.copyDetails.setOnClickListener {
+            val report = playbackTroubleshootingReport(
+                trigger = trigger,
+                assessment = assessment,
+                playerError = playerError ?: controller.playerError,
+                info = info,
+                viewMetrics = viewMetrics,
+            )
+            ContextCompat.getSystemService(requireContext(), ClipboardManager::class.java)
+                ?.setPrimaryClip(ClipData.newPlainText(getString(R.string.playback_troubleshoot_title), report))
+            Toast.makeText(requireContext(), R.string.playback_troubleshoot_copied, Toast.LENGTH_SHORT).show()
+        }
+        binding.moreOptions.setOnClickListener {
+            val expanded = binding.detailsPanel.visibility != View.VISIBLE
+            binding.detailsPanel.visibility = if (expanded) View.VISIBLE else View.GONE
+            binding.moreOptions.setText(
+                if (expanded) R.string.playback_troubleshoot_less_options
+                else R.string.playback_troubleshoot_more_options,
+            )
+        }
+        dialog.setContentView(binding.root)
+        dialog.window?.setDimAmount(0.22f)
+        dialog.setOnShowListener {
+            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                BottomSheetBehavior.from(sheet).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            if (playbackTroubleshooterDialog === dialog) playbackTroubleshooterDialog = null
+        }
+        playbackTroubleshooterDialog = dialog
+        dialog.show()
+        return true
+    }
+
+    private fun assessPlaybackTroubleshooting(
+        info: PlaybackVideoInfo?,
+        playerError: PlaybackException?,
+    ): PlaybackTroubleshootingAssessment {
+        val connectivityManager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+        val activeNetwork = connectivityManager?.activeNetwork
+        val networkCapabilities = if (connectivityManager != null && activeNetwork != null) {
+            connectivityManager.getNetworkCapabilities(activeNetwork)
+        } else {
+            null
+        }
+        if (connectivityManager != null && activeNetwork == null) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_no_network_title),
+                message = getString(R.string.playback_troubleshoot_no_network),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+        if (connectivityManager != null && (networkCapabilities == null ||
+            !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+            !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        )) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_unvalidated_network_title),
+                message = getString(R.string.playback_troubleshoot_unvalidated_network),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+
+        val errorCode = playerError?.errorCodeName.orEmpty().uppercase()
+        if (errorCode.contains("DECODING")) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_decoder_error_title),
+                message = getString(R.string.playback_troubleshoot_decoder_error),
+                action = PlaybackTroubleshooterAction.CHOOSE_QUALITY,
+            )
+        }
+
+        val recentLoadError = info?.takeIf {
+            it.lastLoadErrorAgeMs != null && it.lastLoadErrorAgeMs in 0L..PLAYBACK_TROUBLESHOOTER_RECENT_ERROR_MAX_AGE_MS
+        }
+        val httpStatus = recentLoadError?.lastLoadErrorHttpStatus
+        if (httpStatus != null) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_http_error_title),
+                message = getString(R.string.playback_troubleshoot_http_error, httpStatus),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+
+        val loadErrorType = recentLoadError?.lastLoadErrorType
+        val playerErrorTypes = generateSequence<Throwable>(playerError) { it.cause }
+            .map { it.javaClass.simpleName }
+            .toSet()
+        if (loadErrorType == "FileSystemException" || "FileSystemException" in playerErrorTypes) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_file_io_error_title),
+                message = getString(R.string.playback_troubleshoot_file_io_error),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+        if (loadErrorType?.endsWith("WaitingForVerifiedMediaException") == true) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_verified_media_title),
+                message = getString(
+                    if (info.lowLatencyRequested) {
+                        R.string.playback_troubleshoot_verified_media_low_latency
+                    } else {
+                        R.string.playback_troubleshoot_verified_media
+                    },
+                ),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+        val networkErrorMessage = when {
+            loadErrorType == "UnknownHostException" -> getString(R.string.playback_troubleshoot_dns_error)
+            loadErrorType == "SocketTimeoutException" || errorCode.contains("NETWORK_CONNECTION_TIMEOUT") ->
+                getString(R.string.playback_troubleshoot_timeout_error)
+            loadErrorType == "ConnectException" || errorCode.contains("NETWORK_CONNECTION_FAILED") ->
+                getString(R.string.playback_troubleshoot_connect_error)
+            loadErrorType == "SSLException" || loadErrorType == "SSLHandshakeException" ->
+                getString(R.string.playback_troubleshoot_tls_error)
+            else -> null
+        }
+        if (networkErrorMessage != null) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_network_error_title),
+                message = getString(R.string.playback_troubleshoot_network_error, networkErrorMessage),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+        if (loadErrorType != null) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_request_error_title),
+                message = getString(R.string.playback_troubleshoot_request_error),
+                action = PlaybackTroubleshooterAction.RETRY_STREAM,
+            )
+        }
+
+        val estimatedBandwidth = info?.bandwidthEstimateBitsPerSecond?.takeIf { it > 0L }
+        val selectedBitrate = info?.videoBitrate?.toLong()?.takeIf { it > 0L }
+            ?: viewModel.confirmedVideoQuality?.bitrate?.toLong()?.takeIf { it > 0L }
+            ?: viewModel.quality?.bitrate?.toLong()?.takeIf { it > 0L }
+        if (estimatedBandwidth != null && selectedBitrate != null &&
+            estimatedBandwidth.toDouble() < selectedBitrate.toDouble() * PLAYBACK_TROUBLESHOOTER_BANDWIDTH_RATIO
+        ) {
+            return PlaybackTroubleshootingAssessment(
+                title = getString(R.string.playback_troubleshoot_low_bandwidth_title),
+                message = getString(
+                    R.string.playback_troubleshoot_low_bandwidth,
+                ),
+                action = PlaybackTroubleshooterAction.TRY_AUTO,
+            )
+        }
+
+        return PlaybackTroubleshootingAssessment(
+            title = getString(R.string.playback_troubleshoot_unknown_cause_title),
+            message = getString(R.string.playback_troubleshoot_unknown_cause),
+            action = PlaybackTroubleshooterAction.RETRY_STREAM,
+        )
+    }
+
+    private fun testPlaybackWithoutProxy() {
+        val preferences = requireContext().prefs()
+        val previousHttpProxyEnabled = preferences.httpProxyEnabled()
+        val previousStreamProxyEnabled = preferences.getBoolean(C.PLAYER_STREAM_PROXY, false)
+        val previousTokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
+        val previousCustomStreamProxy = viewModel.useCustomProxy
+        val previousUsingProxy = viewModel.usingProxy
+
+        preferences.edit {
+            putBoolean(C.SETTINGS_HTTP_PROXY_ENABLED, false)
+            putBoolean(C.PLAYER_STREAM_PROXY, false)
+            putBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
+        }
+        playbackTroubleshooterProxyBypassActive = true
+        viewModel.useCustomProxy = false
+        if (previousUsingProxy) {
+            player?.sendCustomCommand(
+                SessionCommand(PlaybackService.TOGGLE_PROXY, Bundle().apply {
+                    putBoolean(PlaybackService.USING_PROXY, false)
+                }),
+                Bundle.EMPTY,
+            )
+            viewModel.usingProxy = false
+        }
+        restartPlayer("troubleshooter_direct_connection")
+
+        Snackbar.make(binding.playerBackground, R.string.playback_troubleshoot_proxy_disabled, Snackbar.LENGTH_LONG)
+            .setAction(R.string.playback_troubleshoot_undo) {
+                preferences.edit {
+                    putBoolean(C.SETTINGS_HTTP_PROXY_ENABLED, previousHttpProxyEnabled)
+                    putBoolean(C.PLAYER_STREAM_PROXY, previousStreamProxyEnabled)
+                    putBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, previousTokenProxyEnabled)
+                }
+                playbackTroubleshooterProxyBypassActive = false
+                viewModel.useCustomProxy = previousCustomStreamProxy
+                if (previousUsingProxy) {
+                    player?.sendCustomCommand(
+                        SessionCommand(PlaybackService.TOGGLE_PROXY, Bundle().apply {
+                            putBoolean(PlaybackService.USING_PROXY, true)
+                        }),
+                        Bundle.EMPTY,
+                    )
+                }
+                viewModel.usingProxy = previousUsingProxy
+                restartPlayer("troubleshooter_proxy_undo")
+            }
+            .show()
+    }
+
+    private fun enablePlaybackTroubleshooterAlternateStreams() {
+        val preferences = requireContext().prefs()
+        val wasEnabled = preferences.isVaftEnabled()
+        if (wasEnabled) return
+        preferences.edit { putBoolean(C.PLAYER_VAFT_ENABLED, true) }
+        restartPlayer("troubleshooter_enable_alternate_streams")
+        Snackbar.make(
+            binding.playerBackground,
+            R.string.playback_troubleshoot_alternate_streams_enabled,
+            Snackbar.LENGTH_LONG,
+        ).setAction(R.string.playback_troubleshoot_undo) {
+            preferences.edit { putBoolean(C.PLAYER_VAFT_ENABLED, wasEnabled) }
+            restartPlayer("troubleshooter_alternate_streams_undo")
+        }.show()
+    }
+
+    private fun openPlaybackTroubleshooterNetworkSettings(mediaId: String) {
+        playbackTroubleshooterNetworkSettingsMediaId = mediaId
+        val primaryIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
+        } else {
+            Intent(Settings.ACTION_WIFI_SETTINGS)
+        }
+        try {
+            playbackTroubleshooterNetworkSettingsLauncher.launch(primaryIntent)
+        } catch (_: ActivityNotFoundException) {
+            try {
+                playbackTroubleshooterNetworkSettingsLauncher.launch(Intent(Settings.ACTION_WIFI_SETTINGS))
+            } catch (_: ActivityNotFoundException) {
+                playbackTroubleshooterNetworkSettingsMediaId = null
+                Toast.makeText(
+                    requireContext(),
+                    R.string.playback_troubleshoot_network_settings_unavailable,
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    private fun performPlaybackTroubleshooterAction(action: PlaybackTroubleshooterAction) {
+        when (action) {
+            PlaybackTroubleshooterAction.TRY_AUTO -> changeQuality(
+                VideoQuality(name = AUTO_QUALITY),
+                persistSavedQuality = false,
+                persistPlaybackState = true,
+            )
+            PlaybackTroubleshooterAction.CHOOSE_QUALITY -> showQualityDialog()
+            PlaybackTroubleshooterAction.RETRY_STREAM -> restartPlayer("troubleshooter_retry")
+        }
+    }
+
+    private fun playbackTroubleshooterRouteLabel(route: String?): String = when (route?.uppercase()) {
+        "PROXY" -> getString(R.string.playback_troubleshoot_proxy_route)
+        "DIRECT" -> getString(R.string.playback_troubleshoot_direct_route)
+        "NOT_TARGETED" -> getString(R.string.playback_troubleshoot_not_targeted_route)
+        else -> getString(R.string.playback_troubleshoot_unknown_value)
+    }
+
+    private fun playbackTroubleshootingReport(
+        trigger: String,
+        assessment: PlaybackTroubleshootingAssessment,
+        playerError: PlaybackException?,
+        info: PlaybackVideoInfo?,
+        viewMetrics: PlaybackVideoViewMetrics,
+    ): String = buildString {
+        val playerErrorCauses = generateSequence<Throwable>(playerError) { it.cause }
+            .map { it.javaClass.simpleName }
+            .take(6)
+            .joinToString(">")
+        val environment = xtraModule.diagnosticsLogger.environment()
+        appendLine(getString(R.string.playback_troubleshoot_copy_header))
+        appendLine("trigger=$trigger")
+        appendLine("assessment=${assessment.message}")
+        appendLine("playerError=${playerError?.errorCodeName ?: "unknown"} causeChain=${playerErrorCauses.ifBlank { "unknown" }}")
+        appendLine("app=${environment.appVersion} build=${environment.appBuild} Android API=${environment.androidApi}")
+        appendLine("device=${environment.deviceModel}")
+        appendLine("httpProxyEnabled=${requireContext().prefs().httpProxyEnabled()}")
+        appendLine("streamProxyConfigured=${requireContext().prefs().getBoolean(C.PLAYER_STREAM_PROXY, false)}")
+        appendLine("customStreamProxyEnabled=${viewModel.useCustomProxy}")
+        appendLine("fallbackPlaylistProxyActive=${viewModel.usingProxy}")
+        appendLine(
+            "proxyPlaybackAccessTokenEnabled=" +
+                requireContext().prefs().getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false),
+        )
+        appendLine("customStreamProxyIndex=${if (viewModel.useCustomProxy) viewModel.customStreamProxyIndex else "none"}")
+        appendLine(
+            "lastPlaylistRequestRoute=${info?.appProxyRoute ?: "unknown"} " +
+                "requestType=${info?.lastStreamRequestType ?: "unknown"}",
+        )
+        appendLine(info?.toSanitizedText(viewMetrics, requireContext()) ?: getString(R.string.playback_troubleshoot_details_unavailable))
+        appendLine()
+        appendLine(getString(R.string.playback_troubleshoot_recent_logs))
+        val playbackLogs = xtraModule.diagnosticsLogger.snapshot(
+            DiagnosticsFilter(categories = setOf(DiagnosticsCategory.PLAYBACK)),
+        ).take(80).asReversed()
+        if (playbackLogs.isEmpty()) {
+            append(getString(R.string.playback_troubleshoot_logs_not_captured))
+        } else {
+            playbackLogs.forEach { appendLine(DiagnosticsFormatter.formatEntry(it)) }
+        }
+    }
+
     private fun cancelLiveStallRecovery(resetBudget: Boolean) {
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = null
@@ -2220,7 +2982,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             return
         }
         val playlist = viewModel.quality?.url
-        if (!viewModel.stopProxy && !playlist.isNullOrBlank() && useProxy) {
+        if (!viewModel.stopProxy && !playbackTroubleshooterProxyBypassActive &&
+            !playlist.isNullOrBlank() && useProxy
+        ) {
             player?.sendCustomCommand(
                 SessionCommand(
                     PlaybackService.TOGGLE_PROXY, Bundle().apply {
@@ -5375,6 +6139,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         streamRecoveryJob = null
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = null
+        clearPlaybackTroubleshooter()
         liveRecoveryState.beginUserGeneration()
         recoveringBehindLiveWindow = false
         if (view != null) {
@@ -6312,6 +7077,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     override fun onDestroyView() {
         cancelLiveRewindStateSync()
         cancelLiveStallRecovery(resetBudget = true)
+        clearPlaybackTroubleshooter()
         pendingSourceSwitchQuality.clear()
         invalidateResumeQualityConfirmation("fragment_view_destroyed")
         qualityRequestDeferred = false
@@ -6589,3 +7355,23 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 }
+
+private enum class PlaybackTroubleshooterAction {
+    TRY_AUTO,
+    CHOOSE_QUALITY,
+    RETRY_STREAM,
+}
+
+private data class PlaybackTroubleshootingAssessment(
+    val title: String,
+    val message: String,
+    val action: PlaybackTroubleshooterAction,
+)
+
+private const val PLAYBACK_TROUBLESHOOTER_LONG_BUFFERING_MS = 15_000L
+private const val PLAYBACK_TROUBLESHOOTER_REBUFFER_WINDOW_MS = 120_000L
+private const val PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT = 3
+private const val PLAYBACK_TROUBLESHOOTER_PROMPT_COOLDOWN_MS = 120_000L
+private const val PLAYBACK_TROUBLESHOOTER_INFO_TIMEOUT_MS = 700L
+private const val PLAYBACK_TROUBLESHOOTER_RECENT_ERROR_MAX_AGE_MS = 45_000L
+private const val PLAYBACK_TROUBLESHOOTER_BANDWIDTH_RATIO = 0.9
