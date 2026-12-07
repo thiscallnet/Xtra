@@ -619,8 +619,6 @@
     <string name="settings_enable_chat">Enable chat</string>
     <string name="settings_chat_send_on_enter">Send messages on Enter</string>
     <string name="settings_chat_send_on_enter_summary">Turn this off to avoid accidental sends. Use the Send button instead.</string>
-    <string name="settings_chat_draft_preview">Full draft preview</string>
-    <string name="settings_chat_draft_preview_summary">Show the complete draft above the input while it does not fit.</string>
     <string name="settings_chat_remember_dismissed_pinned_messages">Remember dismissed pinned messages</string>
     <string name="settings_chat_remember_dismissed_pinned_messages_summary">Keep pinned messages you mark as seen hidden when you reopen that stream.</string>
     <string name="settings_tv_chat">TV chat</string>

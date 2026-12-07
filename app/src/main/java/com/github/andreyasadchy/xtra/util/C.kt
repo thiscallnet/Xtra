@@ -392,7 +392,6 @@ object C {
     const val CHAT_SHOW_CLEAR_CHAT = "chat_show_clearchat"
     const val CHAT_MODERATION_DISPLAY = "chat_moderation_display"
     const val CHAT_SEND_ON_ENTER = "chat_send_on_enter"
-    const val CHAT_DRAFT_PREVIEW = "chat_draft_preview"
     const val CHAT_ENABLE_STV = "chat_enable_stv"
     const val CHAT_ENABLE_BTTV = "chat_enable_bttv"
     const val CHAT_ENABLE_FFZ = "chat_enable_ffz"
