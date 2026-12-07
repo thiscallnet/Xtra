@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Anteprima della schermata di Xtra. Tocca ovunque per tornare alla diretta.</string>
     <string name="settings_chat_compress_gifts">Raggruppa gli abbonamenti regalati</string>
     <string name="settings_chat_compress_gifts_summary">Per i regali di almeno 5 abbonamenti, mantiene il riepilogo e nasconde le notifiche dei singoli destinatari.</string>
     <string name="discover">Scopri</string>

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Aperçu de l’écran Xtra. Touchez n’importe où pour revenir au direct.</string>
     <string name="settings_chat_compress_gifts">Regrouper les abonnements offerts</string>
     <string name="settings_chat_compress_gifts_summary">Pour les cadeaux d’au moins 5 abonnements, conserve le récapitulatif et masque les notifications des destinataires.</string>
     <string name="discover">Découvrir</string>

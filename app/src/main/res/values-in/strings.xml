@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Pratinjau layar Xtra. Ketuk di mana saja untuk kembali ke siaran langsung.</string>
     <string name="settings_chat_compress_gifts">Kelompokkan hadiah langganan</string>
     <string name="settings_chat_compress_gifts_summary">Untuk hadiah 5 langganan atau lebih, tampilkan ringkasan dan sembunyikan notifikasi tiap penerima.</string>
     <string name="discover">Temukan</string>

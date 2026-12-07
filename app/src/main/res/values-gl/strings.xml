@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Vista previa da pantalla de Xtra. Toca en calquera lugar para volver á emisión en directo.</string>
     <string name="settings_chat_compress_gifts">Agrupar subscricións agasalladas</string>
     <string name="settings_chat_compress_gifts_summary">Nos agasallos de 5 subscricións ou máis, mantén o resumo e oculta os avisos dos destinatarios.</string>
     <string name="discover">Descubrir</string>

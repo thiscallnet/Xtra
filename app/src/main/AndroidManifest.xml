@@ -74,6 +74,12 @@
                 <data android:host="twitch.tv" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".ui.player.PipTaskActivity"
+            android:exported="false"
+            android:launchMode="standard"
+            android:taskAffinity="${applicationId}.pipRecents"
+            android:theme="@style/DarkTheme" />
         <activity android:name=".ui.settings.SettingsActivity" />
         <activity
             android:name=".ui.main.ChatBubbleActivity"

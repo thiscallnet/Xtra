@@ -583,6 +583,43 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private val videoOutputView: SurfaceView
         get() = binding.playerSurface
 
+    internal fun recentsPreviewSurfaceView(): SurfaceView? {
+        if (!isAdded || view == null) return null
+        return videoOutputView.takeIf {
+            it.visibility == View.VISIBLE && it.isAttachedToWindow &&
+                it.width > 0 && it.height > 0 && it.holder.surface.isValid &&
+                videoOutputOwner.attachedPlayer() === player
+        }
+    }
+
+    internal fun recentsPreviewOverlayViews(): List<View> {
+        if (!isAdded || view == null) return emptyList()
+        val currentBinding = binding
+        return buildList {
+            videoOutputCover?.let(::add)
+            vaftFrozenFrameView?.let(::add)
+            addAll(
+                listOf(
+                    currentBinding.streamOfflineImage,
+                    currentBinding.subtitleView,
+                    currentBinding.bufferingIndicator,
+                    currentBinding.dragView,
+                    currentBinding.liveCaptionView,
+                    currentBinding.playerControls.root,
+                    currentBinding.vaftAdPreview,
+                    currentBinding.liveTapSeekFeedbackOverlay,
+                    currentBinding.dismissPlayer,
+                    currentBinding.playerErrorContainer,
+                    currentBinding.chatLayout,
+                    currentBinding.clipEditorContainer,
+                    currentBinding.clipEditorTransitionCover,
+                    currentBinding.hudEdgeMarkerTouchOverlay,
+                    currentBinding.portraitShowChat,
+                ),
+            )
+        }
+    }
+
     private fun configureVideoOutputView() {
         binding.playerSurface.visibility = View.VISIBLE
         if (BuildConfig.DEBUG) {

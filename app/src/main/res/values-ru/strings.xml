@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Предпросмотр экрана Xtra. Нажмите в любом месте, чтобы вернуться к прямой трансляции.</string>
     <string name="settings_chat_compress_gifts">Группировать подаренные подписки</string>
     <string name="settings_chat_compress_gifts_summary">Для подарков от 5 подписок оставлять сводное сообщение и скрывать уведомления о получателях.</string>
     <string name="discover">Открывай</string>

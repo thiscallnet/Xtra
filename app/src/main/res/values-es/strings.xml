@@ -5,6 +5,7 @@
   - Traducir "buffer" como "búfer".
 -->
 <resources>
+    <string name="pip_recents_preview_description">Vista previa de la pantalla de Xtra. Toca en cualquier lugar para volver a la emisión en directo.</string>
     <string name="settings_chat_compress_gifts">Agrupar suscripciones regaladas</string>
     <string name="settings_chat_compress_gifts_summary">Para regalos de 5 suscripciones o más, conserva el resumen y oculta los avisos de cada destinatario.</string>
     <string name="discover">Descubrir</string>

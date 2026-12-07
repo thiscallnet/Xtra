@@ -90,6 +90,7 @@ import com.github.andreyasadchy.xtra.ui.tv.TvRemoteKeyHandler
 import com.github.andreyasadchy.xtra.ui.main.MainViewModel.Companion.MainViewModelFactory
 import com.github.andreyasadchy.xtra.ui.player.Media3Fragment
 import com.github.andreyasadchy.xtra.ui.player.Media3PlayerFragment
+import com.github.andreyasadchy.xtra.ui.player.PipRecentsTask
 import com.github.andreyasadchy.xtra.ui.player.PlayerQualityNetworkProfile
 import com.github.andreyasadchy.xtra.ui.multiview.MultiviewFragment
 import com.github.andreyasadchy.xtra.ui.player.PlaybackService
@@ -866,6 +867,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        PipRecentsTask.onMainTaskStarted(this)
         pendingPictureInPictureClose?.let { binding.root.removeCallbacks(it) }
         pendingPictureInPictureClose = null
         if (!isInPictureInPictureMode) {
@@ -880,6 +882,7 @@ class MainActivity : AppCompatActivity() {
         val wasInPictureInPicture = wasInPictureInPictureMode
         wasInPictureInPictureMode = isInPictureInPictureMode
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        PipRecentsTask.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
         if (wasInPictureInPicture != isInPictureInPictureMode && playerFragment != null) {
             (application as? XtraApp)?.xtraModule?.diagnosticsLogger?.event(
                 category = DiagnosticsCategory.PLAYBACK,
@@ -1172,6 +1175,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus && !isTv && !isInPictureInPictureMode &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
+            prefs.getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
+        ) {
+            val surfaceOwner = playerFragment as? Media3Fragment
+            if (surfaceOwner?.canEnterPictureInPicture() == true) {
+                PipRecentsTask.capturePreview(
+                    this,
+                    binding.root,
+                    surfaceOwner.recentsPreviewSurfaceView(),
+                    surfaceOwner.recentsPreviewOverlayViews(),
+                )
+            }
+        }
         if (hasFocus && isTv) {
             binding.root.post { restoreTvRootFocusIfNeeded() }
         }
@@ -1268,23 +1286,46 @@ class MainActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (isTv) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (playerFragment as? Media3PlayerFragment)?.shouldUseAutoEnterForPictureInPicture() == true
+        ) return
+        enterPictureInPictureForUserExit()
+    }
+
+    override fun onPictureInPictureRequested(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+            (playerFragment as? Media3PlayerFragment)?.shouldUseAutoEnterForPictureInPicture() == true
+        ) return true
+        return enterPictureInPictureForUserExit()
+    }
+
+    private fun enterPictureInPictureForUserExit(): Boolean {
+        if (isTv) return false
         // Multiview uses background audio when Home is pressed. Its explicit
         // toolbar action is the opt-in path into PiP, so Home never leaves a
         // grid unexpectedly floating over another app.
-        if (playerFragment == null && currentMultiviewFragment() != null) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+        if (playerFragment == null && currentMultiviewFragment() != null) return false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             prefs.getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true) &&
             (playerFragment as? Media3PlayerFragment)?.canEnterPictureInPicture() == true
         ) {
-            try {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
-            } catch (e: IllegalStateException) {
-                //device doesn't support PIP
-            }
+            val media3Player = playerFragment as? Media3PlayerFragment
+            val media3SurfaceOwner = playerFragment as? Media3Fragment
+            val previewCaptureStarted = PipRecentsTask.capturePreview(
+                this,
+                binding.root,
+                media3SurfaceOwner?.recentsPreviewSurfaceView(),
+                media3SurfaceOwner?.recentsPreviewOverlayViews().orEmpty(),
+            )
+            val enteredPictureInPicture = media3Player?.enterPictureInPicture() == true
+            Log.d(
+                "MainActivity",
+                "PiP requested for user exit: previewCaptureStarted=$previewCaptureStarted, entered=$enteredPictureInPicture",
+            )
+            return enteredPictureInPicture
         }
+        return false
     }
 
     fun canMinimizeMultiview(): Boolean {
@@ -1297,8 +1338,12 @@ class MainActivity : AppCompatActivity() {
     fun minimizeMultiview() {
         if (!canMinimizeMultiview()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        PipRecentsTask.capturePreview(this, binding.root)
         runCatching {
-            enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+            val params = PictureInPictureParams.Builder().apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) setAutoEnterEnabled(false)
+            }.build()
+            enterPictureInPictureMode(params)
         }
     }
 

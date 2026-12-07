@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Turkish -->
 <resources>
+    <string name="pip_recents_preview_description">Xtra ekran önizlemesi. Canlı yayına dönmek için herhangi bir yere dokunun.</string>
     <string name="settings_chat_compress_gifts">Hediye abonelikleri grupla</string>
     <string name="settings_chat_compress_gifts_summary">5 veya daha fazla abonelik içeren hediyelerde özet mesajı gösterir, alıcı bildirimlerini gizler.</string>
     <string name="discover">Keşfet</string>

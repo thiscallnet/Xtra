@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Xtra 屏幕预览。点按任意位置即可返回直播。</string>
     <string name="settings_chat_compress_gifts">合并订阅礼物通知</string>
     <string name="settings_chat_compress_gifts_summary">赠送 5 个或更多订阅时保留汇总消息，并隐藏每位接收者的通知。</string>
     <string name="discover">发现</string>

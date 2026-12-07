@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Náhľad obrazovky Xtra. Klepnutím kamkoľvek sa vrátite k živému vysielaniu.</string>
     <string name="settings_chat_compress_gifts">Zoskupiť darované predplatné</string>
     <string name="settings_chat_compress_gifts_summary">Pri daroch s aspoň 5 predplatnými ponechá súhrn a skryje oznámenia jednotlivým príjemcom.</string>
     <string name="discover">Objavovať</string>

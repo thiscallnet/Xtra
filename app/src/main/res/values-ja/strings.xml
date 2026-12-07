@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Xtra の画面プレビューです。どこでもタップするとライブ配信に戻ります。</string>
     <string name="settings_chat_compress_gifts">ギフトサブスクをまとめる</string>
     <string name="settings_chat_compress_gifts_summary">5件以上のギフトでは、まとめの通知を残し、受取人ごとの通知を非表示にします。</string>
     <string name="discover">見つける</string>

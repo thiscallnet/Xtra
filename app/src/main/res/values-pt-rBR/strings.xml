@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Prévia da tela do Xtra. Toque em qualquer lugar para voltar à transmissão ao vivo.</string>
     <string name="settings_chat_compress_gifts">Agrupar inscrições presenteadas</string>
     <string name="settings_chat_compress_gifts_summary">Para presentes com 5 inscrições ou mais, mantém o resumo e oculta os avisos de cada pessoa presenteada.</string>
     <string name="discover">Descobrir</string>

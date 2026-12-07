@@ -4028,6 +4028,17 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         return quality?.name != AUDIO_ONLY_QUALITY && quality?.name != CHAT_ONLY_QUALITY
     }
 
+    fun shouldUseAutoEnterForPictureInPicture(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && pipPlaying && canEnterPictureInPicture()
+
+    @Suppress("DEPRECATION")
+    fun enterPictureInPicture(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !isAdded || !canEnterPictureInPicture()) return false
+        val activity = requireActivity()
+        val params = setPipActions(pipPlaying) ?: return false
+        return runCatching { activity.enterPictureInPictureMode(params) }.getOrDefault(false)
+    }
+
     private fun isInPictureInPicture(): Boolean = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
@@ -4062,7 +4073,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         }
     }
 
-    protected fun setPipActions(playing: Boolean, autoEnterEnabled: Boolean? = null) {
+    protected fun setPipActions(playing: Boolean, autoEnterEnabled: Boolean? = null): PictureInPictureParams? {
         pipPlaying = playing
         // The window keeps the shape it was entered with; only a fresh request may change it.
         val isInPip = isInPictureInPicture()
@@ -4138,8 +4149,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     setAutoEnterEnabled(autoEnterEnabled ?: (playing && canEnterPictureInPicture()))
                 }
             }
-            requireActivity().setPictureInPictureParams(builder.build())
+            val params = builder.build()
+            requireActivity().setPictureInPictureParams(params)
+            return params
         }
+        return null
     }
 
     override fun onResume() {

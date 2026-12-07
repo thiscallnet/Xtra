@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="pip_recents_preview_description">Podgląd ekranu Xtra. Dotknij dowolnego miejsca, aby wrócić do transmisji na żywo.</string>
     <string name="settings_chat_compress_gifts">Grupuj podarowane subskrypcje</string>
     <string name="settings_chat_compress_gifts_summary">Przy prezentach obejmujących co najmniej 5 subskrypcji pozostawia podsumowanie i ukrywa powiadomienia o odbiorcach.</string>
     <string name="discover">Odkrywaj</string>
