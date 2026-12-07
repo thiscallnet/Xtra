@@ -914,6 +914,11 @@
     <string name="settings_chat_history_page">التاريخ</string>
     <string name="settings_chat_translation_page">الترجمة</string>
     <string name="settings_chat_visibility">رؤية الرسائل</string>
+    <string name="settings_player_chat_visibility">ظهور دردشة المشغّل</string>
+    <string name="settings_chat_visibility_portrait">إظهار الدردشة في الوضع العمودي</string>
+    <string name="settings_chat_visibility_portrait_summary">اختر ما إذا كانت الدردشة ستظهر في المشغّل في الوضع العمودي.</string>
+    <string name="settings_chat_visibility_landscape">إظهار الدردشة في الوضع الأفقي</string>
+    <string name="settings_chat_visibility_landscape_summary">اختر ما إذا كانت الدردشة ستظهر في المشغّل في الوضع الأفقي.</string>
     <string name="settings_username_appearance">ظهور اسم المستخدم</string>
     <string name="settings_7tv_appearance">7 المظهر التلفزيوني</string>
     <string name="settings_chat_size">حجم الدردشة</string>

@@ -914,6 +914,11 @@
     <string name="settings_chat_history_page">История</string>
     <string name="settings_chat_translation_page">Перевод</string>
     <string name="settings_chat_visibility">Видимость сообщений</string>
+    <string name="settings_player_chat_visibility">Видимость чата в плеере</string>
+    <string name="settings_chat_visibility_portrait">Показывать чат в портретной ориентации</string>
+    <string name="settings_chat_visibility_portrait_summary">Выберите, показывать ли чат в плеере в портретной ориентации.</string>
+    <string name="settings_chat_visibility_landscape">Показывать чат в альбомной ориентации</string>
+    <string name="settings_chat_visibility_landscape_summary">Выберите, показывать ли чат в плеере в альбомной ориентации.</string>
     <string name="settings_username_appearance">Внешний вид имени пользователя</string>
     <string name="settings_7tv_appearance">Внешний вид 7TV</string>
     <string name="settings_chat_size">Размер чата</string>

@@ -915,6 +915,11 @@
     <string name="settings_chat_history_page">Geçmiş</string>
     <string name="settings_chat_translation_page">Çeviri</string>
     <string name="settings_chat_visibility">Mesaj görünürlüğü</string>
+    <string name="settings_player_chat_visibility">Oynatıcı sohbet görünürlüğü</string>
+    <string name="settings_chat_visibility_portrait">Dikey modda sohbeti göster</string>
+    <string name="settings_chat_visibility_portrait_summary">Dikey moddaki oynatıcıda sohbetin gösterilip gösterilmeyeceğini seçin.</string>
+    <string name="settings_chat_visibility_landscape">Yatay modda sohbeti göster</string>
+    <string name="settings_chat_visibility_landscape_summary">Yatay moddaki oynatıcıda sohbetin gösterilip gösterilmeyeceğini seçin.</string>
     <string name="settings_username_appearance">Kullanıcı adı görünümü</string>
     <string name="settings_7tv_appearance">7TV görünümü</string>
     <string name="settings_chat_size">Sohbet boyutu</string>

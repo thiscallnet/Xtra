@@ -391,7 +391,12 @@ class PlayerSettingsDialog : BottomSheetDialogFragment() {
                     canShowHudActionInOverflow(HudElementId.CHAT))
             ) {
                 menuChatToggle.visibility = View.VISIBLE
-                if (requireContext().prefs().getBoolean(C.KEY_CHAT_OPENED, true)) {
+                val player = parentFragment as? Media3PlayerFragment
+                val isPortrait = player?.getIsPortrait()
+                    ?: (!requireContext().isTelevision() && resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT)
+                val isChatOpen = player?.isChatVisibleInCurrentOrientation()
+                    ?: ChatVisibilityPreferences.isOpen(requireContext().prefs(), isPortrait)
+                if (isChatOpen) {
                     menuChatToggle.text = getString(R.string.hide_chat)
                     menuChatToggle.setOnClickListener {
                         (parentFragment as? Media3PlayerFragment)?.hideChat()

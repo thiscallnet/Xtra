@@ -30,6 +30,10 @@
     <SwitchPreferenceCompat android:defaultValue="false" android:key="settings_mix_audio" android:layout="@layout/preference_playback_switch_multiline" android:persistent="false" android:summary="@string/settings_mix_audio_summary" android:title="@string/settings_mix_audio" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="false" android:key="player_headphone_overrides_enabled" android:layout="@layout/preference_playback_switch_multiline" android:summary="@string/settings_headphone_overrides_summary" android:title="@string/settings_headphone_overrides_enabled" app:iconSpaceReserved="false" />
 
+    <PreferenceCategory android:title="@string/settings_player_chat_visibility" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat android:key="key_chat_opened_portrait" android:persistent="false" android:summary="@string/settings_chat_visibility_portrait_summary" android:title="@string/settings_chat_visibility_portrait" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat android:key="key_chat_opened_landscape" android:persistent="false" android:summary="@string/settings_chat_visibility_landscape_summary" android:title="@string/settings_chat_visibility_landscape" app:iconSpaceReserved="false" />
+
     <PreferenceCategory android:title="@string/settings_playback_behavior" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="player_avoid_ads" android:summary="@string/settings_alternate_streams_summary" android:title="@string/settings_alternate_streams" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:dependency="player_avoid_ads" android:key="player_hide_ads" android:summary="@string/settings_hide_switching_summary" android:title="@string/settings_hide_switching" app:iconSpaceReserved="false" />

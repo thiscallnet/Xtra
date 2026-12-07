@@ -729,7 +729,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         super.onViewCreated(view, savedInstanceState)
         // Settings open over a live player, so a changed switch has to reach the window request now.
         pipChatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == C.PLAYER_PIP_CHAT) refreshPipParams()
+            when (key) {
+                C.PLAYER_PIP_CHAT -> refreshPipParams()
+                C.KEY_CHAT_OPENED_PORTRAIT, C.KEY_CHAT_OPENED_LANDSCAPE ->
+                    applyChatOpenPreferenceChange(key)
+            }
         }.also { requireContext().prefs().registerOnSharedPreferenceChangeListener(it) }
         binding.portraitShowChat.setOnClickListener {
             showController(force = true)
@@ -905,9 +909,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             } else {
                 disableBackground()
             }
-            isChatOpen = requireContext().prefs().getBoolean(C.KEY_CHAT_OPENED, true) &&
-                requireContext().prefs().isChatEnabled() &&
-                (!requireContext().isTelevision() || tvChatMode(requireContext()) != com.github.andreyasadchy.xtra.ui.tv.TvChatMode.HIDDEN)
+            isChatOpen = shouldChatBeOpenForCurrentOrientation()
             chatWidthLandscape = requireContext().prefs().getInt(C.LANDSCAPE_CHAT_WIDTH, 0)
             resizeMode = requireContext().prefs().getInt(C.ASPECT_RATIO_LANDSCAPE, AspectRatioFrameLayout.RESIZE_MODE_FIT)
             setVideoAspectRatio(videoAspectRatio)
@@ -2684,7 +2686,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 }
             }
         }
-        requireContext().prefs().edit { putBoolean(C.KEY_CHAT_OPENED, false) }
+        saveChatOpenPreferenceForCurrentOrientation(false)
         refreshPipParams()
     }
 
@@ -2702,13 +2704,42 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 }
             }
         }
-        requireContext().prefs().edit { putBoolean(C.KEY_CHAT_OPENED, true) }
+        saveChatOpenPreferenceForCurrentOrientation(true)
         refreshPipParams()
         if (requireView().findViewById<Button>(R.id.btnDown)?.isVisible == false) {
             requireView().findViewById<RecyclerView>(R.id.recyclerView)?.let { recyclerView ->
                 recyclerView.adapter?.itemCount?.let { recyclerView.scrollToPosition(it - 1) }
             }
         }
+    }
+
+    fun isChatVisibleInCurrentOrientation(): Boolean = isChatOpen
+
+    private fun isChatOpenPreferenceForCurrentOrientation(): Boolean {
+        return ChatVisibilityPreferences.isOpen(requireContext().prefs(), isPortrait)
+    }
+
+    private fun saveChatOpenPreferenceForCurrentOrientation(isOpen: Boolean) {
+        ChatVisibilityPreferences.setOpen(requireContext().prefs(), isPortrait, isOpen)
+    }
+
+    private fun shouldChatBeOpenForCurrentOrientation(): Boolean {
+        val currentContext = requireContext()
+        return isChatOpenPreferenceForCurrentOrientation() &&
+            currentContext.prefs().isChatEnabled() &&
+            (!currentContext.isTelevision() || tvChatMode(currentContext) != com.github.andreyasadchy.xtra.ui.tv.TvChatMode.HIDDEN)
+    }
+
+    private fun applyChatOpenPreferenceChange(key: String) {
+        val currentOrientationKey = if (isPortrait) C.KEY_CHAT_OPENED_PORTRAIT else C.KEY_CHAT_OPENED_LANDSCAPE
+        if (key != currentOrientationKey) return
+
+        val nextIsChatOpen = shouldChatBeOpenForCurrentOrientation()
+        if (isChatOpen == nextIsChatOpen) return
+        isChatOpen = nextIsChatOpen
+        initLayout()
+        refreshPlayerHudLayout()
+        refreshPipParams()
     }
 
     private fun hideChatLayout() {
@@ -5401,6 +5432,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         super.onConfigurationChanged(newConfig)
         with(binding) {
             isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
+            isChatOpen = shouldChatBeOpenForCurrentOrientation()
             if (isMaximized) {
                 enableBackground()
             } else {

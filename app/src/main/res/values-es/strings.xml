@@ -919,6 +919,11 @@
     <string name="settings_chat_history_page">Historial</string>
     <string name="settings_chat_translation_page">Traducción</string>
     <string name="settings_chat_visibility">Visibilidad de mensajes</string>
+    <string name="settings_player_chat_visibility">Visibilidad del chat del reproductor</string>
+    <string name="settings_chat_visibility_portrait">Mostrar chat en vertical</string>
+    <string name="settings_chat_visibility_portrait_summary">Elige si quieres que el chat aparezca en el reproductor en orientación vertical.</string>
+    <string name="settings_chat_visibility_landscape">Mostrar chat en horizontal</string>
+    <string name="settings_chat_visibility_landscape_summary">Elige si quieres que el chat aparezca en el reproductor en orientación horizontal.</string>
     <string name="settings_username_appearance">Apariencia del nombre de usuario</string>
     <string name="settings_7tv_appearance">Apariencia de 7TV</string>
     <string name="settings_chat_size">Tamaño del chat</string>
