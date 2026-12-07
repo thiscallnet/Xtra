@@ -100,6 +100,8 @@ object C {
     const val CHAT_WIDTH_PERCENT = "chatWidth"
     const val LANDSCAPE_CHAT_WIDTH = "landscape_chat_width"
     const val KEY_CHAT_OPENED = "key_chat_opened"
+    const val KEY_CHAT_OPENED_PORTRAIT = "key_chat_opened_portrait"
+    const val KEY_CHAT_OPENED_LANDSCAPE = "key_chat_opened_landscape"
     const val KEY_CHAT_BAR_VISIBLE = "key_chat_bar_visible"
     const val SLEEP_TIMER_MINUTES = "sleep_timer_minutes"
     const val SLEEP_TIMER_TIME = "sleep_timer_time"

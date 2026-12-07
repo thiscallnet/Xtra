@@ -353,6 +353,11 @@
     <string name="settings_playback_video">Video requests</string>
     <string name="settings_playback_background">Background playback</string>
     <string name="settings_playback_behavior">Playback behavior</string>
+    <string name="settings_player_chat_visibility">Player chat visibility</string>
+    <string name="settings_chat_visibility_portrait">Show chat in portrait</string>
+    <string name="settings_chat_visibility_portrait_summary">Choose whether chat is visible in portrait players.</string>
+    <string name="settings_chat_visibility_landscape">Show chat in landscape</string>
+    <string name="settings_chat_visibility_landscape_summary">Choose whether chat is visible in landscape players.</string>
     <string name="settings_playback_buffering">Buffering &amp; live latency</string>
     <string name="settings_proxy_behavior">Proxy behavior</string>
     <string name="settings_proxy_connection">Proxy connection</string>

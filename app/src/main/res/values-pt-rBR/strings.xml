@@ -914,6 +914,11 @@
     <string name="settings_chat_history_page">Histórico</string>
     <string name="settings_chat_translation_page">Tradução</string>
     <string name="settings_chat_visibility">Visibilidade da mensagem</string>
+    <string name="settings_player_chat_visibility">Visibilidade do chat do player</string>
+    <string name="settings_chat_visibility_portrait">Mostrar chat no modo retrato</string>
+    <string name="settings_chat_visibility_portrait_summary">Escolha se o chat ficará visível no player no modo retrato.</string>
+    <string name="settings_chat_visibility_landscape">Mostrar chat no modo paisagem</string>
+    <string name="settings_chat_visibility_landscape_summary">Escolha se o chat ficará visível no player no modo paisagem.</string>
     <string name="settings_username_appearance">Aparência do nome de usuário</string>
     <string name="settings_7tv_appearance">Aparência 7TV</string>
     <string name="settings_chat_size">Tamanho do bate-papo</string>

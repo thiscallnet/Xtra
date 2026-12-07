@@ -24,6 +24,7 @@ import androidx.preference.ListPreference
 import androidx.preference.Preference
 import androidx.preference.SwitchPreferenceCompat
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.player.ChatVisibilityPreferences
 import com.github.andreyasadchy.xtra.ui.settings.SettingsViewModel.Companion.SettingsViewModelFactory
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PlaybackAudioSettings
@@ -60,6 +61,7 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
             return
         }
         setPreferencesFromResource(R.xml.playback_preferences, rootKey)
+        configureChatVisibilityPreferences()
         configurePlaybackOutputProfile(savedInstanceState?.getBoolean(STATE_EDITING_HEADPHONES) == true)
         configureLivePlaybackPreferences()
         findPreference<Preference>("live_caption_page")?.setOnPreferenceClickListener {
@@ -83,6 +85,23 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
                 }
                 .setNegativeButton(getString(R.string.no), null)
                 .show()
+            true
+        }
+    }
+
+    private fun configureChatVisibilityPreferences() {
+        val preferences = requireContext().prefs()
+        val portrait = findPreference<SwitchPreferenceCompat>(C.KEY_CHAT_OPENED_PORTRAIT) ?: return
+        val landscape = findPreference<SwitchPreferenceCompat>(C.KEY_CHAT_OPENED_LANDSCAPE) ?: return
+
+        portrait.isChecked = ChatVisibilityPreferences.isOpen(preferences, isPortrait = true)
+        landscape.isChecked = ChatVisibilityPreferences.isOpen(preferences, isPortrait = false)
+        portrait.setOnPreferenceChangeListener { _, value ->
+            ChatVisibilityPreferences.setOpen(preferences, isPortrait = true, isOpen = value as Boolean)
+            true
+        }
+        landscape.setOnPreferenceChangeListener { _, value ->
+            ChatVisibilityPreferences.setOpen(preferences, isPortrait = false, isOpen = value as Boolean)
             true
         }
     }

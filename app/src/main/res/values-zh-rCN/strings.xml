@@ -914,6 +914,11 @@
     <string name="settings_chat_history_page">历史记录</string>
     <string name="settings_chat_translation_page">翻译</string>
     <string name="settings_chat_visibility">消息可见性</string>
+    <string name="settings_player_chat_visibility">播放器聊天显示</string>
+    <string name="settings_chat_visibility_portrait">竖屏时显示聊天</string>
+    <string name="settings_chat_visibility_portrait_summary">选择是否在竖屏播放器中显示聊天。</string>
+    <string name="settings_chat_visibility_landscape">横屏时显示聊天</string>
+    <string name="settings_chat_visibility_landscape_summary">选择是否在横屏播放器中显示聊天。</string>
     <string name="settings_username_appearance">用户名外观</string>
     <string name="settings_7tv_appearance">7TV外观</string>
     <string name="settings_chat_size">聊天尺寸</string>

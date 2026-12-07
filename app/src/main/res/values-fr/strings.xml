@@ -914,6 +914,11 @@
     <string name="settings_chat_history_page">Historique</string>
     <string name="settings_chat_translation_page">Traduction</string>
     <string name="settings_chat_visibility">Visibilité des messages</string>
+    <string name="settings_player_chat_visibility">Visibilité du chat du lecteur</string>
+    <string name="settings_chat_visibility_portrait">Afficher le chat en mode portrait</string>
+    <string name="settings_chat_visibility_portrait_summary">Choisissez si le chat s’affiche dans le lecteur en mode portrait.</string>
+    <string name="settings_chat_visibility_landscape">Afficher le chat en mode paysage</string>
+    <string name="settings_chat_visibility_landscape_summary">Choisissez si le chat s’affiche dans le lecteur en mode paysage.</string>
     <string name="settings_username_appearance">Apparence du nom d\'utilisateur</string>
     <string name="settings_7tv_appearance">Apparence 7TV</string>
     <string name="settings_chat_size">Taille du chat</string>

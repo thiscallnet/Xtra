@@ -915,6 +915,11 @@
     <string name="settings_chat_history_page">Riwayat</string>
     <string name="settings_chat_translation_page">Terjemahan</string>
     <string name="settings_chat_visibility">Visibilitas pesan</string>
+    <string name="settings_player_chat_visibility">Visibilitas chat pemutar</string>
+    <string name="settings_chat_visibility_portrait">Tampilkan chat dalam orientasi potret</string>
+    <string name="settings_chat_visibility_portrait_summary">Pilih apakah chat ditampilkan di pemutar dalam orientasi potret.</string>
+    <string name="settings_chat_visibility_landscape">Tampilkan chat dalam orientasi lanskap</string>
+    <string name="settings_chat_visibility_landscape_summary">Pilih apakah chat ditampilkan di pemutar dalam orientasi lanskap.</string>
     <string name="settings_username_appearance">Tampilan nama pengguna</string>
     <string name="settings_7tv_appearance">Tampilan 7TV</string>
     <string name="settings_chat_size">Ukuran obrolan</string>

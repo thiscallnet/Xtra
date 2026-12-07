@@ -406,6 +406,11 @@
     <string name="settings_chat_history_page">Historie</string>
     <string name="settings_chat_translation_page">Překlad</string>
     <string name="settings_chat_visibility">Viditelnost zprávy</string>
+    <string name="settings_player_chat_visibility">Viditelnost chatu v přehrávači</string>
+    <string name="settings_chat_visibility_portrait">Zobrazovat chat na výšku</string>
+    <string name="settings_chat_visibility_portrait_summary">Určete, zda se má chat zobrazovat v přehrávači na výšku.</string>
+    <string name="settings_chat_visibility_landscape">Zobrazovat chat na šířku</string>
+    <string name="settings_chat_visibility_landscape_summary">Určete, zda se má chat zobrazovat v přehrávači na šířku.</string>
     <string name="settings_username_appearance">Vzhled uživatelského jména</string>
     <string name="settings_7tv_appearance">7TV vzhled</string>
     <string name="settings_chat_size">Velikost chatu</string>
