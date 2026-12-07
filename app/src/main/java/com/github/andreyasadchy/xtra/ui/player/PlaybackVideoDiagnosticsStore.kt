@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.MediaLibraryInfo
 import androidx.media3.common.Player
@@ -14,6 +15,13 @@ import kotlin.math.roundToInt
 
 /** Small lock-free snapshot store shared by Media3 callbacks and the service command path. */
 class PlaybackVideoDiagnosticsStore {
+    private data class LastLoadError(
+        val type: String,
+        val httpStatus: Int?,
+        val requestType: String,
+        val elapsedRealtimeMs: Long,
+    )
+
     private data class PendingVideoSize(val width: Int, val height: Int)
     private data class ConfirmedVideoQuality(
         val mediaId: String,
@@ -29,6 +37,7 @@ class PlaybackVideoDiagnosticsStore {
     private val renderedFirstFrameObserved = AtomicBoolean(false)
     private val previousSelectedVideoQuality = AtomicReference<VideoQuality?>(null)
     private val lastConfirmedVideoQuality = AtomicReference<ConfirmedVideoQuality?>(null)
+    private val lastLoadError = AtomicReference<LastLoadError?>(null)
 
     fun update(block: (PlaybackVideoInfo) -> PlaybackVideoInfo) {
         state.updateAndGet(block)
@@ -76,12 +85,50 @@ class PlaybackVideoDiagnosticsStore {
         }
     }
 
-    fun snapshot(player: Player): PlaybackVideoInfo {
+    fun snapshot(
+        player: Player,
+        nowElapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
+    ): PlaybackVideoInfo {
         val current = state.get()
+        val loadError = lastLoadError.get()
         return current.copy(
             bufferMs = player.totalBufferedDuration.takeIf { it >= 0L },
             liveOffsetMs = player.currentLiveOffset.takeIf { it != C.TIME_UNSET },
+            lastLoadErrorType = loadError?.type,
+            lastLoadErrorHttpStatus = loadError?.httpStatus,
+            lastLoadErrorRequestType = loadError?.requestType,
+            lastLoadErrorAgeMs = loadError?.let {
+                (nowElapsedRealtimeMs - it.elapsedRealtimeMs).takeIf { age -> age >= 0L }
+            },
         )
+    }
+
+    fun recordLoadError(
+        type: String,
+        httpStatus: Int?,
+        requestType: String,
+        elapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
+    ) {
+        lastLoadError.set(
+            LastLoadError(
+                type = type.take(MAX_LOAD_ERROR_TYPE_LENGTH),
+                httpStatus = httpStatus?.takeIf { it in 100..599 },
+                requestType = requestType.take(MAX_LOAD_ERROR_REQUEST_TYPE_LENGTH),
+                elapsedRealtimeMs = elapsedRealtimeMs,
+            ),
+        )
+    }
+
+    fun clearLoadError(
+        completedRequestType: String,
+        requestStartedElapsedRealtimeMs: Long,
+    ) {
+        lastLoadError.updateAndGet { error ->
+            error?.takeUnless {
+                it.requestType == completedRequestType &&
+                    requestStartedElapsedRealtimeMs >= it.elapsedRealtimeMs
+            }
+        }
     }
 
     fun recordRenderedVideoSize(width: Int, height: Int, tracks: Tracks) {
@@ -240,6 +287,7 @@ class PlaybackVideoDiagnosticsStore {
     }
 
     fun resetForNewMedia(preserveConfirmedVideoQuality: Boolean = false) {
+        lastLoadError.set(null)
         pendingRenderedVideoSize.set(null)
         awaitingRenderedFirstFrame.set(true)
         renderedFirstFrameObserved.set(false)
@@ -314,5 +362,10 @@ class PlaybackVideoDiagnosticsStore {
                 partTargetDurationMs = partTargetDurationMs,
             ),
         )
+    }
+
+    private companion object {
+        const val MAX_LOAD_ERROR_TYPE_LENGTH = 80
+        const val MAX_LOAD_ERROR_REQUEST_TYPE_LENGTH = 40
     }
 }

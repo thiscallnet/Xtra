@@ -43,6 +43,10 @@ data class PlaybackVideoInfo(
     val manifestBytesLoaded: Long = 0L,
     val mediaLoadCount: Long = 0L,
     val mediaBytesLoaded: Long = 0L,
+    val lastLoadErrorType: String? = null,
+    val lastLoadErrorHttpStatus: Int? = null,
+    val lastLoadErrorRequestType: String? = null,
+    val lastLoadErrorAgeMs: Long? = null,
     val currentPlaybackUrl: String? = null,
     val lastStreamRequestType: String? = null,
     val appProxyRoute: String? = null,
@@ -84,6 +88,10 @@ data class PlaybackVideoInfo(
         putLong(KEY_MANIFEST_BYTES_LOADED, manifestBytesLoaded)
         putLong(KEY_MEDIA_LOAD_COUNT, mediaLoadCount)
         putLong(KEY_MEDIA_BYTES_LOADED, mediaBytesLoaded)
+        putNullableString(KEY_LAST_LOAD_ERROR_TYPE, lastLoadErrorType)
+        putNullableInt(KEY_LAST_LOAD_ERROR_HTTP_STATUS, lastLoadErrorHttpStatus)
+        putNullableString(KEY_LAST_LOAD_ERROR_REQUEST_TYPE, lastLoadErrorRequestType)
+        putNullableLong(KEY_LAST_LOAD_ERROR_AGE_MS, lastLoadErrorAgeMs)
         putNullableString(KEY_CURRENT_PLAYBACK_URL, currentPlaybackUrl)
         putNullableString(KEY_LAST_STREAM_REQUEST_TYPE, lastStreamRequestType)
         putNullableString(KEY_APP_PROXY_ROUTE, appProxyRoute)
@@ -125,6 +133,10 @@ data class PlaybackVideoInfo(
         private const val KEY_MANIFEST_BYTES_LOADED = "manifestBytesLoaded"
         private const val KEY_MEDIA_LOAD_COUNT = "mediaLoadCount"
         private const val KEY_MEDIA_BYTES_LOADED = "mediaBytesLoaded"
+        private const val KEY_LAST_LOAD_ERROR_TYPE = "lastLoadErrorType"
+        private const val KEY_LAST_LOAD_ERROR_HTTP_STATUS = "lastLoadErrorHttpStatus"
+        private const val KEY_LAST_LOAD_ERROR_REQUEST_TYPE = "lastLoadErrorRequestType"
+        private const val KEY_LAST_LOAD_ERROR_AGE_MS = "lastLoadErrorAgeMs"
         private const val KEY_CURRENT_PLAYBACK_URL = "currentPlaybackUrl"
         private const val KEY_LAST_STREAM_REQUEST_TYPE = "lastStreamRequestType"
         private const val KEY_APP_PROXY_ROUTE = "appProxyRoute"
@@ -166,6 +178,10 @@ data class PlaybackVideoInfo(
             manifestBytesLoaded = bundle.getLong(KEY_MANIFEST_BYTES_LOADED, 0L),
             mediaLoadCount = bundle.getLong(KEY_MEDIA_LOAD_COUNT, 0L),
             mediaBytesLoaded = bundle.getLong(KEY_MEDIA_BYTES_LOADED, 0L),
+            lastLoadErrorType = bundle.getString(KEY_LAST_LOAD_ERROR_TYPE),
+            lastLoadErrorHttpStatus = bundle.getNullableInt(KEY_LAST_LOAD_ERROR_HTTP_STATUS),
+            lastLoadErrorRequestType = bundle.getString(KEY_LAST_LOAD_ERROR_REQUEST_TYPE),
+            lastLoadErrorAgeMs = bundle.getNullableLong(KEY_LAST_LOAD_ERROR_AGE_MS),
             currentPlaybackUrl = bundle.getString(KEY_CURRENT_PLAYBACK_URL),
             lastStreamRequestType = bundle.getString(KEY_LAST_STREAM_REQUEST_TYPE),
             appProxyRoute = bundle.getString(KEY_APP_PROXY_ROUTE),

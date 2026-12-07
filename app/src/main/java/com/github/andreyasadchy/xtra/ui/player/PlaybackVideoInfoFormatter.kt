@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import android.content.Context
+import com.github.andreyasadchy.xtra.R
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -12,6 +14,7 @@ data class PlaybackVideoViewMetrics(
 internal data class VideoInfoRow(
     val name: String,
     val value: String,
+    val copyValue: String? = null,
 )
 
 private fun MutableList<VideoInfoRow>.add(row: Pair<String, String>) {
@@ -57,87 +60,116 @@ internal fun formatDurationMs(durationMs: Long?): String {
 internal fun videoInfoRows(
     info: PlaybackVideoInfo,
     viewMetrics: PlaybackVideoViewMetrics,
+    context: Context,
 ): List<VideoInfoRow> = buildList {
-    add("Download resolution" to formatVideoResolution(info.selectedVideoWidth, info.selectedVideoHeight))
-    add("Render resolution" to formatVideoResolution(info.renderedVideoWidth, info.renderedVideoHeight))
-    add("Viewport resolution" to formatVideoResolution(viewMetrics.viewportWidth, viewMetrics.viewportHeight))
-    add("Download bitrate" to formatBitrate(info.videoBitrate?.toLong()))
-    add("Bandwidth estimate" to formatBitrate(info.bandwidthEstimateBitsPerSecond))
-    add("FPS" to formatVideoFrameRate(info.videoFrameRate))
-    add("Skipped frames" to info.droppedVideoFrames.toString())
-    add("Buffer size" to formatDurationMs(info.bufferMs))
-    add("Latency to broadcaster" to formatDurationMs(info.liveOffsetMs))
+    add(context.getString(R.string.video_info_download_resolution) to formatVideoResolution(info.selectedVideoWidth, info.selectedVideoHeight))
+    add(context.getString(R.string.video_info_render_resolution) to formatVideoResolution(info.renderedVideoWidth, info.renderedVideoHeight))
+    add(context.getString(R.string.video_info_viewport_resolution) to formatVideoResolution(viewMetrics.viewportWidth, viewMetrics.viewportHeight))
+    add(context.getString(R.string.video_info_download_bitrate) to formatBitrate(info.videoBitrate?.toLong()))
+    add(context.getString(R.string.video_info_bandwidth_estimate) to formatBitrate(info.bandwidthEstimateBitsPerSecond))
+    add(context.getString(R.string.video_info_fps) to formatVideoFrameRate(info.videoFrameRate))
+    add(context.getString(R.string.video_info_skipped_frames) to info.droppedVideoFrames.toString())
+    add(context.getString(R.string.video_info_buffer_size) to formatDurationMs(info.bufferMs))
+    add(context.getString(R.string.video_info_latency_to_broadcaster) to formatDurationMs(info.liveOffsetMs))
 
     val codecs = listOfNotNull(info.videoCodec, info.audioCodec)
         .filter { it.isNotBlank() }
         .joinToString(", ")
-    add("Codecs" to codecs.ifBlank { UNKNOWN_VALUE })
-    add("Protocol" to info.contentProtocol.orUnknown())
-    add("App playlist proxy route" to formatAppProxyRoute(
+    add(context.getString(R.string.video_info_codecs) to codecs.ifBlank { UNKNOWN_VALUE })
+    add(context.getString(R.string.video_info_protocol) to info.contentProtocol.orUnknown())
+    val proxyRoute = formatAppProxyRoute(
         info.appProxyRoute,
         info.appProxyServer,
         info.lastStreamRequestType,
-    ))
-    add("Current playback URL" to info.currentPlaybackUrl.orUnknown())
-    add("Latency mode" to latencyMode(info))
-    add("Render surface" to viewMetrics.renderSurface.orUnknown())
+        context,
+    )
+    val proxyRouteForCopy = formatAppProxyRoute(
+        info.appProxyRoute,
+        proxyServer = null,
+        requestType = info.lastStreamRequestType,
+        context = context,
+    )
+    add(VideoInfoRow(context.getString(R.string.video_info_app_playlist_proxy_route), proxyRoute, proxyRouteForCopy))
+    add(context.getString(R.string.video_info_current_playback_url) to info.currentPlaybackUrl.orUnknown())
+    add(context.getString(R.string.video_info_latency_mode) to latencyMode(info, context))
+    add(context.getString(R.string.video_info_render_surface) to viewMetrics.renderSurface.orUnknown())
 
     val decoder = info.videoDecoderName?.takeIf { it.isNotBlank() }?.let { name ->
         when (info.videoDecoderHardwareAccelerated) {
-            true -> "$name (HW)"
-            false -> "$name (SW)"
+            true -> context.getString(R.string.video_info_hardware_decoder, name)
+            false -> context.getString(R.string.video_info_software_decoder, name)
             null -> name
         }
     }
-    add("Video decoder" to decoder.orUnknown())
-    add("Network backend" to info.networkBackend.orUnknown())
-    add("HTTP transport" to info.negotiatedProtocol.orUnknown())
-    add("Container" to info.hlsContainer.orUnknown())
-    add("Media3 version" to info.media3Version.orUnknown())
-    add("HLS target duration" to formatDurationMs(info.declaredTargetDurationMs))
-    add("Effective reload target" to formatDurationMs(info.effectiveReloadTargetDurationMs))
-    add("Average segment duration" to formatDurationMs(info.averageSegmentDurationMs))
-    add("Part target duration" to formatDurationMs(info.partTargetDurationMs))
-    add("Twitch prefetch" to twitchPrefetchState(info))
-    add("Manifest requests" to info.manifestLoadCount.toString())
-    add("Media chunk requests" to info.mediaLoadCount.toString())
+    add(context.getString(R.string.video_info_video_decoder) to decoder.orUnknown())
+    add(context.getString(R.string.video_info_network_backend) to info.networkBackend.orUnknown())
+    add(context.getString(R.string.video_info_http_transport) to info.negotiatedProtocol.orUnknown())
+    add(context.getString(R.string.video_info_container) to info.hlsContainer.orUnknown())
+    add(context.getString(R.string.video_info_media3_version) to info.media3Version.orUnknown())
+    add(context.getString(R.string.video_info_hls_target_duration) to formatDurationMs(info.declaredTargetDurationMs))
+    add(context.getString(R.string.video_info_effective_reload_target) to formatDurationMs(info.effectiveReloadTargetDurationMs))
+    add(context.getString(R.string.video_info_average_segment_duration) to formatDurationMs(info.averageSegmentDurationMs))
+    add(context.getString(R.string.video_info_part_target_duration) to formatDurationMs(info.partTargetDurationMs))
+    add(context.getString(R.string.video_info_twitch_prefetch) to twitchPrefetchState(info, context))
+    add(context.getString(R.string.video_info_manifest_requests) to info.manifestLoadCount.toString())
+    add(context.getString(R.string.video_info_media_chunk_requests) to info.mediaLoadCount.toString())
+    add(context.getString(R.string.video_info_last_video_request_error) to formatRecentLoadError(info, context))
 }
 
-internal fun formatAppProxyRoute(route: String?, proxyServer: String?, requestType: String?): String {
+internal fun formatRecentLoadError(info: PlaybackVideoInfo, context: Context): String {
+    if (info.lastLoadErrorType == null && info.lastLoadErrorHttpStatus == null) return UNKNOWN_VALUE
+    return buildList {
+        info.lastLoadErrorHttpStatus?.let { add("HTTP $it") }
+        info.lastLoadErrorType?.takeIf { it.isNotBlank() }?.let(::add)
+        info.lastLoadErrorRequestType?.takeIf { it.isNotBlank() }?.let(::add)
+        info.lastLoadErrorAgeMs?.let { ageMs ->
+            if (ageMs >= 0L) add(context.getString(R.string.video_info_ago, formatDurationMs(ageMs)))
+        }
+    }.joinToString(" · ").ifBlank { UNKNOWN_VALUE }
+}
+
+internal fun formatAppProxyRoute(
+    route: String?,
+    proxyServer: String?,
+    requestType: String?,
+    context: Context,
+): String {
     val routeValue = when (route) {
     "PROXY" -> proxyServer?.takeIf { it.isNotBlank() }
-        ?.let { "Proxy confirmed ($it)" }
-        ?: "Proxy confirmed"
-    "DIRECT" -> "Direct confirmed"
-    "NOT_TARGETED" -> "Not targeted for this request"
-    "UNKNOWN" -> "Unknown (cached or unavailable)"
-    else -> "Unknown (no successful playlist request observed)"
+        ?.let { context.getString(R.string.video_info_proxy_confirmed_with_server, it) }
+        ?: context.getString(R.string.video_info_proxy_confirmed)
+    "DIRECT" -> context.getString(R.string.video_info_direct_confirmed)
+    "NOT_TARGETED" -> context.getString(R.string.video_info_not_targeted_for_request)
+    "UNKNOWN" -> context.getString(R.string.video_info_unknown_cached_unavailable)
+    else -> context.getString(R.string.video_info_unknown_playlist_request)
     }
     return requestType?.takeIf { it.isNotBlank() }?.let { "$routeValue · $it" } ?: routeValue
 }
 
-internal fun latencyMode(info: PlaybackVideoInfo): String {
+internal fun latencyMode(info: PlaybackVideoInfo, context: Context): String {
     if (!info.isLiveContent) return UNKNOWN_VALUE
     return when {
         info.lowLatencyRequested && info.twitchPrefetchActive == true ->
-            "Low latency (Twitch prefetch active)"
-        info.lowLatencyRequested -> "Low latency"
-        else -> "Normal"
+            context.getString(R.string.video_info_low_latency_prefetch_active)
+        info.lowLatencyRequested -> context.getString(R.string.video_info_low_latency)
+        else -> context.getString(R.string.video_info_normal)
     }
 }
 
-internal fun twitchPrefetchState(info: PlaybackVideoInfo): String = when {
-    info.twitchPrefetchSuppressed == true -> "Suppressed at discontinuity/VAFT boundary"
-    info.twitchPrefetchActive == true -> "Active"
-    info.twitchPrefetchPresent == true -> "Present"
-    info.twitchPrefetchPresent == false -> "Not present"
+internal fun twitchPrefetchState(info: PlaybackVideoInfo, context: Context): String = when {
+    info.twitchPrefetchSuppressed == true -> context.getString(R.string.video_info_prefetch_suppressed)
+    info.twitchPrefetchActive == true -> context.getString(R.string.video_info_active)
+    info.twitchPrefetchPresent == true -> context.getString(R.string.video_info_present)
+    info.twitchPrefetchPresent == false -> context.getString(R.string.video_info_not_present)
     else -> UNKNOWN_VALUE
 }
 
 internal fun PlaybackVideoInfo.toSanitizedText(
     viewMetrics: PlaybackVideoViewMetrics,
-): String = videoInfoRows(this, viewMetrics).joinToString("\n") { row ->
-    "${row.name}: ${sanitizeVideoInfoValue(row.value)}"
+    context: Context,
+): String = videoInfoRows(this, viewMetrics, context).joinToString("\n") { row ->
+    val value = row.copyValue ?: row.value
+    "${row.name}: ${sanitizeVideoInfoValue(value)}"
 }
 
 internal fun sanitizeVideoInfoValue(value: String): String {

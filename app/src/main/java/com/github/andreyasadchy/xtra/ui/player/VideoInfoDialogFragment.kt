@@ -50,7 +50,7 @@ class VideoInfoDialogFragment : DialogFragment() {
                 clipboard?.setPrimaryClip(
                     ClipData.newPlainText(
                         getString(R.string.video_info),
-                        info.toSanitizedText(latestViewMetrics),
+                        info.toSanitizedText(latestViewMetrics, requireContext()),
                     ),
                 )
             }
@@ -91,7 +91,7 @@ class VideoInfoDialogFragment : DialogFragment() {
     }
 
     private fun render(info: PlaybackVideoInfo, viewMetrics: PlaybackVideoViewMetrics) {
-        val data = videoInfoRows(info, viewMetrics)
+        val data = videoInfoRows(info, viewMetrics, requireContext())
         ensureRows(data)
         data.forEachIndexed { index, row ->
             val value = rows[index].value

@@ -929,9 +929,7 @@ class PlaybackService : MediaSessionService() {
                 error: java.io.IOException,
                 wasCanceled: Boolean,
             ) {
-                if (wasCanceled || viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE ||
-                    !xtraModule.diagnosticsLogger.isEnabled
-                ) return
+                if (wasCanceled || viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) return
                 val loadedMediaItem = runCatching {
                     eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
                 }.getOrNull()
@@ -940,14 +938,19 @@ class PlaybackService : MediaSessionService() {
                 val responseCode = generateSequence(error as Throwable?) { it.cause }
                     .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
                     .firstOrNull()?.responseCode
-                val dataType = when (mediaLoadData.dataType) {
-                    Media3C.DATA_TYPE_MANIFEST -> "manifest"
-                    Media3C.DATA_TYPE_MEDIA -> "media"
-                    Media3C.DATA_TYPE_MEDIA_INITIALIZATION -> "media_initialization"
-                    Media3C.DATA_TYPE_DRM -> "drm"
-                    else -> "unknown_${mediaLoadData.dataType}"
-                }
-                val errorKey = "${loadedMediaItem.mediaId}:$dataType:${uri.host}:${error.javaClass.simpleName}:${responseCode ?: "none"}"
+                val requestType = playbackLoadRequestType(mediaLoadData.dataType)
+                val rootCauseType = generateSequence(error as Throwable?) { it.cause }
+                    .lastOrNull()?.javaClass?.simpleName
+                    ?.takeIf { it.isNotBlank() }
+                    ?: error.javaClass.simpleName
+                diagnostics.recordLoadError(
+                    type = rootCauseType,
+                    httpStatus = responseCode,
+                    requestType = requestType,
+                    elapsedRealtimeMs = loadEventInfo.elapsedRealtimeMs + loadEventInfo.loadDurationMs.coerceAtLeast(0L),
+                )
+                if (!xtraModule.diagnosticsLogger.isEnabled) return
+                val errorKey = "${loadedMediaItem.mediaId}:$requestType:${uri.host}:${error.javaClass.simpleName}:${responseCode ?: "none"}"
                 val nowMs = SystemClock.elapsedRealtime()
                 var shouldReport = false
                 reportedPlaybackDiagnosticLoadErrors.compute(errorKey) { _, lastReportedAtMs ->
@@ -967,7 +970,7 @@ class PlaybackService : MediaSessionService() {
                     httpStatus = responseCode,
                     code = error.javaClass.simpleName,
                     fields = listOf(
-                        DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, dataType),
+                        DiagnosticsField(DiagnosticsFieldKey.REQUEST_TYPE, requestType),
                         DiagnosticsField(DiagnosticsFieldKey.HOST, uri.host.orEmpty()),
                     ) + playbackNetworkDiagnosticFields(player),
                 )
@@ -1209,6 +1212,17 @@ class PlaybackService : MediaSessionService() {
                 mediaLoadData: MediaLoadData,
             ) {
                 diagnostics.recordLoad(mediaLoadData.dataType, loadEventInfo.bytesLoaded)
+                if (viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) {
+                    val loadedMediaItem = runCatching {
+                        eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
+                    }.getOrNull()
+                    if (loadedMediaItem != null && loadedMediaItem.mediaId == player.currentMediaItem?.mediaId) {
+                        diagnostics.clearLoadError(
+                            completedRequestType = playbackLoadRequestType(mediaLoadData.dataType),
+                            requestStartedElapsedRealtimeMs = loadEventInfo.elapsedRealtimeMs,
+                        )
+                    }
+                }
                 if (viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE &&
                     xtraModule.diagnosticsLogger.isEnabled
                 ) {
@@ -7902,4 +7916,13 @@ class PlaybackService : MediaSessionService() {
 
         const val REQUEST_CODE_RESUME = 2
     }
+}
+
+@OptIn(UnstableApi::class)
+private fun playbackLoadRequestType(dataType: Int): String = when (dataType) {
+    Media3C.DATA_TYPE_MANIFEST -> "manifest"
+    Media3C.DATA_TYPE_MEDIA -> "media"
+    Media3C.DATA_TYPE_MEDIA_INITIALIZATION -> "media_initialization"
+    Media3C.DATA_TYPE_DRM -> "drm"
+    else -> "unknown_$dataType"
 }
