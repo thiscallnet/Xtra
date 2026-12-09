@@ -145,7 +145,6 @@
     <string name="when_logged_in">عند تسجيل الدخول</string>
     <string name="show_scrolltop">إظهار زر التمرير إلى الأعلى</string>
     <string name="bold_usernames">أسماء مستخدمين غامقة</string>
-    <string name="randomcolor">لون عشوائي للمستخدمين الذين ليس لديهم لون</string>
     <string name="message_limit">حد الرسائل</string>
     <string name="player_defaultquality">جودة اللاعب الافتراضي</string>
     <string name="player_doubletap">انقر نقرًا مزدوجًا لتبديل الدردشة</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">الانتقال إلى التخزين المشترك</string>
     <string name="move_to_app_storage">الانتقال إلى مخزن التطبيقات</string>
     <string name="download_moving">النقل:%d%%</string>
-    <string name="theme_adapted_username_color">ألوان قابلة للقراءة بناءً على سمة التطبيق</string>
+    <string name="theme_adapted_username_color">تحسين تباين أسماء المستخدمين</string>
     <string name="download_deleting">الحذف:%d%%</string>
     <string name="download_vod_to_file">قم بتنزيل مقاطع الفيديو إلى ملفات فردية</string>
     <string name="convert_vod_to_file">تحويل إلى ملف</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">التاريخ</string>
     <string name="settings_chat_translation_page">الترجمة</string>
     <string name="settings_chat_visibility">رؤية الرسائل</string>
-    <string name="settings_player_chat_visibility">ظهور دردشة المشغّل</string>
+    <string name="settings_player_chat_layout">تخطيط دردشة المشغّل</string>
+    <string name="settings_chat_badges">شارات الدردشة</string>
+    <string name="settings_chat_timestamps">الطوابع الزمنية</string>
+    <string name="settings_randomize_missing_colors">ألوان عشوائية عند غياب اللون</string>
     <string name="settings_chat_visibility_portrait">إظهار الدردشة في الوضع العمودي</string>
     <string name="settings_chat_visibility_portrait_summary">اختر ما إذا كانت الدردشة ستظهر في المشغّل في الوضع العمودي.</string>
     <string name="settings_chat_visibility_landscape">إظهار الدردشة في الوضع الأفقي</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">يحتفظ بحسابك والتنزيلات ومحتوى التطبيق.</string>
     <string name="settings_github">مستودع GitHub</string>
     <string name="settings_licenses">التراخيص</string>
+    <string name="settings_third_party_assets">إشعارات الأصول التابعة لجهات خارجية</string>
+    <string name="settings_third_party_assets_summary">اعتمادات وتفاصيل الترخيص للأعمال الفنية والنماذج والأصول الأخرى المضمّنة.</string>
+    <string name="settings_third_party_assets_error">تعذّر تحميل إشعارات الأصول المضمّنة.</string>
+    <string name="settings_project_license">ترخيص Xtra</string>
     <string name="settings_report_issue">الإبلاغ عن مشكلة</string>
     <string name="settings_version">الإصدار</string>
     <string name="settings_build">البناء</string>
     <string name="settings_package">الحزمة</string>
     <string name="settings_mix_audio">مزج الصوت مع التطبيقات الأخرى</string>
     <string name="settings_mix_audio_summary">السماح لـ Xtra بمواصلة الصوت أثناء تشغيل تطبيق آخر للصوت.</string>
-    <string name="settings_keep_chat_background">إبقاء الدردشة متصلة في الخلفية</string>
+    <string name="settings_keep_chat_background">إبقاء الدردشة متصلة</string>
     <string name="settings_keep_chat_background_summary">إبقاء الدردشة مباشرة عندما تغادر المشغل، باستخدام المزيد من بيانات البطارية والشبكة.</string>
     <string name="settings_proxy">الوكيل</string>
     <string name="settings_http_proxy">استخدم وكيل HTTP</string>

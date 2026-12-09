@@ -7,6 +7,8 @@
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_show_paints" android:dependency="chat_enable_stv" android:title="@string/show_name_paints" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_show_stv_badges" android:dependency="chat_enable_stv" android:title="@string/show_stv_badges" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_show_personal_emotes" android:dependency="chat_enable_stv" android:title="@string/show_stv_personal_emotes" app:iconSpaceReserved="false" />
+    <PreferenceCategory android:title="@string/settings_chat_badges" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_show_badges" android:title="@string/show_chat_badges" app:iconSpaceReserved="false" />
 
     <PreferenceCategory android:title="@string/chat_emote_suggestions" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_emote_autocomplete" android:summary="@string/chat_emote_autocomplete_summary" android:title="@string/chat_emote_autocomplete" app:iconSpaceReserved="false" />

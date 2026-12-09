@@ -406,7 +406,10 @@
     <string name="settings_chat_history_page">Historie</string>
     <string name="settings_chat_translation_page">Překlad</string>
     <string name="settings_chat_visibility">Viditelnost zprávy</string>
-    <string name="settings_player_chat_visibility">Viditelnost chatu v přehrávači</string>
+    <string name="settings_player_chat_layout">Rozložení chatu v přehrávači</string>
+    <string name="settings_chat_badges">Odznaky v chatu</string>
+    <string name="settings_chat_timestamps">Časová razítka</string>
+    <string name="settings_randomize_missing_colors">Náhodná barva při chybějící barvě</string>
     <string name="settings_chat_visibility_portrait">Zobrazovat chat na výšku</string>
     <string name="settings_chat_visibility_portrait_summary">Určete, zda se má chat zobrazovat v přehrávači na výšku.</string>
     <string name="settings_chat_visibility_landscape">Zobrazovat chat na šířku</string>
@@ -432,13 +435,17 @@
     <string name="settings_reset_summary">Udržuje váš účet, stažené soubory a obsah aplikací.</string>
     <string name="settings_github">Repozitář GitHubu</string>
     <string name="settings_licenses">Licence</string>
+    <string name="settings_third_party_assets">Oznámení o assetech třetích stran</string>
+    <string name="settings_third_party_assets_summary">Autoři a licenční údaje k přibaleným ilustracím, modelům a dalším assetům.</string>
+    <string name="settings_third_party_assets_error">Oznámení o přibalených assetech se nepodařilo načíst.</string>
+    <string name="settings_project_license">Licence Xtra</string>
     <string name="settings_report_issue">Nahlásit problém</string>
     <string name="settings_version">Verze</string>
     <string name="settings_build">Sestavení</string>
     <string name="settings_package">Balíček</string>
     <string name="settings_mix_audio">Míchat zvuk s jinými aplikacemi</string>
     <string name="settings_mix_audio_summary">Povolit pokračování zvuku Xtra, když jiná aplikace přehrává zvuk.</string>
-    <string name="settings_keep_chat_background">Udržovat chat připojený na pozadí</string>
+    <string name="settings_keep_chat_background">Udržovat chat připojený</string>
     <string name="settings_keep_chat_background_summary">Udržuje chat v živém stavu, když opustíte přehrávač, spotřebovává více dat z baterie a sítě.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Použít HTTP proxy</string>
@@ -695,7 +702,6 @@
     <string name="when_logged_in">Při přihlášení</string>
     <string name="show_scrolltop">Zobrazit tlačítko pro posun nahoru</string>
     <string name="bold_usernames">Tučná uživatelská jména</string>
-    <string name="randomcolor">Náhodná barva pro uživatele bez barvy</string>
     <string name="message_limit">Limit zpráv</string>
     <string name="player_defaultquality">Výchozí kvalita přehrávače</string>
     <string name="player_doubletap">Dvojitým klepnutím přepnete chat</string>
@@ -1014,7 +1020,7 @@
     <string name="move_to_shared_storage">Přesunout do sdíleného úložiště</string>
     <string name="move_to_app_storage">Přesunout do úložiště aplikace</string>
     <string name="download_moving">Přesouvání: %d%%</string>
-    <string name="theme_adapted_username_color">Čitelné barvy na základě motivu aplikace</string>
+    <string name="theme_adapted_username_color">Zvýšit kontrast jmen uživatelů</string>
     <string name="download_deleting">Mazání: %d%%</string>
     <string name="download_vod_to_file">Stáhnout videa do samostatných souborů</string>
     <string name="convert_vod_to_file">Převést do souboru</string>

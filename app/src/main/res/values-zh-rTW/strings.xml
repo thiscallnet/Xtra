@@ -145,7 +145,6 @@
     <string name="when_logged_in">登入時</string>
     <string name="show_scrolltop">顯示捲動到頂部按鈕</string>
     <string name="bold_usernames">粗體使用者名稱</string>
-    <string name="randomcolor">對於沒有顏色的使用者隨機顏色</string>
     <string name="message_limit">訊息限制</string>
     <string name="player_defaultquality">預設播放器品質</string>
     <string name="player_doubletap">雙輕觸以開關聊天室</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">移動至分享的儲存區</string>
     <string name="move_to_app_storage">移動至應用程式儲存區</string>
     <string name="download_moving">正在移動：%d%%</string>
-    <string name="theme_adapted_username_color">基於應用程式主題的可讀顏色</string>
+    <string name="theme_adapted_username_color">提高使用者名稱對比度</string>
     <string name="download_deleting">正在刪除：%d%%</string>
     <string name="download_vod_to_file">下載影片為單一檔案</string>
     <string name="convert_vod_to_file">轉換為檔案</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">歷史</string>
     <string name="settings_chat_translation_page">翻譯</string>
     <string name="settings_chat_visibility">消息可见性</string>
-    <string name="settings_player_chat_visibility">播放器聊天室顯示</string>
+    <string name="settings_player_chat_layout">播放器聊天室版面配置</string>
+    <string name="settings_chat_badges">聊天室徽章</string>
+    <string name="settings_chat_timestamps">時間戳記</string>
+    <string name="settings_randomize_missing_colors">隨機補上未設定的顏色</string>
     <string name="settings_chat_visibility_portrait">直向時顯示聊天室</string>
     <string name="settings_chat_visibility_portrait_summary">選擇是否在直向螢幕的播放器中顯示聊天室。</string>
     <string name="settings_chat_visibility_landscape">橫向時顯示聊天室</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">保留您的帳戶、下載和應用程式內容。</string>
     <string name="settings_github">GitHub 儲存庫</string>
     <string name="settings_licenses">許可證</string>
+    <string name="settings_third_party_assets">第三方素材聲明</string>
+    <string name="settings_third_party_assets_summary">隨應用程式提供的插圖、模型及其他素材的署名與授權資訊。</string>
+    <string name="settings_third_party_assets_error">無法載入隨應用程式提供的素材聲明。</string>
+    <string name="settings_project_license">Xtra 授權</string>
     <string name="settings_report_issue">報告問題</string>
     <string name="settings_version">版本</string>
     <string name="settings_build">建立</string>
     <string name="settings_package">軟體包</string>
     <string name="settings_mix_audio">與其他應用程式混合音訊</string>
     <string name="settings_mix_audio_summary">允許 Xtra 音訊在另一個應用程式正在播放音訊時繼續。</string>
-    <string name="settings_keep_chat_background">在背景保持聊天連線</string>
+    <string name="settings_keep_chat_background">保持聊天連線</string>
     <string name="settings_keep_chat_background_summary">在您離開播放器時保持聊天，使用更多電池和網路資料。</string>
     <string name="settings_proxy">代理人</string>
     <string name="settings_http_proxy">使用 HTTP 代理</string>

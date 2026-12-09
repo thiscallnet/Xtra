@@ -197,14 +197,17 @@
     <string name="settings_home_advanced_summary">Network overrides, diagnostics, and developer options</string>
     <string name="settings_section_watch">Watch</string>
     <string name="settings_section_customize">Customize</string>
-    <string name="settings_app_summary">Language, updates, backups, and help</string>
+    <string name="settings_app_summary">Language, updates, image cache, backups, and app info</string>
     <string name="settings_help_about">Help &amp; about</string>
-    <string name="settings_help_about_summary">Support, diagnostics, project details, and licenses</string>
+    <string name="settings_help_about_summary">App details, open-source licenses, and support</string>
     <string name="settings_chat_appearance_layout">Appearance &amp; layout</string>
     <string name="settings_chat_appearance_layout_summary">Background, text, sizing, chat layout, and username colors</string>
     <string name="settings_chat_messages_interactions">Messages &amp; interactions</string>
     <string name="settings_chat_messages_interactions_summary">History, moderation, profiles, emotes, and message visibility</string>
-    <string name="settings_chat_emotes_badges_summary">Twitch, 7TV, BTTV, FFZ, and the emote picker</string>
+    <string name="settings_chat_emotes_badges_summary">Emote providers, badges, and picker behavior</string>
+    <string name="settings_chat_badges">Chat badges</string>
+    <string name="settings_chat_timestamps">Timestamps</string>
+    <string name="settings_randomize_missing_colors">Randomize missing colors</string>
     <string name="settings_chat_features_summary">Highlights, channel points, raids, polls, predictions, and Drops</string>
     <string name="settings_chat_translation_summary">On-device translation and language models</string>
     <string name="settings_chat_username_colors">Username colors</string>
@@ -212,7 +215,6 @@
     <string name="settings_diagnostics_page_summary">Capture details to troubleshoot playback, chat, and network problems</string>
     <string name="settings_network_proxy">Network &amp; proxy</string>
     <string name="settings_network_proxy_summary">Proxy settings for Xtra requests and stream playback</string>
-    <string name="settings_background_behavior">Background behavior</string>
     <string name="settings_section_appearance">Appearance</string>
     <string name="settings_app_background">App background</string>
     <string name="settings_app_background_preview">Preview</string>
@@ -353,7 +355,7 @@
     <string name="settings_playback_video">Video requests</string>
     <string name="settings_playback_background">Background playback</string>
     <string name="settings_playback_behavior">Playback behavior</string>
-    <string name="settings_player_chat_visibility">Player chat visibility</string>
+    <string name="settings_player_chat_layout">Player chat layout</string>
     <string name="settings_chat_visibility_portrait">Show chat in portrait</string>
     <string name="settings_chat_visibility_portrait_summary">Choose whether chat is visible in portrait players.</string>
     <string name="settings_chat_visibility_landscape">Show chat in landscape</string>
@@ -781,8 +783,10 @@ Metadata text</string>
     <string name="settings_reset_summary">Keeps your account, downloads and app content.</string>
     <string name="settings_github">GitHub repository</string>
     <string name="settings_licenses">Licenses</string>
-    <string name="settings_twemoji">Twemoji</string>
-    <string name="settings_twemoji_summary">Emoji graphics by Twitter, Inc., licensed under CC-BY 4.0.</string>
+    <string name="settings_third_party_assets">Third-party asset notices</string>
+    <string name="settings_third_party_assets_summary">Credits and license details for bundled artwork, models, and other assets.</string>
+    <string name="settings_third_party_assets_error">Could not load the bundled asset notices.</string>
+    <string name="settings_project_license">Xtra license</string>
     <string name="settings_report_issue">Report an issue</string>
     <string name="settings_version">Version</string>
     <string name="settings_build">Build</string>
@@ -795,7 +799,7 @@ Metadata text</string>
     <string name="settings_playback_profile_headphones">Headphones</string>
     <string name="settings_headphone_overrides_enabled">Use headphone settings</string>
     <string name="settings_headphone_overrides_summary">Apply this profile automatically when headphones or Bluetooth audio are connected.</string>
-    <string name="settings_keep_chat_background">Keep chat connected in background</string>
+    <string name="settings_keep_chat_background">Keep chat connected</string>
     <string name="settings_keep_chat_background_summary">Keeps chat live when you leave the player, using more battery and network data.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Use HTTP proxy</string>
@@ -1211,7 +1215,6 @@ Tap to search everywhere</string>
     <string name="when_logged_in">When logged in</string>
     <string name="show_scrolltop">Show scroll to top button</string>
     <string name="bold_usernames">Bold usernames</string>
-    <string name="randomcolor">Random color for users without a color</string>
     <string name="message_limit">Message limit</string>
     <string name="player_defaultquality">Default player quality</string>
     <string name="player_doubletap">Double tap to toggle chat</string>
@@ -1740,7 +1743,7 @@ Tap to search everywhere</string>
     <string name="move_to_shared_storage">Move to shared storage</string>
     <string name="move_to_app_storage">Move to app storage</string>
     <string name="download_moving">Moving: %d%%</string>
-    <string name="theme_adapted_username_color">Readable colors based on the app theme</string>
+    <string name="theme_adapted_username_color">Improve username contrast</string>
     <string name="download_deleting">Deleting: %d%%</string>
     <string name="download_vod_to_file">Download videos to single files</string>
     <string name="convert_vod_to_file">Convert to a file</string>

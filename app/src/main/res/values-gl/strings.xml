@@ -145,7 +145,6 @@
     <string name="when_logged_in">Cando se iniciou sesión</string>
     <string name="show_scrolltop">Mostrar botón para ir arriba</string>
     <string name="bold_usernames">Nomes de usuario en negra</string>
-    <string name="randomcolor">Cor aleatoria para usuarios sen cor</string>
     <string name="message_limit">Límite de mensaxes</string>
     <string name="player_defaultquality">Calidade predeterminada do reprodutor</string>
     <string name="player_doubletap">Dobre toque para alternar o chat</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">Mover a almacenamento compartido</string>
     <string name="move_to_app_storage">Mover a almacenamento da aplicación</string>
     <string name="download_moving">Movendo: %d%%</string>
-    <string name="theme_adapted_username_color">Cores lexibles segundo o tema da aplicación</string>
+    <string name="theme_adapted_username_color">Mellorar o contraste dos nomes</string>
     <string name="download_deleting">Eliminando: %d%%</string>
     <string name="download_vod_to_file">Descargar vídeos en ficheiros individuais</string>
     <string name="convert_vod_to_file">Converter a un ficheiro</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">Historial</string>
     <string name="settings_chat_translation_page">Historial de traducións</string>
     <string name="settings_chat_visibility">Visibilidade da mensaxe</string>
-    <string name="settings_player_chat_visibility">Visibilidade do chat do reprodutor</string>
+    <string name="settings_player_chat_layout">Disposición do chat do reprodutor</string>
+    <string name="settings_chat_badges">Insignias do chat</string>
+    <string name="settings_chat_timestamps">Marcas de tempo</string>
+    <string name="settings_randomize_missing_colors">Cor aleatoria se falta</string>
     <string name="settings_chat_visibility_portrait">Mostrar o chat en vertical</string>
     <string name="settings_chat_visibility_portrait_summary">Escolle se o chat se mostra no reprodutor en orientación vertical.</string>
     <string name="settings_chat_visibility_landscape">Mostrar o chat en horizontal</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">Mantén a túa conta, descargas e contido da aplicación.</string>
     <string name="settings_github">Repositorio de GitHub</string>
     <string name="settings_licenses">Licenzas</string>
+    <string name="settings_third_party_assets">Avisos sobre recursos de terceiros</string>
+    <string name="settings_third_party_assets_summary">Créditos e detalles das licenzas das ilustracións, modelos e outros recursos incluídos.</string>
+    <string name="settings_third_party_assets_error">Non se puideron cargar os avisos dos recursos incluídos.</string>
+    <string name="settings_project_license">Licenza de Xtra</string>
     <string name="settings_report_issue">Informar dun problema</string>
     <string name="settings_version">Versión</string>
     <string name="settings_build">Construír</string>
     <string name="settings_package">Paquete</string>
     <string name="settings_mix_audio">Mesturar audio con outras aplicacións</string>
     <string name="settings_mix_audio_summary">Permitir que o audio Xtra continúe mentres outra aplicación reproduce audio.</string>
-    <string name="settings_keep_chat_background">Mantén o chat conectado en segundo plano</string>
+    <string name="settings_keep_chat_background">Manter o chat conectado</string>
     <string name="settings_keep_chat_background_summary">Mantén o chat en directo cando deixas o reprodutor, usando máis batería e datos da rede.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Usa proxy HTTP</string>

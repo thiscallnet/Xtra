@@ -145,7 +145,6 @@
     <string name="when_logged_in">Une fois connecté</string>
     <string name="show_scrolltop">Afficher le bouton de défilement vers le haut</string>
     <string name="bold_usernames">Noms d\'utilisateurs en gras</string>
-    <string name="randomcolor">Couleur aléatoire pour les utilisateurs sans couleur</string>
     <string name="message_limit">Limite de messages</string>
     <string name="player_defaultquality">Qualité du lecteur par défaut</string>
     <string name="player_doubletap">Appuyez deux fois pour afficher ou cacher le chat</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">Déplacer vers le stockage partagé</string>
     <string name="move_to_app_storage">Déplacer vers le stockage de l\'application</string>
     <string name="download_moving">Déplacement en cours : %d%%</string>
-    <string name="theme_adapted_username_color">Couleurs lisibles basées sur le thème de l\'application</string>
+    <string name="theme_adapted_username_color">Améliorer le contraste des pseudos</string>
     <string name="download_deleting">Suppression en cours : %d%%</string>
     <string name="download_vod_to_file">Télécharger les vidéos dans des fichiers uniques</string>
     <string name="convert_vod_to_file">Convertir en un fichier</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">Historique</string>
     <string name="settings_chat_translation_page">Traduction</string>
     <string name="settings_chat_visibility">Visibilité des messages</string>
-    <string name="settings_player_chat_visibility">Visibilité du chat du lecteur</string>
+    <string name="settings_player_chat_layout">Disposition du chat du lecteur</string>
+    <string name="settings_chat_badges">Badges du chat</string>
+    <string name="settings_chat_timestamps">Horodatages</string>
+    <string name="settings_randomize_missing_colors">Couleurs aléatoires si absentes</string>
     <string name="settings_chat_visibility_portrait">Afficher le chat en mode portrait</string>
     <string name="settings_chat_visibility_portrait_summary">Choisissez si le chat s’affiche dans le lecteur en mode portrait.</string>
     <string name="settings_chat_visibility_landscape">Afficher le chat en mode paysage</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">Conserve votre compte, vos téléchargements et le contenu de l\'application.</string>
     <string name="settings_github">Dépôt GitHub</string>
     <string name="settings_licenses">Licences</string>
+    <string name="settings_third_party_assets">Mentions des ressources tierces</string>
+    <string name="settings_third_party_assets_summary">Crédits et détails de licence des illustrations, modèles et autres ressources inclus.</string>
+    <string name="settings_third_party_assets_error">Impossible de charger les mentions des ressources incluses.</string>
+    <string name="settings_project_license">Licence Xtra</string>
     <string name="settings_report_issue">Signaler un problème</string>
     <string name="settings_version">Version</string>
     <string name="settings_build">Build</string>
     <string name="settings_package">Package</string>
     <string name="settings_mix_audio">Mélanger l\'audio avec d\'autres applications</string>
     <string name="settings_mix_audio_summary">Autoriser l\'audio Xtra à continuer pendant qu\'une autre application lit de l\'audio.</string>
-    <string name="settings_keep_chat_background">Gardez le chat connecté en arrière-plan</string>
+    <string name="settings_keep_chat_background">Garder le chat connecté</string>
     <string name="settings_keep_chat_background_summary">Maintenez le chat en direct lorsque vous quittez le lecteur, en utilisant plus de batterie et de données réseau.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Utiliser un proxy HTTP</string>

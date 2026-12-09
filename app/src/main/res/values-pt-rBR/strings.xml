@@ -145,7 +145,6 @@
     <string name="when_logged_in">Quando conectado</string>
     <string name="show_scrolltop">Mostrar o scroll para o botão início</string>
     <string name="bold_usernames">Nomes de usuário em negrito</string>
-    <string name="randomcolor">Cor aleatória para usuários sem cor</string>
     <string name="message_limit">Limite de mensagens</string>
     <string name="player_defaultquality">Qualidade padrão do reprodutor</string>
     <string name="player_doubletap">Toque duas vezes para alterar o chat</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">Mover para armazenamento compartilhado</string>
     <string name="move_to_app_storage">Mover para armazenamento do aplicativo</string>
     <string name="download_moving">Movendo: %d%%</string>
-    <string name="theme_adapted_username_color">Cores legíveis com base no tema do aplicativo</string>
+    <string name="theme_adapted_username_color">Melhorar contraste dos nomes de usuário</string>
     <string name="download_deleting">Apagando: %d%%</string>
     <string name="download_vod_to_file">Baixar vídeos para arquivos únicos</string>
     <string name="convert_vod_to_file">Converter para um arquivo</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">Histórico</string>
     <string name="settings_chat_translation_page">Tradução</string>
     <string name="settings_chat_visibility">Visibilidade da mensagem</string>
-    <string name="settings_player_chat_visibility">Visibilidade do chat do player</string>
+    <string name="settings_player_chat_layout">Layout do chat do player</string>
+    <string name="settings_chat_badges">Emblemas do chat</string>
+    <string name="settings_chat_timestamps">Marcações de tempo</string>
+    <string name="settings_randomize_missing_colors">Aleatorizar cores ausentes</string>
     <string name="settings_chat_visibility_portrait">Mostrar chat no modo retrato</string>
     <string name="settings_chat_visibility_portrait_summary">Escolha se o chat ficará visível no player no modo retrato.</string>
     <string name="settings_chat_visibility_landscape">Mostrar chat no modo paisagem</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">Mantém sua conta, downloads e conteúdo do aplicativo.</string>
     <string name="settings_github">Repositório GitHub</string>
     <string name="settings_licenses">Licenças</string>
+    <string name="settings_third_party_assets">Avisos de recursos de terceiros</string>
+    <string name="settings_third_party_assets_summary">Créditos e detalhes das licenças de ilustrações, modelos e outros recursos incluídos.</string>
+    <string name="settings_third_party_assets_error">Não foi possível carregar os avisos dos recursos incluídos.</string>
+    <string name="settings_project_license">Licença do Xtra</string>
     <string name="settings_report_issue">Relatar um problema</string>
     <string name="settings_version">Versão</string>
     <string name="settings_build">Construir</string>
     <string name="settings_package">Pacote</string>
     <string name="settings_mix_audio">Misture áudio com outros aplicativos</string>
     <string name="settings_mix_audio_summary">Permitir que o áudio Xtra continue enquanto outro aplicativo está reproduzindo áudio.</string>
-    <string name="settings_keep_chat_background">Mantenha o bate-papo conectado em segundo plano.</string>
+    <string name="settings_keep_chat_background">Manter o bate-papo conectado</string>
     <string name="settings_keep_chat_background_summary">Mantém o bate-papo ao vivo quando você sai do player, usando mais bateria e dados de rede.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Usar proxy HTTP</string>

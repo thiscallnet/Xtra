@@ -384,7 +384,10 @@
     <string name="settings_chat_history_page">Historia</string>
     <string name="settings_chat_translation_page">Tłumaczenie</string>
     <string name="settings_chat_visibility">Wiadomość widoczność</string>
-    <string name="settings_player_chat_visibility">Widoczność czatu w odtwarzaczu</string>
+    <string name="settings_player_chat_layout">Układ czatu w odtwarzaczu</string>
+    <string name="settings_chat_badges">Odznaki na czacie</string>
+    <string name="settings_chat_timestamps">Znaczniki czasu</string>
+    <string name="settings_randomize_missing_colors">Losuj brakujące kolory</string>
     <string name="settings_chat_visibility_portrait">Pokazuj czat w orientacji pionowej</string>
     <string name="settings_chat_visibility_portrait_summary">Wybierz, czy czat ma być widoczny w odtwarzaczu w orientacji pionowej.</string>
     <string name="settings_chat_visibility_landscape">Pokazuj czat w orientacji poziomej</string>
@@ -409,13 +412,17 @@
     <string name="settings_reset_summary">Zachowuje Twoje konto, pobrane pliki i aplikację zawartość.</string>
     <string name="settings_github">Repozytorium GitHub</string>
     <string name="settings_licenses">Licencje</string>
+    <string name="settings_third_party_assets">Informacje o zasobach stron trzecich</string>
+    <string name="settings_third_party_assets_summary">Autorzy i licencje dołączonych grafik, modeli i innych zasobów.</string>
+    <string name="settings_third_party_assets_error">Nie udało się wczytać informacji o dołączonych zasobach.</string>
+    <string name="settings_project_license">Licencja Xtra</string>
     <string name="settings_report_issue">Zgłoś problem</string>
     <string name="settings_version">Wersja</string>
     <string name="settings_build">Build</string>
     <string name="settings_package">Pakiet</string>
     <string name="settings_mix_audio">Miksuj dźwięk z innymi aplikacjami</string>
     <string name="settings_mix_audio_summary">Zezwalaj na kontynuowanie dźwięku Xtra, gdy inna aplikacja odtwarza dźwięk.</string>
-    <string name="settings_keep_chat_background">Utrzymuj połączenie na czacie w tle</string>
+    <string name="settings_keep_chat_background">Utrzymuj połączenie czatu</string>
     <string name="settings_keep_chat_background_summary">Utrzymuje czat na żywo po opuszczeniu odtwarzacza, zużywając więcej baterii i danych sieciowych.</string>
     <string name="settings_proxy">Serwer proxy</string>
     <string name="settings_http_proxy">Użyj serwera proxy HTTP</string>
@@ -672,7 +679,6 @@
     <string name="when_logged_in">Po zalogowaniu</string>
     <string name="show_scrolltop">Pokaż przycisk przewijania do góry</string>
     <string name="bold_usernames">Pogrubione nazwy użytkowników</string>
-    <string name="randomcolor">Losowy kolor dla użytkowników bez koloru</string>
     <string name="message_limit">Limit wiadomości</string>
     <string name="player_defaultquality">Domyślna jakość odtwarzacza</string>
     <string name="player_doubletap">Kliknij dwukrotnie, aby przełączyć czat</string>
@@ -991,7 +997,7 @@
     <string name="move_to_shared_storage">Przenieś do współdzielonej pamięci</string>
     <string name="move_to_app_storage">Przenieś do pamięć aplikacji</string>
     <string name="download_moving">Przeprowadzka: %d%%</string>
-    <string name="theme_adapted_username_color">Czytelne kolory w zależności od motywu aplikacji</string>
+    <string name="theme_adapted_username_color">Popraw kontrast nazw użytkowników</string>
     <string name="download_deleting">Usuwanie: %d%%</string>
     <string name="download_vod_to_file">Pobrać filmy do pojedynczych plików</string>
     <string name="convert_vod_to_file">Przekonwertować na plik</string>

@@ -17,7 +17,7 @@ This for makes no money, asks for no donations, and only aims to make a cool usa
 - Compact cards, adjustable grids, themes, chat appearance, and navigation settings. Settings have search too.
 - Viewing statistics stored on your device, and backups for settings and local data.
 - Live notifications for live streams
-- Experimental live captions for English speech, optional alternate streams during ad breaks, and update checks with release notes in the app. Using Mooonshinev2 tiny https://huggingface.co/Phreak87/moonshine-tiny_V2 
+- Experimental live captions for English speech using Moonshine v2 Tiny, optional alternate streams during ad breaks, and update checks with release notes in the app.
 
 ## Download
 
@@ -31,3 +31,5 @@ Open the [latest release](https://github.com/thiscallnet/Xtra/releases/latest) a
 
 Xtra is free and open source, licensed under the [GNU Affero General Public License v3.0](LICENSE).
 Not associated with original Xtra in any way. I just tried to make a cool app that does what I want it to do.
+
+Bundled third-party artwork and model attributions are listed in [the asset notices](app/src/main/assets/THIRD_PARTY_NOTICES.md). Open **Settings → About → Licenses** in the app for dependency license texts.

@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
 import android.annotation.SuppressLint
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -25,8 +26,10 @@ import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.SettingsNavGraphDirections
 import com.github.andreyasadchy.xtra.model.ui.SettingsSearchItem
+import com.github.andreyasadchy.xtra.ui.player.ChatVisibilityPreferences
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PocketTouchGuard
+import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.color.MaterialColors
 
@@ -36,6 +39,8 @@ class SettingsSearchFragment : Fragment() {
     private val switchDefaults = mutableMapOf<String, Boolean>()
     private val sliderDefaults = mutableMapOf<String, Int>()
     private var indexedDeveloperVisible: Boolean? = null
+    private var indexedTranslationSupported: Boolean? = null
+    private var indexedTelevisionDevice: Boolean? = null
     private var adapter: SettingsSearchAdapter? = null
     private var savedQuery: String? = null
     private var searchList: RecyclerView? = null
@@ -107,7 +112,13 @@ class SettingsSearchFragment : Fragment() {
         val prefs = requireContext().prefs()
         val developerVisible = prefs.getBoolean(C.SETTINGS_DEVELOPER_UNLOCKED, false) &&
             prefs.getBoolean(C.SETTINGS_DEVELOPER_ENABLED, false)
-        if (preferenceMetadata == null || indexedDeveloperVisible != developerVisible) {
+        val translationSupported = Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a"
+        val televisionDevice = requireContext().isTelevision()
+        if (preferenceMetadata == null ||
+            indexedDeveloperVisible != developerVisible ||
+            indexedTranslationSupported != translationSupported ||
+            indexedTelevisionDevice != televisionDevice
+        ) {
             switchDefaults.clear()
             sliderDefaults.clear()
             val list = mutableListOf<SettingsSearchItem>()
@@ -149,22 +160,26 @@ class SettingsSearchFragment : Fragment() {
                 Triple(R.xml.debug_preferences, SettingsNavGraphDirections.actionGlobalDebugSettingsFragment(), getString(R.string.settings_section_advanced)),
             ).plus(if (developerVisible) listOf(
                 Triple(R.xml.developer_preferences, SettingsNavDirections(R.id.developerSettingsFragment), "Developer options"),
-            ) else emptyList()).forEach { item ->
+            ) else emptyList()).forEach itemLoop@{ item ->
+                if (!translationSupported && item.first == R.xml.chat_translation_preferences) return@itemLoop
                 fun addPreferences(group: PreferenceGroup) {
-                    group.forEach {
-                        if (!it.isVisible) return@forEach
-                        if (it.key == C.POCKET_TOUCH_GUARD && !PocketTouchGuard.isSupported(requireContext())) return@forEach
-                        when (it) {
-                            is PreferenceGroup -> addPreferences(it)
+                    group.forEach preferenceLoop@{ preference ->
+                        if (!preference.isVisible) return@preferenceLoop
+                        if (!translationSupported && preference.key == "chat_translation_page") return@preferenceLoop
+                        if (preference.key == "phone_chat_category" && televisionDevice) return@preferenceLoop
+                        if (preference.key == "tv_chat_category" && !televisionDevice) return@preferenceLoop
+                        if (preference.key == C.POCKET_TOUCH_GUARD && !PocketTouchGuard.isSupported(requireContext())) return@preferenceLoop
+                        when (preference) {
+                            is PreferenceGroup -> addPreferences(preference)
                             is SwitchPreferenceCompat -> {
-                                it.key?.let { key -> switchDefaults[key] = it.isChecked }
+                                preference.key?.let { key -> switchDefaults[key] = preference.isChecked }
                                 list.add(SettingsSearchItem(
                                     navDirections = item.second,
                                     location = item.third,
-                                    key = it.key,
-                                    title = it.title,
-                                    summary = it.summary,
-                                    value = if (it.isChecked) {
+                                    key = preference.key,
+                                    title = preference.title,
+                                    summary = preference.summary,
+                                    value = if (preference.isChecked) {
                                         getString(R.string.enabled_setting)
                                     } else {
                                         getString(R.string.disabled_setting)
@@ -172,23 +187,23 @@ class SettingsSearchFragment : Fragment() {
                                 ))
                             }
                             is SeekBarPreference -> {
-                                it.key?.let { key -> sliderDefaults[key] = it.value }
+                                preference.key?.let { key -> sliderDefaults[key] = preference.value }
                                 list.add(SettingsSearchItem(
                                     navDirections = item.second,
                                     location = item.third,
-                                    key = it.key,
-                                    title = it.title,
-                                    summary = it.summary,
-                                    value = it.value.toString()
+                                    key = preference.key,
+                                    title = preference.title,
+                                    summary = preference.summary,
+                                    value = preference.value.toString()
                                 ))
                             }
                             else -> {
                                 list.add(SettingsSearchItem(
                                     navDirections = item.second,
                                     location = item.third,
-                                    key = it.key,
-                                    title = it.title,
-                                    summary = it.summary,
+                                    key = preference.key,
+                                    title = preference.title,
+                                    summary = preference.summary,
                                 ))
                             }
                         }
@@ -198,12 +213,18 @@ class SettingsSearchFragment : Fragment() {
             }
             preferenceMetadata = list
             indexedDeveloperVisible = developerVisible
+            indexedTranslationSupported = translationSupported
+            indexedTelevisionDevice = televisionDevice
         }
         val enabled = getString(R.string.enabled_setting)
         val disabled = getString(R.string.disabled_setting)
         preferences = preferenceMetadata.orEmpty().map { item ->
             val key = item.key
             val value = when {
+                key == C.KEY_CHAT_OPENED_PORTRAIT ->
+                    if (ChatVisibilityPreferences.isOpen(prefs, isPortrait = true)) enabled else disabled
+                key == C.KEY_CHAT_OPENED_LANDSCAPE ->
+                    if (ChatVisibilityPreferences.isOpen(prefs, isPortrait = false)) enabled else disabled
                 key != null && switchDefaults.containsKey(key) ->
                     if (prefs.getBoolean(key, switchDefaults.getValue(key))) enabled else disabled
                 key != null && sliderDefaults.containsKey(key) ->

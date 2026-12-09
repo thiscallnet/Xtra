@@ -59,7 +59,6 @@ object SettingsIcons {
         R.string.settings_chat_history to R.drawable.ic_pref_history,
         R.string.settings_clip_capture to R.drawable.ic_pref_video,
         R.string.settings_clip_storage to R.drawable.ic_pref_folder,
-        R.string.settings_background_behavior to R.drawable.ic_pref_speed,
         R.string.settings_section_network to R.drawable.ic_pref_wifi,
         R.string.settings_section_support to R.drawable.ic_pref_help,
         R.string.settings_networking to R.drawable.ic_pref_wifi,
