@@ -145,7 +145,6 @@
     <string name="when_logged_in">登录时</string>
     <string name="show_scrolltop">显示滚动到顶部按钮</string>
     <string name="bold_usernames">粗体用户名称</string>
-    <string name="randomcolor">对于没有颜色的用户随机颜色</string>
     <string name="message_limit">信息限制</string>
     <string name="player_defaultquality">默认播放器质量</string>
     <string name="player_doubletap">双轻触以开关聊天室</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">移动到共享存储</string>
     <string name="move_to_app_storage">移动到应用存储</string>
     <string name="download_moving">移动中：%d%%</string>
-    <string name="theme_adapted_username_color">基于应用程序主题的可读颜色</string>
+    <string name="theme_adapted_username_color">提高用户名对比度</string>
     <string name="download_deleting">正在删除：%d%%</string>
     <string name="download_vod_to_file">将视频下载为单个文件</string>
     <string name="convert_vod_to_file">转换为一个文件</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">历史记录</string>
     <string name="settings_chat_translation_page">翻译</string>
     <string name="settings_chat_visibility">消息可见性</string>
-    <string name="settings_player_chat_visibility">播放器聊天显示</string>
+    <string name="settings_player_chat_layout">播放器聊天布局</string>
+    <string name="settings_chat_badges">聊天徽章</string>
+    <string name="settings_chat_timestamps">时间戳</string>
+    <string name="settings_randomize_missing_colors">随机补充未设置的颜色</string>
     <string name="settings_chat_visibility_portrait">竖屏时显示聊天</string>
     <string name="settings_chat_visibility_portrait_summary">选择是否在竖屏播放器中显示聊天。</string>
     <string name="settings_chat_visibility_landscape">横屏时显示聊天</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">保留您的帐户、下载和应​​用程序内容。</string>
     <string name="settings_github">GitHub 存储库</string>
     <string name="settings_licenses">许可证</string>
+    <string name="settings_third_party_assets">第三方素材声明</string>
+    <string name="settings_third_party_assets_summary">随应用提供的插图、模型及其他素材的署名和许可信息。</string>
+    <string name="settings_third_party_assets_error">无法加载随应用提供的素材声明。</string>
+    <string name="settings_project_license">Xtra 许可证</string>
     <string name="settings_report_issue">报告问题</string>
     <string name="settings_version">版本</string>
     <string name="settings_build">构建</string>
     <string name="settings_package">软件包</string>
     <string name="settings_mix_audio">与其他应用程序混合音频</string>
     <string name="settings_mix_audio_summary">允许 Xtra 音频在另一个应用程序正在播放音频时继续。</string>
-    <string name="settings_keep_chat_background">在后台保持聊天连接</string>
+    <string name="settings_keep_chat_background">保持聊天连接</string>
     <string name="settings_keep_chat_background_summary">在您离开播放器时保持聊天，使用更多电池和网络数据。</string>
     <string name="settings_proxy">代理</string>
     <string name="settings_http_proxy">使用 HTTP 代理</string>

@@ -145,7 +145,6 @@
     <string name="when_logged_in">Quando loggato</string>
     <string name="show_scrolltop">Mostra il pulsante per tornare in alto</string>
     <string name="bold_usernames">Nomi utente in grassetto</string>
-    <string name="randomcolor">Colore casuale per gli utenti senza colore</string>
     <string name="message_limit">Limite messaggi</string>
     <string name="player_defaultquality">Qualità predefinita del lettore</string>
     <string name="player_doubletap">Doppio tap per cambiare la chat</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">Sposta nella memoria condivisa</string>
     <string name="move_to_app_storage">Sposta nella memoria dell\'app</string>
     <string name="download_moving">Spostamento in corso: %d%%</string>
-    <string name="theme_adapted_username_color">Colori leggibili basati sul tema dell\'app</string>
+    <string name="theme_adapted_username_color">Migliora il contrasto dei nomi</string>
     <string name="download_deleting">Eliminazione in corso: %d%%</string>
     <string name="download_vod_to_file">Scarica video in file singoli</string>
     <string name="convert_vod_to_file">Converti in un file</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">Cronologia</string>
     <string name="settings_chat_translation_page">Traduzione</string>
     <string name="settings_chat_visibility">Visibilità del messaggio</string>
-    <string name="settings_player_chat_visibility">Visibilità della chat nel lettore</string>
+    <string name="settings_player_chat_layout">Layout della chat nel lettore</string>
+    <string name="settings_chat_badges">Badge della chat</string>
+    <string name="settings_chat_timestamps">Timestamp</string>
+    <string name="settings_randomize_missing_colors">Colore casuale se mancante</string>
     <string name="settings_chat_visibility_portrait">Mostra la chat in verticale</string>
     <string name="settings_chat_visibility_portrait_summary">Scegli se mostrare la chat nel lettore in orientamento verticale.</string>
     <string name="settings_chat_visibility_landscape">Mostra la chat in orizzontale</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">Mantiene il tuo account, i download e il contenuto dell\'app.</string>
     <string name="settings_github">Repository GitHub</string>
     <string name="settings_licenses">Licenze</string>
+    <string name="settings_third_party_assets">Note sulle risorse di terze parti</string>
+    <string name="settings_third_party_assets_summary">Crediti e dettagli sulle licenze di illustrazioni, modelli e altre risorse incluse.</string>
+    <string name="settings_third_party_assets_error">Impossibile caricare le note sulle risorse incluse.</string>
+    <string name="settings_project_license">Licenza Xtra</string>
     <string name="settings_report_issue">Segnala un problema</string>
     <string name="settings_version">Versione</string>
     <string name="settings_build">Compila</string>
     <string name="settings_package">Pacchetto</string>
     <string name="settings_mix_audio">Mixa l\'audio con altre app</string>
     <string name="settings_mix_audio_summary">Consenti all\'audio Xtra di continuare mentre un\'altra app sta riproducendo l\'audio.</string>
-    <string name="settings_keep_chat_background">Mantieni la chat connessa in background</string>
+    <string name="settings_keep_chat_background">Mantieni la chat connessa</string>
     <string name="settings_keep_chat_background_summary">Mantieni la chat in diretta quando lasci il lettore, utilizzando più batteria e dati di rete.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Utilizza proxy HTTP</string>

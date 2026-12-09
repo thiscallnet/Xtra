@@ -168,8 +168,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "emoji_category_flags",
     "select_emoji_category",
     "use_emoji",
-    "settings_twemoji",
-    "settings_twemoji_summary",
     # Emote picker controls currently use the default English wording until
     # the new settings are translated across supported locales.
     "chat_emote_picker_tabs",
@@ -837,7 +835,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_account_manage",
     "settings_account_manage_summary",
     "settings_app_summary",
-    "settings_background_behavior",
     "settings_chat_appearance_layout",
     "settings_chat_appearance_layout_summary",
     "settings_chat_emotes_badges_summary",

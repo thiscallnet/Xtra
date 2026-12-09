@@ -145,7 +145,6 @@
     ]]>
     <string name="show_scrolltop">Tampilkan tombol gulir ke atas</string>
     <string name="bold_usernames">Tebali nama pengguna</string>
-    <string name="randomcolor">Warna acak untuk user tanpa warna</string>
     <string name="message_limit">Batasi pesan</string>
     <string name="player_defaultquality">Kualitas pemutar default</string>
     <string name="player_doubletap">Ketuk dua kali untuk toggle chat</string>
@@ -373,7 +372,7 @@
     <string name="move_to_shared_storage">Pindah ke penyimpanan bersama</string>
     <string name="move_to_app_storage">Pindah ke penyimpanan aplikasi</string>
     <string name="download_moving">Memindahkan: %d%%</string>
-    <string name="theme_adapted_username_color">Warna yang dapat dibaca berdasarkan tema aplikasi</string>
+    <string name="theme_adapted_username_color">Tingkatkan kontras nama pengguna</string>
     <string name="download_deleting">Menghapus: %d%%</string>
     <string name="download_vod_to_file">Unduh video ke satu file</string>
     <string name="convert_vod_to_file">Konversikan ke file</string>
@@ -915,7 +914,10 @@
     <string name="settings_chat_history_page">Riwayat</string>
     <string name="settings_chat_translation_page">Terjemahan</string>
     <string name="settings_chat_visibility">Visibilitas pesan</string>
-    <string name="settings_player_chat_visibility">Visibilitas chat pemutar</string>
+    <string name="settings_player_chat_layout">Tata letak chat pemutar</string>
+    <string name="settings_chat_badges">Lencana chat</string>
+    <string name="settings_chat_timestamps">Stempel waktu</string>
+    <string name="settings_randomize_missing_colors">Acak warna yang belum ditetapkan</string>
     <string name="settings_chat_visibility_portrait">Tampilkan chat dalam orientasi potret</string>
     <string name="settings_chat_visibility_portrait_summary">Pilih apakah chat ditampilkan di pemutar dalam orientasi potret.</string>
     <string name="settings_chat_visibility_landscape">Tampilkan chat dalam orientasi lanskap</string>
@@ -940,13 +942,17 @@
     <string name="settings_reset_summary">Menyimpan akun, unduhan, dan konten aplikasi Anda.</string>
     <string name="settings_github">Repositori GitHub</string>
     <string name="settings_licenses">Lisensi</string>
+    <string name="settings_third_party_assets">Pemberitahuan aset pihak ketiga</string>
+    <string name="settings_third_party_assets_summary">Kredit dan detail lisensi untuk karya seni, model, dan aset lain yang disertakan.</string>
+    <string name="settings_third_party_assets_error">Gagal memuat pemberitahuan aset yang disertakan.</string>
+    <string name="settings_project_license">Lisensi Xtra</string>
     <string name="settings_report_issue">Laporkan masalah</string>
     <string name="settings_version">Versi</string>
     <string name="settings_build">Bangun</string>
     <string name="settings_package">Paket</string>
     <string name="settings_mix_audio">Campur audio dengan aplikasi lain</string>
     <string name="settings_mix_audio_summary">Izinkan audio Xtra berlanjut saat aplikasi lain memutar audio.</string>
-    <string name="settings_keep_chat_background">Tetap menghubungkan obrolan di latar belakang</string>
+    <string name="settings_keep_chat_background">Jaga obrolan tetap terhubung</string>
     <string name="settings_keep_chat_background_summary">Menjaga obrolan tetap hidup saat Anda meninggalkan pemutar, menggunakan lebih banyak baterai dan data jaringan.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">Gunakan proxy HTTP</string>

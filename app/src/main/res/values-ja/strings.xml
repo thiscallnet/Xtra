@@ -145,7 +145,6 @@
     <string name="when_logged_in">ログイン時のみ</string>
     <string name="show_scrolltop">最上部へスクロールボタンの表示</string>
     <string name="bold_usernames">ユーザー名を太字で表示</string>
-    <string name="randomcolor">色が未設定のユーザーのランダム色表示</string>
     <string name="message_limit">メッセージ数の上限</string>
     <string name="player_defaultquality">デフォルトの画質</string>
     <string name="player_doubletap">ダブルタップしてチャットを切り替え</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">共有ストレージへ移動</string>
     <string name="move_to_app_storage">アプリストレージへ移動</string>
     <string name="download_moving">移動中： %d%%</string>
-    <string name="theme_adapted_username_color">アプリテーマに基づいた読みやすい色</string>
+    <string name="theme_adapted_username_color">ユーザー名のコントラストを改善</string>
     <string name="download_deleting">削除中： %d%%</string>
     <string name="download_vod_to_file">動画を単一ファイルとしてダウンロード</string>
     <string name="convert_vod_to_file">ファイルに変換</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">履歴</string>
     <string name="settings_chat_translation_page">翻訳</string>
     <string name="settings_chat_visibility">メッセージの可視性</string>
-    <string name="settings_player_chat_visibility">プレーヤーのチャット表示</string>
+    <string name="settings_player_chat_layout">プレーヤーのチャットレイアウト</string>
+    <string name="settings_chat_badges">チャットバッジ</string>
+    <string name="settings_chat_timestamps">タイムスタンプ</string>
+    <string name="settings_randomize_missing_colors">未設定の色をランダムにする</string>
     <string name="settings_chat_visibility_portrait">縦向きでチャットを表示</string>
     <string name="settings_chat_visibility_portrait_summary">縦向きのプレーヤーでチャットを表示するか選択します。</string>
     <string name="settings_chat_visibility_landscape">横向きでチャットを表示</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">アカウント、ダウンロード、アプリのコンテンツを保持します。</string>
     <string name="settings_github">GitHub リポジトリ</string>
     <string name="settings_licenses">ライセンス</string>
+    <string name="settings_third_party_assets">サードパーティ素材の表記</string>
+    <string name="settings_third_party_assets_summary">同梱されているアートワーク、モデル、その他の素材のクレジットとライセンス情報。</string>
+    <string name="settings_third_party_assets_error">同梱素材の表記を読み込めませんでした。</string>
+    <string name="settings_project_license">Xtra のライセンス</string>
     <string name="settings_report_issue">問題を報告する</string>
     <string name="settings_version">バージョン</string>
     <string name="settings_build">ビルド</string>
     <string name="settings_package">パッケージ</string>
     <string name="settings_mix_audio">オーディオを他のアプリとミックスする</string>
     <string name="settings_mix_audio_summary">別のアプリがオーディオを再生している間、Xtra オーディオの続行を許可します。</string>
-    <string name="settings_keep_chat_background">バックグラウンドでチャットの接続を維持します</string>
+    <string name="settings_keep_chat_background">チャットの接続を維持</string>
     <string name="settings_keep_chat_background_summary">プレーヤーから離れてもチャットをライブ状態に保ち、より多くのバッテリーとネットワーク データを使用します。</string>
     <string name="settings_proxy">プロキシ</string>
     <string name="settings_http_proxy">HTTP プロキシを使用する</string>

@@ -145,7 +145,6 @@
     <string name="when_logged_in">При входе в систему</string>
     <string name="show_scrolltop">Кнопка прокрутки до верха</string>
     <string name="bold_usernames">Жирный шрифт имён участников</string>
-    <string name="randomcolor">Случайная окраска участников без цвета</string>
     <string name="message_limit">Ограничение сообщений</string>
     <string name="player_defaultquality">Качество видео по умолчанию</string>
     <string name="player_doubletap">Вызывать чат двойным касанием</string>
@@ -372,7 +371,7 @@
     <string name="move_to_shared_storage">Перенести в общее хранилище</string>
     <string name="move_to_app_storage">Перенести в хранилище приложения</string>
     <string name="download_moving">Перемещение: %d%%</string>
-    <string name="theme_adapted_username_color">Адаптировать цвета под тему</string>
+    <string name="theme_adapted_username_color">Повысить контраст имён пользователей</string>
     <string name="download_deleting">Удаление: %d%%</string>
     <string name="download_vod_to_file">Скачивать видео в единственные файлы</string>
     <string name="convert_vod_to_file">Преобразовать в файл</string>
@@ -914,7 +913,10 @@
     <string name="settings_chat_history_page">История</string>
     <string name="settings_chat_translation_page">Перевод</string>
     <string name="settings_chat_visibility">Видимость сообщений</string>
-    <string name="settings_player_chat_visibility">Видимость чата в плеере</string>
+    <string name="settings_player_chat_layout">Расположение чата в плеере</string>
+    <string name="settings_chat_badges">Значки чата</string>
+    <string name="settings_chat_timestamps">Временные метки</string>
+    <string name="settings_randomize_missing_colors">Случайные недостающие цвета</string>
     <string name="settings_chat_visibility_portrait">Показывать чат в портретной ориентации</string>
     <string name="settings_chat_visibility_portrait_summary">Выберите, показывать ли чат в плеере в портретной ориентации.</string>
     <string name="settings_chat_visibility_landscape">Показывать чат в альбомной ориентации</string>
@@ -939,13 +941,17 @@
     <string name="settings_reset_summary">Сохраняет вашу учетную запись, загрузки и содержимое приложения.</string>
     <string name="settings_github">Репозиторий GitHub</string>
     <string name="settings_licenses">Лицензии</string>
+    <string name="settings_third_party_assets">Уведомления о сторонних ресурсах</string>
+    <string name="settings_third_party_assets_summary">Авторы и сведения о лицензиях для включённых иллюстраций, моделей и других ресурсов.</string>
+    <string name="settings_third_party_assets_error">Не удалось загрузить уведомления о включённых ресурсах.</string>
+    <string name="settings_project_license">Лицензия Xtra</string>
     <string name="settings_report_issue">Сообщить о проблеме</string>
     <string name="settings_version">Версия</string>
     <string name="settings_build">Сборка</string>
     <string name="settings_package">Пакет</string>
     <string name="settings_mix_audio">Смешать звук с другими приложениями</string>
     <string name="settings_mix_audio_summary">Разрешить воспроизведение звука Xtra, пока другое приложение воспроизводит звук.</string>
-    <string name="settings_keep_chat_background">Поддерживайте связь в чате в фоновом режиме.</string>
+    <string name="settings_keep_chat_background">Оставлять чат подключённым</string>
     <string name="settings_keep_chat_background_summary">Поддерживает чат в реальном времени, когда вы покидаете плеер, расходуя больше заряда батареи и сетевых данных.</string>
     <string name="settings_proxy">Прокси</string>
     <string name="settings_http_proxy">Использовать HTTP-прокси.</string>

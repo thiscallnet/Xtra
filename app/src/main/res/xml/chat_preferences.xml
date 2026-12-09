@@ -1,6 +1,7 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory android:title="@string/settings_chat_general" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_enabled" android:title="@string/settings_enable_chat" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat android:defaultValue="false" android:dependency="chat_enabled" android:key="player_keep_chat_open" android:summary="@string/settings_keep_chat_background_summary" android:title="@string/settings_keep_chat_background" app:iconSpaceReserved="false" />
     <Preference android:dependency="chat_enabled" android:key="chat_appearance_page" android:summary="@string/settings_chat_appearance_layout_summary" android:title="@string/settings_chat_appearance_layout" app:iconSpaceReserved="false" />
     <Preference android:dependency="chat_enabled" android:key="chat_emotes_page" android:summary="@string/settings_chat_emotes_badges_summary" android:title="@string/settings_chat_emotes_badges" app:iconSpaceReserved="false" />
     <Preference android:dependency="chat_enabled" android:key="chat_features_page" android:summary="@string/settings_chat_features_summary" android:title="@string/settings_chat_features" app:iconSpaceReserved="false" />

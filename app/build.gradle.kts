@@ -14,6 +14,7 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.navigation.safeargs)
     alias(libs.plugins.apollo)
+    id("com.google.android.gms.oss-licenses-plugin")
 }
 
 // Shared by mutually data-compatible GitHub releases. Raise this for incompatible
@@ -335,6 +336,7 @@ dependencies {
     implementation(libs.glide.webpdecoder)
 
     implementation(libs.coroutines)
+    implementation("com.google.android.gms:play-services-oss-licenses:17.3.0")
 }
 
 apollo {

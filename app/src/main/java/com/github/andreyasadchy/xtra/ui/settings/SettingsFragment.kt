@@ -18,10 +18,13 @@ import android.provider.Settings
 import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.method.LinkMovementMethod
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
 import android.view.View
 import android.view.WindowManager
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
@@ -62,6 +65,7 @@ import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationService
 import com.github.andreyasadchy.xtra.ui.main.WatchStreakReminderNotifier
 import com.github.andreyasadchy.xtra.repository.WatchStreakReminderStateStore
+import com.github.andreyasadchy.xtra.ui.player.ChatVisibilityPreferences
 import com.github.andreyasadchy.xtra.ui.settings.SettingsViewModel.Companion.SettingsViewModelFactory
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.BuildMetadata
@@ -83,6 +87,9 @@ import com.github.andreyasadchy.xtra.util.proxyPrefs
 import com.github.andreyasadchy.xtra.util.rawPrefs
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
+import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
+import io.noties.markwon.Markwon
+import io.noties.markwon.linkify.LinkifyPlugin
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
 import com.google.mlkit.common.model.DownloadConditions
@@ -1047,7 +1054,19 @@ class SettingsFragment : MaterialPreferenceFragment() {
         findPreference<Preference>("about_build")?.summary = BuildConfig.BUILD_TYPE
         findPreference<Preference>("about_package")?.summary = BuildConfig.APPLICATION_ID
         findPreference<Preference>("about_github")?.setOnPreferenceClickListener { openExternal("https://github.com/thiscallnet/Xtra"); true }
-        findPreference<Preference>("about_licenses")?.setOnPreferenceClickListener { openExternal("https://github.com/thiscallnet/Xtra/blob/master/LICENSE"); true }
+        findPreference<Preference>("about_licenses")?.setOnPreferenceClickListener {
+            OssLicensesMenuActivity.setActivityTitle(getString(R.string.settings_licenses))
+            startActivity(Intent(requireContext(), OssLicensesMenuActivity::class.java))
+            true
+        }
+        findPreference<Preference>("about_third_party_assets")?.setOnPreferenceClickListener {
+            showThirdPartyAssetNotices()
+            true
+        }
+        findPreference<Preference>("about_project_license")?.setOnPreferenceClickListener {
+            openExternal("https://github.com/thiscallnet/Xtra/blob/master/LICENSE")
+            true
+        }
         findPreference<Preference>("about_issue")?.setOnPreferenceClickListener { openExternal("https://github.com/thiscallnet/Xtra/issues"); true }
         findPreference<Preference>("developer_options")?.isVisible = requireContext().prefs().getBoolean(C.SETTINGS_DEVELOPER_UNLOCKED, false) &&
             requireContext().prefs().getBoolean(C.SETTINGS_DEVELOPER_ENABLED, false)
@@ -1107,11 +1126,12 @@ class SettingsFragment : MaterialPreferenceFragment() {
             true
         }
         if (settingsScreen == SCREEN_CHAT_TRANSLATION) configureTranslationPreferences()
-        if (settingsScreen == SCREEN_CHAT_EMOTES) configureChatEmotePickerPreferences()
+        if (settingsScreen == SCREEN_CHAT_EMOTES) configureChatEmotesAndBadgesPreferences()
         if (settingsScreen == SCREEN_PLAYER_SEEK) configureSeekPreferences()
         if (settingsScreen == SCREEN_CHAT_APPEARANCE) {
             configureChatAppearancePreferences()
             configureChatSizePreferences()
+            configurePlayerChatVisibilityPreferences()
         }
         if (settingsScreen == SCREEN_CHAT_FEATURES) configureChatHighlightPreferences()
         if (settingsScreen == SCREEN_CHAT_VISIBILITY) configureChatVisibilityPreferences()
@@ -1264,6 +1284,23 @@ class SettingsFragment : MaterialPreferenceFragment() {
             ?: getString(R.string.settings_chat_text_default_summary)
     }
 
+    private fun configurePlayerChatVisibilityPreferences() {
+        val preferences = requireContext().prefs()
+        val portrait = findPreference<SwitchPreferenceCompat>(C.KEY_CHAT_OPENED_PORTRAIT) ?: return
+        val landscape = findPreference<SwitchPreferenceCompat>(C.KEY_CHAT_OPENED_LANDSCAPE) ?: return
+
+        portrait.isChecked = ChatVisibilityPreferences.isOpen(preferences, isPortrait = true)
+        landscape.isChecked = ChatVisibilityPreferences.isOpen(preferences, isPortrait = false)
+        portrait.setOnPreferenceChangeListener { _, value ->
+            ChatVisibilityPreferences.setOpen(preferences, isPortrait = true, isOpen = value as Boolean)
+            true
+        }
+        landscape.setOnPreferenceChangeListener { _, value ->
+            ChatVisibilityPreferences.setOpen(preferences, isPortrait = false, isOpen = value as Boolean)
+            true
+        }
+    }
+
     private fun configureChatHighlightPreferences() {
         val changeListener = Preference.OnPreferenceChangeListener { _, _ ->
             (requireActivity() as? SettingsActivity)?.setResult()
@@ -1289,7 +1326,11 @@ class SettingsFragment : MaterialPreferenceFragment() {
         }
     }
 
-    private fun configureChatEmotePickerPreferences() {
+    private fun configureChatEmotesAndBadgesPreferences() {
+        findPreference<SwitchPreferenceCompat>(C.CHAT_SHOW_BADGES)?.setOnPreferenceChangeListener { _, _ ->
+            (requireActivity() as? SettingsActivity)?.setResult()
+            true
+        }
         findPreference<MultiSelectListPreference>(C.CHAT_EMOTE_PICKER_TABS)?.setOnPreferenceChangeListener { _, value ->
             val hasVisibleTab = (value as? Set<*>)?.isNotEmpty() == true
             if (!hasVisibleTab) {
@@ -1329,10 +1370,6 @@ class SettingsFragment : MaterialPreferenceFragment() {
                 }
                 valid
             }
-        }
-        val chatAppearanceChangeListener = Preference.OnPreferenceChangeListener { _, _ ->
-            (requireActivity() as? SettingsActivity)?.setResult()
-            true
         }
         findPreference<EditTextPreference>(C.CHAT_BADGE_SIZE)?.apply {
             extras.putString(MaterialEditTextPreference.VALIDATION_ERROR,
@@ -1392,7 +1429,6 @@ class SettingsFragment : MaterialPreferenceFragment() {
                 valid
             }
         }
-        findPreference<SwitchPreferenceCompat>(C.CHAT_SHOW_BADGES)?.onPreferenceChangeListener = chatAppearanceChangeListener
         findPreference<SeekBarPreference>(C.CHAT_WIDTH_PERCENT)?.apply {
             if (SettingsMigration.synchronizeLandscapeChatWidth(requireContext(), value)) {
                 (requireActivity() as? SettingsActivity)?.setResult()
@@ -1533,6 +1569,34 @@ class SettingsFragment : MaterialPreferenceFragment() {
 
     private fun openExternal(url: String) {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
+
+    private fun showThirdPartyAssetNotices() {
+        val context = requireContext()
+        val notices = runCatching {
+            context.assets.open("THIRD_PARTY_NOTICES.md").bufferedReader().use { it.readText() }
+        }.getOrElse {
+            Toast.makeText(context, R.string.settings_third_party_assets_error, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val density = resources.displayMetrics.density
+        val body = TextView(context).apply {
+            setPadding((20 * density).toInt(), (12 * density).toInt(), (20 * density).toInt(), (12 * density).toInt())
+            movementMethod = LinkMovementMethod.getInstance()
+        }
+        Markwon.builder(context)
+            .usePlugin(LinkifyPlugin.create())
+            .build()
+            .setMarkdown(body, notices)
+        val scrollView = ScrollView(context).apply {
+            isFillViewport = true
+            addView(body)
+        }
+        context.getAlertDialogBuilder()
+            .setTitle(R.string.settings_third_party_assets)
+            .setView(scrollView)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun diagnosticInformation(): String = buildString {

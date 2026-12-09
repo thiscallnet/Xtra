@@ -146,7 +146,6 @@
     <string name="when_logged_in">Giriş yapıldığında</string>
     <string name="show_scrolltop">Yukarı kaydırma düğmesini göster</string>
     <string name="bold_usernames">Kalın kullanıcı adları</string>
-    <string name="randomcolor">Rengi olmayan kullanıcılar için rastgele renk</string>
     <string name="message_limit">Mesaj limiti</string>
     <string name="player_defaultquality">Varsayılan oynatıcı kalitesi</string>
     <string name="player_doubletap">Sohbeti açıp kapatmak için çift dokun</string>
@@ -373,7 +372,7 @@
     <string name="move_to_shared_storage">Paylaşılan depolamaya taşı</string>
     <string name="move_to_app_storage">Uygulama depolamasına taşı</string>
     <string name="download_moving">Taşınıyor: %d%%</string>
-    <string name="theme_adapted_username_color">Uygulama temasına göre okunabilir renkler</string>
+    <string name="theme_adapted_username_color">Kullanıcı adı kontrastını artır</string>
     <string name="download_deleting">Siliniyor: %d%%</string>
     <string name="download_vod_to_file">Videoları tek dosya olarak indir</string>
     <string name="convert_vod_to_file">Bir dosyaya dönüştür</string>
@@ -915,7 +914,10 @@
     <string name="settings_chat_history_page">Geçmiş</string>
     <string name="settings_chat_translation_page">Çeviri</string>
     <string name="settings_chat_visibility">Mesaj görünürlüğü</string>
-    <string name="settings_player_chat_visibility">Oynatıcı sohbet görünürlüğü</string>
+    <string name="settings_player_chat_layout">Oynatıcı sohbet düzeni</string>
+    <string name="settings_chat_badges">Sohbet rozetleri</string>
+    <string name="settings_chat_timestamps">Zaman damgaları</string>
+    <string name="settings_randomize_missing_colors">Eksik renkleri rastgele belirle</string>
     <string name="settings_chat_visibility_portrait">Dikey modda sohbeti göster</string>
     <string name="settings_chat_visibility_portrait_summary">Dikey moddaki oynatıcıda sohbetin gösterilip gösterilmeyeceğini seçin.</string>
     <string name="settings_chat_visibility_landscape">Yatay modda sohbeti göster</string>
@@ -940,13 +942,17 @@
     <string name="settings_reset_summary">Hesabınızı, indirilenleri ve uygulama içeriğini korur.</string>
     <string name="settings_github">GitHub deposu</string>
     <string name="settings_licenses">Lisanslar</string>
+    <string name="settings_third_party_assets">Üçüncü taraf varlık bildirimleri</string>
+    <string name="settings_third_party_assets_summary">Uygulamaya dahil edilen çizimlerin, modellerin ve diğer varlıkların kaynak ve lisans bilgileri.</string>
+    <string name="settings_third_party_assets_error">Dahil edilen varlık bildirimleri yüklenemedi.</string>
+    <string name="settings_project_license">Xtra lisansı</string>
     <string name="settings_report_issue">Sorun bildirin</string>
     <string name="settings_version">Sürüm</string>
     <string name="settings_build">Derleme</string>
     <string name="settings_package">Paket</string>
     <string name="settings_mix_audio">Sesi diğer uygulamalarla karıştırın</string>
     <string name="settings_mix_audio_summary">Başka bir uygulama ses çalarken Xtra sesin devam etmesine izin verin.</string>
-    <string name="settings_keep_chat_background">Sohbeti arka planda bağlı tutun</string>
+    <string name="settings_keep_chat_background">Sohbeti bağlı tutun</string>
     <string name="settings_keep_chat_background_summary">Daha fazla pil ve ağ verisi kullanarak oynatıcıdan ayrıldığınızda sohbeti canlı tutar.</string>
     <string name="settings_proxy">Proxy</string>
     <string name="settings_http_proxy">HTTP proxy kullan</string>
