@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Trace
 import android.util.AttributeSet
@@ -144,6 +145,11 @@ class PlayerHudLayout @JvmOverloads constructor(
         fun styleControls(view: View) {
             if (view is android.widget.ImageButton || view.id == R.id.rewind || view.id == R.id.fastForward) {
                 androidx.core.view.ViewCompat.setBackgroundTintList(view, null)
+                val seekIcon = if (view.id == R.id.rewind || view.id == R.id.fastForward) {
+                    view.background?.constantState?.newDrawable(view.resources)?.mutate()
+                } else {
+                    null
+                }
                 val transport = view.id == R.id.playPause || view.id == R.id.rewind || view.id == R.id.fastForward
                 val shape = GradientDrawable().apply {
                     this.shape = GradientDrawable.OVAL
@@ -153,7 +159,8 @@ class PlayerHudLayout @JvmOverloads constructor(
                     this.shape = GradientDrawable.OVAL
                     setColor(android.graphics.Color.WHITE)
                 }
-                view.background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), shape, mask)
+                val content = seekIcon?.let { LayerDrawable(arrayOf(shape, it)) } ?: shape
+                view.background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), content, mask)
             } else if (view is ViewGroup) {
                 for (index in 0 until view.childCount) styleControls(view.getChildAt(index))
             }
