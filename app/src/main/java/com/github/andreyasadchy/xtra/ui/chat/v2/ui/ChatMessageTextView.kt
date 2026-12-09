@@ -505,7 +505,7 @@ open class ChatMessageTextView private constructor(
                     output,
                     piece.asset,
                     piece.fallback,
-                    fallbackMode = ChatAssetFallbackMode.TEXT_ON_FAILURE,
+                    fallbackMode = ChatAssetFallbackMode.TEXT_WHILE_LOADING,
                     gifInteraction = piece.interaction,
                 )
                 is ChatPiece.Cheermote -> {
@@ -704,7 +704,7 @@ open class ChatMessageTextView private constructor(
             initialGeneration = externalBindGeneration,
             onValid = { generation ->
                 ChatRenderDiagnostics.recordAssetCallbackReceived()
-                val kind = if (boundRowContainsResolvedDimensions(key)) {
+                val kind = if (boundRowNeedsLayoutForAssetChange(key)) {
                     ChatVisualRefreshKind.LAYOUT_AND_DRAW
                 } else {
                     ChatVisualRefreshKind.DRAW
@@ -1435,9 +1435,14 @@ open class ChatMessageTextView private constructor(
         return true
     }
 
-    private fun boundRowContainsResolvedDimensions(key: ChatAssetKey): Boolean =
+    private fun boundRowNeedsLayoutForAssetChange(key: ChatAssetKey): Boolean =
         boundRow?.pieces?.any { piece ->
-            piece.assetSpecOrNull()?.containsResolvedDimensionChange(key) == true
+            val spec = piece.assetSpecOrNull() ?: return@any false
+            if (spec.containsResolvedDimensionChange(key)) return@any true
+            if (spec.compositionKey !in latchedFailedCompositionKeys) return@any false
+            val layers = spec.flatten()
+            layers.any { it.key == key } &&
+                layers.all { assets.peek(it.key) is ChatAssetState.Ready }
         } == true
 
     private fun republishCachedAssetDimensions(key: ChatAssetKey) {
@@ -1545,6 +1550,12 @@ open class ChatMessageTextView private constructor(
         compositionKey: String,
         flattened: List<ChatAssetSpec>,
     ): ChatAssetRenderState {
+        if (flattened.all { assets.peek(it.key) is ChatAssetState.Ready }) {
+            // A retry can recover after a terminal failure. Keep the compact fallback through
+            // the retry, then restore the full GIF as soon as every layer is ready.
+            latchedFailedCompositionKeys.remove(compositionKey)
+            return ChatAssetRenderState.READY
+        }
         if (compositionKey in latchedFailedCompositionKeys) return ChatAssetRenderState.FAILED
         for (layerSpec in flattened) {
             when (val state = assets.peek(layerSpec.key)) {
@@ -1768,7 +1779,6 @@ private enum class ChatAssetRenderState {
 
 private enum class ChatAssetFallbackMode {
     NONE,
-    TEXT_ON_FAILURE,
     TEXT_WHILE_LOADING,
 }
 
@@ -1863,8 +1873,10 @@ private class ChatAssetSpan(
     private val resolvedDrawables = arrayOfNulls<Drawable>(layerSpecs.size)
 
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
-        val height = compositionHeight
-        if (fm != null) {
+        val failedWithFallback = renderState() == ChatAssetRenderState.FAILED &&
+            fallbackMode != ChatAssetFallbackMode.NONE
+        if (fm != null && !failedWithFallback) {
+            val height = compositionHeight
             val currentHeight = fm.descent - fm.ascent
             if (height > currentHeight) {
                 val extra = height - currentHeight
@@ -1876,8 +1888,8 @@ private class ChatAssetSpan(
                 fm.bottom = fm.descent
             }
         }
-        return if (renderState() == ChatAssetRenderState.FAILED && fallbackMode != ChatAssetFallbackMode.NONE) {
-            maxOf(compositionWidth, fallbackWidth(paint))
+        return if (failedWithFallback) {
+            fallbackWidth(paint)
         } else {
             compositionWidth
         }
@@ -1896,7 +1908,7 @@ private class ChatAssetSpan(
         }
     }
 
-    /** Keeps a cold-cache emote readable without changing its final inline width. */
+    /** Keeps a pending image readable without changing its final reserved width. */
     private fun drawPendingFallback(canvas: Canvas, x: Float, top: Int, bottom: Int, paint: Paint) {
         val pendingPaint = TextPaint(fallbackPaint(paint)).apply {
             alpha = (paint.alpha * PENDING_FALLBACK_ALPHA).roundToInt()
@@ -1943,7 +1955,7 @@ private class ChatAssetSpan(
         val centerY = (top + bottom) / 2f
         val label = fallback.trim().ifEmpty { "?" }
         val fallbackPaint = fallbackPaint(paint)
-        val reservedWidth = maxOf(compositionWidth, fallbackPaint.measureText(label).roundToInt())
+        val reservedWidth = fallbackPaint.measureText(label).roundToInt()
         paint.color = oldColor
         paint.style = Paint.Style.FILL
         paint.textAlign = Paint.Align.CENTER
