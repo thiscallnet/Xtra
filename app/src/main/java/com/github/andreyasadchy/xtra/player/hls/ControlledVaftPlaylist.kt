@@ -55,6 +55,8 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 private const val VAFT_RESOLUTION_DIAGNOSTIC_INTERVAL_MS = 15_000L
+private const val VAFT_PRIMARY_FAIL_OPEN_AFTER_STALL_MS = 15_000L
+private const val VAFT_FAIL_OPEN_START_SEGMENT_COUNT = 3
 private const val VAFT_RESOLUTION_RETRY_INITIAL_DELAY_MS = 1_000L
 private const val VAFT_RESOLUTION_RETRY_MAX_DELAY_MS = 10_000L
 
@@ -104,6 +106,9 @@ class ControlledVaftPlaylist(
         var resolutionRetryDelayMs = VAFT_RESOLUTION_RETRY_INITIAL_DELAY_MS
         var lastResolutionDiagnosticMs = Long.MIN_VALUE
         var lastResolutionDiagnosticOutcome: String? = null
+        var replacementUnavailable = false
+        var lastResolutionOutcome: String? = null
+        var primaryFailOpen = false
         @Volatile var visible: List<Published> = emptyList()
         @Volatile var primaryVaftRanges = emptyList<VaftBoundaryObservation>()
     }
@@ -271,8 +276,9 @@ class ControlledVaftPlaylist(
             val blocked = if (context.prefs().isVaftEnabled()) marked(playlist) else playlist.segments.map { false }
             val tailBlocked = blocked.lastOrNull() == true
             val before = feed.published.lastOrNull()?.sequence
+            val now = SystemClock.elapsedRealtime()
             val resolved = feed.resolved.also { feed.resolved = null }
-            val blockedAhead = if (resolved?.primary == true) {
+            val primaryAnchor = if (resolved?.primary == true) {
                 // Revalidate against this response, rather than publishing an older primary response.
                 val anchorIdentity = resolved.anchor?.second?.identity
                 val source = resolved.candidate?.playlist
@@ -282,10 +288,48 @@ class ControlledVaftPlaylist(
                 }.takeIf { it >= 0 }?.let { index ->
                     feed.published.lastOrNull { it.identity == anchorIdentity }?.let { index to it }
                 } else null
-                append(feed, playlist, primaryType, blocked, anchor, format)
-            } else append(feed, playlist, primaryType, blocked, format = format)
+                anchor
+            } else null
+            var blockedAhead = append(
+                feed, playlist, primaryType, blocked, primaryAnchor, format, allowMarked = feed.primaryFailOpen,
+            )
+            val primaryProgressBeforeFailOpen = feed.published.lastOrNull()?.sequence != before
+            val markedMediaAwaiting = blockedAhead || tailBlocked || (feed.published.isEmpty() && blocked.any { it })
+            // If a completed VAFT search leaves no media to publish, keep a stalled
+            // live stream moving with its primary feed until a clean tail returns.
+            if (!feed.primaryFailOpen && feed.replacementUnavailable && markedMediaAwaiting &&
+                !primaryProgressBeforeFailOpen && now - feed.lastProgressMs >= VAFT_PRIMARY_FAIL_OPEN_AFTER_STALL_MS
+            ) {
+                feed.primaryFailOpen = true
+                if (BuildConfig.DEBUG) {
+                    Log.w(
+                        "XtraVaftFeed",
+                        "event=primary_fail_open channel=$channel reason=${feed.lastResolutionOutcome ?: "no_replacement"}",
+                    )
+                }
+                reportVaftResolution(
+                    event = "primary_fail_open",
+                    phase = DiagnosticsPhase.RESULT,
+                    severity = DiagnosticsSeverity.WARN,
+                    code = "no_replacement_after_stall",
+                    elapsedMs = (now - feed.lastProgressMs).coerceAtLeast(0L),
+                    format = format,
+                    fields = listOf(
+                        DiagnosticsField(DiagnosticsFieldKey.RESOLUTION_REASON, "blocked_media_after_stall"),
+                        DiagnosticsField(
+                            DiagnosticsFieldKey.CANDIDATE_OUTCOME,
+                            feed.lastResolutionOutcome ?: "no_replacement",
+                        ),
+                        DiagnosticsField(DiagnosticsFieldKey.BLOCKED_SEGMENT_COUNT, blocked.count { it }.toString()),
+                        DiagnosticsField(DiagnosticsFieldKey.CLEAN_SEGMENT_COUNT, (blocked.size - blocked.count { it }).toString()),
+                        DiagnosticsField(DiagnosticsFieldKey.TAIL_BLOCKED, tailBlocked.toString()),
+                    ),
+                )
+                blockedAhead = append(feed, playlist, primaryType, blocked, primaryAnchor, format, allowMarked = true)
+            }
             val primaryExtended = feed.published.lastOrNull()?.let { it.sequence != before && it.playerType == primaryType } == true
             if (primaryExtended && !tailBlocked) {
+                feed.primaryFailOpen = false
                 feed.candidate = null
                 feed.qualityRefresh?.cancel()
                 feed.improved = null
@@ -314,9 +358,12 @@ class ControlledVaftPlaylist(
                     if (feed.published.lastOrNull()?.playerType == it.playerType) feed.candidate = it
                 }
             }
-            val now = SystemClock.elapsedRealtime()
-            if (feed.published.lastOrNull()?.sequence != before) feed.lastProgressMs = now
+            if (feed.published.lastOrNull()?.sequence != before) {
+                feed.lastProgressMs = now
+                feed.replacementUnavailable = false
+            }
             recoverExpiredWindow(feed, playlist, blocked, now, format = format)
+            if (!tailBlocked && feed.published.lastOrNull()?.playerType == primaryType) feed.primaryFailOpen = false
             // append inspects the same aligned timeline used for publication.
             val last = feed.published.lastOrNull()
             val needsResolution = tailBlocked || blockedAhead ||
@@ -405,7 +452,11 @@ class ControlledVaftPlaylist(
                         event = "resolution_wait_ready",
                         phase = DiagnosticsPhase.RESULT,
                         severity = DiagnosticsSeverity.INFO,
-                        code = if (feed.published.lastOrNull()?.playerType == primaryType) "primary_media" else "replacement_media",
+                        code = when {
+                            feed.primaryFailOpen -> "primary_fail_open"
+                            feed.published.lastOrNull()?.playerType == primaryType -> "primary_media"
+                            else -> "replacement_media"
+                        },
                         elapsedMs = (now - startedAtMs).coerceAtLeast(0L),
                         format = format,
                         fields = listOf(
@@ -483,6 +534,13 @@ class ControlledVaftPlaylist(
                     false
                 } else {
                     feed.resolved = result ?: Resolution(null, null, false)
+                    feed.replacementUnavailable = result?.candidate == null
+                    feed.lastResolutionOutcome = when {
+                        result == null -> "timed_out"
+                        result.candidate == null -> candidateStats?.outcome() ?: "no_candidate_media"
+                        result.primary -> "primary_media"
+                        else -> "replacement_media"
+                    }
                     if (result?.candidate == null) {
                         retryDelayMs = feed.resolutionRetryDelayMs
                         feed.nextResolutionAttemptMs = completedAtMs + retryDelayMs
@@ -768,14 +826,21 @@ class ControlledVaftPlaylist(
     }
 
     private fun append(feed: Feed, playlist: HlsMediaPlaylist, type: String, blocked: List<Boolean>,
-                       contentAnchor: Pair<Int, Published>? = null, format: Format? = null): Boolean {
+                       contentAnchor: Pair<Int, Published>? = null, format: Format? = null,
+                       allowMarked: Boolean = false): Boolean {
         val input = playlist.segments
         if (input.isEmpty()) return false
         val known = feed.published.associateBy { it.identity }
         val overlapIndex = contentAnchor?.first ?: input.indexOfLast { identity(playlist, it) in known }
         val overlap = contentAnchor?.second ?: input.getOrNull(overlapIndex)?.let { known[identity(playlist, it)] }
         var firstIndex = if (overlap != null) overlapIndex + 1 else 0
-        if (feed.published.isEmpty()) firstIndex = blocked.indexOfLast { it } + 1
+        if (feed.published.isEmpty()) {
+            firstIndex = if (allowMarked) {
+                maxOf(0, input.size - VAFT_FAIL_OPEN_START_SEGMENT_COUNT)
+            } else {
+                blocked.indexOfLast { it } + 1
+            }
+        }
         val origin = overlap?.let { it.epochUs - input[overlapIndex].relativeStartTimeUs }
             ?: playlist.startTimeUs
         for (index in firstIndex until input.size) {
@@ -785,7 +850,7 @@ class ControlledVaftPlaylist(
             val previous = feed.published.lastOrNull()
             val proposed = origin + segment.relativeStartTimeUs
             val nextEpoch = previous?.let { it.epochUs + it.segment.durationUs } ?: proposed
-            if (blocked[index] && (previous == null || proposed + segment.durationUs > nextEpoch + 2_000L)) return true
+            if (blocked[index] && !allowMarked && (previous == null || proposed + segment.durationUs > nextEpoch + 2_000L)) return true
             if (previous != null && abs(proposed - nextEpoch) > 2_000L) {
                 if (proposed < nextEpoch) continue
                 if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=wait_for_continuity channel=$channel deltaUs=${proposed - nextEpoch}")

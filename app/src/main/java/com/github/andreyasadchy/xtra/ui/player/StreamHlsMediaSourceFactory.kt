@@ -275,9 +275,13 @@ class StreamHlsMediaSourceFactory(
                 override fun getMinimumLoadableRetryCount(dataType: Int): Int = maxOf(100, loadErrorHandlingPolicy.getMinimumLoadableRetryCount(dataType))
 
                 override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
-                    if (info.exception is ControlledVaftPlaylist.WaitingForVerifiedMediaException) 200L
-                    else if (info.errorCount > loadErrorHandlingPolicy.getMinimumLoadableRetryCount(info.mediaLoadData.dataType)) androidx.media3.common.C.TIME_UNSET
-                    else loadErrorHandlingPolicy.getRetryDelayMsFor(info)
+                    if (info.exception is ControlledVaftPlaylist.WaitingForVerifiedMediaException) {
+                        (500L * (1 shl (info.errorCount - 1).coerceIn(0, 2))).coerceAtMost(2_000L)
+                    } else if (info.errorCount > loadErrorHandlingPolicy.getMinimumLoadableRetryCount(info.mediaLoadData.dataType)) {
+                        androidx.media3.common.C.TIME_UNSET
+                    } else {
+                        loadErrorHandlingPolicy.getRetryDelayMsFor(info)
+                    }
             })
             drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
         }.createMediaSource(mediaItem)
