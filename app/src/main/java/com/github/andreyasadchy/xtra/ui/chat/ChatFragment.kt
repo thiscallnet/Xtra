@@ -1336,7 +1336,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 }
                             }
                         }
+                        updateChatComposerTextLayout()
                         editText.addTextChangedListener(onTextChanged = { text, _, _, _ ->
+                            updateChatComposerTextLayout()
                             updateCommandRecommendations()
                             if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                             chatInputEmoteRenderer?.render()
@@ -2995,6 +2997,19 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             .coerceAtLeast(currentBinding.editText.minHeight)
         if (currentBinding.editText.maxHeight != maxHeight) {
             currentBinding.editText.maxHeight = maxHeight
+        }
+    }
+
+    private fun updateChatComposerTextLayout() {
+        val editText = _binding?.editText ?: return
+        val hasDraft = !editText.text.isNullOrEmpty()
+        val maxLines = if (hasDraft) Int.MAX_VALUE else 1
+        if (editText.maxLines != maxLines) {
+            editText.maxLines = maxLines
+        }
+        val ellipsize = if (hasDraft) null else android.text.TextUtils.TruncateAt.END
+        if (editText.ellipsize != ellipsize) {
+            editText.ellipsize = ellipsize
         }
     }
 

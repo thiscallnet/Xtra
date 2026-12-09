@@ -300,7 +300,9 @@
                 android:importantForAutofill="no"
                 android:inputType="textCapSentences|textAutoCorrect|textMultiLine"
                 android:hint="@string/chat_message_hint"
+                android:ellipsize="end"
                 android:maxHeight="180dp"
+                android:maxLines="1"
                 android:minHeight="48dp"
                 android:scrollHorizontally="false"
                 tools:visibility="visible" />
