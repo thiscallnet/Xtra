@@ -16,6 +16,7 @@ import coil3.network.httpHeaders
 import coil3.request.CachePolicy
 import coil3.request.ErrorResult
 import coil3.request.ImageRequest
+import com.github.andreyasadchy.xtra.util.coil.EmoteTraffic
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import com.github.andreyasadchy.xtra.BuildConfig
@@ -106,6 +107,7 @@ class CoilChatAssetLoader(
     private suspend fun execute(url: String) = imageLoader.execute(
         ImageRequest.Builder(context)
             .data(url)
+            .apply { extras[EmoteTraffic.key] = EmoteTraffic.CHAT }
             .memoryCacheKey(memoryCacheKey(url))
             .diskCacheKey(url)
             .memoryCachePolicy(CachePolicy.ENABLED)

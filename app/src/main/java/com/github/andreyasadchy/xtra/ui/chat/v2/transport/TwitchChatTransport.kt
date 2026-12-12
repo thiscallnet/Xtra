@@ -615,6 +615,7 @@ class TwitchChatTransport(
             provider = com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider.SEVEN_TV,
             animated = isAnimated,
             zeroWidth = isOverlayEmote,
+            previewUrl = previewUrl,
             scope = scope,
         )
     }

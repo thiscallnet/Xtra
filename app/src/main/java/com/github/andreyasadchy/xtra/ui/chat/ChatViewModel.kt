@@ -246,6 +246,7 @@ internal fun personalSevenTvEmotesForPicker(
     Emote(
         name = emote.name,
         localData = emote.localData,
+        previewUrl = emote.previewUrl,
         url1x = emote.url1x,
         url2x = emote.url2x,
         url3x = emote.url3x,
@@ -577,6 +578,7 @@ class ChatViewModel(
         return Emote(
             name = emote.name,
             url4x = emote.asset.key.value,
+            previewUrl = emote.previewUrl,
             isAnimated = emote.animated,
             isOverlayEmote = emote.zeroWidth,
             source = source,
