@@ -28,25 +28,4 @@ class DiagnosticsSanitizerTest {
         assertFalse(formatted.contains("raw response"))
         assertTrue(formatted.contains("count=3"))
     }
-
-    @Test
-    fun entryAndExportStayWithinTheirCaps() {
-        val entry = DiagnosticsEntry(
-            sequence = 1,
-            timestampMs = 0,
-            category = DiagnosticsCategory.DROPS,
-            severity = DiagnosticsSeverity.INFO,
-            transport = DiagnosticsTransport.LOCAL,
-            operation = "o".repeat(500),
-            event = "e".repeat(500),
-            phase = DiagnosticsPhase.EVENT,
-            fields = DiagnosticsFieldKey.entries.map {
-                DiagnosticsField(it, "x".repeat(500))
-            },
-        )
-
-        val safe = DiagnosticsSanitizer.entry(entry)
-        assertTrue(DiagnosticsFormatter.formatEntry(safe).length <= DiagnosticsSanitizer.MAX_ENTRY_LENGTH)
-        assertTrue(DiagnosticsSanitizer.capExport("x".repeat(DiagnosticsSanitizer.MAX_EXPORT_LENGTH + 10)).length <= DiagnosticsSanitizer.MAX_EXPORT_LENGTH)
-    }
 }

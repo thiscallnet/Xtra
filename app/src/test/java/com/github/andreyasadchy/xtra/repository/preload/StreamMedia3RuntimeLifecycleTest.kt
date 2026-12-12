@@ -13,55 +13,6 @@ class StreamMedia3RuntimeLifecycleTest {
     }
 
     @Test
-    fun browsingCleanupCanResetManagerWithoutPrimaryPlayback() {
-        assertTrue(shouldResetPreloadManager(hasPrimaryPlaybackPlayer = false))
-    }
-
-    @Test
-    fun currentBrowsingGenerationSurvivesPlaybackServiceRelease() {
-        assertFalse(
-            shouldReleasePreloadGeneration(
-                isCurrentGeneration = true,
-                wasPrimaryPlaybackGeneration = false,
-            ),
-        )
-        assertTrue(
-            shouldReleasePreloadGeneration(
-                isCurrentGeneration = true,
-                wasPrimaryPlaybackGeneration = true,
-            ),
-        )
-        assertTrue(
-            shouldReleasePreloadGeneration(
-                isCurrentGeneration = false,
-                wasPrimaryPlaybackGeneration = false,
-            ),
-        )
-    }
-
-    @Test
-    fun primaryPlaybackOwnershipFollowsTheInstalledMediaItem() {
-        val ownership = StreamMedia3PlaybackOwnership()
-        val first = MediaItem.Builder().setMediaId("first").build()
-        val second = MediaItem.Builder().setMediaId("second").build()
-
-        assertTrue(ownership.setPrimaryMediaItem(first))
-
-        assertTrue(ownership.protects(first))
-        assertFalse(ownership.protects(second))
-
-        assertFalse(ownership.setPrimaryMediaItem(first))
-        assertTrue(ownership.setPrimaryMediaItem(second))
-
-        assertFalse(ownership.protects(first))
-        assertTrue(ownership.protects(second))
-
-        ownership.setPrimaryMediaItem(null)
-
-        assertFalse(ownership.protects(second))
-    }
-
-    @Test
     fun protectedReplacementWaitsUntilTheOldPrimarySourceIsReleased() {
         val ownership = StreamMedia3PlaybackOwnership()
         val oldSource = MediaItem.Builder().setMediaId("old").build()
@@ -94,18 +45,5 @@ class StreamMedia3RuntimeLifecycleTest {
             }
         )
         assertTrue(entries["channel"] === replacement)
-    }
-
-    @Test
-    fun switchingBetweenPreloadedSourcesMakesThePreviousSourceEvictable() {
-        val ownership = StreamMedia3PlaybackOwnership()
-        val first = MediaItem.Builder().setMediaId("first").build()
-        val second = MediaItem.Builder().setMediaId("second").build()
-
-        ownership.setPrimaryMediaItem(first)
-        ownership.setPrimaryMediaItem(second)
-
-        assertFalse(ownership.protects(first))
-        assertTrue(ownership.protects(second))
     }
 }

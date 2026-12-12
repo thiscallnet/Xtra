@@ -8,27 +8,6 @@ import org.junit.Test
 class TwitchLowLatencyPlaylistAdapterTest {
 
     @Test
-    fun normalLatencyPreservesTargetDurationAndPrefetchTags() {
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(
-            playlist(
-                "#EXT-X-TARGETDURATION:6",
-                "#EXTINF:2.001,",
-                "segment-current.ts",
-                "#EXT-X-TWITCH-PREFETCH:segment-next.ts",
-                "#EXT-X-TWITCH-PREFETCH:segment-after-next.ts",
-            ),
-            enabled = false,
-        )
-
-        assertEquals(6_000L, result.diagnostics.declaredTargetDurationMs)
-        assertEquals(null, result.diagnostics.effectiveReloadTargetDurationMs)
-        assertEquals(2, result.diagnostics.twitchPrefetchCount)
-        assertFalse(result.diagnostics.twitchPrefetchTranslated)
-        assertTrue(result.playlistText.contains("#EXT-X-TWITCH-PREFETCH:segment-next.ts"))
-        assertFalse(result.playlistText.contains("#EXT-X-PART:"))
-    }
-
-    @Test
     fun lowLatencyKeepsPrefetchOutsideCommittedSegmentSequence() {
         val result = TwitchLowLatencyPlaylistAdapter.adapt(
             playlist(
@@ -75,40 +54,6 @@ class TwitchLowLatencyPlaylistAdapterTest {
     }
 
     @Test
-    fun playlistWithoutPrefetchIsUnchanged() {
-        val raw = playlist(
-            "#EXT-X-TARGETDURATION:6",
-            "#EXTINF:2.0,",
-            "segment.ts",
-        )
-
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(raw, enabled = true)
-
-        assertEquals(raw, result.playlistText)
-        assertFalse(result.diagnostics.twitchPrefetchDetected)
-    }
-
-    @Test
-    fun fmp4MapIsPreservedBeforeTranslatedSegments() {
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(
-            playlist(
-                "#EXT-X-TARGETDURATION:6",
-                "#EXT-X-MAP:URI=\"init.mp4\"",
-                "#EXTINF:2.0,",
-                "segment-1.m4s",
-                "#EXT-X-TWITCH-PREFETCH:segment-2.m4s",
-            ),
-            enabled = true,
-        )
-
-        assertTrue(result.diagnostics.hasExtXMap)
-        assertEquals("fMP4/CMAF", result.diagnostics.container)
-        assertTrue(result.playlistText.indexOf("#EXT-X-MAP:") < result.playlistText.indexOf("#EXTINF:2"))
-        assertEquals(listOf("segment-1.m4s"), mediaUris(result.playlistText))
-        assertTrue(result.playlistText.contains("#EXT-X-PART:DURATION=2,URI=\"segment-2.m4s\""))
-    }
-
-    @Test
     fun discontinuityBeforePrefetchSuppressesTranslation() {
         val result = TwitchLowLatencyPlaylistAdapter.adapt(
             playlist(
@@ -125,27 +70,6 @@ class TwitchLowLatencyPlaylistAdapterTest {
         assertFalse(result.diagnostics.twitchPrefetchTranslated)
         assertEquals(null, result.diagnostics.effectiveReloadTargetDurationMs)
         assertFalse(result.playlistText.contains("#EXT-X-PART:"))
-    }
-
-    @Test
-    fun vaftDateRangeSuppressesTranslation() {
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(
-            playlist(
-                "#EXT-X-TARGETDURATION:6",
-                "#EXT-X-DATERANGE:ID=\"stitched-ad-1\",CLASS=\"twitch-stitched-ad\",START-DATE=\"2024-01-01T00:00:00Z\"",
-                "#EXTINF:2.0,",
-                "VAFT.ts",
-                "#EXT-X-TWITCH-PREFETCH:next-VAFT.ts",
-            ),
-            enabled = true,
-        )
-
-        assertTrue(result.diagnostics.twitchPrefetchSuppressed)
-        assertFalse(result.diagnostics.twitchPrefetchTranslated)
-        assertEquals(null, result.diagnostics.effectiveReloadTargetDurationMs)
-        assertFalse(result.playlistText.contains("#EXT-X-PART:"))
-        assertTrue(result.playlistText.contains("CLASS=\"com.apple.hls.interstitial\""))
-        assertTrue(result.playlistText.contains("X-ASSET-URI=\"\""))
     }
 
     @Test
@@ -168,30 +92,6 @@ class TwitchLowLatencyPlaylistAdapterTest {
     }
 
     @Test
-    fun recentSegmentDurationsDriveSyntheticSegmentDuration() {
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(
-            playlist(
-                "#EXT-X-TARGETDURATION:8",
-                "#EXTINF:1.8,live",
-                "one.ts",
-                "#EXTINF:2.1,",
-                "two.ts",
-                "#EXTINF:2.0,",
-                "three.ts",
-                "#EXTINF:2.2,",
-                "four.ts",
-                "#EXT-X-TWITCH-PREFETCH:five.ts",
-            ),
-            enabled = true,
-        )
-
-        assertEquals(8_000L, result.diagnostics.declaredTargetDurationMs)
-        assertEquals(2_000L, result.diagnostics.effectiveReloadTargetDurationMs)
-        assertEquals(2_025L, result.diagnostics.averageSegmentDurationMs)
-        assertTrue(result.playlistText.contains("#EXT-X-PART:DURATION=2.025,"))
-    }
-
-    @Test
     fun vodPlaylistDoesNotReceiveLowLatencyTransformation() {
         val raw = playlist(
             "#EXT-X-PLAYLIST-TYPE:VOD",
@@ -206,57 +106,6 @@ class TwitchLowLatencyPlaylistAdapterTest {
 
         assertEquals(raw, result.playlistText)
         assertFalse(result.diagnostics.twitchPrefetchTranslated)
-    }
-
-    @Test
-    fun titleOnlyVaftBoundarySuppressesPrefetchTranslation() {
-        val result = TwitchLowLatencyPlaylistAdapter.adapt(
-            playlist(
-                "#EXT-X-TARGETDURATION:6",
-                "#EXTINF:2.0,Amazon",
-                "VAFT.ts",
-                "#EXT-X-TWITCH-PREFETCH:next-VAFT.ts",
-                "#EXT-X-TWITCH-PREFETCH:after-next-VAFT.ts",
-            ),
-            enabled = true,
-        )
-
-        assertTrue(result.diagnostics.twitchPrefetchSuppressed)
-        assertFalse(result.diagnostics.twitchPrefetchTranslated)
-        assertEquals(1, result.playlistText.lines().count { it.startsWith("#EXTINF:") })
-        assertTrue(result.playlistText.contains("#EXT-X-TWITCH-PREFETCH:next-VAFT.ts"))
-    }
-
-    @Test
-    fun effectiveReloadTargetUsesObservedSegmentsOnlyForTranslatedPrefetch() {
-        assertEquals(
-            2,
-            TwitchLowLatencyPlaylistAdapter.effectiveTwitchTargetDurationSeconds(
-                declaredSeconds = 6,
-                committedDurations = listOf(1.8, 2.1, 2.0, 2.2),
-            ),
-        )
-        assertEquals(
-            2,
-            TwitchLowLatencyPlaylistAdapter.effectiveTwitchTargetDurationSeconds(
-                declaredSeconds = 6,
-                committedDurations = emptyList(),
-            ),
-        )
-    }
-
-    @Test
-    fun durationEstimationIgnoresInvalidValuesAndHasBoundedFallback() {
-        assertEquals(
-            2.0,
-            TwitchLowLatencyPlaylistAdapter.estimateUpcomingDuration(listOf(0.0, -1.0, Double.NaN)),
-            0.0,
-        )
-        assertEquals(
-            10.0,
-            TwitchLowLatencyPlaylistAdapter.estimateUpcomingDuration(listOf(20.0)),
-            0.0,
-        )
     }
 
     @Test

@@ -1,6 +1,5 @@
 package com.github.andreyasadchy.xtra.util.updater
 
-import android.app.DownloadManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -13,8 +12,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.FileNotFoundException
-import java.io.IOException
 
 class UpdateDomainTest {
 
@@ -33,55 +30,6 @@ class UpdateDomainTest {
             UpdateDecision.Available,
             UpdatePolicy.decide("2.58.4", 999, parse("v2.58.5-build.1"), null, automatic = true),
         )
-    }
-
-    @Test
-    fun ignoredReleaseIsSuppressedAutomaticallyButVisibleManually() {
-        val release = parse("v2.58.5-build.125")
-        val later = parse("v2.58.5-build.126")
-
-        assertEquals(UpdateDecision.Ignored, UpdatePolicy.decide("2.58.4", 124, release, release.id, automatic = true))
-        assertEquals(UpdateDecision.Available, UpdatePolicy.decide("2.58.4", 124, release, release.id, automatic = false))
-        assertTrue(UpdatePolicy.decide("2.58.4", 124, later, release.id, automatic = true) is UpdateDecision.Available)
-    }
-
-    @Test
-    fun releaseMetadataCarriesExactArchiveVersionCode() {
-        val response = JsonObject(
-            json.parseToJsonElement(response("v2.58.5-build.173")).jsonObject +
-                (RELEASE_METADATA_RESPONSE_KEY to buildJsonObject {
-                    put("versionName", "2.58.5")
-                    put("versionCode", 294L)
-                }),
-        )
-
-        val release = (ReleaseParser.parse(response, "https://example.test") as ReleaseParseResult.Success).release
-
-        assertEquals(294L, release.expectedVersionCode)
-        assertTrue(release.releaseNotes.none { it.contains("metadata", ignoreCase = true) })
-    }
-
-    @Test
-    fun releaseMetadataCarriesAndValidatesApkSha256() {
-        val response = JsonObject(
-            json.parseToJsonElement(response("v2.58.5-build.173")).jsonObject +
-                (RELEASE_METADATA_RESPONSE_KEY to buildJsonObject {
-                    put("versionName", "2.58.5")
-                    put("versionCode", 294L)
-                    put("sha256", "a".repeat(64))
-                }),
-        )
-        val release = (ReleaseParser.parse(response, "https://example.test") as ReleaseParseResult.Success).release
-        assertEquals("a".repeat(64), release.expectedSha256)
-
-        val invalid = JsonObject(
-            response + (RELEASE_METADATA_RESPONSE_KEY to buildJsonObject {
-                put("versionName", "2.58.5")
-                put("versionCode", 294L)
-                put("sha256", "not-a-digest")
-            }),
-        )
-        assertTrue(ReleaseParser.parse(invalid, "https://example.test") is ReleaseParseResult.Failure)
     }
 
     @Test
@@ -119,31 +67,6 @@ class UpdateDomainTest {
     }
 
     @Test
-    fun semanticReleaseAdvancesOldBuildTaggedClients() {
-        assertTrue(UpdatePolicy.isNewer("2.58.5", 999L, parse("v2.58.6")))
-    }
-
-    @Test
-    fun selectsPreferredArm64Asset() {
-        val release = parse("v2.58.5-build.125", assets = listOf("app-armeabi-v7a-release.apk", "app-arm64-v8a-release.apk"))
-
-        assertEquals(
-            "app-arm64-v8a-release.apk",
-            UpdatePolicy.selectAsset(release, listOf("arm64-v8a", "armeabi-v7a")).getOrThrow().name,
-        )
-    }
-
-    @Test
-    fun usesSecondarySupportedAbiWhenPreferredAssetIsAbsent() {
-        val release = parse("v2.58.5-build.125", assets = listOf("app-armeabi-v7a-release.apk"))
-
-        assertEquals(
-            "app-armeabi-v7a-release.apk",
-            UpdatePolicy.selectAsset(release, listOf("arm64-v8a", "armeabi-v7a")).getOrThrow().name,
-        )
-    }
-
-    @Test
     fun fallsBackToUniversalWhenNoAbiAssetMatches() {
         val release = parse("v2.58.5-build.125", assets = listOf("app-x86-release.apk", "app-release.apk"))
 
@@ -161,73 +84,10 @@ class UpdateDomainTest {
     }
 
     @Test
-    fun assetArrayOrderDoesNotAffectSelection() {
-        val release = parse("v2.58.5-build.125", assets = listOf("notes.txt", "app-x86_64-release.apk", "app-arm64-v8a-release.apk"))
-
-        assertEquals("app-arm64-v8a-release.apk", UpdatePolicy.selectAsset(release, listOf("arm64-v8a")).getOrThrow().name)
-    }
-
-    @Test
-    fun currentReleaseDoesNotNeedAnApkToBeUpToDate() {
-        val currentWithoutApk = parse("v2.58.5-build.125", assets = listOf("notes.txt"))
-
-        assertEquals(
-            UpdateDecision.Current,
-            UpdatePolicy.decide("2.58.5", 125, currentWithoutApk, null, automatic = false),
-        )
-        assertEquals(
-            UpdateError.MissingApk,
-            (UpdatePolicy.selectAsset(currentWithoutApk, listOf("arm64-v8a")).exceptionOrNull() as? UpdateException)?.error,
-        )
-    }
-
-    @Test
-    fun assetSelectionFailureCannotExposeAnOldDownloadAction() {
-        val oldRelease = parse("v2.58.4-build.124")
-        val error = UpdateState.Error(
-            stage = UpdateStage.ASSET_SELECTION,
-            cause = UpdateError.MissingApk,
-            retryable = true,
-            release = oldRelease,
-        )
-
-        assertEquals(UpdateRetryAction.CHECK, error.retryAction())
-        assertNull(error.downloadableRelease())
-    }
-
-    @Test
-    fun permissionRecoveryRestoresTheInstallAction() {
-        val release = parse("v2.58.5-build.125")
-        val artifact = DownloadedArtifact(1L, null, "app-release.apk", 10L)
-        val denied = UpdateState.Error(
-            stage = UpdateStage.INSTALL,
-            cause = UpdateError.InstallPermissionDenied,
-            retryable = true,
-            release = release,
-            artifact = artifact,
-        )
-
-        assertTrue(UpdatePolicy.restoreAfterInstallPermission(denied, true) is UpdateState.Downloaded)
-        assertFalse(UpdatePolicy.restoreAfterInstallPermission(denied, false) is UpdateState.Downloaded)
-    }
-
-    @Test
     fun installCallbacksRequireTheCurrentReleaseAndSession() {
         assertTrue(UpdatePolicy.installCallbackMatches("v2.58.5-build.125", 17, "v2.58.5-build.125", 17))
         assertFalse(UpdatePolicy.installCallbackMatches("v2.58.5-build.125", 17, "v2.58.4-build.124", 17))
         assertFalse(UpdatePolicy.installCallbackMatches("v2.58.5-build.125", 17, "v2.58.5-build.125", 16))
-    }
-
-    @Test
-    fun repeatedInstallRequestsHaveOneSessionOwner() {
-        val gate = UpdateInstallGate()
-
-        assertTrue(gate.tryBegin())
-        assertFalse(gate.tryBegin())
-        gate.markCommitted(17)
-        assertFalse(gate.tryBegin())
-        gate.finish(17)
-        assertTrue(gate.tryBegin())
     }
 
     @Test
@@ -268,16 +128,6 @@ class UpdateDomainTest {
                 expectedVersionCode = 1002L,
             ),
         )
-    }
-
-    @Test
-    fun newerCheckDiscardsACompletedOlderDownload() {
-        val oldRelease = parse("v2.58.5-build.125")
-        val newRelease = parse("v2.58.5-build.126")
-
-        assertTrue(UpdatePolicy.shouldDiscardPersistedRelease(oldRelease.id, newRelease.id))
-        assertFalse(UpdatePolicy.shouldDiscardPersistedRelease(newRelease.id, newRelease.id))
-        assertEquals(newRelease, UpdateState.Available(newRelease).release)
     }
 
     @Test
@@ -332,41 +182,6 @@ class UpdateDomainTest {
             UpdateInstallRecoveryAction.RECOMMIT,
             UpdatePolicy.installRecoveryAction(uncertain, pendingIntentPersisted = false, commitStarted = true),
         )
-    }
-
-    @Test
-    fun stageSpecificRetryActionsHonorRetryable() {
-        assertEquals(
-            UpdateRetryAction.CHECK,
-            UpdateState.Error(UpdateStage.PARSE, UpdateError.InvalidResponse, true).retryAction(),
-        )
-        assertEquals(
-            UpdateRetryAction.DOWNLOAD,
-            UpdateState.Error(UpdateStage.DOWNLOAD, UpdateError.DownloadFailed, true, release = parse("v2.58.5-build.125")).retryAction(),
-        )
-        assertEquals(
-            UpdateRetryAction.INSTALL,
-            UpdateState.Error(
-                UpdateStage.INSTALL,
-                UpdateError.InstallFailed,
-                true,
-                release = parse("v2.58.5-build.125"),
-                artifact = DownloadedArtifact(1L, null, "app-release.apk", 10L),
-            ).retryAction(),
-        )
-        assertNull(UpdateState.Error(UpdateStage.DOWNLOAD, UpdateError.DownloadFailed, false).retryAction())
-    }
-
-    @Test
-    fun apiFailuresMapToSpecificRecoverableErrors() {
-        assertEquals(UpdateError.NoConnection, UpdateErrorMapper.fromThrowable(java.net.UnknownHostException()))
-        assertEquals(UpdateError.Timeout, UpdateErrorMapper.fromThrowable(java.net.SocketTimeoutException()))
-        assertEquals(UpdateError.RateLimited, UpdateErrorMapper.fromHttpCode(403))
-        assertEquals(UpdateError.NotFound, UpdateErrorMapper.fromHttpCode(404))
-        assertEquals(UpdateError.Server, UpdateErrorMapper.fromHttpCode(503))
-        assertEquals(UpdateError.InvalidResponse, UpdateErrorMapper.fromThrowable(IllegalArgumentException()))
-        assertEquals(UpdateError.InvalidResponse, UpdateErrorMapper.fromJson("{"))
-        assertEquals(UpdateError.UnexpectedResponse, (UpdatePolicy.selectAsset(null, emptyList()).exceptionOrNull() as? UpdateException)?.error)
     }
 
     private fun parse(

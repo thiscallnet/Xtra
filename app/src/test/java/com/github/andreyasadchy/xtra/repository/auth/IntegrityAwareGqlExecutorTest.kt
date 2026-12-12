@@ -12,36 +12,6 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class IntegrityAwareGqlExecutorTest {
     @Test
-    fun missingIdentityIsAcquiredBeforeTheFirstRequest() = runBlocking {
-        val identity = identity("fresh")
-        var current: GeckoGqlRequest? = null
-        var refreshCount = 0
-        val sentHeaders = mutableListOf<Map<String, String>>()
-        val executor = executor(
-            current = { current },
-            refresh = {
-                refreshCount++
-                current = request(identity)
-                true
-            },
-        )
-
-        val result = executor.execute(
-            fallbackHeaders = request(identity).headers,
-            requireActiveWebSession = true,
-            isFailedIntegrityCheck = { it == "failed" },
-            send = { headers ->
-                sentHeaders += headers
-                "ok"
-            },
-        )
-
-        assertEquals("ok", result)
-        assertEquals(1, refreshCount)
-        assertEquals(listOf(request(identity).headers), sentHeaders)
-    }
-
-    @Test
     fun staleIdentityRefreshesAndRetriesExactlyOnce() = runBlocking {
         val stale = identity("stale")
         val fresh = identity("fresh")

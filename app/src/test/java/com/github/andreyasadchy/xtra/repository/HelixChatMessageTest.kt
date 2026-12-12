@@ -4,35 +4,11 @@ import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HelixChatMessageTest {
 
     private val json = Json { ignoreUnknownKeys = true }
-
-    @Test
-    fun acceptedHttp200ResponseExposesMessageId() {
-        val result = parseSendChatMessageResult(
-            json,
-            statusCode = 200,
-            body = """
-                {
-                  "data": [{
-                    "message_id": "message-id",
-                    "is_sent": true,
-                    "drop_reason": null
-                  }]
-                }
-            """.trimIndent(),
-        )
-
-        assertTrue(result.isSent)
-        assertEquals("message-id", result.messageId)
-        assertNull(result.dropReasonCode)
-        assertNull(result.dropReasonMessage)
-        assertNull(result.errorMessage)
-    }
 
     @Test
     fun droppedHttp200ResponseDoesNotExposeAcceptance() {

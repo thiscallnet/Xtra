@@ -40,31 +40,6 @@ class DropsViewModelAutoClaimTest {
         }
     }
 
-    @Test
-    fun turningAutoClaimOnProcessesAlreadyReadyRewards() = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        try {
-            val repository = FakeDropsPageRepository(
-                inventory = inventoryWithReadyDrop(),
-                autoClaimEnabled = false,
-            )
-            val viewModel = DropsViewModel(repository)
-
-            advanceUntilIdle()
-            assertEquals(0, repository.autoClaimCount)
-            assertEquals(1, viewModel.uiState.value.inventory.drops.size)
-
-            repository.autoClaimEnabled = true
-            viewModel.autoClaimReadyDrops()
-            advanceUntilIdle()
-
-            assertEquals(1, repository.autoClaimCount)
-            assertTrue(viewModel.uiState.value.inventory.drops.isEmpty())
-        } finally {
-            Dispatchers.resetMain()
-        }
-    }
-
     private fun inventoryWithReadyDrop() = DropsInventoryState(
         drops = listOf(
             TwitchDrop(

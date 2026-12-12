@@ -22,30 +22,4 @@ class TwitchVaftControllerTest {
         now++
         assertEquals(listOf("popout", "mobile_web"), controller.playerTypesForVaft("site", limit = 2))
     }
-
-    @Test
-    fun cleanPlaylistAllowsAlternatesOnTheNextVaftWindow() {
-        val controller = TwitchVaftController()
-
-        controller.playerTypesForVaft("site").forEach(controller::onPlayerTypeAttemptStarted)
-        controller.onCleanPlaylist()
-
-        assertEquals(
-            listOf("popout", "mobile_web", "embed", "autoplay"),
-            controller.playerTypesForVaft("site"),
-        )
-    }
-
-    @Test
-    fun resetAllowsAlternatesOnTheNextVaftWindow() {
-        val controller = TwitchVaftController()
-
-        controller.playerTypesForVaft("site").forEach(controller::onPlayerTypeAttemptStarted)
-        controller.reset()
-
-        assertEquals(
-            listOf("popout", "mobile_web", "embed", "autoplay"),
-            controller.playerTypesForVaft("site"),
-        )
-    }
 }

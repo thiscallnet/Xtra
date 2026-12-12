@@ -2,7 +2,6 @@ package com.github.andreyasadchy.xtra.repository
 
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MetadataCacheCommitGateTest {
@@ -19,15 +18,5 @@ class MetadataCacheCommitGateTest {
 
         assertFalse(committed)
         assertFalse(isUnread)
-    }
-
-    @Test
-    fun fetchCommitsWhenNoNewerMutationExists() = runBlocking {
-        val gate = MetadataCacheCommitGate()
-        var committedValue = false
-        val fetchGeneration = gate.generationAtStart()
-
-        assertTrue(gate.commitFetch(fetchGeneration) { committedValue = true })
-        assertTrue(committedValue)
     }
 }

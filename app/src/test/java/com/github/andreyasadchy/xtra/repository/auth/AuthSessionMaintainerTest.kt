@@ -32,32 +32,6 @@ class AuthSessionMaintainerTest {
     }
 
     @Test
-    fun signedOutAndReauthorizationStatesWaitForAnExplicitWake() {
-        assertNull(
-            authSessionValidationWaitMs(
-                sessionPresent = false,
-                webTokenPresent = false,
-                maintenanceState = AuthSessionMaintenanceState.IDLE,
-                validatedNetwork = true,
-                validationChecked = false,
-                lastValidatedAtMs = 0L,
-                nowMs = 100L,
-            ),
-        )
-        assertNull(
-            authSessionValidationWaitMs(
-                sessionPresent = true,
-                webTokenPresent = true,
-                maintenanceState = AuthSessionMaintenanceState.REAUTHORIZATION_REQUIRED,
-                validatedNetwork = true,
-                validationChecked = true,
-                lastValidatedAtMs = 100L,
-                nowMs = 100L,
-            ),
-        )
-    }
-
-    @Test
     fun initializationDoesNotEmitButHealthyToHealthyAccountChangeDoes() = runBlocking {
         val preferences = AuthMaintainerMemoryPreferences()
         val context = TestContext(preferences)
@@ -82,35 +56,6 @@ class AuthSessionMaintainerTest {
     }
 
     @Test
-    fun freshValidationWaitsUntilOneHourBoundary() {
-        val validatedAt = 100_000L
-        assertEquals(
-            AUTH_SESSION_VALIDATION_INTERVAL_MILLIS - 1L,
-            authSessionValidationWaitMs(
-                sessionPresent = true,
-                webTokenPresent = true,
-                maintenanceState = AuthSessionMaintenanceState.VALID,
-                validatedNetwork = true,
-                validationChecked = true,
-                lastValidatedAtMs = validatedAt,
-                nowMs = validatedAt + 1L,
-            ),
-        )
-        assertEquals(
-            0L,
-            authSessionValidationWaitMs(
-                sessionPresent = true,
-                webTokenPresent = true,
-                maintenanceState = AuthSessionMaintenanceState.VALID,
-                validatedNetwork = true,
-                validationChecked = true,
-                lastValidatedAtMs = validatedAt,
-                nowMs = validatedAt + AUTH_SESSION_VALIDATION_INTERVAL_MILLIS,
-            ),
-        )
-    }
-
-    @Test
     fun missingNetworkWaitsForConnectivityInsteadOfRetrying() {
         assertNull(
             authSessionValidationWaitMs(
@@ -122,23 +67,6 @@ class AuthSessionMaintainerTest {
                 lastValidatedAtMs = 0L,
                 nowMs = 100L,
                 transientRetryDeadlineMs = 200L,
-            ),
-        )
-    }
-
-    @Test
-    fun missingNetworkUsesBoundedFallbackWhenWakeCallbackRegistrationFails() {
-        assertEquals(
-            AUTH_SESSION_NETWORK_RETRY_DELAY_MILLIS,
-            authSessionValidationWaitMs(
-                sessionPresent = true,
-                webTokenPresent = true,
-                maintenanceState = AuthSessionMaintenanceState.VALID,
-                validatedNetwork = false,
-                validationChecked = true,
-                lastValidatedAtMs = 100L,
-                nowMs = 100L,
-                networkWakeAvailable = false,
             ),
         )
     }

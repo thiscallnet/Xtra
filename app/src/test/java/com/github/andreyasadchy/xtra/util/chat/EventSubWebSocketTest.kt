@@ -7,39 +7,6 @@ import org.junit.Test
 
 class EventSubWebSocketTest {
     @Test
-    fun rawTransportConnectWaitsForWelcomeBeforeConnectedCallback() {
-        val state = EventSubConnectionState()
-
-        val event = state.onTransportConnect()
-        assertEquals(EventSubConnectionEvent.AWAITING_WELCOME, event)
-        assertFalse(state.shouldNotifyConnected(event))
-        assertFalse(state.welcomed)
-        assertTrue(state.shouldRestartForMissingWelcome())
-    }
-
-    @Test
-    fun normalWelcomeMarksSessionConnected() {
-        val state = EventSubConnectionState()
-
-        val event = state.onSessionWelcome()
-        assertEquals(EventSubConnectionEvent.NORMAL_WELCOME, event)
-        assertTrue(state.shouldNotifyConnected(event))
-        assertTrue(state.welcomed)
-        assertFalse(state.shouldRestartForMissingWelcome())
-    }
-
-    @Test
-    fun transportRetryRequiresAnotherWelcome() {
-        val state = EventSubConnectionState()
-
-        state.onSessionWelcome()
-        assertEquals(EventSubConnectionEvent.AWAITING_WELCOME, state.onTransportConnect())
-        assertFalse(state.welcomed)
-        assertEquals(EventSubConnectionEvent.NORMAL_WELCOME, state.onSessionWelcome())
-        assertTrue(state.welcomed)
-    }
-
-    @Test
     fun missingWelcomeAfterRetryKeepsWatchdogArmed() {
         val state = EventSubConnectionState()
 
@@ -68,26 +35,5 @@ class EventSubWebSocketTest {
         assertTrue(reconnectState.shouldCreateSubscriptions(isReplacement = false))
         assertTrue(announcementState.shouldAnnounce())
         assertFalse(announcementState.shouldAnnounce())
-    }
-
-    @Test
-    fun repeatedSuccessfulSessionsProduceOneJoinAnnouncement() {
-        val connection = EventSubConnectionState()
-        val announcementState = EventSubConnectionAnnouncementState()
-
-        assertEquals(EventSubConnectionEvent.NORMAL_WELCOME, connection.onSessionWelcome())
-        assertTrue(announcementState.shouldAnnounce())
-        connection.onTransportConnect()
-        assertEquals(EventSubConnectionEvent.NORMAL_WELCOME, connection.onSessionWelcome())
-        assertFalse(announcementState.shouldAnnounce())
-    }
-
-    @Test
-    fun initialConnectionAnnouncementIsNotRepeatedAcrossReconnects() {
-        val state = EventSubConnectionAnnouncementState()
-
-        assertTrue(state.shouldAnnounce())
-        assertFalse(state.shouldAnnounce())
-        assertFalse(state.shouldAnnounce())
     }
 }

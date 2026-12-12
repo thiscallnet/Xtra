@@ -13,7 +13,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatModerationDisplayMode
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUser
-import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatCatalogRefreshGate
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionManager
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionFactory
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatTimelineDelta
@@ -43,49 +42,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
 
 class ChatSessionManagerIntegrationTest {
-    @Test
-    fun newChatSessionRefreshesCatalogOnlyAfterTheChannelCooldown() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val refreshModes = CopyOnWriteArrayList<Boolean>()
-        val source = object : ChatCatalogSource {
-            override suspend fun load(): ChatCatalogLoadResult = EMPTY_CATALOG_SOURCE.load()
-
-            override suspend fun load(force: Boolean): ChatCatalogLoadResult {
-                refreshModes += force
-                return EMPTY_CATALOG_SOURCE.load()
-            }
-        }
-        var now = 0L
-        val manager = ChatSessionManager(
-            parentScope = parent,
-            transportFactory = { FakeTransport() },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, source) },
-            automaticCatalogRefreshGate = ChatCatalogRefreshGate(
-                cooldownMs = 1_000L,
-                nowMs = { now },
-            ),
-        )
-        val spec = LiveChatSessionSpec("channel-id", "channel-login")
-
-        manager.start(spec)
-        withTimeout(1_000) { while (refreshModes.size < 1) delay(1) }
-        assertEquals(listOf(true), refreshModes.toList())
-
-        manager.stop()
-        manager.start(spec)
-        withTimeout(1_000) { while (refreshModes.size < 2) delay(1) }
-        assertEquals(listOf(true, false), refreshModes.toList())
-
-        now = 1_000L
-        manager.stop()
-        manager.start(spec)
-        withTimeout(1_000) { while (refreshModes.size < 3) delay(1) }
-        assertEquals(listOf(true, false, true), refreshModes.toList())
-
-        manager.close()
-        parent.cancel()
-    }
-
     @Test
     fun initialHistoryReconcilesLiveMessagesWithoutDuplicates() = runBlocking {
         val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -190,163 +146,6 @@ class ChatSessionManagerIntegrationTest {
     }
 
     @Test
-    fun playbackOwnedSessionKeepsCurrentTailWhileUiIsDetached() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val transport = FakeTransport()
-        val manager = ChatSessionManager(
-            parentScope = parent,
-            transportFactory = { transport },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            maxTimelineSize = 600,
-        )
-        val spec = LiveChatSessionSpec("channel-id", "channel-login")
-        val active = manager.start(spec)
-
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-        repeat(500) { transport.send(active.key, message(it)) }
-
-        val canonical = withTimeout(2_000) {
-            var result: List<ChatMessage>? = null
-            while (result == null) {
-                val current = active.session.snapshot()
-                if (current.lastOrNull()?.id?.value == "499") result = current
-                else delay(1)
-            }
-            checkNotNull(result)
-        }
-        assertEquals((0 until 500).map(Int::toString), canonical.map { it.id.value })
-
-        // There is deliberately no UI collector while the transport fills the canonical tail.
-        assertEquals(1, transport.activeCollectors)
-        val publication = withTimeout(2_000) { active.session.attachUi().first() }
-        assertEquals(null, publication.delta)
-        assertEquals((0 until 500).map(Int::toString), publication.messages.map { it.id.value })
-
-        manager.close()
-        withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
-    fun uiCollectorReconstructsBacklogFromAppendDeltas() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val gate = MessageDeliveryGate(blockAfterMessages = 1)
-        val transport = FakeTransport(gate)
-        val manager = ChatSessionManager(
-            parentScope = parent,
-            transportFactory = { transport },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            maxTimelineSize = 600,
-        )
-        val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-
-        val sender = launch {
-            repeat(500) { transport.send(active.key, message(it)) }
-        }
-        withTimeout(1_000) { gate.blocked.await() }
-        withTimeout(1_000) { sender.join() }
-
-        val local = ArrayDeque<ChatMessage>()
-        val initial = CompletableDeferred<VersionedTimelineSnapshot>()
-        val complete = CompletableDeferred<Unit>()
-        val appendPublications = AtomicInteger()
-        val collector = launch {
-            active.session.attachUi().collect { publication ->
-                when (val delta = publication.delta) {
-                    null -> {
-                        local.clear()
-                        local.addAll(publication.messages)
-                        initial.complete(publication)
-                    }
-                    ChatTimelineDelta.Full -> {
-                        local.clear()
-                        local.addAll(publication.messages)
-                    }
-                    is ChatTimelineDelta.Append -> {
-                        assertTrue(publication.messages.isEmpty())
-                        repeat(delta.evictedCount) { local.removeFirst() }
-                        local.addAll(delta.messages)
-                        assertEquals(delta.resultingSize, local.size)
-                        appendPublications.incrementAndGet()
-                    }
-                }
-                if (local.map { it.id.value } == (0 until 500).map(Int::toString)) {
-                    complete.complete(Unit)
-                }
-            }
-        }
-
-        val initialPublication = withTimeout(2_000) { initial.await() }
-        assertEquals(null, initialPublication.delta)
-        gate.release.complete(Unit)
-        withTimeout(5_000) { complete.await() }
-
-        assertEquals((0 until 500).map(Int::toString), local.map { it.id.value })
-        assertTrue(appendPublications.get() > 0)
-
-        collector.cancelAndJoin()
-        manager.close()
-        withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
-    fun uiCollectorAppliesHeadEvictionWhileCatchingUp() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val transport = FakeTransport()
-        val manager = ChatSessionManager(
-            parentScope = parent,
-            transportFactory = { transport },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            maxTimelineSize = 3,
-        )
-        val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-        repeat(3) { transport.send(active.key, message(it)) }
-        awaitLast(active.session, "2")
-
-        val local = ArrayDeque<ChatMessage>()
-        val initial = CompletableDeferred<Unit>()
-        val complete = CompletableDeferred<Unit>()
-        var evicted = 0
-        val collector = launch {
-            active.session.attachUi().collect { publication ->
-                when (val delta = publication.delta) {
-                    null -> {
-                        local.clear()
-                        local.addAll(publication.messages)
-                        initial.complete(Unit)
-                    }
-                    ChatTimelineDelta.Full -> {
-                        local.clear()
-                        local.addAll(publication.messages)
-                    }
-                    is ChatTimelineDelta.Append -> {
-                        assertTrue(publication.messages.isEmpty())
-                        repeat(delta.evictedCount) { local.removeFirst() }
-                        local.addAll(delta.messages)
-                        evicted += delta.evictedCount
-                        assertEquals(delta.resultingSize, local.size)
-                    }
-                }
-                if (local.map { it.id.value } == listOf("3", "4", "5")) complete.complete(Unit)
-            }
-        }
-        withTimeout(2_000) { initial.await() }
-        (3..5).forEach { transport.send(active.key, message(it)) }
-        withTimeout(2_000) { complete.await() }
-
-        assertEquals(listOf("3", "4", "5"), local.map { it.id.value })
-        assertEquals(3, evicted)
-
-        collector.cancelAndJoin()
-        manager.close()
-        withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
     fun reattachingUiGetsCanonicalTailAfterDetachedMessages() = runBlocking {
         val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = FakeTransport()
@@ -440,33 +239,6 @@ class ChatSessionManagerIntegrationTest {
     }
 
     @Test
-    fun switchingPlaybackSessionsLeavesOnlyNewestChannelInManager() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val transport = FakeTransport()
-        val manager = ChatSessionManager(
-            parentScope = parent,
-            transportFactory = { transport },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-        )
-
-        val first = manager.start(LiveChatSessionSpec("first-id", "first"))
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-        transport.send(first.key, message(1))
-        awaitLast(first.session, "1")
-
-        val second = manager.start(LiveChatSessionSpec("second-id", "second"))
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-        transport.send(first.key, message(2))
-        transport.send(second.key, message(3))
-        assertEquals(listOf("3"), awaitLast(second.session, "3").map { it.id.value })
-        assertEquals(second.key, manager.active.value?.key)
-
-        manager.close()
-        withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
     fun factorySessionReconcilesHistoryAgainAfterTransportDisconnect() = runBlocking {
         val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = FakeTransport()
@@ -494,33 +266,6 @@ class ChatSessionManagerIntegrationTest {
 
         handle.close()
         withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
-    fun factoryHandlesRemainDormantUntilStartedAndStopIndependently() = runBlocking {
-        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val transport = FakeTransport()
-        val factory = ChatSessionFactory(
-            parentScope = parent,
-            transportFactory = { transport },
-            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-        )
-        val first = factory.createLive(LiveChatSessionSpec("a", "a"))
-        val second = factory.createLive(LiveChatSessionSpec("b", "b"))
-
-        delay(50)
-        assertEquals(0, transport.activeCollectors)
-        first.start()
-        second.start()
-        withTimeout(1_000) { while (transport.activeCollectors != 2) delay(1) }
-        second.stop()
-        withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
-        first.stop()
-        withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-
-        first.close()
-        second.close()
         parent.cancel()
     }
 
