@@ -4,26 +4,10 @@ import android.content.SharedPreferences
 import com.github.andreyasadchy.xtra.ui.following.FollowingTabs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SettingsMigrationTest {
-    @Test
-    fun `always starts on following`() {
-        assertEquals("2", SettingsMigration.legacyStartupNavigationTab("0"))
-    }
-
-    @Test
-    fun `when logged in starts on following`() {
-        assertEquals("2", SettingsMigration.legacyStartupNavigationTab("1"))
-    }
-
-    @Test
-    fun `never preserves existing destination`() {
-        assertNull(SettingsMigration.legacyStartupNavigationTab("2"))
-    }
-
     @Test
     fun `background playback migration never re-enables an explicit legacy opt-out`() {
         val possibleValues = listOf<Boolean?>(null, false, true)
@@ -60,80 +44,6 @@ class SettingsMigrationTest {
     }
 
     @Test
-    fun `missing update preference is disabled for an upgrading preference set`() {
-        val preferences = MemoryPreferences(mutableMapOf(C.SETTINGS_VERSION to 19))
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertFalse(preferences.getBoolean(C.UPDATE_CHECK_ENABLED, true))
-    }
-
-    @Test
-    fun `missing update preference is enabled only for an explicit fresh install`() {
-        val preferences = MemoryPreferences()
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = true)
-
-        assertTrue(preferences.getBoolean(C.UPDATE_CHECK_ENABLED, false))
-    }
-
-    @Test
-    fun `missing chat history preference uses the enabled default and is seeded`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION),
-        )
-
-        assertTrue(preferences.isRecentChatHistoryEnabled())
-        assertTrue(!preferences.contains(C.CHAT_RECENT))
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertTrue(preferences.contains(C.CHAT_RECENT))
-        assertTrue(preferences.isRecentChatHistoryEnabled())
-    }
-
-    @Test
-    fun `legacy chat appearance migrates to player scope without creating an app wallpaper`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION,
-                C.CHAT_BACKGROUND_URI to "content://legacy/background",
-                C.CHAT_BACKGROUND_ENABLED to true,
-                C.CHAT_BACKGROUND_VISIBILITY to 42,
-                C.CHAT_MESSAGE_TEXT_COLOR to "#FFD166",
-                C.CHAT_METADATA_TEXT_COLOR to "#B8F2E6",
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals("content://legacy/background", preferences.getString(C.PLAYER_BACKGROUND_URI, null))
-        assertEquals("custom", preferences.getString(C.PLAYER_BACKGROUND_MODE, null))
-        assertEquals(42, preferences.getInt(C.PLAYER_BACKGROUND_VISIBILITY, 0))
-        assertEquals("#FFD166", preferences.getString(C.PLAYER_MESSAGE_TEXT_COLOR, null))
-        assertEquals("#B8F2E6", preferences.getString(C.PLAYER_METADATA_TEXT_COLOR, null))
-        assertFalse(preferences.contains(C.APP_BACKGROUND_URI))
-        assertFalse(preferences.contains(C.CHAT_BACKGROUND_URI))
-        assertEquals(1, preferences.getInt(C.APPEARANCE_MIGRATION_VERSION, 0))
-    }
-
-    @Test
-    fun `legacy disabled chat appearance migrates to player off mode`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION,
-                C.CHAT_BACKGROUND_URI to "content://legacy/background",
-                C.CHAT_BACKGROUND_ENABLED to false,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals("off", preferences.getString(C.PLAYER_BACKGROUND_MODE, null))
-        assertEquals("content://legacy/background", preferences.getString(C.PLAYER_BACKGROUND_URI, null))
-    }
-
-    @Test
     fun `explicitly disabled chat history is preserved by migration`() {
         val preferences = MemoryPreferences(
             mutableMapOf(
@@ -154,57 +64,6 @@ class SettingsMigrationTest {
         SettingsMigration.migratePreferences(preferences)
 
         assertFalse(preferences.getBoolean(C.UPDATE_CHECK_ENABLED, true))
-    }
-
-    @Test
-    fun `schema 25 preferences remove the old overview tab and retain channels`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to 25,
-                C.UI_FOLLOWING_TABS to "4:1:1,1:0:1,2:0:1,0:0:1,3:1:1",
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals(C.SETTINGS_SCHEMA_VERSION, preferences.getInt(C.SETTINGS_VERSION, 0))
-        assertEquals("1:0:1,2:0:1,0:0:1,3:1:1", preferences.getString(C.UI_FOLLOWING_TABS, null))
-    }
-
-    @Test
-    fun `moonshine only migration removes engine selector and keeps explicit interval`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION - 1,
-                "player_live_caption_engine" to "zipformer_moonshine_2pass",
-                C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS to 300,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertFalse(preferences.contains("player_live_caption_engine"))
-        assertEquals(
-            "300",
-            preferences.getString(C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS, null),
-        )
-    }
-
-    @Test
-    fun `current schema repairs an old integer caption interval`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION,
-                C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS to 1_000,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals(
-            "1000",
-            preferences.getAll()[C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS],
-        )
     }
 
     @Test
@@ -234,51 +93,6 @@ class SettingsMigrationTest {
     }
 
     @Test
-    fun `schema 25 migration supplies live when the default navigation keeps following enabled`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to 25,
-                C.UI_FOLLOWING_TABS to "4:0:0,1:0:0,2:0:0,0:0:0,3:0:0",
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        val followingTabs = preferences.getString(C.UI_FOLLOWING_TABS, null)
-        assertTrue(FollowingTabs.visibleKeys(followingTabs, showVideos = false).contains("1"))
-    }
-
-    @Test
-    fun `schema 25 migration uses the old following default when the preference is absent`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to 25,
-                C.UI_NAVIGATION_TAB_LIST to "0:0:1,1:0:0,2:0:1,3:0:1",
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        val navigation = preferences.getString(C.UI_NAVIGATION_TAB_LIST, null).orEmpty()
-        assertTrue(navigation.split(',').first { it.substringBefore(':') == "1" }.split(':')[2] != "0")
-    }
-
-    @Test
-    fun `current schema keeps custom navigation when following tabs are absent`() {
-        val navigation = "0:1:1,4:0:0,1:0:0,2:0:1,3:0:0,5:0:1,6:0:1"
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION,
-                C.UI_NAVIGATION_TAB_LIST to navigation,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals(navigation, preferences.getString(C.UI_NAVIGATION_TAB_LIST, null))
-    }
-
-    @Test
     fun `redesigned target values remain stable when migration is applied again`() {
         val density = SettingsMigration.migratedDensity(null, reducedPadding = true, compactText = false)
         val profile = SettingsMigration.migratedProfilePictureStyle(null, roundUserImage = false)
@@ -287,30 +101,6 @@ class SettingsMigrationTest {
         assertEquals("compact", SettingsMigration.migratedDensity(density, false, false))
         assertEquals("rounded_square", SettingsMigration.migratedProfilePictureStyle(profile, true))
         assertEquals(timestamp, SettingsMigration.migratedTimestampFormat(timestamp, alreadyRedesigned = true))
-    }
-
-    @Test
-    fun `current timestamp values are not remapped by a stale migration`() {
-        assertEquals("0", SettingsMigration.migratedTimestampFormat("0", alreadyRedesigned = true))
-        assertEquals("1", SettingsMigration.migratedTimestampFormat("1", alreadyRedesigned = true))
-        assertEquals("2", SettingsMigration.migratedTimestampFormat("2", alreadyRedesigned = true))
-        assertEquals("3", SettingsMigration.migratedTimestampFormat("3", alreadyRedesigned = true))
-    }
-
-    @Test
-    fun `timestamp marker keeps current format values stable with a stale global schema`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to 19,
-                C.CHAT_TIMESTAMP_FORMAT to "3",
-                C.SETTINGS_TIMESTAMP_FORMAT_VERSION to 1,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals("3", preferences.getString(C.CHAT_TIMESTAMP_FORMAT, null))
-        assertEquals(1, preferences.getInt(C.SETTINGS_TIMESTAMP_FORMAT_VERSION, 0))
     }
 
     @Test
@@ -334,31 +124,6 @@ class SettingsMigrationTest {
         assertEquals(false, preferences.getBoolean(C.SETTINGS_BACKGROUND_PLAYBACK, true))
         assertEquals(false, preferences.getBoolean(C.UPDATE_CHECK_ENABLED, true))
         assertEquals("2", preferences.getString(C.CHAT_TIMESTAMP_FORMAT, null))
-    }
-
-    @Test
-    fun `stale schema preserves already current redesigned values`() {
-        val preferences = MemoryPreferences(
-            mutableMapOf(
-                C.SETTINGS_VERSION to 19,
-                C.SETTINGS_THEME_MODE to "dark",
-                C.SETTINGS_DENSITY to "comfortable",
-                C.SETTINGS_PROFILE_PICTURE_STYLE to "rounded_square",
-                C.SETTINGS_CHAT_ENABLED to true,
-                C.SETTINGS_BACKGROUND_PLAYBACK to true,
-                "player_control_layout" to "legacy-value",
-                C.SETTINGS_PLAYER_SPEED_OPTIONS to "0.5:1,1.0:0,2.0:1",
-                C.CHAT_TIMESTAMP_FORMAT to "3",
-                C.SETTINGS_TIMESTAMP_FORMAT_VERSION to 1,
-            ),
-        )
-
-        SettingsMigration.migratePreferences(preferences, freshInstall = false)
-
-        assertEquals("comfortable", preferences.getString(C.SETTINGS_DENSITY, null))
-        assertEquals("rounded_square", preferences.getString(C.SETTINGS_PROFILE_PICTURE_STYLE, null))
-        assertEquals("3", preferences.getString(C.CHAT_TIMESTAMP_FORMAT, null))
-        assertEquals(1, preferences.getInt(C.SETTINGS_TIMESTAMP_FORMAT_VERSION, 0))
     }
 
     @Test

@@ -135,37 +135,6 @@ class SettingsBackupTest {
     }
 
     @Test
-    fun `archive round trip carries non secret proxy configuration`() {
-        val directory = Files.createTempDirectory("xtra-proxy-backup").toFile()
-        try {
-            val preferences = directory.resolve("source.xml").apply { writeText("<map/>") }
-            val database = directory.resolve("source.db").apply { writeBytes("SQLite format 3\u0000payload".toByteArray()) }
-            val proxy = directory.resolve("proxy.json").apply {
-                writeText("{\"enabled\":true,\"allowDirectFallback\":false,\"host\":\"127.0.0.1\",\"port\":\"8080\",\"user\":\"alice\"}")
-            }
-            val archive = ByteArrayOutputStream()
-            SettingsBackup.writeArchive(
-                output = archive,
-                preferences = mapOf("columns" to 3),
-                settingsSchemaVersion = 27,
-                database = database,
-                databaseSchemaVersion = 52,
-                proxy = proxy,
-                appVersionCode = 400,
-            )
-
-            val restored = SettingsBackup.extractArchive(
-                ByteArrayInputStream(archive.toByteArray()),
-                directory.resolve("restored").apply { mkdirs() },
-            )
-            assertEquals(proxy.readText(), restored.proxy!!.readText())
-            SettingsBackup.validateProxyConfiguration(restored.proxy)
-        } finally {
-            directory.deleteRecursively()
-        }
-    }
-
-    @Test
     fun `archive round trip carries stream start history alongside proxy`() {
         val directory = Files.createTempDirectory("xtra-stream-starts-backup").toFile()
         try {

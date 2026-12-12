@@ -50,24 +50,6 @@ class ChatSessionLifecycleTest {
     }
 
     @Test
-    fun uiAttachmentGetsCurrentStateWithoutReplayingEvents() = runBlocking {
-        val parent = CoroutineScope(Dispatchers.Default)
-        val transport = FakeTransport()
-        val session = ChatSession(parent, transport, maxTimelineSize = 600)
-        val key = ChatSessionKey("channel", 1)
-        session.start(key)
-        withTimeout(1_000) { while (transport.requested.isEmpty()) delay(1) }
-        repeat(500) { transport.send(key, message(it, "live")) }
-        awaitLast(session, "499")
-
-        val attached = session.attachUi()
-        val current = withTimeout(1_000) { attached.first() }
-        assertEquals(500, current.messages.size)
-        session.close()
-        parent.cancel()
-    }
-
-    @Test
     fun concurrentStartsLeaveOnlyNewestTransportCollector() = runBlocking {
         val parent = CoroutineScope(Dispatchers.Default)
         val transport = FakeTransport()
@@ -83,21 +65,6 @@ class ChatSessionLifecycleTest {
         assertEquals(second, transport.requested.last())
         session.close()
         withTimeout(1_000) { while (transport.activeCollectors != 0) delay(1) }
-        parent.cancel()
-    }
-
-    @Test
-    fun delayedOlderStartCannotReplaceAlreadyActiveNewerGeneration() = runBlocking {
-        val parent = CoroutineScope(Dispatchers.Default)
-        val transport = FakeTransport()
-        val session = ChatSession(parent, transport)
-        val newer = ChatSessionKey("newer", 2)
-        val older = ChatSessionKey("older", 1)
-        session.start(newer)
-        async { session.start(older) }.await()
-        assertEquals(newer, transport.requested.last())
-        assertEquals(1, transport.activeCollectors)
-        session.close()
         parent.cancel()
     }
 

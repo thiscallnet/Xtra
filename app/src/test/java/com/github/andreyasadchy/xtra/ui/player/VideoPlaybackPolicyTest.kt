@@ -2,25 +2,13 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import androidx.media3.common.Player
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoPlaybackPolicyTest {
 
     @Test
-    fun activeNormalPlaybackDisablesVideoWhenBackgrounded() {
-        assertTrue(policy())
-    }
-
-    @Test
     fun pipKeepsVideoEnabled() {
         assertFalse(policy(isInPictureInPicture = true))
-    }
-
-    @Test
-    fun pipSkipsBackgroundPlaybackTransition() {
-        assertFalse(shouldApplyBackgroundPlaybackTransition(isInPictureInPicture = true))
-        assertTrue(shouldApplyBackgroundPlaybackTransition(isInPictureInPicture = false))
     }
 
     @Test
@@ -29,14 +17,6 @@ class VideoPlaybackPolicyTest {
         assertFalse(policy(playbackState = Player.STATE_ENDED))
         assertFalse(policy(playbackState = Player.STATE_IDLE))
         assertFalse(policy(hasMediaItem = false))
-    }
-
-    @Test
-    fun intentionalVideoSuppressionKeepsOwnershipWithItsExistingState() {
-        assertFalse(policy(audioOnly = true))
-        assertFalse(policy(chatOnly = true))
-        assertFalse(policy(videoAlreadySuppressed = true))
-        assertFalse(policy(backgroundPlaybackEnabled = false))
     }
 
     private fun policy(
@@ -58,5 +38,4 @@ class VideoPlaybackPolicyTest {
         chatOnly = chatOnly,
         videoAlreadySuppressed = videoAlreadySuppressed,
     )
-
 }

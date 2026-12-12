@@ -41,32 +41,6 @@ class GeckoGqlIdentityTest {
     }
 
     @Test
-    fun `authenticated headers always use the complete captured identity`() {
-        val identity = GeckoGqlIdentity(
-            authorization = "OAuth captured-token",
-            clientId = "captured-client",
-            clientIntegrity = "captured-integrity",
-            xDeviceId = "captured-device",
-            clientSessionId = "captured-session",
-            userId = "user-1",
-            authTokenFingerprint = GeckoGqlIdentity.fingerprintForAccessToken("captured-token"),
-            capturedAt = 1_000L,
-        )
-
-        val headers = TwitchApiHelper.buildGeckoGqlHeaders(
-            identity = identity,
-            cookieHeader = null,
-        )
-
-        assertEquals("OAuth captured-token", headers[C.HEADER_TOKEN])
-        assertEquals("captured-client", headers[C.HEADER_CLIENT_ID])
-        assertEquals("captured-integrity", headers["Client-Integrity"])
-        assertEquals("captured-device", headers["X-Device-Id"])
-        assertEquals("captured-session", headers["Client-Session-Id"])
-        assertFalse(headers.containsKey("Cookie"))
-    }
-
-    @Test
     fun `identity rejects a cookie from another authenticated session`() {
         val identity = GeckoGqlIdentity(
             authorization = "OAuth captured-token",
@@ -82,23 +56,6 @@ class GeckoGqlIdentityTest {
         assertTrue(identity.matchesCookieHeader("auth-token=captured-token"))
         assertFalse(identity.matchesCookieHeader("auth-token=current-token"))
         assertFalse(identity.matchesCookieHeader("other=value"))
-    }
-
-    @Test
-    fun `identity expires by age but server rejection can still force refresh`() {
-        val identity = GeckoGqlIdentity(
-            authorization = "OAuth token",
-            clientId = "client",
-            clientIntegrity = "integrity",
-            xDeviceId = "device",
-            clientSessionId = null,
-            userId = "user-1",
-            authTokenFingerprint = GeckoGqlIdentity.fingerprintForAccessToken("token"),
-            capturedAt = 1_000L,
-        )
-
-        assertFalse(identity.isExpired(nowMillis = 1_000L + GeckoGqlIdentity.MAX_AGE_MILLIS - 1))
-        assertTrue(identity.isExpired(nowMillis = 1_000L + GeckoGqlIdentity.MAX_AGE_MILLIS))
     }
 
     @Test

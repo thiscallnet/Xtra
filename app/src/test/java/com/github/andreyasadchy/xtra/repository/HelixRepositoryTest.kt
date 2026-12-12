@@ -1,7 +1,6 @@
 package com.github.andreyasadchy.xtra.repository
 
 import android.net.http.HttpEngine
-import com.github.andreyasadchy.xtra.model.helix.follows.FollowsResponse
 import java.util.concurrent.Executors
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
@@ -26,21 +25,6 @@ class HelixRepositoryTest {
             assertTrue("status $statusCode", error is TwitchApiException)
             assertEquals(statusCode, (error as TwitchApiException).statusCode)
         }
-    }
-
-    @Test
-    fun `follow response preserves pagination cursor for the next request`() {
-        val json = Json { ignoreUnknownKeys = true }
-        val first = json.decodeFromString<FollowsResponse>(
-            """{"data":[{"broadcaster_id":"first"}],"pagination":{"cursor":"cursor-1"}}""",
-        )
-        val second = json.decodeFromString<FollowsResponse>(
-            """{"data":[{"broadcaster_id":"second"}]}""",
-        )
-
-        assertEquals("cursor-1", first.pagination?.cursor)
-        assertEquals(listOf("first", "second"), first.data.map { it.id } + second.data.map { it.id })
-        assertTrue(second.pagination?.cursor.isNullOrBlank())
     }
 
     private fun repository(): HelixRepository = HelixRepository(

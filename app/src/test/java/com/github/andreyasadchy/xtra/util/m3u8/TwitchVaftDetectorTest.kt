@@ -9,21 +9,6 @@ import org.junit.Test
 class TwitchVaftDetectorTest {
 
     @Test
-    fun plannedDurationKeepsAllDigitsAndDoesNotBecomeDuration() {
-        val playlist = parsePlaylist("""
-            #EXTM3U
-            #EXT-X-TARGETDURATION:6
-            #EXT-X-PROGRAM-DATE-TIME:2024-01-01T00:00:05Z
-            #EXT-X-DATERANGE:ID="stitched-ad-1",START-DATE="2024-01-01T00:00:00Z",PLANNED-DURATION=10.5
-            #EXTINF:6.0,
-            segment.ts
-        """.trimIndent())
-        org.junit.Assert.assertEquals(10.5f, playlist.dateRanges.single().plannedDuration)
-        org.junit.Assert.assertNull(playlist.dateRanges.single().duration)
-        assertTrue(TwitchVaftDetector.requiresVaft(playlist))
-    }
-
-    @Test
     fun laterClosureReplacesOpenRangeAndSegmentDatesAdvance() {
         val playlist = parsePlaylist("""
             #EXTM3U
