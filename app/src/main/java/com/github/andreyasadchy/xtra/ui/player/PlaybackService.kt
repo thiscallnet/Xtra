@@ -239,7 +239,7 @@ class PlaybackService : MediaSessionService() {
     private var liveRewindActive = false
     private var liveRewindVodId: String? = null
     private var liveRewindTransitioning = false
-    private var lastMediaButtonSeekable: Boolean? = null
+    private var publishedButtons: MediaButtons? = null
     private var liveStreamUri: String? = null
     private var livePlaybackSessionGeneration = 0L
     private var liveTimelineContinuityStore = TwitchHlsPlaylistContinuityStore()
@@ -408,7 +408,7 @@ class PlaybackService : MediaSessionService() {
             vaftLogicalQuality?.let { putString(VAFT_LOGICAL_QUALITY, xtraModule.json.encodeToString(it)) }
             vaftCurrentPlayerType?.let { putString(VAFT_PLAYER_TYPE, it) }
         })
-        mediaSession?.player?.let(::refreshMediaButtonPreferences)
+        refreshMediaButtonPreferences()
     }
     private var liveStreamExtras: Bundle? = null
     private var resumptionState: PlaybackState? = null
@@ -425,15 +425,11 @@ class PlaybackService : MediaSessionService() {
             key == C.SYSTEM_MEDIA_SHOW_TITLE ||
             key == C.SYSTEM_MEDIA_SHOW_CATEGORY ||
             key == C.SYSTEM_MEDIA_SHOW_SEEK_BUTTONS ||
-            key == C.SYSTEM_MEDIA_SHOW_GO_LIVE
+            key == C.SYSTEM_MEDIA_SHOW_GO_LIVE || key == C.PLAYER_LIVE_REWIND
         ) {
-            Handler(Looper.getMainLooper()).post {
+            mainHandler.post {
                 updateSystemRecording()
-                invalidatePlaybackSessionPlayerState()
-                playbackPlayer?.let {
-                    refreshSystemMediaMetadata()
-                    refreshMediaButtonPreferences(it)
-                }
+                refreshSystemMediaControls()
             }
         }
     }
@@ -808,8 +804,7 @@ class PlaybackService : MediaSessionService() {
                         vodClipMediaItemId = null
                         vodClipMediaItemUri = null
                     }
-                    refreshSystemMediaMetadata()
-                    refreshMediaButtonPreferences(player)
+                    refreshSystemMediaControls()
                     syncTwitchHlsDiagnostics(player)
                     updateAdaptiveLiveSampleTicker(player)
                 }
@@ -906,7 +901,7 @@ class PlaybackService : MediaSessionService() {
                     updateVaft(player)
                     syncVodClipSource()
                     captureLiveClipManifest()
-                    refreshMediaButtonPreferencesIfSeekabilityChanged(player)
+                    refreshMediaButtonPreferences()
                     updateAdaptiveLiveSampleTicker(player)
                 }
 
@@ -1308,7 +1303,7 @@ class PlaybackService : MediaSessionService() {
         playbackSessionPlayer = sessionPlayer
         sessionPlayer.addListener(object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                refreshMediaButtonPreferences(player)
+                refreshMediaButtonPreferences()
             }
         })
         castSessionPlayer?.let { configuredCastPlayer ->
@@ -1318,8 +1313,7 @@ class PlaybackService : MediaSessionService() {
                         invalidateVaftOwnership()
                         restoreBackgroundVideoSuppression(player)
                     }
-                    refreshSystemMediaMetadata()
-                    refreshMediaButtonPreferences(configuredCastPlayer)
+                    refreshSystemMediaControls()
                 }
 
                 override fun onEvents(player: Player, events: Player.Events) {
@@ -1333,13 +1327,11 @@ class PlaybackService : MediaSessionService() {
 
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     if (mediaItem?.mediaId != streamStartupMediaId) cancelStreamStartupStallCheck()
-                    refreshSystemMediaMetadata()
-                    refreshMediaButtonPreferences(configuredCastPlayer)
+                    refreshSystemMediaControls()
                 }
 
                 override fun onTimelineChanged(timeline: Timeline, reason: Int) {
-                    refreshSystemMediaMetadata()
-                    refreshMediaButtonPreferences(configuredCastPlayer)
+                    refreshSystemMediaControls()
                 }
             })
         }
@@ -2498,11 +2490,7 @@ class PlaybackService : MediaSessionService() {
         liveRewindTransitioning = transitioning
         if (commandStateChanged) {
             playbackPlayer?.let(::updateAdaptiveLiveSampleTicker)
-            invalidatePlaybackSessionPlayerState()
-            mediaSession?.player?.let { player ->
-                refreshSystemMediaMetadata()
-                refreshMediaButtonPreferences(player)
-            }
+            refreshSystemMediaControls()
         }
     }
 
@@ -2801,7 +2789,7 @@ class PlaybackService : MediaSessionService() {
         }
         resumptionState = durableState
         xtraModule.playbackPersistence.savePlaybackState(durableState)
-        mediaSession?.player?.let(::refreshMediaButtonPreferences)
+        refreshMediaButtonPreferences()
     }
 
     private fun playbackQualityStateMatches(state: PlaybackState, qualityState: PlaybackState): Boolean {
@@ -2909,8 +2897,7 @@ class PlaybackService : MediaSessionService() {
                     }
                     val behindSeconds = systemBehindLiveSeconds()
                     updateSystemRecording()
-                    if (systemRecordingVod != null && !liveRewindActive) refreshSystemMediaMetadata()
-                    if (behindSeconds != lastSystemBehindSeconds) {
+                    if ((systemRecordingVod != null && !liveRewindActive) || behindSeconds != lastSystemBehindSeconds) {
                         lastSystemBehindSeconds = behindSeconds
                         refreshSystemMediaMetadata()
                     }
@@ -3285,7 +3272,7 @@ class PlaybackService : MediaSessionService() {
                 player.currentMediaItem?.let(::updateLiveClipSource)
             }
             updatePrimaryPlaybackWatchState(player)
-            refreshMediaButtonPreferences(player)
+            refreshMediaButtonPreferences()
         }
     }
 
@@ -3566,8 +3553,7 @@ class PlaybackService : MediaSessionService() {
             player.playWhenReady = playWhenReady
         }
         if (BuildConfig.DEBUG) logSystemAudioModeState("applied", player)
-        refreshSystemMediaMetadata()
-        mediaSession?.player?.let(::refreshMediaButtonPreferences)
+        refreshSystemMediaControls()
         val result = SettableFuture.create<SessionResult>()
         lifecycleScope.launch {
             try {
@@ -3652,7 +3638,7 @@ class PlaybackService : MediaSessionService() {
                 transitioning = false,
             )
             updatePrimaryPlaybackWatchState(player)
-            refreshMediaButtonPreferences(player)
+            refreshMediaButtonPreferences()
         }, MoreExecutors.directExecutor())
         return result
     }
@@ -3749,10 +3735,10 @@ class PlaybackService : MediaSessionService() {
                 result.set(SessionResult(SessionError.ERROR_UNKNOWN))
             } finally {
                 systemReplayJob = null
-                mediaSession?.player?.let(::refreshMediaButtonPreferences)
+                refreshMediaButtonPreferences()
             }
         }
-        mediaSession?.player?.let(::refreshMediaButtonPreferences)
+        refreshMediaButtonPreferences()
         return result
     }
 
@@ -6236,8 +6222,7 @@ class PlaybackService : MediaSessionService() {
         activePlayer.prepare()
         scheduleStreamStartupStallCheck(activePlayer, playbackMediaItem.mediaId)
         activePlayer.playWhenReady = extras.getBoolean(PLAY_WHEN_READY, true)
-        refreshSystemMediaMetadata()
-        refreshMediaButtonPreferences(player)
+        refreshSystemMediaControls()
         saveResumptionState(
             PlaybackState(
                 type = PlaybackContract.STREAM,
@@ -6327,65 +6312,50 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
+    private fun refreshSystemMediaControls() {
+        refreshSystemMediaMetadata()
+        refreshMediaButtonPreferences()
+    }
+
     private fun refreshSystemMediaMetadata() {
         // Metadata is presentation state. Replacing a Cast queue item removes the
         // playing item and can restart playback on every thumbnail refresh.
         invalidatePlaybackSessionPlayerState()
     }
 
-    private fun refreshMediaButtonPreferences(player: Player) {
-        val activePlayer = mediaSession?.player ?: player
-        lastMediaButtonSeekable = activePlayer.isCurrentMediaItemSeekable
+    private data class MediaButtons(
+        val seek: Boolean,
+        val replay: Boolean,
+        val goLive: Boolean,
+        val goLiveEnabled: Boolean,
+        val audioAvailable: Boolean,
+        val quality: String?,
+        val busy: Boolean,
+        val locales: android.os.LocaleList,
+    )
+
+    private fun refreshMediaButtonPreferences() {
         val session = mediaSession ?: return
-        if (!prefs().getBoolean(C.SYSTEM_MEDIA_CONTROLS_ENABLED, true)) {
-            session.setMediaButtonPreferences(emptyList())
-            return
-        }
-        val showGoLive = isLocalLive() && prefs().getBoolean(C.SYSTEM_MEDIA_SHOW_GO_LIVE, true)
-        val buttons = buildList {
-            if (prefs().getBoolean(C.SYSTEM_MEDIA_SHOW_SEEK_BUTTONS, true) &&
-                activePlayer.isCurrentMediaItemSeekable && (!isLocalLive() || liveRewindActive)
-            ) {
-                add(
-                    CommandButton.Builder(CommandButton.ICON_SKIP_BACK)
-                        .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
-                        .setDisplayName(getString(R.string.settings_system_media_seek_back))
-                        .build(),
-                )
-                add(
-                    CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD)
-                        .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
-                        .setDisplayName(getString(R.string.settings_system_media_seek_forward))
-                        .setSlots(*if (showGoLive) {
-                            intArrayOf(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
-                        } else intArrayOf(CommandButton.SLOT_FORWARD))
-                        .build(),
-                )
-            }
-            if (isLocalLive() && !liveRewindActive && !liveRewindTransitioning &&
-                prefs().getBoolean(C.PLAYER_LIVE_REWIND, true) &&
-                prefs().getBoolean(C.SYSTEM_MEDIA_SHOW_SEEK_BUTTONS, true)
-            ) {
-                add(CommandButton.Builder(CommandButton.ICON_SKIP_BACK_30)
-                    .setSessionCommand(SessionCommand(REPLAY_30, Bundle.EMPTY))
-                    .setDisplayName(getString(R.string.system_media_replay_30))
-                    .setSlots(CommandButton.SLOT_BACK)
-                    .setEnabled(systemReplayJob?.isActive != true)
-                    .build())
-            }
-            if (showGoLive) {
-                add(
-                    CommandButton.Builder(CommandButton.ICON_NEXT)
-                        .setSessionCommand(SessionCommand(GO_LIVE, Bundle.EMPTY))
-                        .setSlots(CommandButton.SLOT_FORWARD)
-                        .setDisplayName(getString(R.string.seek_to_live))
-                        .setEnabled(!liveRewindTransitioning && systemReplayJob?.isActive != true &&
-                            (liveRewindActive || activePlayer.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)))
-                        .build(),
-                )
-            }
-        }
-        val canShowAudioModeAction = canToggleSystemAudioMode()
+        val activePlayer = session.player
+        val prefs = prefs()
+        val enabled = prefs.getBoolean(C.SYSTEM_MEDIA_CONTROLS_ENABLED, true)
+        val localLive = enabled && isLocalLive()
+        val seek = enabled && prefs.getBoolean(C.SYSTEM_MEDIA_SHOW_SEEK_BUTTONS, true)
+        val showGoLive = localLive && prefs.getBoolean(C.SYSTEM_MEDIA_SHOW_GO_LIVE, true)
+        val busy = systemReplayJob?.isActive == true
+        val canShowAudioModeAction = localLive && canToggleSystemAudioMode()
+        val state = MediaButtons(
+            seek = seek && (!localLive || liveRewindActive) && activePlayer.isCurrentMediaItemSeekable,
+            replay = seek && localLive && !liveRewindActive && !liveRewindTransitioning &&
+                prefs.getBoolean(C.PLAYER_LIVE_REWIND, true),
+            goLive = showGoLive,
+            goLiveEnabled = showGoLive && !liveRewindTransitioning && !busy &&
+                (liveRewindActive || activePlayer.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)),
+            audioAvailable = canShowAudioModeAction,
+            quality = if (canShowAudioModeAction) resumptionState?.quality else null,
+            busy = busy,
+            locales = resources.configuration.locales,
+        )
         val audioModeDiagnostic = if (BuildConfig.DEBUG) systemAudioModeAvailabilityDiagnostic() else null
         if (audioModeDiagnostic != null && lastSystemAudioModeAvailability != audioModeDiagnostic) {
             lastSystemAudioModeAvailability = audioModeDiagnostic
@@ -6397,20 +6367,52 @@ class PlaybackService : MediaSessionService() {
                 logSystemAudioModeState("media_button_unavailable", activePlayer)
             }
         }
-        val localButtons = if (canShowAudioModeAction) {
-            buttons + CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                .setCustomIconResId(if (isLogicalAudioOnly()) R.drawable.ic_media_video else R.drawable.ic_media_audio)
-                .setSessionCommand(SessionCommand(TOGGLE_SYSTEM_AUDIO, Bundle.EMPTY))
-                .setDisplayName(getString(if (isLogicalAudioOnly()) R.string.system_media_video else R.string.audio_only))
-                .setSlots(when {
-                    liveRewindActive -> CommandButton.SLOT_BACK_SECONDARY
-                    showGoLive -> CommandButton.SLOT_FORWARD_SECONDARY
-                    else -> CommandButton.SLOT_FORWARD
-                }, CommandButton.SLOT_OVERFLOW)
-                .setEnabled(systemReplayJob?.isActive != true)
-                .build()
-        } else buttons
-        session.setMediaButtonPreferences(localButtons)
+        // Timeline and position updates rarely change the notification controls.
+        if (state == publishedButtons) return
+        val buttons = buildList {
+            if (state.seek) {
+                add(CommandButton.Builder(CommandButton.ICON_SKIP_BACK)
+                    .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .setDisplayName(getString(R.string.settings_system_media_seek_back))
+                    .build())
+                add(CommandButton.Builder(CommandButton.ICON_SKIP_FORWARD)
+                    .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
+                    .setDisplayName(getString(R.string.settings_system_media_seek_forward))
+                    .setSlots(*if (state.goLive) {
+                        intArrayOf(CommandButton.SLOT_FORWARD_SECONDARY, CommandButton.SLOT_OVERFLOW)
+                    } else intArrayOf(CommandButton.SLOT_FORWARD))
+                    .build())
+            }
+            if (state.replay) {
+                add(CommandButton.Builder(CommandButton.ICON_SKIP_BACK_30)
+                    .setSessionCommand(SessionCommand(REPLAY_30, Bundle.EMPTY))
+                    .setDisplayName(getString(R.string.system_media_replay_30))
+                    .setSlots(CommandButton.SLOT_BACK)
+                    .setEnabled(!state.busy)
+                    .build())
+            }
+            if (state.goLive) {
+                add(CommandButton.Builder(CommandButton.ICON_NEXT)
+                    .setSessionCommand(SessionCommand(GO_LIVE, Bundle.EMPTY))
+                    .setSlots(CommandButton.SLOT_FORWARD)
+                    .setDisplayName(getString(R.string.seek_to_live))
+                    .setEnabled(state.goLiveEnabled)
+                    .build())
+            }
+            if (state.audioAvailable) {
+                val audioOnly = isLogicalAudioOnly()
+                add(CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+                    .setCustomIconResId(if (audioOnly) R.drawable.ic_media_video else R.drawable.ic_media_audio)
+                    .setSessionCommand(SessionCommand(TOGGLE_SYSTEM_AUDIO, Bundle.EMPTY))
+                    .setDisplayName(getString(if (audioOnly) R.string.system_media_video else R.string.audio_only))
+                    .setSlots(if (state.goLive) CommandButton.SLOT_FORWARD_SECONDARY else CommandButton.SLOT_FORWARD,
+                        CommandButton.SLOT_OVERFLOW)
+                    .setEnabled(!state.busy)
+                    .build())
+            }
+        }
+        session.setMediaButtonPreferences(buttons)
+        publishedButtons = state
     }
 
     private fun systemAudioModeAvailabilityDiagnostic(): String {
@@ -6426,11 +6428,6 @@ class PlaybackService : MediaSessionService() {
             "sourceOwned=${mediaId?.startsWith(VAFT_SOURCE_MEDIA_ID_PREFIX) == true}"
     }
 
-    private fun refreshMediaButtonPreferencesIfSeekabilityChanged(player: Player) {
-        val activePlayer = mediaSession?.player ?: player
-        if (activePlayer.isCurrentMediaItemSeekable == lastMediaButtonSeekable) return
-        refreshMediaButtonPreferences(player)
-    }
 
     private inner class PlaybackSessionPlayer(
         private val player: Player,
@@ -7313,8 +7310,7 @@ class PlaybackService : MediaSessionService() {
             )
         }
         updateViewingStats(player)
-        refreshSystemMediaMetadata()
-        refreshMediaButtonPreferences(player)
+        refreshSystemMediaControls()
     }
 
     internal fun setViewingMetadata(

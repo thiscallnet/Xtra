@@ -8,6 +8,19 @@ import org.junit.Test
 
 class LivePlaybackStallRecoveryStateTest {
     @Test
+    fun resumeSeekRearmsStallTimeoutWithoutAnotherBufferingTransition() {
+        val state = LivePlaybackStallRecoveryState(stallTimeoutMs = 30_000L)
+        val generation = state.currentGeneration()
+        assertEquals(1, state.claimErrorRecovery())
+        state.finishRecoveryAttempt(sourceStarted = false) // Seek cancels the pending retry.
+        state.onBufferingChanged(generation, true, 101L) // Controller is still buffering.
+        state.onBufferingChanged(generation, true, 500L) // Session sync must not extend it.
+        assertNull(state.claimStalledRecovery(generation, 30_100L))
+        assertEquals(2, state.claimStalledRecovery(generation, 30_101L))
+        assertNull(state.claimStalledRecovery(generation, 60_101L))
+    }
+
+    @Test
     fun startupAndPostStartBufferingRecoverAfterTimeout() {
         val state = LivePlaybackStallRecoveryState(stallTimeoutMs = 30_000L)
         var generation = state.currentGeneration()

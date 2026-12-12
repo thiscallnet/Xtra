@@ -1287,6 +1287,34 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 }
                 val listener = object : Player.Listener {
 
+                    // Media3 can report several changes for one seek or source switch.
+                    // Render the final state once, including PiP and the clip service query.
+                    override fun onEvents(player: Player, events: Player.Events) {
+                        if (player !== this@Media3Fragment.player || view == null) return
+                        val item = events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                        val timeline = events.contains(Player.EVENT_TIMELINE_CHANGED)
+                        val state = events.contains(Player.EVENT_PLAYBACK_STATE_CHANGED)
+                        val transport = state || events.contains(Player.EVENT_PLAY_WHEN_READY_CHANGED)
+                        val commands = events.contains(Player.EVENT_AVAILABLE_COMMANDS_CHANGED)
+                        val durationChanged = timeline || commands || events.contains(Player.EVENT_POSITION_DISCONTINUITY)
+                        if (transport || commands) renderPlaybackChrome()
+                        if (transport) {
+                            val showPlay = shouldShowPlaybackPlayButton(player)
+                            setPipActions(!showPlay)
+                            controllerAutoHide = !BuildConfig.DEBUG && !requireContext().isTelevision() && !showPlay
+                            showController(show = videoType != STREAM || showPlay)
+                        }
+                        if (durationChanged && videoType != STREAM) {
+                            updateDurationIfNeeded(player.duration.takeUnless { it == Media3C.TIME_UNSET } ?: 0L)
+                        }
+                        if (item || transport || durationChanged || events.contains(Player.EVENT_IS_PLAYING_CHANGED) ||
+                            events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED) || events.contains(Player.EVENT_VIDEO_SIZE_CHANGED)
+                        ) updateProgress()
+                        if (item || timeline || events.contains(Player.EVENT_TRACKS_CHANGED) ||
+                            (state && player.playbackState == Player.STATE_READY)
+                        ) refreshClipAvailability(resetAvailability = item)
+                    }
+
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         resetPlaybackTroubleshooterForMedia(mediaItem?.mediaId)
                         if (BuildConfig.DEBUG) {
@@ -1347,8 +1375,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             }
                         }
                         resetLiveBufferHealth()
-                        updateProgress()
-                        refreshClipAvailability(resetAvailability = true)
                         applyPendingAudioOnlySourceSwitch()
                         applyPendingPlaybackPrepareAfterChatOnly()
                         if (isLiveRewindStateSyncPending() && mediaItem != null && videoType == STREAM) {
@@ -1401,15 +1427,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             updateLiveStallWatchdog(isBuffering = true)
                         }
                         updateLivePlaybackTroubleshooter(controller, playbackState)
-                        renderPlaybackChrome()
-                        val showPlayButton = shouldShowPlaybackPlayButton(player)
-                        setPipActions(!showPlayButton)
-                        updateProgress()
-                        controllerAutoHide = !BuildConfig.DEBUG && !requireContext().isTelevision() && !showPlayButton
-                        if (useController) {
-                            showController(show = videoType != STREAM || showPlayButton)
-                        }
-                        if (playbackState == Player.STATE_READY) refreshClipAvailability()
                     }
 
                     override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -1427,23 +1444,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             playbackTroubleshooterFailureTimesMs.clear()
                             clearPlaybackTroubleshooterRecovery()
                             cancelLiveStallRecovery(resetBudget = true)
-                        } else if (videoType == STREAM && player?.currentMediaItem != null &&
-                            (player?.playbackState == Player.STATE_IDLE || player?.playerError != null)
-                        ) {
-                            scheduleStreamRecovery(trigger = "play_resumed")
-                        } else if (player?.playbackState == Player.STATE_BUFFERING) {
-                            updateLiveStallWatchdog(isBuffering = true)
+                        } else {
+                            reconcileLiveResume(controller)
                         }
                         player?.let { currentPlayer ->
                             updateLivePlaybackTroubleshooter(currentPlayer, currentPlayer.playbackState)
-                        }
-                        renderPlaybackChrome()
-                        val showPlayButton = shouldShowPlaybackPlayButton(player)
-                        setPipActions(!showPlayButton)
-                        updateProgress()
-                        controllerAutoHide = !BuildConfig.DEBUG && !requireContext().isTelevision() && !showPlayButton
-                        if (useController) {
-                            showController(show = videoType != STREAM || showPlayButton)
                         }
                     }
 
@@ -1462,10 +1467,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (videoType == STREAM && controller.currentMediaItem != null) {
                             requestLiveRewindStateSync(controller, "available_commands_changed")
                         }
-                        renderPlaybackChrome()
-                        val duration = player?.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET } ?: 0
-                        updateDurationIfNeeded(duration)
-                        updateProgress()
                     }
 
                     override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1505,9 +1506,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 )
                             }
                         }
-                        val duration = player?.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET } ?: 0
-                        updateDurationIfNeeded(duration)
-                        updateProgress()
                         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
                             chatFragment?.updatePosition(newPosition.positionMs)
                         }
@@ -1526,14 +1524,12 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             )
                             cancelLiveStallRecovery(resetBudget = false)
                         }
-                        updateProgress()
                         if (isAdded && view != null) {
                             updateKeepScreenOn(isPlaying)
                         }
                     }
 
                     override fun onTracksChanged(tracks: Tracks) {
-                        refreshClipAvailability()
                         logVideoTracks(
                             reason = "Media3Fragment.onTracksChanged",
                             player = player,
@@ -1562,10 +1558,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (BuildConfig.DEBUG) {
                             player?.let { logPlaybackTimeline("timeline_changed", it, reason) }
                         }
-                        refreshClipAvailability()
-                        val duration = player?.duration.takeIf { it != androidx.media3.common.C.TIME_UNSET } ?: 0
-                        updateDurationIfNeeded(duration)
-                        updateProgress()
                         applyPendingAudioOnlySourceSwitch()
                         applyPendingPlaybackPrepareAfterChatOnly()
                         if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED && !timeline.isEmpty && viewModel.qualities?.find { it.name == AUTO_QUALITY } != null) {
@@ -1858,6 +1850,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 if (controller.currentMediaItem != null && controller.playbackState == Player.STATE_IDLE) {
                     if (!chatOnly) controller.prepare()
                 }
+                if (reconnectingStreamSession && !chatOnly) reconcileLiveResume(controller)
                 if (viewModel.restoreQuality) {
                     viewModel.restoreQuality = false
                     changeQuality(viewModel.previousQuality)
@@ -1918,6 +1911,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 }
             }
         }, ContextCompat.getMainExecutor(requireContext()))
+    }
+
+    // Reattaching a controller or seeking within BUFFERING need not emit a state change.
+    // Recheck after each transition so a paused or detached watchdog cannot stay disarmed.
+    private fun reconcileLiveResume(controller: MediaController) {
+        if (controller !== player || !isStreamRecoveryWanted()) return
+        if (controller.playbackState == Player.STATE_IDLE || controller.playerError != null) {
+            scheduleStreamRecovery(trigger = "play_resumed")
+        } else if (controller.playbackState == Player.STATE_BUFFERING) {
+            updateLiveStallWatchdog(isBuffering = true)
+        }
     }
 
     private fun scheduleStreamRecovery(trigger: String, decoderFailure: Boolean = false) {
@@ -2903,19 +2907,16 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private fun cancelLiveStallRecovery(resetBudget: Boolean) {
+        streamRecoveryRequestId++
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = null
         streamRecoveryJob?.cancel()
         streamRecoveryJob = null
         if (resetBudget) {
-            streamRecoveryRequestId++
             liveRecoveryState.beginUserGeneration()
         } else {
-            liveRecoveryState.onBufferingChanged(
-                liveRecoveryState.currentGeneration(),
-                isBuffering = false,
-                nowMs = SystemClock.elapsedRealtime(),
-            )
+            // A cancelled retry can no longer release its claim. Keep the retry count.
+            liveRecoveryState.finishRecoveryAttempt(sourceStarted = false)
         }
     }
 
@@ -3761,6 +3762,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val prepared = controller.currentMediaItem != null &&
             (stateAfterSeek == Player.STATE_IDLE || stateAfterSeek == Player.STATE_ENDED)
         if (prepared) controller.prepare()
+        reconcileLiveResume(controller)
         if (BuildConfig.DEBUG) {
             Log.d(
                 "PlaybackLifecycle",
@@ -4268,7 +4270,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 if (!isCurrentLiveRewindStateSync(controller, mediaId, generation)) return@launch
                 val resolved = serviceState?.let { applyLiveRewindServiceState(it, markPending = false) } == true
                 logLiveRewindStateSync(reason, serviceState, resolved, controller)
-                if (resolved) return@launch
+                if (resolved) {
+                    reconcileLiveResume(controller)
+                    return@launch
+                }
                 if (attempt == LIVE_REWIND_STATE_SYNC_POLL_ATTEMPTS - 1 && BuildConfig.DEBUG) {
                     Log.w(
                         "LiveRewind",
@@ -4362,44 +4367,31 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     override fun updateProgress() {
         val currentPlayer = player
-        updateLiveBufferHealth(
-            currentPlayer,
-            shouldShow = videoType == PlaybackContract.STREAM &&
-                !isLiveRewindActiveOrSwitching() && currentPlayer?.playWhenReady == true,
-        )
+        updateLiveBufferHealth(currentPlayer)
         if (isLiveRewindAvailable()) {
             updateLiveRewindProgress()
             return
         }
         with(binding.playerControls) {
-            if (root.isVisible && !progressBar.isPressed) {
-                val currentPosition = player?.currentPosition ?: 0
-                updatePositionTextIfNeeded(currentPosition)
-                progressBar.setPosition(currentPosition)
-                progressBar.setBufferedPosition(player?.bufferedPosition ?: 0)
-                root.removeCallbacks(updateProgressAction)
-                player?.let { player ->
-                    if (player.playWhenReady && (player.isPlaying || player.playbackState == Player.STATE_BUFFERING)) {
-                        val speed = player.playbackParameters.speed
-                        val delay = if (speed > 0f) {
-                            (progressBar.preferredUpdateDelay / speed).toLong().coerceIn(200L..1000L)
-                        } else {
-                            1000
-                        }
-                        root.postDelayed(updateProgressAction, delay)
-                    }
-                }
-            }
+            if (!root.isVisible || progressBar.isPressed) return
+            val position = currentPlayer?.currentPosition ?: 0L
+            updatePositionTextIfNeeded(position)
+            progressBar.setPosition(position)
+            progressBar.setBufferedPosition(currentPlayer?.bufferedPosition ?: 0L)
+            root.removeCallbacks(updateProgressAction)
+            if (currentPlayer?.playWhenReady != true ||
+                (!currentPlayer.isPlaying && currentPlayer.playbackState != Player.STATE_BUFFERING)
+            ) return
+            val speed = currentPlayer.playbackParameters.speed
+            val delay = if (speed > 0f) (progressBar.preferredUpdateDelay / speed).toLong() else 1000L
+            root.postDelayed(updateProgressAction, delay.coerceIn(200L, 1000L))
         }
     }
 
-    private fun updateLiveBufferHealth(
-        currentPlayer: Player?,
-        shouldShow: Boolean,
-    ) {
+    private fun updateLiveBufferHealth(currentPlayer: Player?) {
         val nowMs = SystemClock.elapsedRealtime()
         val livePlayer = currentPlayer?.takeIf {
-            shouldShow && it.playWhenReady && videoType == STREAM && !isLiveRewindActiveOrSwitching() &&
+            videoType == STREAM && it.playWhenReady && !isLiveRewindActiveOrSwitching() &&
                 it.videoSize.width > 0 && it.videoSize.height > 0
         }
         val state = livePlayer?.playbackState
