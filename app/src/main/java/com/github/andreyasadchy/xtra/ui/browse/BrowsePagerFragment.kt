@@ -82,8 +82,7 @@ class BrowsePagerFragment : Fragment(), Scrollable, FragmentHost {
                     R.id.savedMediaFragment,
                 )
             )
-            val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
-                !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
+            val isLoggedIn = TwitchApiHelper.hasLoginToken(requireContext())
 
             toolbar.setupWithNavController(navController, appBarConfiguration)
             toolbar.menu.findItem(R.id.login).title = if (isLoggedIn) getString(R.string.log_out) else getString(R.string.log_in)

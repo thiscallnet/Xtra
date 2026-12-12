@@ -253,6 +253,11 @@ object TwitchApiHelper {
     fun addTokenPrefixGQL(token: String) = "OAuth $token"
     fun addTokenPrefixHelix(token: String) = "Bearer $token"
 
+    // Menu labels need token presence only. Avoid loading cookies and the signed request identity.
+    fun hasLoginToken(context: Context): Boolean = with(context.tokenPrefs()) {
+        !getString(C.GQL_TOKEN_WEB, null).isNullOrBlank() || !getString(C.TOKEN, null).isNullOrBlank()
+    }
+
     fun getGQLHeaders(context: Context, includeToken: Boolean = false): Map<String, String> {
         return mutableMapOf<String, String>().apply {
             val sessionManager = geckoSessionManager(context)

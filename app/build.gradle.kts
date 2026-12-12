@@ -119,6 +119,8 @@ android {
 
     buildTypes {
         debug {
+            // CI only installs on its x86_64 emulator. Normal debug APKs remain universal.
+            providers.gradleProperty("xtraDebugAbi").orNull?.let { ndk.abiFilters.add(it) }
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-DEBUG"
             signingConfig = signingConfigs.getByName("debug")
@@ -164,6 +166,13 @@ android {
         // Existing findings are recorded in lint-baseline.xml; only new issues fail the build.
         baseline = file("lint-baseline.xml")
         abortOnError = true
+        // CI gates on errors. Keep the full warning reports for local lint runs.
+        if (providers.gradleProperty("xtraLintErrorsOnly").orNull == "true") {
+            ignoreWarnings = true
+            htmlReport = false
+            xmlReport = false
+            textReport = true
+        }
         // Stylistic, dependency-freshness and translation-coverage checks are tracked elsewhere
         // (check-resources.py, Dependabot) and would only add noise here.
         disable += setOf(
@@ -254,7 +263,7 @@ tasks.register<WriteReleaseMetadataTask>("writeReleaseMetadata") {
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     testLogging {
-        events("started", "failed", "skipped")
+        events("failed", "skipped")
     }
 }
 

@@ -464,6 +464,8 @@ private data class StreamThumbnailViewRequestKey(
 
 private val warmStreamThumbnailCache = object : LruCache<String, Drawable.ConstantState>(16) {}
 
+internal fun releaseWarmStreamThumbnails() = warmStreamThumbnailCache.evictAll()
+
 private val streamImageBindTokens = AtomicLong()
 
 private fun nextStreamImageBindToken(): Long = streamImageBindTokens.incrementAndGet()

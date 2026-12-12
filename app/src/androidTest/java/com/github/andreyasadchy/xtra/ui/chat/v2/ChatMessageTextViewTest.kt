@@ -48,6 +48,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapter
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewRepository
+import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewState
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreview
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewLink
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
@@ -1153,6 +1154,16 @@ class ChatMessageTextViewTest {
         }
     }
 
+    private suspend fun awaitFailedClipLayout(view: View, repository: ChatClipPreviewRepository, slug: String) {
+        // The repository publishes before the frame scheduler removes the reserved card.
+        // Wait for the view's own layout pass without forcing one from the test.
+        withTimeout(2_000) {
+            while (repository.peekState(slug) != ChatClipPreviewState.Ready(null) ||
+                !runOnMainValue { !view.isLayoutRequested && view.height == view.layoutParams.height && view.alpha == 1f }
+            ) delay(16)
+        }
+    }
+
     @Test
     fun failedClipMetadataRevealsWithoutBlankCard() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -1163,10 +1174,7 @@ class ChatMessageTextViewTest {
         val link = ChatClipPreviewLink("failed-clip", "https://clips.twitch.tv/failed-clip")
         try {
             runOnMain { view.bind(textRow(link.url, ChatMessageId("failed-clip-row")).copy(clipPreviews = listOf(link))) }
-            withTimeout(2_000) {
-                while (clipRepository.peekState(link.slug) !is com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewState.Ready) delay(1)
-            }
-            awaitPreDraw(view)
+            awaitFailedClipLayout(view, clipRepository, link.slug)
             runOnMain {
                 assertEquals(1f, view.alpha)
                 assertEquals(400, view.measuredHeight)
@@ -1202,12 +1210,8 @@ class ChatMessageTextViewTest {
         val link = ChatClipPreviewLink("retry-clip", "https://clips.twitch.tv/retry-clip")
         try {
             runOnMain { view.bind(textRow(link.url, ChatMessageId("retry-clip-row")).copy(clipPreviews = listOf(link))) }
-            withTimeout(2_000) {
-                while (clipRepository.peekState(link.slug) !is com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewState.Ready) delay(1)
-            }
-            awaitPreDraw(view)
-            var failedHeight = 0
-            runOnMain { failedHeight = view.measuredHeight }
+            awaitFailedClipLayout(view, clipRepository, link.slug)
+            val failedHeight = runOnMainValue { view.measuredHeight }
             runOnMain { view.setRenderingActive(false); view.setRenderingActive(true) }
             withTimeout(2_000) { while (loads.get() < 2) delay(1) }
             awaitPreDraw(view)

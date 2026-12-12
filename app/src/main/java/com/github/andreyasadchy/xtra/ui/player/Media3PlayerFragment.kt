@@ -1658,8 +1658,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                         }
                     }
                     if (!requireContext().tokenPrefs().getString(C.USERNAME, null).isNullOrBlank() &&
-                        (!TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
-                                !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank())
+                        TwitchApiHelper.hasLoginToken(requireContext())
                     ) {
                         if (requireContext().prefs().isChatEnabled()) {
                             toggleChatInput.visibility = View.VISIBLE

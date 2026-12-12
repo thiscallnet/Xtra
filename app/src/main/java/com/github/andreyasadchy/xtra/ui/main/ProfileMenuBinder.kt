@@ -92,15 +92,7 @@ object ProfileMenuBinder {
         )
         avatarViews.container.setOnClickListener { openProfile(activity) }
 
-        val cachedUserId = activity.tokenPrefs().getString(C.PROFILE_IMAGE_USER_ID, null)
-        val cachedUrl = activity.tokenPrefs().getString(C.PROFILE_IMAGE_URL, null)
-        if (cachedUserId == userId && !cachedUrl.isNullOrBlank()) {
-            if (avatarViews.imageUrl != cachedUrl) {
-                loadImage(activity, avatarViews, cachedUrl)
-            }
-        } else {
-            loadProfileImage(activity, avatarViews, userId, login)
-        }
+        loadProfileImage(activity, avatarViews, userId, login)
     }
 
     fun refreshAuthHealth(toolbar: androidx.appcompat.widget.Toolbar, activity: MainActivity) {
@@ -360,20 +352,33 @@ object ProfileMenuBinder {
         if (userId.isNullOrBlank() && login.isNullOrBlank()) {
             return
         }
-        val now = android.os.SystemClock.elapsedRealtime()
-        if (avatarViews.profileImageJob?.isActive == true ||
-            avatarViews.lastImageLookupAt?.let { now - it < 45_000L } == true
-        ) return
-        avatarViews.lastImageLookupAt = now
+        if (avatarViews.profileImageJob?.isActive == true) return
+        fun stillCurrent() = avatarViews.userId == userId && avatarViews.login == login &&
+            activity.tokenPrefs().getString(C.USER_ID, null) == userId &&
+            activity.tokenPrefs().getString(C.USERNAME, null) == login
+
         avatarViews.profileImageJob = activity.lifecycleScope.launch {
+            val cachedUrl = withContext(Dispatchers.IO) {
+                val prefs = activity.tokenPrefs()
+                if (prefs.getString(C.PROFILE_IMAGE_USER_ID, null) != userId) return@withContext null
+                prefs.getString(C.PROFILE_IMAGE_URL, null)?.takeIf { it.isNotBlank() }?.also {
+                    // The first avatar request initializes Coil and its disk caches.
+                    activity.applicationContext.imageLoader
+                }
+            }
+            if (!stillCurrent()) return@launch
+            if (cachedUrl != null) {
+                if (avatarViews.imageUrl != cachedUrl) loadImage(activity, avatarViews, cachedUrl)
+                return@launch
+            }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (avatarViews.lastImageLookupAt?.let { now - it < 45_000L } == true) return@launch
+            avatarViews.lastImageLookupAt = now
             val imageUrl = withContext(Dispatchers.IO) {
                 fetchProfileImage(activity, userId, login)
             }
             // A late response must not replace the avatar/cache after an account change.
-            if (avatarViews.userId != userId || avatarViews.login != login ||
-                activity.tokenPrefs().getString(C.USER_ID, null) != userId ||
-                activity.tokenPrefs().getString(C.USERNAME, null) != login
-            ) return@launch
+            if (!stillCurrent()) return@launch
             if (!imageUrl.isNullOrBlank()) {
                 activity.tokenPrefs().edit {
                     putString(C.PROFILE_IMAGE_URL, imageUrl)
