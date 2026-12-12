@@ -38,6 +38,8 @@ import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.VideoHistory
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.ui.player.PlaybackContract
+import com.github.andreyasadchy.xtra.ui.player.TwitchVaftController
+import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.model.chat.CheerEmote
 import com.github.andreyasadchy.xtra.model.chat.Emote
 import com.github.andreyasadchy.xtra.model.chat.FavoriteEmote
@@ -424,7 +426,9 @@ class PlayerRepository(
                 withTimeoutOrNull(5_000L) { loadStreamPlaylistUrl(
                     context = context,
                     networkLibrary = networkLibrary,
-                    gqlHeaders = gqlHeaders,
+                    gqlHeaders = if (playerType in TwitchVaftController.EXTRA_PLAYER_TYPES) {
+                        TwitchApiHelper.getGQLHeaders(context, includeToken = false)
+                    } else gqlHeaders,
                     channelLogin = channelLogin,
                     randomDeviceId = false,
                     xDeviceId = deviceId,
@@ -625,7 +629,7 @@ class PlayerRepository(
 
     private suspend fun loadStreamPlaybackAccessToken(context: Context, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, randomDeviceId: Boolean?, xDeviceId: String?, playerType: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?): Pair<String?, String?> = withContext(Dispatchers.IO) {
         val accessTokenHeaders = getPlaybackAccessTokenHeaders(gqlHeaders, randomDeviceId, xDeviceId)
-        val platform = if (playerType.equals("autoplay", ignoreCase = true)) "android" else "web"
+        val platform = if (playerType.equals("autoplay", ignoreCase = true) || playerType == "mobile_feed") "android" else "web"
         logVaft("token request channel=$channelLogin playerType=${playerType ?: "null"} platform=$platform deviceIdLength=${accessTokenHeaders["X-Device-Id"]?.length ?: 0} proxy=$proxyPlaybackAccessToken")
         val url = "https://gql.twitch.tv/gql"
         val headers = accessTokenHeaders.filterKeys { it == C.HEADER_CLIENT_ID || it == "X-Device-Id" }

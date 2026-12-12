@@ -16,6 +16,9 @@ class TwitchVaftControllerTest {
         val secondPass = controller.playerTypesForVaft("site", limit = 2)
         assertEquals(listOf("embed", "autoplay"), secondPass)
         secondPass.forEach(controller::onPlayerTypeAttemptStarted)
+        val remaining = controller.playerTypesForVaft("site")
+        assertEquals(listOf("mobile_feed", "picture-by-picture", "frontpage", "channel_home_live"), remaining)
+        remaining.forEach(controller::onPlayerTypeAttemptStarted)
         assertEquals(emptyList<String>(), controller.playerTypesForVaft("site"))
         now = TwitchVaftController.RETRY_COOLDOWN_MS - 1
         assertEquals(emptyList<String>(), controller.playerTypesForVaft("site"))
