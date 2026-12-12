@@ -48,6 +48,7 @@ internal fun Emote.hasSamePickerBinding(other: Emote): Boolean =
         url2x == other.url2x &&
         url3x == other.url3x &&
         url4x == other.url4x &&
+        previewUrl == other.previewUrl &&
         format == other.format &&
         source == other.source &&
         twitchGroup == other.twitchGroup
@@ -415,6 +416,7 @@ class EmotesAdapter(
                         oldItem.url2x == newItem.url2x &&
                         oldItem.url3x == newItem.url3x &&
                         oldItem.url4x == newItem.url4x &&
+                        oldItem.previewUrl == newItem.previewUrl &&
                         oldItem.format == newItem.format &&
                         oldItem.twitchGroup == newItem.twitchGroup
             }

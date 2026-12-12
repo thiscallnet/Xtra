@@ -83,6 +83,8 @@ data class ChatAssetSpec(
     val overlays: List<ChatAssetSpec> = emptyList(),
     /** False when these dimensions are only a fallback awaiting the decoded asset. */
     val dimensionsAreAuthoritative: Boolean = true,
+    val compactUrl: String? = null,
+    val previewKey: ChatAssetKey? = null,
 ) {
     val computedWidth: Int
         get() {
@@ -104,7 +106,13 @@ data class ChatAssetSpec(
         get() = maxOf(computedWidth, overlays.maxOfOrNull(ChatAssetSpec::compositionWidth) ?: 0)
     val compositionHeight: Int
         get() = maxOf(targetHeight, overlays.maxOfOrNull(ChatAssetSpec::compositionHeight) ?: 0)
-    fun scaledTo(height: Int): ChatAssetSpec = copy(targetHeight = height, overlays = overlays.map { it.scaledTo(height) })
+    fun scaledTo(height: Int): ChatAssetSpec = copy(
+        // Keep the original URL on the catalog/interaction for large views.
+        // 29.5dp at up to 3x density. Limit enlargement of the 64px image to 1.5x.
+        key = if (height <= 96 && compactUrl != null) ChatAssetKey(compactUrl) else key,
+        targetHeight = height,
+        overlays = overlays.map { it.scaledTo(height) },
+    )
 }
 
 data class ChatEmoteInteraction(

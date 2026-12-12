@@ -577,8 +577,9 @@ class ChatViewModel(
         }
         return Emote(
             name = emote.name,
+            url2x = emote.asset.compactUrl,
             url4x = emote.asset.key.value,
-            previewUrl = emote.previewUrl,
+            previewUrl = emote.asset.previewKey?.value,
             isAnimated = emote.animated,
             isOverlayEmote = emote.zeroWidth,
             source = source,
@@ -8432,8 +8433,9 @@ class ChatViewModel(
         viewModelScope.launch {
             pickerCatalogUpdates.collectLatest {
                 delay(PICKER_WARM_DELAY_MILLIS)
-                val emotes = withContext(Dispatchers.Default) { currentPickerEmotes() }
-                EmotePickerImageLoader.warm(applicationContext, emotes, "4")
+                withContext(Dispatchers.Default) {
+                    EmotePickerImageLoader.warm(applicationContext, currentPickerEmotes())
+                }
             }
         }
         // Keep favorites attached to 7TV entries across set refreshes, including both changed IDs

@@ -386,6 +386,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                             networkClient = {
                                 object : NetworkClient {
                                     override suspend fun <T> executeRequest(request: NetworkRequest, block: suspend (NetworkResponse) -> T): T {
+                                        request.extras[EmoteTraffic.key]?.awaitVisibleCell()
                                         val requestBody = request.body?.let {
                                             val buffer = Buffer()
                                             it.writeTo(buffer)
@@ -455,9 +456,11 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                                         request: NetworkRequest,
                                         block: suspend (NetworkResponse) -> T,
                                     ): T {
-                                        val network = when (request.extras[EmoteTraffic.key]) {
+                                        val traffic = request.extras[EmoteTraffic.key]
+                                        traffic?.awaitVisibleCell()
+                                        val network = when (traffic) {
                                             EmoteTraffic.CHAT -> chat
-                                            EmoteTraffic.PICKER -> picker
+                                            EmoteTraffic.PICKER, EmoteTraffic.PICKER_ANIMATION -> picker
                                             EmoteTraffic.PREVIEW -> previews
                                             null -> other
                                         }

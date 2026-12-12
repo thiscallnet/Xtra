@@ -44,7 +44,7 @@ class CoilChatAssetLoader(
         if (isBundledAsset(url)) {
             loadBundled(url)?.let { return it }
         }
-        var result = execute(url)
+        var result = execute(url, if (key.isSevenTvPreview) EmoteTraffic.PREVIEW else EmoteTraffic.CHAT)
         if (result is ErrorResult) {
             Twemoji.cdnFallbackUrl(url)?.let { result = execute(it) }
         }
@@ -104,10 +104,10 @@ class CoilChatAssetLoader(
         }
     }
 
-    private suspend fun execute(url: String) = imageLoader.execute(
+    private suspend fun execute(url: String, traffic: EmoteTraffic = EmoteTraffic.CHAT) = imageLoader.execute(
         ImageRequest.Builder(context)
             .data(url)
-            .apply { extras[EmoteTraffic.key] = EmoteTraffic.CHAT }
+            .apply { extras[EmoteTraffic.key] = traffic }
             .memoryCacheKey(memoryCacheKey(url))
             .diskCacheKey(url)
             .memoryCachePolicy(CachePolicy.ENABLED)

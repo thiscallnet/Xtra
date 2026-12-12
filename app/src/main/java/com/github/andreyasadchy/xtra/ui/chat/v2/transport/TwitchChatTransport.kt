@@ -611,11 +611,12 @@ class TwitchChatTransport(
                 sourceHeight = dimensions.height,
                 targetHeight = 28,
                 dimensionsAreAuthoritative = hasProviderDimensions,
+                compactUrl = url2x,
+                previewKey = previewUrl?.let(::ChatAssetKey),
             ),
             provider = com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider.SEVEN_TV,
             animated = isAnimated,
             zeroWidth = isOverlayEmote,
-            previewUrl = previewUrl,
             scope = scope,
         )
     }
