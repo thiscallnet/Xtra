@@ -100,6 +100,7 @@ data class ChatCatalogEmote(
     val scope: ChatEmoteScope = ChatEmoteScope.GLOBAL,
     /** Twitch's availability restriction; null for other providers and older caches. */
     val twitchRestrictionType: String? = null,
+    val previewUrl: String? = null,
 )
 
 data class ChatCatalogBadge(

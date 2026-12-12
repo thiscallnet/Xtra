@@ -320,6 +320,7 @@ class TwitchChatCatalogSource(
                 animated = emote.isAnimated,
                 scope = scope,
                 zeroWidth = emote.isOverlayEmote,
+                previewUrl = emote.previewUrl,
             ))
         }
     }
@@ -754,6 +755,7 @@ class TwitchChatCatalogCache(
                 put("provider", emote.provider.name)
                 put("animated", emote.animated)
                 put("zeroWidth", emote.zeroWidth)
+                putOpt("previewUrl", emote.previewUrl)
                 putOpt("twitchRestrictionType", emote.twitchRestrictionType)
                 put("asset", encodeSpec(emote.asset))
             })
@@ -838,6 +840,7 @@ class TwitchChatCatalogCache(
                     provider = provider,
                     animated = item.optBoolean("animated"),
                     zeroWidth = item.optBoolean("zeroWidth"),
+                    previewUrl = item.optString("previewUrl").takeIf { it.isNotBlank() },
                     id = id,
                     twitchRestrictionType = item.optString("twitchRestrictionType")
                         .takeIf { it.isNotBlank() },

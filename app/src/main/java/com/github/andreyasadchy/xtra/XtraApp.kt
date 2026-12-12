@@ -20,7 +20,10 @@ import coil3.network.NetworkHeaders
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
 import coil3.network.NetworkResponseBody
-import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.network.DeDupeConcurrentRequestStrategy
+import coil3.network.okhttp.asNetworkClient
+import com.github.andreyasadchy.xtra.util.coil.EmoteTraffic
+import okhttp3.Dispatcher
 import coil3.util.DebugLogger
 import com.github.andreyasadchy.xtra.util.BuildMetadata
 import com.github.andreyasadchy.xtra.util.C
@@ -424,12 +427,39 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
                                     }
                                 }
                             },
+                            concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
                             cacheStrategy = { EmoteCacheStrategy(maxAgeMs = emoteCacheMaxAgeMs) }
                         ))
                     }
                     else -> {
-                        add(OkHttpNetworkFetcherFactory(
-                            callFactory = { xtraModule.okHttpClient.value },
+                        add(NetworkFetcher.Factory(
+                            networkClient = {
+                                val client = xtraModule.okHttpClient.value
+                                // Share sockets and client configuration, but keep a picker scroll
+                                // from queueing live chat behind dozens of same-CDN requests.
+                                fun imageClient(perHost: Int) = client.newBuilder()
+                                    .dispatcher(Dispatcher().apply { maxRequestsPerHost = perHost })
+                                    .build().asNetworkClient()
+                                val chat = imageClient(8)
+                                val picker = imageClient(10)
+                                val previews = imageClient(6)
+                                val other = client.asNetworkClient()
+                                object : NetworkClient {
+                                    override suspend fun <T> executeRequest(
+                                        request: NetworkRequest,
+                                        block: suspend (NetworkResponse) -> T,
+                                    ): T {
+                                        val network = when (request.extras[EmoteTraffic.key]) {
+                                            EmoteTraffic.CHAT -> chat
+                                            EmoteTraffic.PICKER -> picker
+                                            EmoteTraffic.PREVIEW -> previews
+                                            null -> other
+                                        }
+                                        return network.executeRequest(request, block)
+                                    }
+                                }
+                            },
+                            concurrentRequestStrategy = { DeDupeConcurrentRequestStrategy() },
                             cacheStrategy = { EmoteCacheStrategy(maxAgeMs = emoteCacheMaxAgeMs) }
                         ))
                     }

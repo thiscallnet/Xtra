@@ -1,12 +1,26 @@
 package com.github.andreyasadchy.xtra.util.chat
 
 import android.graphics.Color
+import android.os.Build
 import com.github.andreyasadchy.xtra.model.chat.Emote
 import com.github.andreyasadchy.xtra.model.chat.NamePaint
 import com.github.andreyasadchy.xtra.model.chat.STVBadge
 import org.json.JSONObject
 
 object STVEventApiUtils {
+
+    // Android's ImageDecoder supports animated WebP from API 28. Older devices
+    // and sets without confirmed multi-frame WebP keep their GIF rendition.
+    internal inline fun preferredFormat(
+        animated: Boolean,
+        useWebp: Boolean,
+        hasAnimation: (String) -> Boolean,
+    ): String = when {
+        !animated -> if (useWebp) "WEBP" else "PNG"
+        useWebp && Build.VERSION.SDK_INT >= 28 && hasAnimation("WEBP") -> "WEBP"
+        hasAnimation("GIF") || !useWebp -> "GIF"
+        else -> "WEBP"
+    }
 
     class EmoteSetUpdate(
         val channelSet: Boolean,
@@ -74,18 +88,16 @@ object STVEventApiUtils {
                 val template = if (!host.isNull("url")) host.optString("url").takeIf { it.isNotBlank() } else null
                 if (template != null) {
                     val urls = mutableListOf<String>()
+                    var previewUrl: String? = null
                     var sourceWidth: Int? = null
                     var sourceHeight: Int? = null
                     val files = host.optJSONArray("files")
                     val isAnimated = if (!objectData.isNull("animated")) objectData.optBoolean("animated") else true
-                    var preferredFormat = if (useWebp) "WEBP" else if (isAnimated) "GIF" else "PNG"
-                    if (isAnimated && files != null) {
-                        for (i in 0 until files.length()) {
-                            val file = files.optJSONObject(i)
-                            if (file?.optString("format") == "GIF" && !file.optString("name").isNullOrBlank()) {
-                                preferredFormat = "GIF"
-                                break
-                            }
+                    val preferredFormat = preferredFormat(isAnimated, useWebp) { format ->
+                        (0 until (files?.length() ?: 0)).any { index ->
+                            val file = files?.optJSONObject(index)
+                            file?.optString("format") == format && !file.optString("name").isNullOrBlank() &&
+                                (format != "WEBP" || file.optInt("frame_count") > 1)
                         }
                     }
                     if (files != null) {
@@ -93,6 +105,10 @@ object STVEventApiUtils {
                             val fileObject = files.get(i) as? JSONObject
                             val fileName = if (fileObject?.isNull("name") == false) fileObject.optString("name").takeIf { it.isNotBlank() } else null
                             val fileFormat = if (fileObject?.isNull("format") == false) fileObject.optString("format").takeIf { it.isNotBlank() } else null
+                            if (isAnimated && previewUrl == null && fileFormat == "WEBP") {
+                                previewUrl = fileObject?.optString("static_name", "")?.takeIf { it.isNotBlank() }
+                                    ?.let { "https:$template/$it" }
+                            }
                             if (fileName != null && fileFormat == preferredFormat) {
                                 urls.add("https:${template}/${fileName}")
                                 if (sourceWidth == null) sourceWidth = fileObject?.optInt("width")?.takeIf { it > 0 }
@@ -103,6 +119,7 @@ object STVEventApiUtils {
                     Emote(
                         name = name,
                         id = emoteId,
+                        previewUrl = previewUrl,
                         url1x = urls.getOrNull(0) ?: "https:${template}/1x.webp",
                         url2x = urls.getOrNull(1) ?: if (urls.isEmpty()) "https:${template}/2x.webp" else null,
                         url3x = urls.getOrNull(2) ?: if (urls.isEmpty()) "https:${template}/3x.webp" else null,

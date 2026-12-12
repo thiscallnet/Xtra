@@ -55,6 +55,7 @@ import com.github.andreyasadchy.xtra.model.misc.STVChannelResponse
 import com.github.andreyasadchy.xtra.model.misc.STVEmoteSetResponse
 import com.github.andreyasadchy.xtra.model.ui.TranslatedChannel
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.chat.STVEventApiUtils
 import com.github.andreyasadchy.xtra.util.LivePlaybackSettings
 import com.github.andreyasadchy.xtra.util.NetworkInterferenceReporter
 import com.github.andreyasadchy.xtra.util.NetworkUtils
@@ -1545,9 +1546,12 @@ class PlayerRepository(
                     data.host?.let { host ->
                         host.url?.takeIf { it.isNotBlank() }?.let { template ->
                             val isAnimated = data.animated != false
-                            val preferredFormat = if (isAnimated && host.files?.any {
-                                it.format == "GIF" && !it.name.isNullOrBlank()
-                            } == true) "GIF" else if (useWebp) "WEBP" else if (isAnimated) "GIF" else "PNG"
+                            val preferredFormat = STVEventApiUtils.preferredFormat(isAnimated, useWebp) { format ->
+                                host.files?.any { file ->
+                                    file.format == format && !file.name.isNullOrBlank() &&
+                                        (format != "WEBP" || (file.frameCount ?: 0) > 1)
+                                } == true
+                            }
                             val selectedFiles = host.files?.filter { file ->
                                 file.name?.isNotBlank() == true && file.format == preferredFormat
                             }
@@ -1567,6 +1571,9 @@ class PlayerRepository(
                                 isAnimated = isAnimated,
                                 isOverlayEmote = emote.flags == 1,
                                 source = source,
+                                previewUrl = if (isAnimated) host.files?.firstOrNull {
+                                    it.format == "WEBP" && !it.staticName.isNullOrBlank()
+                                }?.let { "https:$template/${it.staticName}" } else null,
                                 width = selectedFiles?.firstOrNull()?.width,
                                 height = selectedFiles?.firstOrNull()?.height,
                             )

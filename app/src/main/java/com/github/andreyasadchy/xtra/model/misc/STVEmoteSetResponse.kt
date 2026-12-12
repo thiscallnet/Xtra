@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.model.misc
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -34,5 +35,7 @@ class STVEmoteSetResponse(
         val format: String? = null,
         val width: Int? = null,
         val height: Int? = null,
+        @SerialName("frame_count") val frameCount: Int? = null,
+        @SerialName("static_name") val staticName: String? = null,
     )
 }

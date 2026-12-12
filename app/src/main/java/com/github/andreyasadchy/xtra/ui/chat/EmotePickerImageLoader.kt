@@ -3,13 +3,15 @@ package com.github.andreyasadchy.xtra.ui.chat
 import android.content.Context
 import android.net.ConnectivityManager
 import android.util.TypedValue
+import coil3.asDrawable
+import coil3.request.Disposable
 import coil3.decode.BitmapFactoryDecoder
 import coil3.imageLoader
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.CachePolicy
-import coil3.request.Disposable
 import coil3.request.ImageRequest
+import com.github.andreyasadchy.xtra.util.coil.EmoteTraffic
 import coil3.request.ImageRequest.Listener
 import coil3.request.SuccessResult
 import coil3.request.ErrorResult
@@ -40,7 +42,7 @@ internal object EmotePickerImageLoader {
     private val lock = Any()
     private val pending = LinkedHashMap<String, ImageRequest>()
     private val warming = LinkedHashMap<String, ImageRequest>()
-    private val running = HashMap<String, Disposable?>()
+    private val running = HashSet<String>()
 
     /**
      * Picker cells are 48dp, so the user's chat quality (often 4x animated GIFs) is far more
@@ -69,6 +71,7 @@ internal object EmotePickerImageLoader {
         val animated = animated(context)
         return ImageRequest.Builder(context)
             .data(url)
+            .apply { extras[EmoteTraffic.key] = EmoteTraffic.PICKER }
             .size(sizePx, sizePx)
             // A still picker decodes only the first frame, which is much cheaper than animating.
             .apply { if (!animated) decoderFactory(BitmapFactoryDecoder.Factory()) }
@@ -92,11 +95,45 @@ internal object EmotePickerImageLoader {
 
     private fun loadInto(context: Context, item: Emote, quality: String, target: android.widget.ImageView, attempt: Int) {
         val url = urlFor(context, item, quality) ?: return
-        prefetchKey(context, item, quality)?.let(::cancelPrefetch)
+        prefetchKey(context, item, quality)?.let(::removeQueuedPrefetch)
         request(context, item, quality)
             ?.target(target)
             ?.listener(object : Listener {
+                private var preview: Disposable? = null
+                private val showPreview = Runnable {
+                    val still = item.previewUrl ?: return@Runnable
+                    if (!target.isAttachedToWindow || target.drawable != null ||
+                        target.getTag(R.id.emote_image_url_key) != url) return@Runnable
+                    preview = context.imageLoader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(still)
+                            .apply { extras[EmoteTraffic.key] = EmoteTraffic.PREVIEW }
+                            .crossfade(false)
+                            .target(onSuccess = { image ->
+                                if (target.isAttachedToWindow && target.drawable == null &&
+                                    target.getTag(R.id.emote_image_url_key) == url) {
+                                    target.setImageDrawable(image.asDrawable(context.resources))
+                                }
+                            })
+                            .build(),
+                    )
+                }
+
+                override fun onStart(request: ImageRequest) {
+                    // Skip cache hits and cells that are just passing through during a fling.
+                    if (item.previewUrl != null) target.postDelayed(showPreview, 120L)
+                }
+
+                private fun stopPreview() {
+                    target.removeCallbacks(showPreview)
+                    preview?.dispose()
+                    preview = null
+                }
+
+                override fun onCancel(request: ImageRequest) = stopPreview()
+                override fun onSuccess(request: ImageRequest, result: SuccessResult) = stopPreview()
                 override fun onError(request: ImageRequest, result: ErrorResult) {
+                    stopPreview()
                     if (attempt >= RETRY_DELAYS_MS.size) return
                     // Bad network: try again shortly, but only if this cell still wants this emote.
                     target.postDelayed({
@@ -151,7 +188,7 @@ internal object EmotePickerImageLoader {
         val dropped = ArrayList<String>()
         synchronized(lock) {
             batch.forEach { (key, request) ->
-                if (!pending.containsKey(key) && !running.containsKey(key)) warming[key] = request
+                if (!pending.containsKey(key) && !running.contains(key)) warming[key] = request
             }
             while (warming.size > WARM_PENDING_LIMIT) {
                 val first = warming.keys.first()
@@ -176,8 +213,8 @@ internal object EmotePickerImageLoader {
             val url = urlFor(appContext, item, quality) ?: continue
             if (!seenUrls.add(url)) continue
             val key = prefetchKey(appContext, item, quality) ?: continue
-            val imageRequest = request(appContext, item, quality) ?: continue
             if (!markForPrefetch(key)) continue
+            val imageRequest = request(appContext, item, quality) ?: continue
             val built = imageRequest
                 .listener(object : Listener {
                     override fun onCancel(request: ImageRequest) = finishPrefetch(appContext, key, retry = true)
@@ -200,14 +237,10 @@ internal object EmotePickerImageLoader {
                 if (running.size >= limit) return
                 val entry = queue.entries.firstOrNull() ?: return
                 queue.remove(entry.key)
-                running[entry.key] = null
-                entry.key to entry.value
+                running.add(entry.key)
+                entry.value
             }
-            val disposable = context.imageLoader.enqueue(next.second)
-            synchronized(lock) {
-                // A memory-cache hit may already have finished the request.
-                if (running.containsKey(next.first)) running[next.first] = disposable
-            }
+            context.imageLoader.enqueue(next)
         }
     }
 
@@ -238,15 +271,12 @@ internal object EmotePickerImageLoader {
     private fun prefetchKey(context: Context, item: Emote, quality: String): String? =
         urlFor(context, item, quality)?.let { "$it@${pickerRequestSizePx(context)}${if (animated(context)) "" else ":still"}" }
 
-    private fun cancelPrefetch(key: String) {
-        val wasQueued: Boolean
-        val disposable: Disposable?
-        synchronized(lock) {
-            wasQueued = (pending.remove(key) ?: warming.remove(key)) != null
-            disposable = running.remove(key)
+    private fun removeQueuedPrefetch(key: String) {
+        // A running fetch can satisfy the visible request through Coil's disk cache.
+        val wasQueued = synchronized(lock) {
+            (pending.remove(key) ?: warming.remove(key)) != null
         }
-        if (wasQueued || disposable != null) forgetPrefetch(key)
-        disposable?.dispose()
+        if (wasQueued) forgetPrefetch(key)
     }
 
     private fun pickerRequestSizePx(context: Context): Int = TypedValue.applyDimension(
