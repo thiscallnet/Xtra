@@ -9,6 +9,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatImageHandle
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensions
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensionsResolver
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,40 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatAssetRepositoryTest {
+    @Test
+    fun compactLayersPreserveGeometryAndLargeViewAssets() {
+        val layer = ChatAssetSpec(ChatAssetKey("full"), 128, 64, 28, compactUrl = "small")
+        val original = layer.copy(overlays = listOf(layer))
+        val small = original.scaledTo(90)
+        assertEquals(ChatAssetKey("small"), small.key)
+        assertEquals(small.key, small.overlays.single().key)
+        assertEquals(180, small.compositionWidth)
+        assertEquals(ChatAssetKey("full"), original.scaledTo(128).key)
+        assertEquals(original.key, layer.copy(compactUrl = null).scaledTo(28).key)
+    }
+
+    @Test
+    fun badgesAndPreviewsCanFinishWhileAnimationsAreBlocked() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val blocked = CompletableDeferred<Unit>()
+        val animation = ChatAssetKey("animation")
+        val badge = ChatAssetKey("https://static-cdn.jtvnw.net/badges/v1/test/3")
+        val preview = ChatAssetKey("https://cdn.7tv.app/emote/test/1x_static.webp")
+        try {
+            val repository = ChatAssetRepository(scope, ChatAssetLoader {
+                if (it == animation) blocked.await()
+                ChatImageHandle { ColorDrawable(1) }
+            }, maxConcurrentLoads = 1, nowMs = { 0L })
+            listOf(animation, badge, preview).forEach { repository.observe(it) {} }
+            assertTrue(repository.peek(animation) is ChatAssetState.Loading)
+            assertTrue(repository.peek(badge) is ChatAssetState.Ready)
+            assertTrue(repository.peek(preview) is ChatAssetState.Ready)
+        } finally {
+            blocked.complete(Unit)
+            scope.cancel()
+        }
+    }
+
     @Test
     fun decodedDimensionsArePublishedToTheSharedResolver() = runBlocking {
         ChatAssetDimensionsResolver.clearForTests()

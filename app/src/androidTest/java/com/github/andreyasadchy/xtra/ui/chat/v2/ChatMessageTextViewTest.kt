@@ -301,6 +301,41 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun sameIdRebindShowsPreviewWhileAnimationIsPending() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val animation = CompletableDeferred<ChatImageHandle?>()
+        val preview = ChatAssetKey("preview")
+        val spec = ChatAssetSpec(ChatAssetKey("animation"), 16, 16, 24, previewKey = preview)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
+            if (key == preview) ChatImageHandle { SolidDrawable(Color.RED) } else animation.await()
+        })
+        val attached = attachView(repository)
+        val view = attached.view
+        val candidate = row(spec)
+        try {
+            runOnMain {
+                view.bind(textRow("unresolved", candidate.id))
+                view.bind(candidate)
+            }
+            fun assertRendered(key: ChatAssetKey, color: Int) {
+                awaitSettled(repository, listOf(key))
+                awaitPreDraw(view)
+                runOnMain {
+                    val text = view.text as Spanned
+                    val span = text.getSpans(0, text.length, ReplacementSpan::class.java).single()
+                    assertTrue(containsColor(draw(span, text, Paint.FontMetricsInt()), color))
+                }
+            }
+            assertRendered(preview, Color.RED)
+            animation.complete(ChatImageHandle { SolidDrawable(Color.BLUE) })
+            assertRendered(spec.key, Color.BLUE)
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun sameIdRebindStagesPendingEmoteSpamUntilAllAssetsAreReady() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)

@@ -18,6 +18,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.util.LinkedHashMap
 
+internal val ChatAssetKey.isSevenTvPreview: Boolean
+    get() = value.startsWith("https://cdn.7tv.app/emote/") && value.endsWith("_static.webp")
+
 /** Bounded async cache. A request can only invalidate interested attached views. */
 class ChatAssetRepository(
     private val scope: CoroutineScope,
@@ -41,6 +44,18 @@ class ChatAssetRepository(
     private val activeLoads = HashSet<ChatAssetKey>()
     private val loadPermits = Semaphore(maxConcurrentLoads.coerceAtLeast(1))
     private val bulkLoadPermits = Semaphore(maxConcurrentBulkLoads.coerceAtLeast(1))
+    // A long animation backlog must never block tiny subscriber badges or first frames.
+    private val badgePermits = Semaphore(4)
+    private val previewPermits = Semaphore(4)
+
+    private fun permits(key: ChatAssetKey) = when {
+        isBulkAsset(key) -> bulkLoadPermits
+        key.value.startsWith("https://static-cdn.jtvnw.net/badges/") ||
+            key.value.startsWith("https://cdn.7tv.app/badge/") -> badgePermits
+        key.isSevenTvPreview -> previewPermits
+        else -> loadPermits
+    }
+
     private val queuedPrefetch = LinkedHashSet<ChatAssetKey>()
     private val _changes = MutableStateFlow<ChatAssetKey?>(null)
     val changes: StateFlow<ChatAssetKey?> = _changes.asStateFlow()
@@ -161,7 +176,7 @@ class ChatAssetRepository(
                 try {
                     var completedAt: Long
                     val state = try {
-                        val loaded = (if (isBulkAsset(key)) bulkLoadPermits else loadPermits).withPermit {
+                        val loaded = permits(key).withPermit {
                             synchronized(this@ChatAssetRepository) { activeLoads += key }
                             try {
                                 loader.load(key)

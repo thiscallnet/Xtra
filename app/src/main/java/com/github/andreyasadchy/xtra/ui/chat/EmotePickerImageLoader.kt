@@ -49,7 +49,8 @@ internal object EmotePickerImageLoader {
      * than needed. Downloading and decoding those is what makes a fast scroll crawl.
      */
     fun urlFor(context: Context, item: Emote, quality: String): String? =
-        urlFor(item, minOf(quality.toIntOrNull() ?: 1, pickerQualityCap(context)).toString())
+        item.url2x?.takeIf { quality != "1" && (item.previewUrl != null || item.url1x == null) }
+            ?: urlFor(item, minOf(quality.toIntOrNull() ?: 1, pickerQualityCap(context)).toString())
             ?: urlFor(item, quality)
 
     private fun pickerQualityCap(context: Context): Int =
@@ -71,7 +72,11 @@ internal object EmotePickerImageLoader {
         val animated = animated(context)
         return ImageRequest.Builder(context)
             .data(url)
-            .apply { extras[EmoteTraffic.key] = EmoteTraffic.PICKER }
+            .apply {
+                val still = item.previewUrl
+                if (still != null) placeholderMemoryCacheKey("xtra:chat-v2:$still")
+                extras[EmoteTraffic.key] = if (still == null) EmoteTraffic.PICKER else EmoteTraffic.PICKER_ANIMATION
+            }
             .size(sizePx, sizePx)
             // A still picker decodes only the first frame, which is much cheaper than animating.
             .apply { if (!animated) decoderFactory(BitmapFactoryDecoder.Factory()) }
@@ -90,6 +95,13 @@ internal object EmotePickerImageLoader {
             }
     }
 
+    private fun previewRequest(context: Context, url: String) = ImageRequest.Builder(context)
+        .data(url)
+        .apply { extras[EmoteTraffic.key] = EmoteTraffic.PREVIEW }
+        .memoryCacheKey("xtra:chat-v2:$url")
+        .diskCacheKey(url)
+        .crossfade(false)
+
     fun loadInto(context: Context, item: Emote, quality: String, target: android.widget.ImageView) =
         loadInto(context, item, quality, target, attempt = 0)
 
@@ -105,10 +117,7 @@ internal object EmotePickerImageLoader {
                     if (!target.isAttachedToWindow || target.drawable != null ||
                         target.getTag(R.id.emote_image_url_key) != url) return@Runnable
                     preview = context.imageLoader.enqueue(
-                        ImageRequest.Builder(context)
-                            .data(still)
-                            .apply { extras[EmoteTraffic.key] = EmoteTraffic.PREVIEW }
-                            .crossfade(false)
+                        previewRequest(context, still)
                             .target(onSuccess = { image ->
                                 if (target.isAttachedToWindow && target.drawable == null &&
                                     target.getTag(R.id.emote_image_url_key) == url) {
@@ -121,7 +130,7 @@ internal object EmotePickerImageLoader {
 
                 override fun onStart(request: ImageRequest) {
                     // Skip cache hits and cells that are just passing through during a fling.
-                    if (item.previewUrl != null) target.postDelayed(showPreview, 120L)
+                    if (item.previewUrl != null) target.postDelayed(showPreview, 16L)
                 }
 
                 private fun stopPreview() {
@@ -179,11 +188,11 @@ internal object EmotePickerImageLoader {
      * Quietly fills the disk cache with a channel's picker emotes so the picker opens already
      * populated. Runs only on unmetered networks and only on connections nothing else wants.
      */
-    fun warm(context: Context, items: Iterable<Emote>, quality: String) {
+    fun warm(context: Context, items: Iterable<Emote>) {
         val appContext = context.applicationContext
         val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
         if (connectivity == null || connectivity.isActiveNetworkMetered) return
-        val batch = prefetchBatch(appContext, items, quality, WARM_PENDING_LIMIT)
+        val batch = prefetchBatch(appContext, items, null, WARM_PENDING_LIMIT)
         if (batch.isEmpty()) return
         val dropped = ArrayList<String>()
         synchronized(lock) {
@@ -203,18 +212,22 @@ internal object EmotePickerImageLoader {
     private fun prefetchBatch(
         appContext: Context,
         items: Iterable<Emote>,
-        quality: String,
+        quality: String?,
         limit: Int,
     ): List<Pair<String, ImageRequest>> {
         if (limit <= 0) return emptyList()
         val result = ArrayList<Pair<String, ImageRequest>>(limit)
         val seenUrls = HashSet<String>()
         for (item in items) {
-            val url = urlFor(appContext, item, quality) ?: continue
+            // Background work is limited to provider stills. Lookahead may also fetch
+            // items without a preview, but never start a full animation when a still exists.
+            val still = item.previewUrl
+            val url = still ?: quality?.let { urlFor(appContext, item, it) } ?: continue
             if (!seenUrls.add(url)) continue
             val key = prefetchKey(appContext, item, quality) ?: continue
             if (!markForPrefetch(key)) continue
-            val imageRequest = request(appContext, item, quality) ?: continue
+            val imageRequest = if (still != null) previewRequest(appContext, still)
+                else request(appContext, item, requireNotNull(quality)) ?: continue
             val built = imageRequest
                 .listener(object : Listener {
                     override fun onCancel(request: ImageRequest) = finishPrefetch(appContext, key, retry = true)
@@ -268,8 +281,8 @@ internal object EmotePickerImageLoader {
         }
     }
 
-    private fun prefetchKey(context: Context, item: Emote, quality: String): String? =
-        urlFor(context, item, quality)?.let { "$it@${pickerRequestSizePx(context)}${if (animated(context)) "" else ":still"}" }
+    private fun prefetchKey(context: Context, item: Emote, quality: String?): String? =
+        item.previewUrl ?: quality?.let { urlFor(context, item, it) }?.let { "$it@${pickerRequestSizePx(context)}${if (animated(context)) "" else ":still"}" }
 
     private fun removeQueuedPrefetch(key: String) {
         // A running fetch can satisfy the visible request through Coil's disk cache.

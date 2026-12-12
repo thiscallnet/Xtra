@@ -193,7 +193,6 @@ open class ChatMessageTextView private constructor(
     private var stagedRow: ChatRowUiModel? = null
     private var stagedBindAssets: ChatRowBindAssets? = null
     private var stagedBindGeneration = 0L
-    private var stagedAssetKeys = emptySet<ChatAssetKey>()
     private var stagedObservedAssetKeys = emptySet<ChatAssetKey>()
     private var externalBindGeneration = 0L
     private val reboundDimensionKeys = HashSet<ChatAssetKey>()
@@ -295,10 +294,10 @@ open class ChatMessageTextView private constructor(
 
     private fun shouldStageRow(row: ChatRowUiModel, bindAssets: ChatRowBindAssets): Boolean =
         boundMessageId == row.id &&
-            hasPendingAssets(bindAssets.assetKeys)
+            hasPendingAssets(bindAssets)
 
     private fun stageRow(row: ChatRowUiModel, bindAssets: ChatRowBindAssets) {
-        val nextKeys = bindAssets.assetKeys
+        val nextKeys = bindAssets.observedKeys()
         val previousObservedKeys = stagedObservedAssetKeys
         previousObservedKeys
             .filterNot(nextKeys::contains)
@@ -308,7 +307,6 @@ open class ChatMessageTextView private constructor(
         stagedRow = row
         stagedBindAssets = bindAssets
         stagedBindGeneration = externalBindGeneration
-        stagedAssetKeys = nextKeys
         stagedObservedAssetKeys = nextKeys - keys
         stagedObservedAssetKeys
             .filter(previousObservedKeys::contains)
@@ -325,22 +323,20 @@ open class ChatMessageTextView private constructor(
             clearStagedRow()
             return false
         }
-        if (hasPendingAssets(stagedAssetKeys)) return false
         val bindAssets = stagedBindAssets ?: collectRowBindAssets(row)
-        clearStagedRow()
+        if (hasPendingAssets(bindAssets)) return false
+        // Transfer observation before dropping the staged listeners. Otherwise the last
+        // observer leaving can cancel a queued animation or evict its decoded handle.
         bindRow(row, bindAssets)
+        clearStagedRow()
         return true
     }
 
     private fun clearStagedRow() {
-        val activeKeys = keys
-        stagedObservedAssetKeys
-            .filterNot(activeKeys::contains)
-            .forEach(::removeStagedAssetObserver)
+        stagedObservedAssetKeys.forEach(::removeStagedAssetObserver)
         stagedRow = null
         stagedBindAssets = null
         stagedBindGeneration = 0L
-        stagedAssetKeys = emptySet()
         stagedObservedAssetKeys = emptySet()
     }
 
@@ -363,7 +359,7 @@ open class ChatMessageTextView private constructor(
         drawables.values.forEach(Drawable::disconnectAndStopIfNeeded)
         drawables.clear()
         drawableHandles.clear()
-        val newKeys = bindAssets.assetKeys
+        val newKeys = bindAssets.observedKeys()
         oldKeys.filterNot(newKeys::contains).forEach(::removeAssetObserver)
         keys = newKeys
         newKeys
@@ -571,7 +567,17 @@ open class ChatMessageTextView private constructor(
         hasInteractionBaseBackground = false
     }
 
-    private fun hasPendingAssets(assetKeys: Set<ChatAssetKey>): Boolean = assetKeys.any { key ->
+    private fun ChatRowBindAssets.observedKeys() = assetKeys.toMutableSet().also { observed ->
+        initialAssetSpecs.forEach { it.addPendingPreviews(observed) }
+    }
+
+    private fun hasPendingAssets(candidate: ChatRowBindAssets): Boolean =
+        candidate.initialDirectAssetKeys.any(::isPending) || candidate.initialAssetSpecs.any { it.isPendingLayer() }
+
+    private fun ChatAssetSpec.isPendingLayer(): Boolean =
+        (isPending(key) && !hasPreview()) || overlays.any { it.isPendingLayer() }
+
+    private fun isPending(key: ChatAssetKey): Boolean =
         when (val state = assets.peek(key)) {
             ChatAssetState.Missing,
             ChatAssetState.Loading -> true
@@ -579,7 +585,6 @@ open class ChatMessageTextView private constructor(
             is ChatAssetState.Ready -> false
             is ChatAssetState.Failed -> !state.isPresentationTerminal
         }
-    }
 
     private fun collectRowBindAssets(row: ChatRowUiModel): ChatRowBindAssets {
         val assetKeys = linkedSetOf<ChatAssetKey>()
@@ -1388,7 +1393,7 @@ open class ChatMessageTextView private constructor(
                 resolvedSpec,
                 fallback,
                 layerSpecs,
-                { layerSpec -> drawableFor(layerSpec.key) },
+                { layer -> drawableFor(layer.key) ?: layer.previewKey?.let(::drawableFor) },
                 { assetRenderState(compositionKey, layerSpecs) },
                 fallbackMode,
             ),
@@ -1441,8 +1446,8 @@ open class ChatMessageTextView private constructor(
             if (spec.containsResolvedDimensionChange(key)) return@any true
             if (spec.compositionKey !in latchedFailedCompositionKeys) return@any false
             val layers = spec.flatten()
-            layers.any { it.key == key } &&
-                layers.all { assets.peek(it.key) is ChatAssetState.Ready }
+            layers.any { it.key == key || it.previewKey == key } &&
+                layers.all { assets.peek(it.key) is ChatAssetState.Ready || it.hasPreview() }
         } == true
 
     private fun republishCachedAssetDimensions(key: ChatAssetKey) {
@@ -1479,6 +1484,14 @@ open class ChatMessageTextView private constructor(
     private fun ChatAssetSpec.containsResolvedDimensionChange(key: ChatAssetKey): Boolean {
         return key in resolvedDimensionChanges()
     }
+
+    private fun ChatAssetSpec.addPendingPreviews(keys: MutableSet<ChatAssetKey>) {
+        if (previewKey != null && assets.peek(key) !is ChatAssetState.Ready) keys += previewKey
+        overlays.forEach { it.addPendingPreviews(keys) }
+    }
+
+    private fun ChatAssetSpec.hasPreview() =
+        previewKey != null && assets.peek(previewKey) is ChatAssetState.Ready
 
     private fun drawableFor(key: ChatAssetKey): Drawable? {
         val handle = (assets.peek(key) as? ChatAssetState.Ready)?.image ?: return null
@@ -1523,7 +1536,6 @@ open class ChatMessageTextView private constructor(
         stagedRow = null
         stagedBindAssets = null
         stagedBindGeneration = 0L
-        stagedAssetKeys = emptySet()
         stagedObservedAssetKeys = emptySet()
         externalBindGeneration++
         initialAssetSpecs = emptyList()
@@ -1550,7 +1562,7 @@ open class ChatMessageTextView private constructor(
         compositionKey: String,
         flattened: List<ChatAssetSpec>,
     ): ChatAssetRenderState {
-        if (flattened.all { assets.peek(it.key) is ChatAssetState.Ready }) {
+        if (flattened.all { assets.peek(it.key) is ChatAssetState.Ready || it.hasPreview() }) {
             // A retry can recover after a terminal failure. Keep the compact fallback through
             // the retry, then restore the full GIF as soon as every layer is ready.
             latchedFailedCompositionKeys.remove(compositionKey)
@@ -1558,6 +1570,7 @@ open class ChatMessageTextView private constructor(
         }
         if (compositionKey in latchedFailedCompositionKeys) return ChatAssetRenderState.FAILED
         for (layerSpec in flattened) {
+            if (layerSpec.hasPreview()) continue
             when (val state = assets.peek(layerSpec.key)) {
                 is ChatAssetState.Ready -> Unit
                 ChatAssetState.Missing,

@@ -315,12 +315,13 @@ class TwitchChatCatalogSource(
                     sourceHeight = dimensions.height,
                     targetHeight = 28,
                     dimensionsAreAuthoritative = hasProviderDimensions,
+                    compactUrl = emote.url2x.takeIf { provider == ChatAssetProvider.SEVEN_TV },
+                    previewKey = emote.previewUrl?.let(::ChatAssetKey),
                 ),
                 provider = provider,
                 animated = emote.isAnimated,
                 scope = scope,
                 zeroWidth = emote.isOverlayEmote,
-                previewUrl = emote.previewUrl,
             ))
         }
     }
@@ -755,7 +756,8 @@ class TwitchChatCatalogCache(
                 put("provider", emote.provider.name)
                 put("animated", emote.animated)
                 put("zeroWidth", emote.zeroWidth)
-                putOpt("previewUrl", emote.previewUrl)
+                putOpt("previewUrl", emote.asset.previewKey?.value)
+                putOpt("compactUrl", emote.asset.compactUrl)
                 putOpt("twitchRestrictionType", emote.twitchRestrictionType)
                 put("asset", encodeSpec(emote.asset))
             })
@@ -836,11 +838,13 @@ class TwitchChatCatalogCache(
                         item.optJSONObject("asset"),
                         dimensionsAreAuthoritative = provider != ChatAssetProvider.TWITCH,
                         forceNonAuthoritative = schemaVersion < 8,
+                    ).copy(
+                        compactUrl = item.optString("compactUrl").takeIf { it.isNotBlank() },
+                        previewKey = item.optString("previewUrl").takeIf { it.isNotBlank() }?.let(::ChatAssetKey),
                     ),
                     provider = provider,
                     animated = item.optBoolean("animated"),
                     zeroWidth = item.optBoolean("zeroWidth"),
-                    previewUrl = item.optString("previewUrl").takeIf { it.isNotBlank() },
                     id = id,
                     twitchRestrictionType = item.optString("twitchRestrictionType")
                         .takeIf { it.isNotBlank() },
