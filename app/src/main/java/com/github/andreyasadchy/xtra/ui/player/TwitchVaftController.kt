@@ -58,6 +58,7 @@ class TwitchVaftController(private val clockMs: () -> Long = { System.nanoTime()
     companion object {
         const val RETRY_COOLDOWN_MS = 5_000L
         const val HANDOFF_FAILURE_COOLDOWN_MS = 30_000L
-        val PLAYER_TYPES = listOf("site", "popout", "mobile_web", "embed", "autoplay")
+        val EXTRA_PLAYER_TYPES = listOf("mobile_feed", "picture-by-picture", "frontpage", "channel_home_live")
+        val PLAYER_TYPES = listOf("site", "popout", "mobile_web", "embed", "autoplay") + EXTRA_PLAYER_TYPES
     }
 }

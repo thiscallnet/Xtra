@@ -75,6 +75,8 @@ class ControlledVaftPlaylistInstrumentedTest {
         @Volatile var delayMs = 0L
         @Volatile var transportClocks = false
         val opens = AtomicInteger()
+        val segmentReads = AtomicInteger()
+        val highReads = AtomicInteger()
         val responses = ConcurrentHashMap<String, String>()
         val delays = ConcurrentHashMap<String, Long>()
         val failures = ConcurrentHashMap.newKeySet<String>()
@@ -86,6 +88,8 @@ class ControlledVaftPlaylistInstrumentedTest {
             override fun getUri(): Uri? = opened
             override fun open(spec: DataSpec): Long {
                 opens.incrementAndGet()
+                if (spec.uri.lastPathSegment == "high.m3u8") highReads.incrementAndGet()
+                if (spec.uri.lastPathSegment?.endsWith(".ts") == true) segmentReads.incrementAndGet()
                 if (spec.uri.lastPathSegment?.let(failures::contains) == true) throw java.io.IOException("Fixture rendition unavailable")
                 Thread.sleep(delays[spec.uri.lastPathSegment] ?: delayMs)
                 opened = spec.uri
@@ -176,6 +180,83 @@ class ControlledVaftPlaylistInstrumentedTest {
                 else remove(XtraC.PLAYER_VAFT_ENABLED)
             }
         }
+    }
+
+    @Test fun matchingLiveSequenceAndClockAvoidFingerprintReadsAcrossSignedPaths() {
+        fun tagged(raw: String) = raw.replace("#EXTM3U", "#EXTM3U\n#EXT-X-TWITCH-LIVE-SEQUENCE:0")
+        val network = Network().apply {
+            response = tagged(media(0..4)).replace(".ts", "-backup.ts")
+        }
+        val controlled = controlled(network)
+        try {
+            publish(controlled, tagged(media(0..2)))
+            val result = awaitPublication(controlled, tagged(media(0..4, setOf(3, 4)))) { it.segments.size == 5 }
+            assertTrue(result.segments.last().url.endsWith("s4-backup.ts"))
+            assertEquals(0, network.segmentReads.get())
+        } finally { controlled.close() }
+    }
+
+    @Test fun audioFirstCodecListRejectsAv1AndFindsAvc() {
+        val network = Network().apply { response = media(0..4) }
+        val controlled = controlled(network)
+        try {
+            cacheMaster(controlled, parse("""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,CODECS="mp4a.40.2,av01.0.08M.08"
+                incompatible.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,CODECS="mp4a.40.2,avc1.4d401f"
+                compatible.m3u8
+            """.trimIndent()) as HlsMultivariantPlaylist)
+            publish(controlled, media(0..2))
+            awaitPublication(controlled, media(0..4, setOf(3, 4))) { it.segments.size == 5 }
+            assertEquals(720, controlled.formatAt(epoch + 7_000_000)?.height)
+        } finally { controlled.close() }
+    }
+
+    @Test fun warmRouteRefreshesMediaEvenAfterTheMasterChanges() {
+        val network = Network().apply { response = media(0..4) }
+        val controlled = controlled(network)
+        try {
+            publish(controlled, media(0..2))
+            awaitPublication(controlled, media(0..4, setOf(3, 4))) { it.segments.size == 5 }
+            awaitPublication(controlled, media(0..6)) { it.segments.size == 7 }
+            cacheMaster(controlled, parse("""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=1000000,RESOLUTION=1280x720,CODECS="avc1.4d401f"
+                offline.m3u8
+            """.trimIndent()) as HlsMultivariantPlaylist)
+            network.failures += "offline.m3u8"
+            network.responses["replacement.m3u8"] = media(0..8)
+            val result = awaitPublication(controlled, media(0..8, setOf(7, 8))) { it.segments.size == 9 }
+            assertTrue(result.segments.last().url.endsWith("s8.ts"))
+        } finally { controlled.close() }
+    }
+
+    @Test fun blocked1440RenditionIsNotImmediatelyRetriedByQualityRefresh() {
+        val network = Network().apply {
+            response = media(0..4)
+            responses["high.m3u8"] = media(0..4, (0..4).toSet())
+        }
+        val controlled = controlled(network)
+        try {
+            controlled.setAlternateQualityLimit(1440, 60f)
+            cacheMaster(controlled, parse("""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=2560x1440,FRAME-RATE=60,CODECS="avc1.640032"
+                high.m3u8
+                #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS="avc1.640028"
+                lower.m3u8
+            """.trimIndent()) as HlsMultivariantPlaylist)
+            publish(controlled, media(0..2))
+            awaitPublication(controlled, media(0..4, setOf(3, 4))) { it.segments.size == 5 }
+            assertEquals(1080, controlled.formatAt(epoch + 7_000_000)?.height)
+            val reads = network.highReads.get()
+            assertTrue(reads > 0)
+            network.response = media(0..6)
+            awaitPublication(controlled, media(0..6, (3..6).toSet())) { it.segments.size == 7 }
+            // Each player type can try once, including delayed extra profiles.
+            assertTrue(network.highReads.get() <= TwitchVaftController.PLAYER_TYPES.size - 1)
+        } finally { controlled.close() }
     }
 
     @Test fun markedRequestedRungDoesNotHideCleanLowerRung() {

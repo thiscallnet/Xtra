@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Util
 import androidx.media3.common.util.UriUtil
 import androidx.media3.datasource.DataSource
@@ -79,6 +80,7 @@ class ControlledVaftPlaylist(
         val segment: HlsMediaPlaylist.Segment,
         val format: Format? = null,
         val availableFormats: List<Format>? = null,
+        val liveSequence: Long? = null,
     )
 
     private data class Candidate(val playerType: String, val uri: Uri, val playlist: HlsMediaPlaylist, val format: Format? = null)
@@ -153,6 +155,8 @@ class ControlledVaftPlaylist(
         scope.cancel()
         feeds.clear()
         candidateMasters.clear()
+        synchronized(warmRoutes) { warmRoutes.clear() }
+        highMisses.clear()
         replacementCatalogs.clear()
         initializationClocks.clear()
     }
@@ -173,6 +177,24 @@ class ControlledVaftPlaylist(
     private val subtitleRoutes = ConcurrentHashMap.newKeySet<String>()
     private val feeds = ConcurrentHashMap<String, Feed>()
     private data class CachedMaster(val playlist: HlsMultivariantPlaylist, val fetchedMs: Long)
+    // Keep only route metadata. Every reuse must fetch and verify a fresh media window.
+    private data class WarmRoute(val type: String, val uri: Uri, val format: Format, val verifiedMs: Long)
+    private val warmRoutes = linkedMapOf<String, WarmRoute>()
+    private val highMisses = ConcurrentHashMap<String, Long>()
+
+    private fun highRenditionCoolingDown(type: String): Boolean =
+        highMisses[type]?.let { SystemClock.elapsedRealtime() - it < 10_000L } == true
+
+    private fun remember(candidate: Candidate) {
+        val format = candidate.format ?: return
+        synchronized(warmRoutes) {
+            if (closed) return
+            warmRoutes.remove(candidate.playerType)
+            warmRoutes[candidate.playerType] = WarmRoute(candidate.playerType, candidate.uri, format, SystemClock.elapsedRealtime())
+            if (warmRoutes.size > 3) warmRoutes.remove(warmRoutes.keys.first())
+        }
+    }
+
     private val candidateMasters = ConcurrentHashMap<String, CachedMaster>()
     private val replacementCatalogs = ConcurrentHashMap<String, List<Format>>()
     private val initializationClocks = ConcurrentHashMap<String, Map<Long, FragmentedMp4Clock.Track>>()
@@ -460,7 +482,7 @@ class ControlledVaftPlaylist(
             it.lastProgressMs = feed.lastProgressMs
         }
         val wanted = wantedFormat(format)
-        val known = feed.candidate?.takeIf { it.format == null || it.format.height <= wanted.height }
+        val known = feed.candidate?.takeIf { it.format == null || (compatible(it.format, wanted) && it.format.height <= wanted.height) }
         val candidateStats = CandidateProbeStats().takeIf { module.diagnosticsLogger.isEnabled }
         val generation = feed.generation
         // Retain committed segments, but never publish cached prefetch while its refresh is pending.
@@ -609,6 +631,9 @@ class ControlledVaftPlaylist(
                     // Only offer renditions whose current media playlist was inspected.
                     val inspected = coroutineScope {
                         master.variants.filter { compatible(it.format, format) }.map { variant -> async {
+                            if (variant.format.height >= 1440 && highRenditionCoolingDown(current.playerType)) {
+                                return@async variant.format to null
+                            }
                             val playable = try {
                                 withTimeoutOrNull(1_500L) { fetch(variant.url) as? HlsMediaPlaylist }
                                     ?.let { it.segments.isNotEmpty() && marked(it).lastOrNull() == false }
@@ -625,9 +650,15 @@ class ControlledVaftPlaylist(
         }
     }
 
-    private fun compatible(candidate: Format, wanted: Format): Boolean =
-        ((wanted.height <= 0 && candidate.height <= 0) || (wanted.height > 0 && candidate.height > 0)) &&
-            candidate.codecs?.substringBefore(',')?.take(4) == wanted.codecs?.substringBefore(',')?.take(4)
+    private fun compatible(candidate: Format, wanted: Format): Boolean {
+        if ((candidate.height > 0) != (wanted.height > 0)) return false
+        if (candidate.height <= 0) return candidate.codecs?.substringBefore('.') == wanted.codecs?.substringBefore('.')
+        val requested = MimeTypes.getVideoMediaMimeType(wanted.codecs)
+        val offered = MimeTypes.getVideoMediaMimeType(candidate.codecs)
+        // Media3 recognizes both HEVC sample entries and audio-first codec lists.
+        // Never infer compatibility between two different unknown codec strings.
+        return if (requested != null) requested == offered else candidate.codecs == wanted.codecs
+    }
 
     private suspend fun candidateMaster(type: String, stats: CandidateProbeStats? = null): HlsMultivariantPlaylist? {
         val cached = candidateMasters[type]
@@ -635,9 +666,11 @@ class ControlledVaftPlaylist(
         if (cached != null && now - cached.fetchedMs < 10_000L) return cached.playlist
         return try {
             val prefs = context.prefs()
+            val includeToken = type !in TwitchVaftController.EXTRA_PLAYER_TYPES &&
+                prefs.getBoolean(Settings.TOKEN_INCLUDE_TOKEN_STREAM, true)
             val url = module.playerRepository.loadStreamPlaylistUrl(
                 context, prefs.getString(Settings.NETWORK_LIBRARY, Settings.OKHTTP),
-                TwitchApiHelper.getGQLHeaders(context, prefs.getBoolean(Settings.TOKEN_INCLUDE_TOKEN_STREAM, true)),
+                TwitchApiHelper.getGQLHeaders(context, includeToken),
                 channel, false, deviceId, type, prefs.getString(Settings.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
                 prefs.getBoolean(Settings.PROXY_PLAYBACK_ACCESS_TOKEN, false), prefs.httpProxyHost(), prefs.httpProxyPort(),
                 prefs.getString(Settings.PROXY_USER, null), prefs.getString(Settings.PROXY_PASSWORD, null), lowLatency = lowLatency,
@@ -661,25 +694,42 @@ class ControlledVaftPlaylist(
     ): Resolution? = coroutineScope {
         val results = Channel<Resolution?>(Channel.UNLIMITED)
         val jobs = mutableListOf<Job>()
-        if (known != null) jobs += launch {
+        val now = SystemClock.elapsedRealtime()
+        val routes = synchronized(warmRoutes) {
+            warmRoutes.values.filter {
+                now - it.verifiedMs < 60_000L && it.uri != known?.uri &&
+                    compatible(it.format, format) && it.format.height <= format.height
+            }.sortedByDescending { it.format.height }.distinctBy { it.uri }
+        }
+        fun refresh(type: String, uri: Uri, rendition: Format?, cached: WarmRoute?) = launch {
+            if (known != null && cached != null) delay(100L)
             val result = withTimeoutOrNull(2_000L) {
                 try {
-                    (fetch(known.uri) as? HlsMediaPlaylist)?.let {
-                        usableReplacement(feed, Candidate(known.playerType, known.uri, it, known.format), allowCurrentTail = true)
+                    (fetch(uri) as? HlsMediaPlaylist)?.let {
+                        usableReplacement(feed, Candidate(type, uri, it, rendition), allowCurrentTail = cached == null)
                     }
                 } catch (error: CancellationException) { throw error } catch (_: IOException) { null }
             }
-            results.send(result)
+            if (result == null) synchronized(warmRoutes) {
+                val entry = warmRoutes[type]
+                if (entry?.uri == uri && entry.verifiedMs <= now) warmRoutes.remove(type)
+            }
+            results.trySend(result)
         }
+        if (known != null) jobs += refresh(known.playerType, known.uri, known.format, null)
+        for (route in routes) jobs += refresh(route.type, route.uri, route.format, route)
         jobs += launch {
             // A healthy cached route gets a short head start. A slow or stale route
             // must not hold up the other player types for its whole timeout.
-            if (known != null) delay(150L)
+            if (known != null || routes.isNotEmpty()) delay(150L)
             results.send(findCandidate(format, feed, stats = stats)?.let { usableReplacement(feed, it) })
         }
         try {
             repeat(jobs.size) {
-                results.receive()?.let { return@coroutineScope it }
+                results.receive()?.let { result ->
+                    result.candidate?.let(::remember)
+                    return@coroutineScope result
+                }
             }
             null
         } finally {
@@ -771,6 +821,7 @@ class ControlledVaftPlaylist(
                        contentAnchor: Pair<Int, Published>? = null, format: Format? = null): Boolean {
         val input = playlist.segments
         if (input.isEmpty()) return false
+        val liveBase = liveSequenceBase(playlist)
         val known = feed.published.associateBy { it.identity }
         val overlapIndex = contentAnchor?.first ?: input.indexOfLast { identity(playlist, it) in known }
         val overlap = contentAnchor?.second ?: input.getOrNull(overlapIndex)?.let { known[identity(playlist, it)] }
@@ -800,9 +851,19 @@ class ControlledVaftPlaylist(
                             previous.format.codecs != format.codecs)))) 1 else 0
             feed.published += Published(key, nextEpoch, previous?.sequence?.plus(1) ?: playlist.mediaSequence + index,
                 discontinuity, sourceDiscontinuity, type, absolute(playlist.baseUri, segment), format,
-                if (type != primaryType) replacementCatalogs[type] else null)
+                if (type != primaryType) replacementCatalogs[type] else null, liveBase?.plus(index))
         }
         return false
+    }
+
+    // Twitch emits one base for the window. Do not extrapolate across an
+    // inserted ad, delta update or discontinuity where numbering can diverge.
+    private fun liveSequenceBase(playlist: HlsMediaPlaylist): Long? {
+        if (!playlist.hasProgramDateTime || playlist.tags.any { it.startsWith("#EXT-X-SKIP:") }) return null
+        val tag = playlist.tags.singleOrNull { it.startsWith("#EXT-X-TWITCH-LIVE-SEQUENCE:") } ?: return null
+        return tag.substringAfter(':').trim().toLongOrNull()?.takeIf {
+            it >= 0 && it == playlist.mediaSequence && playlist.segments.all { segment -> segment.relativeDiscontinuitySequence == 0 }
+        }
     }
 
     /** Signed paths can differ for the same transport bytes. Only inspect a switch boundary. */
@@ -813,6 +874,18 @@ class ControlledVaftPlaylist(
         val inputs = playlist.segments.indices.filter { !blocked[it] }.takeLast(3)
         if (inputs.isEmpty()) return null
         val outputs = feed.published.takeLast(3)
+        val base = liveSequenceBase(playlist)
+        if (base != null) {
+            for (index in inputs.asReversed()) {
+                val segment = playlist.segments[index]
+                val epoch = playlist.startTimeUs + segment.relativeStartTimeUs
+                val match = outputs.lastOrNull {
+                    it.liveSequence == base + index && it.segment.durationUs == segment.durationUs &&
+                        abs(it.epochUs - epoch) <= 2_000L
+                }
+                if (match != null) return index to match
+            }
+        }
         return withTimeoutOrNull(1_500L) {
             coroutineScope {
                 val incoming = inputs.map { index -> async {
@@ -950,15 +1023,22 @@ class ControlledVaftPlaylist(
             stats?.playerTypeCount?.set(types.size)
             val jobs = types.map { type -> launch {
                 val candidate = try {
+                    // Avoid doubling token traffic on the normal healthy path.
+                    if (type in TwitchVaftController.EXTRA_PLAYER_TYPES) delay(600L)
                     val master = candidateMaster(type, stats)
+                    // Skip repeat upgrade probes, but keep the high rung as a
+                    // last resort if every lower rendition fails during recovery.
+                    val preferLower = wanted.height >= 1440 && highRenditionCoolingDown(type)
                     if (master == null) stats?.masterMissCount?.incrementAndGet()
                     val compatibleVariants = master?.variants?.filter {
                         // Keep codec compatibility and media kind; a lower temporary rung is usable.
                         compatible(it.format, wanted) &&
+                            !(preferLower && betterThan != null && it.format.height >= 1440) &&
                             (wanted.height <= 0 || it.format.height <= wanted.height) &&
                             (betterThan == null || it.format.height > betterThan.height ||
                                 (it.format.height == betterThan.height && it.format.frameRate > betterThan.frameRate))
                     }?.sortedWith(compareBy(
+                        { if (preferLower && it.format.height >= 1440) 1 else 0 },
                         { abs(it.format.height - wanted.height) },
                         { abs(it.format.frameRate - wanted.frameRate) },
                         { abs(it.format.bitrate.toLong() - wanted.bitrate) },
@@ -991,6 +1071,7 @@ class ControlledVaftPlaylist(
                             }
                             val blocked = marked(source)
                             if (blocked.lastOrNull() != false) {
+                                if (selected.format.height >= 1440) highMisses[type] = SystemClock.elapsedRealtime()
                                 stats?.blockedTailCount?.incrementAndGet()
                                 continue
                             }
@@ -1003,12 +1084,15 @@ class ControlledVaftPlaylist(
                             recoverExpiredWindow(probe, source, blocked, SystemClock.elapsedRealtime(), type, selected.format)
                             if (probe.published.lastOrNull()?.sequence != before) {
                                 replacementCatalogs[type] = (replacementCatalogs[type].orEmpty() + selected.format).distinct()
+                                if (selected.format.height >= 1440) highMisses.remove(type)
                                 selectedCandidate = Candidate(type, selected.url, source, selected.format)
+                                remember(selectedCandidate)
                                 break
                             } else {
                                 stats?.timelineMissCount?.incrementAndGet()
                             }
                         } else {
+                            if (selected.format.height >= 1440) highMisses[type] = SystemClock.elapsedRealtime()
                             stats?.fetchErrorCount?.incrementAndGet()
                         }
                     }
