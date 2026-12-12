@@ -46,6 +46,7 @@ import com.github.andreyasadchy.xtra.ui.common.BaseNetworkFragment
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.installPagerSortBar
+import com.github.andreyasadchy.xtra.ui.chat.ChatFragment
 import com.github.andreyasadchy.xtra.ui.common.dispatchPagerScrollState
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
@@ -505,6 +506,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                 }
 
                 override fun onPageSelected(position: Int) {
+                    updatePickerChrome()
                     layoutParams.scrollFlags = if (tabs.getOrNull(position) != "3") {
                         originalScrollFlags
                     } else {
@@ -543,7 +545,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                     it.getDimensionPixelSize(0, (56 * resources.displayMetrics.density).toInt())
                 }
                 toolbar.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = topInset }
-                coordinatorLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = topInset + toolbarHeight }
+                coordinatorLayout.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = topInset + if (toolbar.isVisible) toolbarHeight else 0 }
                 statusBarScrim.updateLayoutParams { height = topInset }
                 val navigationRailIsVisible = activity.findViewById<View>(R.id.navBarContainer)?.isVisible == false
                 toolbarContainer2.updatePadding(bottom = if (navigationRailIsVisible) {
@@ -832,10 +834,25 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
         }
     }
 
+    // Give the picker the channel header's space on short screens. Keep the
+    // app bar in the coordinator so its scrolling behavior still sizes the pager.
+    internal fun updatePickerChrome() {
+        val views = _binding ?: return
+        val showHeader = !isCompactLandscape() || (currentFragment as? ChatFragment)?.isEmoteMenuOpen != true
+        if (views.toolbar.isVisible == showHeader) return
+        views.toolbar.isVisible = showHeader
+        views.channelHero.isVisible = showHeader
+        views.toolbarContainer2.isVisible = showHeader
+        if (showHeader) views.appBar.setExpanded(false, false)
+        ViewCompat.requestApplyInsets(views.coordinatorLayout)
+    }
+
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateCompactHero()
-        binding.appBar.setExpanded(!isCompactLandscape(), false)
+        updatePickerChrome()
+        // Match selecting the Chat tab. Expanding the hero pushes the composer below the viewport.
+        binding.appBar.setExpanded(!isCompactLandscape() && currentFragment !is ChatFragment, false)
     }
 
     override fun scrollToTop() {

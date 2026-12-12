@@ -37,7 +37,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
-import androidx.core.view.updatePadding
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
@@ -1772,20 +1771,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 }
             }
             if (!isInsideInsetAwareContainer(view)) {
-                val isChannelChat = parentFragment is ChannelPagerFragment
-                val initialChatContentPaddingTop = binding.chatContentColumn.paddingTop
+                // ChannelPagerFragment already positions the pager below the status bar and cutout.
                 ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
-                    if (isChannelChat) {
-                        val statusTop = windowInsets.getInsetsIgnoringVisibility(
-                            WindowInsetsCompat.Type.statusBars(),
-                        ).top
-                        val cutoutTop = windowInsets.getInsets(
-                            WindowInsetsCompat.Type.displayCutout(),
-                        ).top
-                        binding.chatContentColumn.updatePadding(
-                            top = initialChatContentPaddingTop + maxOf(statusTop, cutoutTop),
-                        )
-                    }
                     if (activity?.findViewById<LinearLayout>(R.id.navBarContainer)?.isVisible == false) {
                         val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars())
                         view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
@@ -2675,6 +2662,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
+    internal val isEmoteMenuOpen: Boolean get() = _binding?.emoteMenu?.isVisible == true
+
     fun toggleEmoteMenu(enable: Boolean) {
         if (enable) {
             binding.emoteMenu.visibility = View.VISIBLE
@@ -2682,6 +2671,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         } else {
             binding.emoteMenu.visibility = View.GONE
         }
+        (parentFragment as? ChannelPagerFragment)?.updatePickerChrome()
         refreshBackPressedCallback()
     }
 
@@ -3289,6 +3279,14 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         if (currentBinding.viewPager.layoutParams.height != targetHeight) {
             currentBinding.viewPager.updateLayoutParams<ViewGroup.LayoutParams> {
                 height = targetHeight
+            }
+            // During rotation the parent can finish its second layout pass with
+            // the old pager measurement even though the new height is recorded.
+            if (currentBinding.viewPager.isInLayout) {
+                currentBinding.viewPager.post {
+                    val pager = currentBinding.viewPager
+                    if (pager.height != pager.layoutParams.height) pager.requestLayout()
+                }
             }
         }
     }
