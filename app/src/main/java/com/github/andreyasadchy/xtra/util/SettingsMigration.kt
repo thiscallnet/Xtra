@@ -446,9 +446,9 @@ object SettingsMigration {
 
     private fun migrateProxyCredentials(context: Context) {
         val legacy = context.rawPrefs()
-        val proxy = context.proxyPrefs()
         val keys = listOf(C.PROXY_HOST, C.PROXY_PORT, C.PROXY_USER, C.PROXY_PASSWORD)
-        proxy.edit {
+        if (keys.none(legacy::contains)) return
+        context.proxyPrefs().edit {
             keys.forEach { key ->
                 // A restored legacy preferences file is authoritative for the
                 // proxy values it contains; write through the Keystore wrapper.

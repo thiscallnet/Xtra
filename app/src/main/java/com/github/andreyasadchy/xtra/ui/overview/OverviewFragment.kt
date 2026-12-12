@@ -66,8 +66,7 @@ class OverviewFragment : Fragment(), Scrollable, FragmentHost {
                     R.id.savedMediaFragment,
                 )
             )
-            val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
-                !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
+            val isLoggedIn = TwitchApiHelper.hasLoginToken(requireContext())
 
             spinner.visibility = View.GONE
             sortBar.root.visibility = View.GONE

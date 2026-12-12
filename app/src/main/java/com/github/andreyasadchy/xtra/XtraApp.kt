@@ -60,7 +60,9 @@ import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import java.security.Security
 
-class XtraApp : Application(), SingletonImageLoader.Factory {
+class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
+    override val workManagerConfiguration: androidx.work.Configuration
+        get() = androidx.work.Configuration.Builder().build()
 
     companion object {
         lateinit var INSTANCE: Application
@@ -88,20 +90,18 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        BuildMetadata.initialize(this)
-        com.github.andreyasadchy.xtra.player.hls.VaftPlaylistCapture.initialize(this)
         INSTANCE = this
-        // Application.onCreate also runs in GeckoView's browser child processes.
-        // Cast requires the main process and throws if initialized in a child.
+        // GeckoView owns its child processes. They must not touch the main
+        // database, run restore migrations, or start a second auth scheduler.
         val processName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             Application.getProcessName()
         } else {
             getSystemService(ActivityManager::class.java)?.runningAppProcesses
                 ?.firstOrNull { it.pid == Process.myPid() }?.processName
         }
-        if (processName == packageName) {
-            androidx.media3.cast.Cast.getSingletonInstance(this).initialize()
-        }
+        if (processName != null && processName != packageName) return
+        BuildMetadata.initialize(this)
+        com.github.andreyasadchy.xtra.player.hls.VaftPlaylistCapture.initialize(this)
         if (BuildConfig.PERF_DIAGNOSTICS) {
             StrictMode.setThreadPolicy(
                 StrictMode.ThreadPolicy.Builder()
@@ -121,7 +121,6 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
         MainLooperStallWatchdog.start()
         val pendingSettingsRestore = SettingsRestoreCoordinator.installPendingDatabase(this)
         xtraModule = XtraModule(this)
-        if (processName == packageName) recordPreviousProcessExit()
         if (pendingSettingsRestore) {
             val database = xtraModule.database
             try {
@@ -138,6 +137,12 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
             }
         }
         restoreMigrationPending = SettingsRestoreCoordinator.hasPendingSettingsMigration(this)
+        applicationScope.launch(Dispatchers.IO) {
+            // Start rescheduling in parallel with activity inflation. Earlier callers
+            // can still initialize the same singleton through Configuration.Provider.
+            androidx.work.WorkManager.getInstance(this@XtraApp)
+            recordPreviousProcessExit()
+        }
         registerActivityLifecycleCallbacks(createActivityLifecycleCallbacks())
         PocketTouchGuard.install(this)
         if (!restoreMigrationPending) startDeferredStartupTasks()
@@ -240,9 +245,10 @@ class XtraApp : Application(), SingletonImageLoader.Factory {
             }
         }
         reconcilePendingAccountScopedState()
-        xtraModule.authSessionMaintainer.start(applicationScope)
-        applicationScope.launch {
-            xtraModule.authSessionMaintainer.authenticationChangeGeneration
+        applicationScope.launch(Dispatchers.IO) {
+            val maintainer = xtraModule.authSessionMaintainer
+            maintainer.start(applicationScope)
+            maintainer.authenticationChangeGeneration
                 .filter { it > 0L }
                 .collect {
                     LiveNotificationScheduler.requestImmediateReconciliation(

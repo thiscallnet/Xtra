@@ -353,7 +353,6 @@ class MainActivity : AppCompatActivity() {
                 )
             }
         }
-        UpdateCheckScheduler.schedule(this)
         LiveNotificationScheduler.migrateMode(this)
         applyTheme()
         binding = ActivityMainBinding.inflate(layoutInflater)
@@ -935,6 +934,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runDeferredStartupTasks() {
+        UpdateCheckScheduler.schedule(this)
         val liveNotificationsEnabled = prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)
         val watchStreakProtectionEnabled = prefs.getBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false)
         val canPostConfiguredNotifications =
@@ -1188,6 +1188,7 @@ class MainActivity : AppCompatActivity() {
         super.onTrimMemory(level)
         if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
             keepStateNavigator?.trimHiddenTabs()
+            com.github.andreyasadchy.xtra.ui.common.releaseWarmStreamThumbnails()
         }
     }
 
@@ -2263,7 +2264,7 @@ class MainActivity : AppCompatActivity() {
 
     @OptIn(UnstableApi::class)
     private fun migrateSettings() {
-        val freshInstall = rawPrefs().all.isEmpty()
+        val freshInstall = !rawPrefs().contains(C.SETTINGS_VERSION) && rawPrefs().all.isEmpty()
         val version = prefs.getInt(C.SETTINGS_VERSION, 0).let {
             if (it == 0 && !prefs.getBoolean(C.FIRST_LAUNCH2, true)) {
                 when {

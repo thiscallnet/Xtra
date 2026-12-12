@@ -64,8 +64,7 @@ class DiscoverFragment : BaseNetworkFragment(), Scrollable {
         super.onViewCreated(view, savedInstanceState)
         val activity = requireActivity() as MainActivity
         val navController = findNavController()
-        val isLoggedIn = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank() ||
-            !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
+        val isLoggedIn = TwitchApiHelper.hasLoginToken(requireContext())
         binding.toolbar.setupWithNavController(
             navController,
             AppBarConfiguration(
