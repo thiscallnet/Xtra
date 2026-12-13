@@ -63,7 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m pip install flatbuffers packaging numpy sympy ninja
-          ./build.sh --config MinSizeRel --update --build --skip_tests --parallel 3 \
+          # --skip_tests skips execution only. Avoid compiling upstream test binaries and example plugins.
+          ./build.sh --config MinSizeRel --update --build --target onnxruntime --skip_tests --parallel 3 \
             --build_shared_lib --android --android_abi "$ABI" --android_api 26 \
             --android_ndk_path "$ANDROID_NDK_HOME" --android_sdk_path "$ANDROID_HOME" \
             --include_ops_by_config "$PWD/operators.config" --disable_ml_ops \
