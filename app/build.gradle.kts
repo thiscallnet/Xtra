@@ -337,7 +337,13 @@ dependencies {
     implementation(libs.media3.ui)
     implementation(libs.media3.session)
     // The JitPack root module also pulls in the JVM API and desktop native libraries.
-    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.6")
+    val captionAar = providers.gradleProperty("xtraSherpaAar").orNull
+    if (captionAar == null) {
+        implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.6")
+    } else {
+        require(file(captionAar).isFile) { "Missing candidate Sherpa AAR" }
+        implementation(files(captionAar))
+    }
 
     implementation(libs.coil)
     implementation(libs.coil.gif)

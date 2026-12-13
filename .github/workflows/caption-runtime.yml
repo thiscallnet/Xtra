@@ -1,0 +1,110 @@
+name: Reduced caption runtime
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/caption-runtime.yml'
+      - 'tools/captions/**'
+
+permissions:
+  contents: read
+
+jobs:
+  kernels:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: microsoft/onnxruntime
+          ref: df2ba1cf8108aa63627cf4cdf8f807880b938616 # v1.27.1
+          path: ort
+          persist-credentials: false
+      - name: Collect kernels from Moonshine and Silero
+        run: |
+          # 1.27.0 is the Python wheel for the 1.27 series. Android uses the pinned 1.27.1 source.
+          python3 -m pip install onnx flatbuffers onnxruntime==1.27.0
+          python3 tools/captions/operators.py
+          cat operators.config
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: caption-kernels
+          path: operators.config
+          retention-days: 7
+
+  runtime:
+    needs: kernels
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86, x86_64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: microsoft/onnxruntime
+          ref: df2ba1cf8108aa63627cf4cdf8f807880b938616
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e
+        with:
+          name: caption-kernels
+      - name: Build reduced CPU runtime for Android 26+
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          python3 -m pip install flatbuffers packaging numpy sympy ninja
+          ./build.sh --config MinSizeRel --update --build --skip_tests --parallel 3 \
+            --build_shared_lib --android --android_abi "$ABI" --android_api 26 \
+            --android_ndk_path "$ANDROID_NDK_HOME" --android_sdk_path "$ANDROID_HOME" \
+            --include_ops_by_config "$PWD/operators.config" --disable_ml_ops \
+            --cmake_generator Ninja --build_dir "$PWD/out"
+          lib=out/MinSizeRel/libonnxruntime.so
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded "$lib"
+          readelf -d "$lib" | grep -F 'Library soname: [libonnxruntime.so]'
+          readelf --dyn-syms -W "$lib" | grep 'OrtGetApiBase'
+          install -D "$lib" "reduced/jni/$ABI/libonnxruntime.so"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: caption-lib-${{ matrix.abi }}
+          path: reduced/
+          retention-days: 7
+
+  package:
+    needs: runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e
+        with:
+          pattern: caption-lib-*
+          path: reduced
+          merge-multiple: true
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Verify and package the candidate with the existing Sherpa JNI
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://jitpack.io/com/github/k2-fsa/sherpa-onnx/sherpa-onnx/v1.13.6/sherpa-onnx-v1.13.6.aar -o original.aar
+          python3 tools/captions/repack.py original.aar reduced candidate.aar | tee -a "$GITHUB_STEP_SUMMARY"
+          ./gradlew --no-daemon --max-workers=2 -PxtraSherpaAar="$PWD/candidate.aar" :app:assembleDebug
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            unzip -p "$apk" "lib/$abi/libonnxruntime.so" | cmp - "reduced/jni/$abi/libonnxruntime.so"
+          done
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: reduced-caption-candidate
+          path: |
+            candidate.aar
+            app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 7
