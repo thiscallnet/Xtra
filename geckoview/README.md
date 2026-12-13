@@ -58,6 +58,12 @@ Profiles:
   the opt-in R1 release-candidate workflow; those builds are not production
   releases until their artifacts are published and qualified.
 
+The next R1 candidate builds Rust with `opt-level=z` alongside C/C++ `-Oz`,
+requests safe identical code folding, and omits Web Speech and real-time
+audio tracing. These changes apply to the embedded browser only. The published
+`geckoview-twitch-auth-r1-v1` artifact predates these cuts. Keep it pinned until
+the candidate passes device qualification.
+
 The auth profile does not synthesize or hardcode Kasada integrity values.
 Twitch's own JavaScript must execute inside Gecko and complete the normal
 integrity request during qualification.
@@ -101,7 +107,10 @@ GeckoView` with `experiment=validate` and `scope=r1-release`. This builds
 `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`, then builds one Xtra debug APK
 against each exact AAR and verifies that the APK contains the requested
 `libxul.so`. Every integration in that run must use the same Xtra commit and
-pinned source recipe.
+pinned source recipe. The universal job also builds the four release APKs
+with the candidate and compares each packaged libxul and omni.ja with the AAR
+after compression. The integration and universal artifacts are retained for
+seven days.
 
 Before that full run, use `scope=r1-x86` with `experiment=validate` to qualify
 the x86 toolchain and integration path alone.
@@ -342,8 +351,8 @@ session, logout, or account-switching compatibility. Those checks remain
 required before production activation. Keep `XTRA_GECKOVIEW_R1_RELEASE_TAG`
 unset until the intended immutable R1 release passes that qualification.
 Setting it makes automatic pushes and manual runs of the master Android build
-download and verify the universal R1 AAR. Pull-request builds continue to use
-the ordinary dependency. Removing the variable restores that dependency for
+download and verify the universal R1 AAR. Same-repository pull requests also
+use the pin. Fork pull requests use the ordinary dependency. Removing the variable restores that dependency for
 future master builds too. A configured but missing or invalid R1 release fails
 the build instead of silently using another engine.
 

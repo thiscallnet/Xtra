@@ -57,9 +57,15 @@ def main():
     if profile in {"nowebspeech", "minimal"}:
         expected_booleans["MOZ_WEBSPEECH"] = False
     if profile == "twitch-auth-radical-r1":
+        if substitutions.get("CARGO_PROFILE_RELEASE_OPT_LEVEL") != "z":
+            print("R1 requires Rust release opt-level=z", file=sys.stderr)
+            return 1
         expected_booleans.update(
             {
                 "MOZ_TWITCH_AUTH_LITE": True,
+                "MOZ_WEBSPEECH": False,
+                "MOZ_WEBSPEECH_TEST_BACKEND": False,
+                "MOZ_REAL_TIME_TRACING": False,
                 # Android widget sources unconditionally use this exported API.
                 "ACCESSIBILITY": True,
                 "ENABLE_WEBDRIVER": False,

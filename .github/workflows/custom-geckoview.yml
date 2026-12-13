@@ -772,6 +772,7 @@ jobs:
             geckoview/COMPILE_RECIPE_VERSION \
             geckoview/RUST_TOOLCHAIN_VERSION \
             geckoview/mozconfigs/common.mozconfig \
+            geckoview/mozconfigs/twitch-auth-radical-r1.mozconfig \
             "geckoview/mozconfigs/x86_64-${GECKO_PROFILE}.mozconfig" \
             geckoview/patches/0001-disable-android-hls.patch \
             geckoview/patches/0002-exclude-webrtc-dependent-android-test.patch \
@@ -1637,7 +1638,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-${{ matrix.abi }}-twitch-auth-radical-r1-integration
-          retention-days: 1
+          retention-days: 7
           path: |
             ${{ steps.artifact.outputs.aar }}
             ${{ steps.artifact.outputs.maven }}
@@ -1650,7 +1651,7 @@ jobs:
     needs: [validate-recipe, r1-integration]
     if: ${{ needs.validate-recipe.outputs.r1_release == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Checkout Xtra configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1708,7 +1709,30 @@ jobs:
             universal/*.aar
             universal/*.json
             app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 1
+          retention-days: 7
+
+      - name: Verify release APKs with the same candidate before promotion
+        shell: bash
+        env:
+          TWITCH_PUBLIC_CLIENT_ID: ${{ vars.TWITCH_PUBLIC_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          aar="$PWD/universal/xtra-geckoview-twitch-auth-r1-universal.aar"
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx6g \
+            -Pkotlin.compiler.execution.strategy=in-process "-PxtraGeckoViewAar=$aar" \
+            "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID:?}" :app:assembleRelease -x :app:lintVitalRelease
+          apks=app/build/outputs/apk/release
+          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)"
+          python3 .github/scripts/compress-release-apks.py "$apksigner" "$(dirname "$apksigner")/zipalign" "$apks"/*.apk
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            apk="$apks/app-$abi-release.apk"
+            for entry in "lib/$abi/libxul.so" assets/omni.ja; do
+              expected="$(unzip -p "$aar" "${entry/#lib\//jni/}" | sha256sum)"
+              actual="$(unzip -p "$apk" "$entry" | sha256sum)"
+              [[ "$expected" == "$actual" ]] || { echo "$apk differs from candidate: $entry" >&2; exit 1; }
+            done
+            stat -c '%n %s bytes' "$apk" >> "$GITHUB_STEP_SUMMARY"
+          done
 
   publish-r1:
     name: Publish immutable R1 ABI set
