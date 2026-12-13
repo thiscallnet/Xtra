@@ -99,7 +99,7 @@
     <string name="resume">Fortfahren</string>
     <string name="error_loading_user">Fehler beim Laden des Benutzerprofils</string>
     <string name="reply">Antworten</string>
-    <string name="copy_message">Nachricht kopieren</string>
+    <string name="insert_message">Einfügen</string>
     <string name="view_profile">Profil ansehen</string>
     <string name="chat">Chat</string>
     <string name="recent_emotes">Letzte</string>

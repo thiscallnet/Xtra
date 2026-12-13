@@ -59,6 +59,7 @@ import coil3.request.target
 import coil3.request.transformations
 import coil3.transform.CircleCropTransformation
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.databinding.FragmentChatBinding
 import com.github.andreyasadchy.xtra.databinding.ViewPinnedChatMessageBinding
@@ -176,19 +177,13 @@ internal fun matchesV2MessageUser(
     selected: V2ChatMessage,
 ): Boolean {
     val selectedUser = selected.user ?: return false
-    fun matches(userId: String?, login: String?): Boolean {
-        val selectedId = selectedUser.id
-        return if (!selectedId.isNullOrBlank()) {
-            userId == selectedId
-        } else {
-            val selectedLogin = selectedUser.login
-            !selectedLogin.isNullOrBlank() && login.equals(selectedLogin, ignoreCase = true)
-        }
-    }
-    // This dialog shows messages authored by the selected user. A reply to them is still
-    // authored by the replying user and must not be pulled into their history.
-    return matches(message.user?.id, message.user?.login)
+    return matchesChatAuthor(message, selectedUser.id, selectedUser.login)
 }
+
+// Replies belong to their author, even when they mention the profile owner.
+private fun matchesChatAuthor(message: V2ChatMessage, id: String?, login: String?): Boolean =
+    if (!id.isNullOrBlank()) message.user?.id == id
+    else !login.isNullOrBlank() && login.equals(message.user?.login, ignoreCase = true)
 
 class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickListener, ReplyClickedDialog.OnButtonClickListener, ChannelPointsDialog.Listener {
 
@@ -3950,11 +3945,18 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     ) {
         pinnedChatMentionsController.onChatMessages(messages, appendedCount)
         viewModel.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
-        if (selectedV2Message != null) {
-            val legacyMessages = messages.map(::v2MessageToLegacy)
-            messageDialog?.updateV2Messages(legacyMessages, rows)
-            replyDialog?.updateV2Messages(legacyMessages, rows)
+        if (selectedV2Message == null) return
+        messageDialog?.let { dialog ->
+            val owner = dialog.adapter ?: return@let
+            // Use the profile owner even when opening a nested reply changes the selection.
+            if (owner.type == ChatMessage.USER_MESSAGE) {
+                val history = messages.filter { matchesChatAuthor(it, owner.userId, owner.userLogin) }
+                dialog.updateHistory(history, rows, ::v2MessageToLegacy)
+            } else {
+                dialog.updateV2Messages(messages.map(::v2MessageToLegacy), rows)
+            }
         }
+        replyDialog?.updateV2Messages(messages.map(::v2MessageToLegacy), rows)
     }
 
     private fun handleChatSendResult(result: ChatSendResult, submittedText: String, submittedReplyId: String?) {
@@ -4319,11 +4321,32 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onCopyMessageClicked(message: String) {
-        binding.editText.setText(message)
+        val input = binding.editText
+        val draft = input.editableText
+        val start = input.selectionStart.takeIf { it >= 0 } ?: draft.length
+        val end = input.selectionEnd.takeIf { it >= 0 } ?: start
+        draft.replace(minOf(start, end), maxOf(start, end), message)
+        input.setSelection((minOf(start, end) + message.length).coerceAtMost(draft.length))
+        input.requestFocus()
+        input.post {
+            if (input.isAttachedToWindow && input.hasFocus()) {
+                WindowCompat.getInsetsController(requireActivity().window, input).show(WindowInsetsCompat.Type.ime())
+            }
+        }
     }
 
-    override fun onWhisperClicked(userLogin: String) {
-        messageDialog?.dismiss()
+    override fun onWhisperClicked(userLogin: String, webRecipient: User?) {
+        if (webRecipient != null) {
+            val peer = com.github.andreyasadchy.xtra.ui.whispers.WhisperThreadFragmentArgs(
+                peerId = webRecipient.id ?: return,
+                peerLogin = userLogin,
+                peerDisplayName = webRecipient.name ?: userLogin,
+                peerImageUrl = webRecipient.profileImage,
+            )
+            findNavController().navigate(R.id.whisperThreadFragment, peer.toBundle())
+            (parentFragment as? Media3PlayerFragment)?.minimize()
+            return
+        }
         resetMessageComposerAction()
         binding.editText.setText("/w $userLogin ")
         binding.editText.setSelection(binding.editText.length())

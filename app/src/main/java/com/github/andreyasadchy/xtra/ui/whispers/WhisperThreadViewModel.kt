@@ -70,11 +70,23 @@ class WhisperThreadViewModel(
     fun setComposer(value: String) { _uiState.value = _uiState.value.copy(composer = value) }
 
     fun loadInitial() {
-        val id = threadId ?: return
+        if (!ensureAccountCurrent()) return
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = _uiState.value.copy(initialLoading = true, error = null)
-            runCatchingInboxRequest { repository.getThread(id) }.onSuccess { details ->
+            runCatchingInboxRequest {
+                val resolved = threadId ?: repository.findThreadByPeer(_uiState.value.peer.id)
+                if (!ensureAccountCurrent()) return@launch
+                val id = threadId ?: resolved
+                if (id == null) {
+                    _uiState.value = _uiState.value.copy(initialLoading = false)
+                    return@launch
+                }
+                threadId = id
+                _uiState.value = _uiState.value.copy(threadId = id)
+                id to repository.getThread(id)
+            }.onSuccess { (id, details) ->
+                if (!ensureAccountCurrent()) return@launch
                 mergeMessages(details.messages, replace = true)
                 olderCursor = details.nextCursor
                 hasLoadedOlderHistory = false
@@ -175,7 +187,8 @@ class WhisperThreadViewModel(
                     successfulSendCount = current.successfulSendCount + 1,
                 )
                 if (threadId == null) {
-                    threadId = discoverThreadWithRetry(findThread = { repository.findRecentThreadByPeer(_uiState.value.peer.id) })
+                    val discovered = discoverThreadWithRetry(findThread = { repository.findRecentThreadByPeer(_uiState.value.peer.id) })
+                    if (threadId == null) threadId = discovered
                     if (threadId != null) _uiState.value = _uiState.value.copy(threadId = threadId)
                 }
                 if (threadId != null) refreshLatest()

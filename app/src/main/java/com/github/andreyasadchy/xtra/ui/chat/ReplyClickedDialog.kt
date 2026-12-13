@@ -134,6 +134,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                 }
             }
             val clipboard = getSystemService(requireContext(), ClipboardManager::class.java)
+            copyClip.isVisible = !chatMessage.message.isNullOrBlank()
             copyClip.setOnClickListener {
                 clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.message))
                 dismiss()

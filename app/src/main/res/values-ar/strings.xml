@@ -99,7 +99,7 @@
     <string name="resume">إستئناف</string>
     <string name="error_loading_user">خطأ في تحميل صفحة المستخدم الشخصية</string>
     <string name="reply">الرد</string>
-    <string name="copy_message">نسخ الرسالة</string>
+    <string name="insert_message">إدراج</string>
     <string name="view_profile">عَرض الصفحة الشخصية</string>
     <string name="chat">الدردشة</string>
     <string name="recent_emotes">الأخيرة</string>

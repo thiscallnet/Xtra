@@ -631,7 +631,7 @@
     <string name="resume">Wznów</string>
     <string name="error_loading_user">Błąd ładowania profilu użytkownika</string>
     <string name="reply">Odpowiedz</string>
-    <string name="copy_message">Kopiuj wiadomość</string>
+    <string name="insert_message">Wstaw</string>
     <string name="view_profile">Wyświetl profil</string>
     <string name="chat">Czat</string>
     <string name="favorite_emotes">★ Ulubione</string>

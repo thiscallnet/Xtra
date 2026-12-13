@@ -21,6 +21,7 @@ interface WhisperThreadDataSource {
     suspend fun markThreadRead(threadId: String, lastReadMessageId: String, expectedUserId: String)
     fun createWhisperNonce(): String
     suspend fun sendWhisper(recipientUserId: String, message: String, nonce: String = createWhisperNonce()): SendWhisperResult
+    suspend fun findThreadByPeer(peerId: String): String?
     suspend fun findRecentThreadByPeer(peerId: String): String?
 }
 
@@ -125,10 +126,15 @@ class WhispersRepository(
         }
     }
 
-    suspend fun findThreadByPeer(peerId: String): String? {
+    override suspend fun findThreadByPeer(peerId: String): String? {
+        val account = requireAccount()
+        val cached = getCachedThreads()?.threads?.firstOrNull { it.peer.id == peerId }
+        checkAccount(account)
+        if (cached != null) return cached.id
         var cursor: String? = null
         repeat(20) {
             val page = fetchThreads(cursor, cacheResult = false)
+            checkAccount(account)
             page.threads.firstOrNull { it.peer.id == peerId }?.let { return it.id }
             if (!page.hasNextPage || page.nextCursor == null || page.nextCursor == cursor) return null
             cursor = page.nextCursor

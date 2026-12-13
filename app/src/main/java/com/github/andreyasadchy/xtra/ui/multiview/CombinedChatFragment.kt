@@ -22,6 +22,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.databinding.CombinedChatListItemBinding
 import com.github.andreyasadchy.xtra.databinding.FragmentCombinedChatBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
@@ -379,7 +380,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.multiview_chat), message))
     }
 
-    override fun onWhisperClicked(userLogin: String) {
+    override fun onWhisperClicked(userLogin: String, webRecipient: User?) {
         // Combined chat is intentionally read-only and has no message composer.
     }
 

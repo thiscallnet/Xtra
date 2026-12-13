@@ -104,7 +104,7 @@
     <string name="resume">Resumir</string>
     <string name="error_loading_user">Error al cargar el perfil de usuario</string>
     <string name="reply">Responder</string>
-    <string name="copy_message">Copiar mensaje</string>
+    <string name="insert_message">Insertar</string>
     <string name="view_profile">Ver perfil</string>
     <string name="chat">Chat</string>
     <string name="recent_emotes">Recientes</string>
