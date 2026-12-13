@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
+import com.github.andreyasadchy.xtra.RecordingLookup
 import com.github.andreyasadchy.xtra.model.gql.video.VideoMessagesResponse
 import com.github.andreyasadchy.xtra.model.gql.video.nextCursor
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
@@ -12,7 +13,11 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryReposit
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistorySource
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.paginateRecentChatPages
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.loadRecentChatTail
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.recentChatMessages
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.toV2
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -20,21 +25,79 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecentChatHistoryRepositoryTest {
-    @Test fun busyRoomSkipsOldPagesButResumesOriginalCursorForAShortTail() = runBlocking {
-        val first = List(50) { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it) }
-        for (size in listOf(100, 99, 0)) {
-            val calls = mutableListOf<Pair<Int?, String?>>()
-            val tail = List(size) { VideoMessagesResponse.Comment(id = "tail$it", contentOffsetSeconds = 500 + it) }
-            val result = loadRecentChatTail(0, 600, enough = { it.size >= 100 }) { offset, cursor ->
-                calls += offset to cursor
-                if (offset == 0) RecentChatHistoryPage(first, true, "next")
-                else if (size == 0 && cursor == null) error("seek failed")
-                else RecentChatHistoryPage(tail, false, null)
+    @Test fun staleRecordingLookupNeverWaitsForTheOldNetworkOrSession() = runBlocking {
+        withTimeout(5_000) {
+            for (networkChanged in listOf(true, false)) {
+                val started = CompletableDeferred<Unit>()
+                val stopped = CompletableDeferred<Unit>()
+                val lookup = RecordingLookup("42", this, settings = { "old" to emptyMap() }) { _, _, _ ->
+                    started.complete(Unit)
+                    try { awaitCancellation() } finally { stopped.complete(Unit) }
+                }
+                started.await()
+                val result = if (networkChanged) lookup.takeIfMatching("new", emptyMap())
+                    else lookup.takeIfMatching("old", mapOf("session" to "new"))
+                assertEquals(null, result)
+                stopped.await()
             }
-            assertEquals(if (size == 100) tail else first + tail, result)
-            assertEquals(if (size == 100) 2 else 3, calls.size)
-            if (size != 100) assertEquals(null to "next", calls.last())
         }
+    }
+
+    @Test fun tailIsVisibleBeforeBackfillAndMatchesCursorHistory() = runBlocking {
+        for (rate in listOf(1, 3, 17)) {
+            val comments = List(600 * rate) { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it / rate) }
+            var requests = 0
+            var previewSize = 0
+            val result = loadRecentChatTail(0, 600, enough = { it.size >= 100 }, preview = {
+                previewSize = it.size
+                assertEquals(comments.takeLast(it.size), it)
+                assertEquals(1, requests)
+            }) { offset, cursor ->
+                requests++
+                val from = offset?.times(rate) ?: cursor!!.toInt()
+                val until = minOf(from + 50, comments.size)
+                RecentChatHistoryPage(comments.subList(from, until), until < comments.size, until.toString())
+            }
+            assertEquals(if (rate < 5) rate * 15 else 0, previewSize)
+            assertEquals(comments.takeLast(100), result.takeLast(100))
+            assertTrue(requests <= 5)
+        }
+    }
+
+    @Test fun failedSeekResumesNormalHistoryAndNeverSplicesDisjointPages() = runBlocking {
+        val old = VideoMessagesResponse.Comment(id = "old", contentOffsetSeconds = 1)
+        val current = VideoMessagesResponse.Comment(id = "current", contentOffsetSeconds = 599)
+        for (fail in listOf(true, false)) {
+            val result = loadRecentChatTail(0, 600, enough = { false }) { offset, _ ->
+                if (offset == 585 && fail) error("seek failed")
+                RecentChatHistoryPage(listOf(if (offset == 585 || fail) current else old), false, null)
+            }
+            assertEquals(listOf(current), result)
+        }
+    }
+
+    @Test fun delayedReplayBackfillsThroughAnExactAnchorOrKeepsTheVerifiedTail() = runBlocking {
+        val comments = List(595) { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it) }
+        for (fail in listOf(true, false)) {
+            var requests = 0
+            val result = loadRecentChatTail(0, 600, enough = { it.size >= 100 }) { offset, cursor ->
+                requests++
+                if (fail && requests == 2) error("older page unavailable")
+                val from = offset ?: cursor!!.toInt()
+                val until = minOf(from + 60, comments.size)
+                RecentChatHistoryPage(comments.subList(from, until), until < comments.size, until.toString())
+            }
+            assertEquals(comments.takeLast(if (fail) 10 else 100), result.takeLast(100))
+            assertTrue(requests <= 6)
+        }
+    }
+
+    @Test fun historyLimitAppliesAfterTimestampAndIdChecks() {
+        val comments = List(150) { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it) }.reversed() +
+            VideoMessagesResponse.Comment(id = "119", contentOffsetSeconds = 119) +
+            VideoMessagesResponse.Comment(id = "", contentOffsetSeconds = 120)
+        val rows = comments.recentChatMessages("42", vodStartMs = 0, now = 120_000)
+        assertEquals((21..120).map { it.toString() }, rows.map { it.id.value })
     }
 
     private val spec = LiveChatSessionSpec("42", "channel", streamId = "stream")

@@ -53,39 +53,71 @@ suspend fun <T> paginateRecentChatPages(
     return RecentChatPaginationResult(result, reachedLiveEdge = false)
 }
 
-/** Sample the normal first page. In a busy room, seek close to the tail instead of
- * downloading minutes of messages that would immediately be discarded. */
+/** Show a contiguous live tail first. Older pages must overlap by ID before joining it. */
 internal suspend fun loadRecentChatTail(
     start: Int,
     end: Int,
     enough: (List<VideoMessagesResponse.Comment>) -> Boolean,
+    preview: suspend (List<VideoMessagesResponse.Comment>) -> Unit = {},
     load: suspend (Int?, String?) -> RecentChatHistoryPage<VideoMessagesResponse.Comment>,
 ): List<VideoMessagesResponse.Comment> {
-    val first = load(start, null)
     val atEdge = { item: VideoMessagesResponse.Comment -> (item.contentOffsetSeconds ?: -1) >= end }
-    if (first.items.isEmpty() || !first.hasNextPage || first.items.any(atEdge)) return first.items
+    if (end - start > 15) {
+        var verified = emptyList<VideoMessagesResponse.Comment>()
+        try {
+            val tail = withTimeoutOrNull(3_000L) {
+                val seek = end - 15
+                val sample = load(seek, null)
+                val through = sample.items.lastOrNull()?.contentOffsetSeconds
+                // Re-aim once if a burst would take more than five pages to reach live.
+                val span = if (through != null && through in seek..seek + 2 && sample.hasNextPage) {
+                    ((through - seek + 1) * 150 / sample.items.size).coerceIn(1, 15)
+                } else 15
+                val recent = paginateRecentChatPages(end - span, maxPages = 5, load = { offset, cursor ->
+                    if (offset == seek) sample else load(offset, cursor)
+                }, isAtLiveEdge = atEdge)
+                if (!recent.reachedLiveEdge) return@withTimeoutOrNull null
+                var items = recent.items
+                if (enough(items)) return@withTimeoutOrNull items
+                verified = items
+                if (items.isNotEmpty()) preview(items)
 
-    // Aim for 150 messages, leaving room for gaps and filtered comments. Never
-    // splice disjoint pages: a short tail must resume the original cursor chain.
-    val last = first.items.last().contentOffsetSeconds
-    if (last != null && last in start until end) {
-        val window = ((last - start + 1L) * 150 / first.items.size).coerceAtLeast(15L)
-        if (window < (end - start) / 2) {
-            val tail = try {
-                withTimeoutOrNull(3_000L) {
-                    paginateRecentChatPages(end - window.toInt(), maxPages = 5, load = load, isAtLiveEdge = atEdge)
+                // Estimate backwards from the actual tail density. Replay may lag live
+                // or return items well before the requested offset.
+                var from = end - span
+                repeat(3) {
+                    val oldest = items.firstOrNull()?.contentOffsetSeconds ?: from
+                    val width = (end - minOf(oldest, from)).coerceAtLeast(1)
+                    val target = (width.toLong() * 125 / items.size.coerceAtLeast(1))
+                        .coerceAtLeast(width + 10L).coerceAtMost((end - start).toLong())
+                    from = end - target.toInt()
+                    val anchor = items.firstOrNull { !it.id.isNullOrBlank() }?.id
+                    val prior = paginateRecentChatPages(from, maxPages = 5, load = load) {
+                        (anchor != null && it.id == anchor) || atEdge(it)
+                    }
+                    if (!prior.reachedLiveEdge) return@withTimeoutOrNull null
+                    val overlap = if (anchor == null) -1 else prior.items.indexOfFirst { it.id == anchor }
+                    items = when {
+                        overlap >= 0 -> prior.items.take(overlap) + items
+                        anchor == null -> prior.items
+                        // Reconciliation retains the preview, so a disjoint page would leave a gap.
+                        else -> return@withTimeoutOrNull items
+                    }
+                    verified = items
+                    if (from == start || enough(items)) return@withTimeoutOrNull items
                 }
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                null // The original cursor can still work when the speculative seek fails.
+                null
             }
-            if (tail != null && tail.reachedLiveEdge && enough(tail.items)) return tail.items
+            if (tail != null) return tail
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // An offset seek can fail even when ordinary pagination works.
         }
+        // A slow or failed backfill must not restart a ten-minute cursor walk.
+        if (verified.isNotEmpty()) return verified
     }
-    val full = paginateRecentChatPages(start, load = { offset, cursor ->
-        if (cursor == null) first else load(offset, cursor)
-    }, isAtLiveEdge = atEdge)
+    val full = paginateRecentChatPages(start, load = load, isAtLiveEdge = atEdge)
     return if (full.reachedLiveEdge) full.items else emptyList()
 }
 
@@ -138,7 +170,21 @@ class RecentChatHistoryRepository(
     companion object { private const val TAG = "RecentChatHistory" }
 }
 
-/** Converts one GQL replay comment into the same v2 domain used by live EventSub/IRC. */
+/** Choose the newest eligible comments before allocating chat rows, emotes and badges. */
+internal fun List<VideoMessagesResponse.Comment>.recentChatMessages(
+    channelId: String,
+    vodStartMs: Long?,
+    now: Long = System.currentTimeMillis(),
+): List<ChatMessage> = asSequence()
+    .filterNot { it.id.isNullOrBlank() }
+    .map { it to it.historyTimestampMs(vodStartMs, now) }
+    .filter { (_, time) -> time <= now }
+    .sortedBy { (_, time) -> time }
+    .distinctBy { (comment, _) -> comment.id }
+    .toList()
+    .takeLast(100)
+    .mapNotNull { (comment, time) -> comment.toV2(channelId, vodStartMs, now, time) }
+
 internal fun VideoMessagesResponse.Comment.historyTimestampMs(vodStartTimestampMs: Long?, fallbackTimestamp: Long): Long =
     createdAt?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
         ?: contentOffsetSeconds?.times(1000L)?.let { offset -> vodStartTimestampMs?.plus(offset) }
@@ -148,6 +194,7 @@ fun VideoMessagesResponse.Comment.toV2(
     channelId: String,
     vodStartTimestampMs: Long? = null,
     fallbackTimestamp: Long = System.currentTimeMillis(),
+    timestamp: Long = historyTimestampMs(vodStartTimestampMs, fallbackTimestamp),
 ): ChatMessage? {
     val id = id?.takeIf(String::isNotBlank) ?: return null
     val fragments = message?.fragments.orEmpty()
@@ -173,7 +220,6 @@ fun VideoMessagesResponse.Comment.toV2(
         }
     }
     val body = fragments.joinToString("") { it.text.orEmpty() }
-    val timestamp = historyTimestampMs(vodStartTimestampMs, fallbackTimestamp)
     return ChatMessage(
         id = ChatMessageId(id), channelId = channelId, timestampMs = timestamp,
         user = ChatUser(

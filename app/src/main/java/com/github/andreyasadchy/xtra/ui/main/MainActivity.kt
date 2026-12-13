@@ -126,6 +126,7 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
 import com.github.andreyasadchy.xtra.util.applyTheme
 import com.github.andreyasadchy.xtra.util.rawPrefs
 import com.github.andreyasadchy.xtra.util.isChatEnabled
+import com.github.andreyasadchy.xtra.util.isRecentChatHistoryEnabled
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.util.isTelevision
@@ -1520,6 +1521,7 @@ class MainActivity : AppCompatActivity() {
         module.streamPreloadCoordinator.onStreamSelected(stream)
         if (!stream.channelId.isNullOrBlank() && prefs.isChatEnabled()) {
             module.selectedChatCatalog.prepare(stream.channelId)
+            if (prefs.isRecentChatHistoryEnabled()) module.prepareRecording(stream.channelId, stream.id)
         }
         onPlayerEnteredPlayback(isLive = true, channelLogin = stream.channelLogin)
         module.streamPreloadCoordinator.onPlaybackEntered()
