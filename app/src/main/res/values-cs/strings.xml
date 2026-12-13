@@ -654,7 +654,7 @@
     <string name="resume">Pokračovat</string>
     <string name="error_loading_user">Při načítání uživatelského profilu došlo k chybě</string>
     <string name="reply">Odpovědět</string>
-    <string name="copy_message">Kopírovat zprávu</string>
+    <string name="insert_message">Vložit</string>
     <string name="view_profile">Zobrazit profil</string>
     <string name="chat">Chat</string>
     <string name="favorite_emotes">★ Oblíbené</string>

@@ -99,7 +99,7 @@
     <string name="resume">再開</string>
     <string name="error_loading_user">ユーザープロフィールの読み込みエラー</string>
     <string name="reply">返信</string>
-    <string name="copy_message">メッセージをコピー</string>
+    <string name="insert_message">挿入</string>
     <string name="view_profile">プロフィールを表示</string>
     <string name="chat">チャット</string>
     <string name="recent_emotes">最近</string>

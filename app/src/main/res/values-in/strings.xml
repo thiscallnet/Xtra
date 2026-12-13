@@ -99,7 +99,7 @@
     <string name="resume">Lanjutkan</string>
     <string name="error_loading_user">Gagal memuat profil pengguna</string>
     <string name="reply">Balas</string>
-    <string name="copy_message">Salin pesan</string>
+    <string name="insert_message">Sisipkan</string>
     <string name="view_profile">Lihat profil</string>
     <string name="chat">Obrolan</string>
     <string name="recent_emotes">Terakhir</string>

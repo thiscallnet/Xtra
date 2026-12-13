@@ -99,7 +99,7 @@
     <string name="resume">Продолжить</string>
     <string name="error_loading_user">Ошибка при загрузке профиля пользователя</string>
     <string name="reply">Ответить</string>
-    <string name="copy_message">Копировать сообщение</string>
+    <string name="insert_message">Вставить</string>
     <string name="view_profile">Открыть профиль</string>
     <string name="chat">Чат</string>
     <string name="recent_emotes">Недавние</string>

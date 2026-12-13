@@ -12,6 +12,10 @@ pluginManagement {
     }
     resolutionStrategy {
         eachPlugin {
+            // Maven Central and the Plugin Portal publish different Parcelize marker POMs.
+            if (requested.id.id == "org.jetbrains.kotlin.plugin.parcelize" && requested.version != null) {
+                useModule("org.jetbrains.kotlin:kotlin-gradle-plugin:${requested.version}")
+            }
             if (requested.id.id == "com.google.android.gms.oss-licenses-plugin") {
                 useModule("com.google.android.gms:oss-licenses-plugin:0.13.0")
             }

@@ -1155,7 +1155,7 @@ Tap to search everywhere</string>
     <string name="error_loading_user">Error loading user profile</string>
     <string name="sign_in">Sign in</string>
     <string name="reply">Reply</string>
-    <string name="copy_message">Copy message</string>
+    <string name="insert_message">Insert</string>
     <string name="view_profile">View profile</string>
     <string name="chat">Chat</string>
     <string name="favorite_emotes">★ Favorites</string>
@@ -1281,7 +1281,7 @@ Tap to search everywhere</string>
     <string name="created_at">Created at %s</string>
     <string name="user_card_created">Account created %1$s</string>
     <string name="user_card_following_since">Following since %1$s</string>
-    <string name="user_card_following_since_unavailable">Follow date unavailable. This user may not follow the channel, or Twitch may not provide the date to your account.</string>
+    <string name="user_card_following_since_unavailable">Follow date unavailable</string>
     <string name="user_card_subscribed">Subscribed</string>
     <string name="user_card_badges">Badges</string>
     <string name="user_card_view_all">View all (%1$d)</string>

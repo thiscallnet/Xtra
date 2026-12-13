@@ -51,7 +51,10 @@ class MessageClickedChatAdapter(
         ChatMessageTextView(parent.context, v2Assets).apply {
             setMessageTextSizeSp(messageTextSize)
             setAnimateGifs(animateGifs)
-            layoutParams = RecyclerView.LayoutParams(-1, -2)
+            layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
+                val gap = (parent.resources.displayMetrics.density * 3f + 0.5f).toInt()
+                setMargins(0, gap, 0, gap)
+            }
         },
     )
 

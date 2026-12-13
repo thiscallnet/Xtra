@@ -8,6 +8,7 @@ import android.os.Build
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
+import android.util.AttributeSet
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -32,6 +33,8 @@ import coil3.transform.CircleCropTransformation
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.DialogChatMessageClickBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.ui.chat.MessageClickedViewModel.Companion.MessageClickedViewModelFactory
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
@@ -52,6 +55,32 @@ import kotlin.time.Instant
 private const val MODERATOR_ROLE_MAX_AGE_MS = 60_000L
 private const val MODERATOR_REASON_MAX_LENGTH = 500
 
+/** The outer sheet scrolls, so give the inner list a finite viewport even on an unbounded measure. */
+class ChatHistoryLayout(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
+    private val history by lazy { findViewById<RecyclerView>(R.id.recyclerView) }
+    private val header by lazy { findViewById<View>(R.id.historyHeader) }
+
+    override fun measureChildWithMargins(child: View, widthSpec: Int, widthUsed: Int, heightSpec: Int, heightUsed: Int) {
+        if (child === history && header.isVisible) {
+            val maxDp = (resources.configuration.screenHeightDp * 0.44f).coerceIn(120f, 400f)
+            val limit = (maxDp * resources.displayMetrics.density).toInt()
+            child.measure(
+                getChildMeasureSpec(widthSpec, paddingLeft + paddingRight + widthUsed, child.layoutParams.width),
+                MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST),
+            )
+        } else {
+            super.measureChildWithMargins(child, widthSpec, widthUsed, heightSpec, heightUsed)
+        }
+    }
+
+    override fun getSuggestedMinimumHeight(): Int {
+        val baseline = super.getSuggestedMinimumHeight()
+        if (!header.isVisible) return baseline
+        // Preserve the two badge rows reserved by the original sheet while the profile loads.
+        return baseline + header.measuredHeight + (history.measuredHeight - history.minimumHeight).coerceAtLeast(0)
+    }
+}
+
 class MessageClickedDialog : BottomSheetDialogFragment() {
 
     interface OnButtonClickListener {
@@ -61,7 +90,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         fun onCopyMessageClicked(message: String)
         fun onViewProfileClicked(id: String?, login: String?, name: String?, channelImage: String?)
         fun onTranslateMessageClicked(chatMessage: ChatMessage, languageTag: String?)
-        fun onWhisperClicked(userLogin: String)
+        fun onWhisperClicked(userLogin: String, webRecipient: User?)
         fun onCurrentChatViewerRole(): kotlinx.coroutines.flow.StateFlow<ChatViewerRoleSnapshot>? = null
         fun onRequestCurrentChatViewerRoleVerification(force: Boolean = false) {}
         suspend fun onModeratorAction(request: ChatModeratorActionRequest): ChatModeratorActionResult =
@@ -208,6 +237,19 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         }
     }
 
+    private fun sizeHistory(count: Int) {
+        val views = _binding ?: return
+        views.historyHeader.isVisible = count > 1
+        // Weighted children are measured again without the viewport limit.
+        val params = views.recyclerView.layoutParams as LinearLayout.LayoutParams
+        val weight = if (count > 1) 0f else 1f
+        if (params.weight != weight) {
+            params.weight = weight
+            views.recyclerView.layoutParams = params
+        }
+        views.historyCount.text = count.toString()
+    }
+
     private fun showMessageHistory(initialSelectedMessage: ChatMessage?) {
         val currentBinding = _binding ?: return
         val historyAdapter = listener.onCreateMessageClickedChatAdapter()
@@ -215,6 +257,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         currentBinding.recyclerView.adapter = historyAdapter
         currentBinding.recyclerView.isVisible = historyAdapter != null
         val currentAdapter = historyAdapter ?: return
+        sizeHistory(currentAdapter.itemCount)
 
         currentAdapter.messageClickListener = { selectedMessage, previousSelectedMessage ->
             updateButtons(selectedMessage)
@@ -340,6 +383,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                 }
             }
             val clipboard = getSystemService(requireContext(), ClipboardManager::class.java)
+            copyClip.isVisible = !chatMessage.message.isNullOrBlank()
             copyClip.setOnClickListener {
                 clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.message))
                 dismiss()
@@ -523,9 +567,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
 
     private fun renderUserActions(user: User) = with(binding) {
         userActionRow.isVisible = true
-        giftSubButton.setOnClickListener {
-            Snackbar.make(binding.root, "TBD", Snackbar.LENGTH_SHORT).show()
-        }
 
         val viewerId = requireContext().tokenPrefs().getString(C.USER_ID, null)
         val isOwnAccount = !viewerId.isNullOrBlank() && viewerId == user.id
@@ -549,13 +590,18 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             }
         }
 
-        val canWhisper = requireArguments().getBoolean(KEY_MESSAGING) &&
-            !user.login.isNullOrBlank() &&
-            !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
-        whisperButton.isEnabled = canWhisper
+        // A web login uses the inbox. The /w command only works with a Helix token.
+        val login = user.login
+        val webSession = !viewerId.isNullOrBlank() &&
+            !requireContext().tokenPrefs().getString(C.GQL_TOKEN_WEB, null).isNullOrBlank()
+        val canWhisper = requireArguments().getBoolean(KEY_MESSAGING) && !isOwnAccount &&
+            !login.isNullOrBlank() && if (webSession) !user.id.isNullOrBlank()
+            else !TwitchApiHelper.getHelixHeaders(requireContext())[C.HEADER_TOKEN].isNullOrBlank()
+        whisperButton.isVisible = canWhisper
+        userActionRow.isVisible = followButton.isVisible || canWhisper
         whisperButton.setOnClickListener {
-            user.login?.takeIf { canWhisper }?.let {
-                listener.onWhisperClicked(it)
+            if (canWhisper && login != null) {
+                listener.onWhisperClicked(login, user.takeIf { webSession })
                 dismiss()
             }
         }
@@ -816,15 +862,34 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         }
     }
 
-    fun updateV2Messages(
-        messages: List<ChatMessage>,
-        rows: List<com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel>,
+    private var lastHistory: List<V2ChatMessage>? = null
+    private var lastRows: List<ChatRowUiModel>? = null
+
+    fun updateHistory(
+        messages: List<V2ChatMessage>,
+        rows: List<ChatRowUiModel>,
+        toLegacy: (V2ChatMessage) -> ChatMessage,
     ) {
-        adapter?.updateV2Messages(messages, rows)
+        val ids = messages.mapTo(HashSet()) { it.id }
+        val visibleRows = rows.filter { it.id in ids }
+        // Recompiled assets and moderation can change a row without replacing its source.
+        if (messages == lastHistory && visibleRows == lastRows) return
+        lastHistory = messages
+        lastRows = visibleRows
+        updateV2Messages(messages.map(toLegacy), visibleRows)
+    }
+
+    fun updateV2Messages(messages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
+        val current = adapter ?: return
+        val previousCount = current.itemCount
+        current.updateV2Messages(messages, rows)
+        if (current.itemCount != previousCount) sizeHistory(current.itemCount)
     }
 
     override fun onDestroyView() {
         super.onDestroyView()
+        lastHistory = null
+        lastRows = null
         _binding = null
     }
 }

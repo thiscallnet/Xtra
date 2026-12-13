@@ -109,7 +109,7 @@
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?android:attr/textColorSecondary"
                     android:visibility="gone"
-                    tools:text="Follow date unavailable. This user may not follow the channel, or Twitch may not provide the date to your account."
+                    tools:text="Follow date unavailable"
                     tools:visibility="visible" />
 
                 <TextView
@@ -153,22 +153,6 @@
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/userIdentity">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/giftSubButton"
-                    style="?attr/bottomSheetButtonStyle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="4dp"
-                    android:layout_weight="1"
-                    android:maxLines="1"
-                    android:minWidth="0dp"
-                    android:paddingStart="4dp"
-                    android:paddingEnd="4dp"
-                    android:text="@string/user_card_gift_sub"
-                    android:textAllCaps="false"
-                    android:insetLeft="0dp"
-                    android:insetRight="0dp" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/followButton"
@@ -221,7 +205,7 @@
 
         <!-- Collapsed badges need up to 148dp (52dp header + two 44dp rows + 8dp padding).
              History fills the balance. Explicit expansion and large text may grow the sheet. -->
-        <LinearLayout
+        <com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout
             android:id="@+id/messageLayout"
             android:minHeight="232dp"
             android:layout_width="match_parent"
@@ -304,13 +288,48 @@
                 tools:listitem="@layout/item_user_card_badge"
                 tools:visibility="visible" />
 
+            <LinearLayout
+                android:id="@+id/historyHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:minHeight="36dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_chat_messages"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/historyCount"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorPrimary"
+                    tools:text="12" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="12dp"
+                    android:layout_weight="1"
+                    android:background="?attr/colorOutlineVariant" />
+            </LinearLayout>
+
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerView"
+                android:scrollbars="vertical"
                 android:layout_width="match_parent"
+                android:minHeight="80dp"
                 android:layout_height="80dp"
                 android:layout_weight="1"
                 tools:listitem="@layout/chat_list_item" />
-        </LinearLayout>
+        </com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout>
 
         <LinearLayout
             android:id="@+id/buttonLayout"
@@ -327,30 +346,57 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/messageLayout">
 
-            <Button
-                android:id="@+id/reply"
-                style="?attr/bottomSheetButtonStyle"
+            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="@string/reply"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                android:baselineAligned="false"
+                android:orientation="horizontal">
 
-            <Button
-                android:id="@+id/copyMessage"
-                style="?attr/bottomSheetButtonStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/copy_message"
-                android:visibility="gone"
-                tools:visibility="visible" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/reply"
+                    style="?attr/materialButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="@string/reply"
+                    android:textAllCaps="false"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
 
-            <Button
-                android:id="@+id/copyClip"
-                style="?attr/bottomSheetButtonStyle"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:text="@string/copy_clip" />
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/copyMessage"
+                    style="?attr/bottomSheetButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="@string/insert_message"
+                    android:textAllCaps="false"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/copyClip"
+                    style="?attr/bottomSheetButtonStyle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="3dp"
+                    android:layout_weight="1"
+                    android:minHeight="48dp"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="6dp"
+                    android:text="@android:string/copy"
+                    android:textAllCaps="false"
+                    android:visibility="gone"
+                    tools:visibility="visible" />
+            </LinearLayout>
 
             <Button
                 android:id="@+id/copyFullMsg"

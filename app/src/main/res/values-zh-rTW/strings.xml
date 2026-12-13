@@ -99,7 +99,7 @@
     <string name="resume">恢復播放</string>
     <string name="error_loading_user">載入使用者個人檔案時發生錯誤</string>
     <string name="reply">回覆</string>
-    <string name="copy_message">複製訊息</string>
+    <string name="insert_message">插入</string>
     <string name="view_profile">檢視個人檔案</string>
     <string name="chat">聊天室</string>
     <string name="recent_emotes">最近的</string>

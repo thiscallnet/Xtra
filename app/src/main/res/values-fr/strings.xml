@@ -99,7 +99,7 @@
     <string name="resume">Reprendre</string>
     <string name="error_loading_user">Erreur lors du chargement du profil utilisateur</string>
     <string name="reply">Réponse</string>
-    <string name="copy_message">Copier le message</string>
+    <string name="insert_message">Insérer</string>
     <string name="view_profile">Voir le profil</string>
     <string name="chat">Chat</string>
     <string name="recent_emotes">Récent</string>

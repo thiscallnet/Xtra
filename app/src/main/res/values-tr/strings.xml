@@ -100,7 +100,7 @@
     <string name="resume">Devam Et</string>
     <string name="error_loading_user">Kullanıcı profili yüklenirken hata oluştu</string>
     <string name="reply">Yanıtla</string>
-    <string name="copy_message">Mesajı kopyala</string>
+    <string name="insert_message">Ekle</string>
     <string name="view_profile">Profili görüntüle</string>
     <string name="chat">Sohbet</string>
     <string name="recent_emotes">Son Kullanılanlar</string>
