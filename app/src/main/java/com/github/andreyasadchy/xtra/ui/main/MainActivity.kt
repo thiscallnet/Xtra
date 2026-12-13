@@ -220,7 +220,6 @@ class MainActivity : AppCompatActivity() {
     private var bottomNavigationTransactionInFlight = false
     private var bottomNavigationDestinationInFlight: Int? = null
     private var bottomNavigationDrainPosted = false
-    private var suppressBottomNavigationSelection = false
     private var playbackRestoreRequested = false
     private var playbackRestoreGeneration = 0
     private val bottomNavigationInteractionSource = Any()
@@ -2081,13 +2080,11 @@ class MainActivity : AppCompatActivity() {
             }
             if (!firstSetup) return
             setOnItemSelectedListener {
-                if (suppressBottomNavigationSelection) return@setOnItemSelectedListener true
                 pendingBottomNavigationItemId = it.itemId
                 drainBottomNavigation()
                 return@setOnItemSelectedListener false
             }
             setOnItemReselectedListener {
-                if (suppressBottomNavigationSelection) return@setOnItemReselectedListener
                 if (bottomNavigationTransactionInFlight) return@setOnItemReselectedListener
                 reselectNavigationDestination(it.itemId)
             }
@@ -2161,36 +2158,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectBottomNavigationItem(destinationId: Int) {
-        setBottomNavigationSelectedItem(destinationId)
-    }
-
     private fun syncBottomNavigationSelection(destination: androidx.navigation.NavDestination) {
-        val rootDestinationId = navigationDestinationId(destination)
-        if (rootDestinationId != null) {
-            selectBottomNavigationItem(rootDestinationId)
-        } else {
-            val selectedItemId = R.id.searchPagerFragment.takeIf { isSearchDestination(destination) }
-            setBottomNavigationSelectedItem(selectedItemId)
-        }
+        val selected = navigationDestinationId(destination)
+            ?: R.id.searchPagerFragment.takeIf { isSearchDestination(destination) }
+        selectBottomNavigationItem(selected)
         updatePhoneNavigationLabelVisibility()
     }
 
-    private fun setBottomNavigationSelectedItem(destinationId: Int?) {
-        val navigationView = rootNavigationView()
-        suppressBottomNavigationSelection = true
-        try {
-            val item = destinationId?.let(navigationView.menu::findItem)
-            if (item != null) {
-                if (!item.isChecked) navigationView.selectedItemId = item.itemId
-            } else {
-                for (index in 0 until navigationView.menu.size()) {
-                    navigationView.menu.getItem(index).isChecked = false
-                }
-            }
-        } finally {
-            suppressBottomNavigationSelection = false
+    private fun selectBottomNavigationItem(destinationId: Int?) {
+        // selectedItemId dispatches a click. After a detail screen clears the check,
+        // Material can still treat restoring the previous ID as a reselect.
+        val menu = rootNavigationView().menu
+        for (index in 0 until menu.size()) {
+            val item = menu.getItem(index)
+            if (item.isChecked && item.itemId != destinationId) item.isChecked = false
         }
+        destinationId?.let(menu::findItem)?.let { if (!it.isChecked) it.isChecked = true }
     }
 
     private fun reselectNavigationDestination(destinationId: Int) {
