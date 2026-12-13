@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
+import com.github.andreyasadchy.xtra.model.gql.video.VideoMessagesResponse
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogProviderUpdate
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSource
@@ -17,6 +18,8 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionManager
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionFactory
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatTimelineDelta
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.LiveChatSessionSpec
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryPage
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.loadRecentChatTail
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.ChatTransport
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.VersionedTimelineSnapshot
 import kotlinx.coroutines.CoroutineScope
@@ -43,6 +46,35 @@ import java.util.concurrent.atomic.AtomicInteger
 
 class ChatSessionManagerIntegrationTest {
     @Test
+    fun fullDisjointBackfillCannotPollutePreviewAndLiveMessages() = runBlocking {
+        val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val manager = ChatSessionManager(
+            parentScope = parent,
+            transportFactory = { FakeTransport() },
+            catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
+        )
+        try {
+            val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
+            suspend fun reconcile(rows: List<VideoMessagesResponse.Comment>) {
+                active.session.reconcile(active.key, rows.map { message(it.id!!.toInt()) })
+            }
+            val tail = loadRecentChatTail(0, 600, enough = { it.size >= 100 }, preview = {
+                reconcile(it)
+                active.session.submit(active.key, ChatEvent.Message(message(600)))
+                awaitLast(active.session, "600")
+            }) { offset, _ ->
+                val ids = if (offset == 585) 590..599 else 1..100
+                RecentChatHistoryPage(ids.map { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it) }, false, null)
+            }
+            reconcile(tail)
+            assertEquals((590..600).map(Int::toString), active.session.snapshot().map { it.id.value })
+        } finally {
+            manager.close()
+            parent.cancel()
+        }
+    }
+
+    @Test
     fun initialHistoryReconcilesLiveMessagesWithoutDuplicates() = runBlocking {
         val parent = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val transport = FakeTransport()
@@ -52,7 +84,8 @@ class ChatSessionManagerIntegrationTest {
             parentScope = parent,
             transportFactory = { transport },
             catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            recentHistory = {
+            recentHistory = { _, publish ->
+                publish((90..100).map(::message))
                 historyStarted.complete(Unit)
                 releaseHistory.await()
             },
@@ -61,6 +94,7 @@ class ChatSessionManagerIntegrationTest {
 
         val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
         withTimeout(1_000) { historyStarted.await() }
+        assertEquals((90..100).map(Int::toString), active.session.snapshot().map { it.id.value })
         withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
 
         transport.send(active.key, message(101))
@@ -93,7 +127,7 @@ class ChatSessionManagerIntegrationTest {
             parentScope = parent,
             transportFactory = { transport },
             catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            recentHistory = { error("history unavailable") },
+            recentHistory = { _, _ -> error("history unavailable") },
         )
 
         val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
@@ -116,7 +150,7 @@ class ChatSessionManagerIntegrationTest {
             parentScope = parent,
             transportFactory = { transport },
             catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            recentHistory = { spec ->
+            recentHistory = { spec, _ ->
                 if (spec.channelId == "old") {
                     oldHistoryStarted.complete(Unit)
                     try {
@@ -247,7 +281,7 @@ class ChatSessionManagerIntegrationTest {
             parentScope = parent,
             transportFactory = { transport },
             catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
-            recentHistory = {
+            recentHistory = { _, _ ->
                 historyCalls.incrementAndGet()
                 listOf(message(7))
             },

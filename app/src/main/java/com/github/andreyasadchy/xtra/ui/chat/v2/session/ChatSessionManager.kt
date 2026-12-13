@@ -90,7 +90,7 @@ class ChatSessionFactory(
     private val parentScope: CoroutineScope,
     private val transportFactory: (LiveChatSessionSpec) -> ChatTransport,
     private val catalogFactory: (LiveChatSessionSpec, CoroutineScope) -> ChatCatalogRepository,
-    private val recentHistory: suspend (LiveChatSessionSpec) -> List<ChatMessage> = { emptyList() },
+    private val recentHistory: suspend (LiveChatSessionSpec, suspend (List<ChatMessage>) -> Unit) -> List<ChatMessage> = { _, _ -> emptyList() },
     private val initialSettings: suspend (LiveChatSessionSpec) -> ChatEvent.SettingsUpdated? = { null },
     private val rewardCatalogFactory: (LiveChatSessionSpec, CoroutineScope) -> Flow<ChatRewardCatalog> = { _, _ -> flowOf(ChatRewardCatalog()) },
     private val maxTimelineSize: Int = 600,
@@ -108,7 +108,7 @@ class ChatSessionFactory(
         lateinit var session: ChatSession
         suspend fun reconcileRecent() {
             val history = try {
-                recentHistory(spec)
+                recentHistory(spec) { session.reconcile(key, it) }
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Throwable) {
@@ -229,7 +229,7 @@ class ChatSessionManager(
     parentScope: CoroutineScope,
     private val transportFactory: (LiveChatSessionSpec) -> ChatTransport,
     private val catalogFactory: (LiveChatSessionSpec, CoroutineScope) -> ChatCatalogRepository,
-    private val recentHistory: suspend (LiveChatSessionSpec) -> List<ChatMessage> = { emptyList() },
+    private val recentHistory: suspend (LiveChatSessionSpec, suspend (List<ChatMessage>) -> Unit) -> List<ChatMessage> = { _, _ -> emptyList() },
     private val initialSettings: suspend (LiveChatSessionSpec) -> ChatEvent.SettingsUpdated? = { null },
     private val rewardCatalogFactory: (LiveChatSessionSpec, CoroutineScope) -> Flow<ChatRewardCatalog> = { _, _ -> flowOf(ChatRewardCatalog()) },
     private val maxTimelineSize: Int = 600,
@@ -329,7 +329,7 @@ class ChatSessionManager(
     private fun scheduleRecentHistory(active: ActiveChatSession) {
         scope.launch {
             val recent = try {
-                recentHistory(active.spec)
+                recentHistory(active.spec) { if (_active.value?.key == active.key) active.session.reconcile(active.key, it) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
