@@ -264,37 +264,150 @@
             android:visibility="gone"
             tools:listitem="@layout/item_chat_user_recommendation" />
 
-        <LinearLayout
+        <com.github.andreyasadchy.xtra.ui.view.ChatComposerLayout
             android:id="@+id/messageView"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="48dp"
-            android:baselineAligned="false"
-            android:gravity="bottom"
-            android:orientation="horizontal"
             android:visibility="gone"
             app:layout_constraintBottom_toTopOf="@id/emoteMenu"
             tools:visibility="visible">
 
-            <ImageButton
-                android:id="@+id/chatIdentity"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?android:selectableItemBackgroundBorderless"
-                android:contentDescription="@string/chat_identity"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:padding="12dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_chat_identity"
-                android:visibility="gone"
-                app:tint="?attr/colorControlNormal" />
+            <HorizontalScrollView
+                android:id="@+id/composerScroll"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:fillViewport="true"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/composerActions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageButton
+                        android:id="@+id/chatIdentity"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/chat_identity"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:padding="12dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_chat_identity"
+                        android:visibility="gone"
+                        app:tint="?attr/colorControlNormal" />
+
+                    <Space
+                        android:id="@+id/composerGap"
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_weight="1" />
+
+                    <ImageButton
+                        android:id="@+id/clear"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:selectableItemBackground"
+                        android:contentDescription="@string/chat_clear_input"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:src="@drawable/baseline_backspace_black_24"
+                        android:visibility="gone"
+                        app:tint="?attr/colorControlNormal"
+                        tools:visibility="visible" />
+
+                    <ImageButton
+                        android:id="@+id/emotes"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:selectableItemBackground"
+                        android:contentDescription="@string/chat_open_emotes"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:src="@drawable/ic_tag_faces_black_24dp"
+                        app:tint="?attr/colorControlNormal"
+                        tools:visibility="visible" />
+
+                    <FrameLayout
+                        android:id="@+id/channelPoints"
+                        android:layout_width="wrap_content"
+                        android:layout_height="48dp"
+                        android:clipChildren="false"
+                        android:clipToPadding="false"
+                        android:contentDescription="@string/channel_points"
+                        android:background="?android:selectableItemBackground"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:paddingTop="2dp"
+                        android:paddingBottom="2dp"
+                        android:paddingStart="8dp"
+                        android:paddingEnd="8dp"
+                        android:visibility="gone"
+                        tools:visibility="visible">
+
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:clipChildren="false"
+                            android:layout_gravity="center"
+                            android:gravity="center"
+                            android:orientation="horizontal">
+
+                            <ImageView
+                                android:id="@+id/channelPointsIcon"
+                                android:layout_width="18dp"
+                                android:layout_height="18dp"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_channel_points_default" />
+
+                            <TextView
+                                android:id="@+id/channelPointsText"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:layout_marginStart="4dp"
+                                android:textAppearance="?attr/textAppearanceBodyMedium"
+                                tools:text="12,345" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/channelPointsDelta"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:gravity="top|center_horizontal"
+                            android:importantForAccessibility="no"
+                            android:includeFontPadding="false"
+                            android:maxLines="1"
+                            android:textAppearance="?attr/textAppearanceLabelSmall"
+                            android:textStyle="bold"
+                            android:visibility="gone" />
+                    </FrameLayout>
+
+                    <ImageButton
+                        android:id="@+id/send"
+                        android:layout_width="48dp"
+                        android:layout_height="48dp"
+                        android:background="?android:selectableItemBackground"
+                        android:contentDescription="@string/chat_send"
+                        android:minWidth="48dp"
+                        android:minHeight="48dp"
+                        android:src="@drawable/ic_send_black_24dp"
+                        android:visibility="gone"
+                        app:tint="?attr/colorControlNormal"
+                        tools:visibility="visible" />
+                </LinearLayout>
+            </HorizontalScrollView>
 
             <com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
                 android:id="@+id/editText"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:completionThreshold="1"
                 android:imeOptions="actionSend|flagNoFullscreen"
                 android:importantForAutofill="no"
@@ -302,106 +415,10 @@
                 android:hint="@string/chat_message_hint"
                 android:ellipsize="end"
                 android:maxHeight="180dp"
-                android:maxLines="1"
                 android:minHeight="48dp"
-                android:scrollHorizontally="false"
+                android:scrollHorizontally="true"
                 tools:visibility="visible" />
-
-            <ImageButton
-                android:id="@+id/clear"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?android:selectableItemBackground"
-                android:contentDescription="@string/chat_clear_input"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:src="@drawable/baseline_backspace_black_24"
-                android:visibility="gone"
-                app:tint="?attr/colorControlNormal"
-                tools:visibility="visible" />
-
-            <ImageButton
-                android:id="@+id/emotes"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?android:selectableItemBackground"
-                android:contentDescription="@string/chat_open_emotes"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:src="@drawable/ic_tag_faces_black_24dp"
-                app:tint="?attr/colorControlNormal"
-                tools:visibility="visible" />
-
-            <FrameLayout
-                android:id="@+id/channelPoints"
-                android:layout_width="wrap_content"
-                android:layout_height="48dp"
-                android:clipChildren="false"
-                android:clipToPadding="false"
-                android:contentDescription="@string/channel_points"
-                android:background="?android:selectableItemBackground"
-                android:clickable="true"
-                android:focusable="true"
-                android:gravity="center_vertical"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:visibility="gone"
-                tools:visibility="visible">
-
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:clipChildren="false"
-                    android:layout_gravity="center"
-                    android:gravity="center"
-                    android:orientation="horizontal">
-
-                    <ImageView
-                        android:id="@+id/channelPointsIcon"
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_channel_points_default" />
-
-                    <TextView
-                        android:id="@+id/channelPointsText"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="4dp"
-                        android:textAppearance="?attr/textAppearanceBodyMedium"
-                        tools:text="12,345" />
-                </LinearLayout>
-
-                <TextView
-                    android:id="@+id/channelPointsDelta"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:gravity="top|center_horizontal"
-                    android:importantForAccessibility="no"
-                    android:includeFontPadding="false"
-                    android:maxLines="1"
-                    android:textAppearance="?attr/textAppearanceLabelSmall"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-            </FrameLayout>
-
-            <ImageButton
-                android:id="@+id/send"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?android:selectableItemBackground"
-                android:contentDescription="@string/chat_send"
-                android:minWidth="48dp"
-                android:minHeight="48dp"
-                android:src="@drawable/ic_send_black_24dp"
-                android:visibility="gone"
-                app:tint="?attr/colorControlNormal"
-                tools:visibility="visible" />
-        </LinearLayout>
+        </com.github.andreyasadchy.xtra.ui.view.ChatComposerLayout>
 
         <LinearLayout
             android:id="@+id/emoteMenu"

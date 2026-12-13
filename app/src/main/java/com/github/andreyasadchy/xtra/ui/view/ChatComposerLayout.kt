@@ -1,0 +1,68 @@
+package com.github.andreyasadchy.xtra.ui.view
+
+import android.content.Context
+import android.text.Layout
+import android.util.AttributeSet
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.HorizontalScrollView
+import androidx.core.view.isVisible
+import com.github.andreyasadchy.xtra.R
+
+/** Measure against the inline gap even when expanded, so shortening a draft collapses it. */
+class ChatComposerLayout(context: Context, attrs: AttributeSet) : ViewGroup(context, attrs) {
+    private val editor by lazy { findViewById<EditText>(R.id.editText) }
+    private val scroll by lazy { findViewById<HorizontalScrollView>(R.id.composerScroll) }
+    private val actions by lazy { findViewById<ViewGroup>(R.id.composerActions) }
+    private val gap by lazy { findViewById<View>(R.id.composerGap) }
+    private val balance by lazy { findViewById<View>(R.id.channelPointsText) }
+    private var stacked = false
+    private var previousOverflow = 0
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val density = resources.displayMetrics.density
+        val compact = width < 320 * density
+        val size = ((if (compact) 40 else 48) * density).toInt()
+        balance.isVisible = !compact
+        for (i in 0 until actions.childCount) {
+            val child = actions.getChildAt(i)
+            if (child === gap) continue
+            val wide = child.id == R.id.channelPoints && !compact
+            val buttonWidth = if (wide) LayoutParams.WRAP_CONTENT else size
+            val params = child.layoutParams
+            if (params.width != buttonWidth || params.height != size) {
+                params.width = buttonWidth
+                params.height = size
+                child.layoutParams = params
+            }
+        }
+        scroll.measure(exact(width), exact(size))
+
+        val text = editor.text
+        val available = gap.measuredWidth - editor.compoundPaddingLeft - editor.compoundPaddingRight
+        stacked = available <= 0 || (text.isNotEmpty() &&
+            ('\n' in text || Layout.getDesiredWidth(text, editor.paint) > available))
+        val toolbar = if (stacked) size else 0
+        val budget = resolveSize(editor.maxHeight, heightMeasureSpec).coerceAtMost(editor.maxHeight)
+        val limit = (budget - toolbar).coerceAtLeast(0)
+        editor.measure(exact(if (stacked) width else gap.measuredWidth), MeasureSpec.makeMeasureSpec(limit, MeasureSpec.AT_MOST))
+        val height = maxOf(size, editor.measuredHeight + toolbar)
+        setMeasuredDimension(width, resolveSize(height, heightMeasureSpec))
+    }
+
+    override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        scroll.layout(0, height - scroll.measuredHeight, width, height)
+        // Reveal Send on entering overflow, but preserve manual scrolling while typing.
+        val overflow = (actions.width - width).coerceAtLeast(0)
+        if (overflow != previousOverflow) {
+            scroll.scrollTo(if (layoutDirection == LAYOUT_DIRECTION_RTL) 0 else overflow, 0)
+            previousOverflow = overflow
+        }
+        val left = if (stacked) 0 else gap.left
+        editor.layout(left, 0, left + editor.measuredWidth, editor.measuredHeight)
+    }
+
+    private fun exact(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+}
