@@ -215,7 +215,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
         viewModel.refreshOverviewSections()
         streamFeedScreenController.onSpecChanged(force = false, reason = RefreshReason.SCREEN_VISIBLE)
         viewLifecycleOwner.lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val recommendationState = combine(
                     viewModel.recommendedStreams,
                     viewModel.recommendationsLoading,
@@ -360,6 +360,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
         val wasInitialized = isInitialized
         super.onResume()
         if (wasInitialized) {
+            viewModel.syncCurrentAccount()
             viewModel.refreshOverviewSections()
         }
         if (::streamFeedScreenController.isInitialized) {

@@ -10,7 +10,6 @@ import com.github.andreyasadchy.xtra.repository.datasource.GameFeedPage
 import com.github.andreyasadchy.xtra.repository.ProcessLocalFeedSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -142,7 +141,7 @@ class GameFeedCache(
     fun activeItemsFlow(feedKey: GameFeedKey, limit: Int): Flow<List<CachedGameFeedItem>> =
         activeSnapshot.flow(feedKey.value, limit) {
             withContext(Dispatchers.IO) {
-                dao.activeItemsFlow(feedKey.value, Int.MAX_VALUE).first()
+                dao.activeItems(feedKey.value)
             }
         }
 

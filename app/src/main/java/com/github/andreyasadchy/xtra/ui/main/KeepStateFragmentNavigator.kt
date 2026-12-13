@@ -44,6 +44,8 @@ class KeepStateFragmentNavigator(
     private var bottomRootSelectionMutationCount = 0
     private var bottomRootSelectionFinalDestinationId: Int? = null
 
+    private val lowRam = appContext.getSystemService(android.app.ActivityManager::class.java)?.isLowRamDevice == true
+
     private val tabDestinationIds = setOf(
         R.id.rootGamesFragment,
         R.id.rootDiscoverFragment,
@@ -165,7 +167,7 @@ class KeepStateFragmentNavigator(
             if (outgoing != null && outgoing !== fragment) {
                 if (transactionOutgoingDestinationId != null && isTabDestination(transactionOutgoingDestinationId)) {
                     transaction.hide(outgoing)
-                    transaction.setMaxLifecycle(outgoing, Lifecycle.State.CREATED)
+                    transaction.setMaxLifecycle(outgoing, hiddenState(outgoing, transactionOutgoingDestinationId))
                 } else {
                     // A restored stack can create several detail pages in this transaction.
                     // Only its last page should remain attached, including newly added pages
@@ -321,7 +323,7 @@ class KeepStateFragmentNavigator(
             val fragment = findFragment(entry) ?: return@forEach
             if (savedState && isTabDestination(entry.destination.id)) {
                 transaction.hide(fragment)
-                transaction.setMaxLifecycle(fragment, Lifecycle.State.CREATED)
+                transaction.setMaxLifecycle(fragment, hiddenState(fragment, entry.destination.id))
             } else {
                 transaction.remove(fragment)
                 forget(fragment)
@@ -434,6 +436,18 @@ class KeepStateFragmentNavigator(
 
     private fun isPending(fragment: Fragment): Boolean = pendingFragments.values.any { it === fragment }
 
+    // CREATED destroys the view. Keep only the outgoing feed warm for direct switches
+    // between Overview and Following. Detail screens and low-RAM devices release it.
+    private fun hiddenState(fragment: Fragment, destinationId: Int?): Lifecycle.State {
+        if (lowRam || fragment.view == null) return Lifecycle.State.CREATED
+        val pairedFeed = when (bottomRootSelectionDestinationId) {
+            R.id.rootTopFragment -> R.id.followPagerFragment
+            R.id.followPagerFragment -> R.id.rootTopFragment
+            else -> return Lifecycle.State.CREATED
+        }
+        return if (destinationId == pairedFeed) Lifecycle.State.STARTED else Lifecycle.State.CREATED
+    }
+
     /** Keep FragmentManager's attached fragments in sync with the navigation destination. */
     private fun hideOrRemoveOtherFragments(
         transaction: FragmentTransaction,
@@ -446,7 +460,7 @@ class KeepStateFragmentNavigator(
                 val destinationId = fragment.tag?.let(destinationByTag::get)
                 if (fragment in preservedFragments.values || destinationId?.let(::isTabDestination) == true) {
                     transaction.hide(fragment)
-                    transaction.setMaxLifecycle(fragment, Lifecycle.State.CREATED)
+                    transaction.setMaxLifecycle(fragment, hiddenState(fragment, destinationId))
                 } else {
                     transaction.remove(fragment)
                     forget(fragment)

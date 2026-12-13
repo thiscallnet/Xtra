@@ -37,7 +37,6 @@ import androidx.activity.viewModels
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -60,7 +59,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.R as NavigationUiR
-import androidx.navigation.ui.setupWithNavController
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -68,6 +66,7 @@ import kotlinx.coroutines.CancellationException
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.databinding.ActivityMainBinding
+import com.github.andreyasadchy.xtra.databinding.MainNavigationRailBinding
 import com.github.andreyasadchy.xtra.model.ui.Clip
 import com.github.andreyasadchy.xtra.model.ui.DropStreamFilter
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
@@ -221,7 +220,6 @@ class MainActivity : AppCompatActivity() {
     private var bottomNavigationTransactionInFlight = false
     private var bottomNavigationDestinationInFlight: Int? = null
     private var bottomNavigationDrainPosted = false
-    private var suppressBottomNavigationSelection = false
     private var playbackRestoreRequested = false
     private var playbackRestoreGeneration = 0
     private val bottomNavigationInteractionSource = Any()
@@ -238,11 +236,17 @@ class MainActivity : AppCompatActivity() {
     private var phoneBottomNavigationDestinations: List<RootNavigationDestination> = emptyList()
     private val isTv: Boolean get() = isTelevision()
 
-    private fun rootNavigationView(): NavigationBarView =
-        if (useNavigationRail) binding.tvNavRail else binding.navBar
+    private val rail by lazy {
+        MainNavigationRailBinding.inflate(layoutInflater, binding.tvNavigationContainer).also {
+            it.tvSearch.isVisible = isTv
+            it.tvAccount.isVisible = isTv
+            it.tvSettings.isVisible = isTv
+            makeBackdropAwareChrome(binding.tvNavigationContainer)
+        }
+    }
 
-    private fun navigationViews(): List<NavigationBarView> =
-        listOf(binding.navBar, binding.tvNavRail)
+    private fun rootNavigationView(): NavigationBarView =
+        if (useNavigationRail) rail.tvNavRail else binding.navBar
 
     private fun updateNavigationPresentation(configuration: Configuration) {
         useNavigationRail = isTv || configuration.smallestScreenWidthDp >= 600
@@ -261,9 +265,6 @@ class MainActivity : AppCompatActivity() {
             updateTopSearchVisibility(toolbar)
             updateTopNavigationItems(toolbar)
         }
-        binding.tvSearch.isVisible = isTv
-        binding.tvAccount.isVisible = isTv
-        binding.tvSettings.isVisible = isTv
         binding.tvNavigationContainer.layoutParams = binding.tvNavigationContainer.layoutParams.apply {
             width = if (isTv) {
                 resources.getDimensionPixelSize(R.dimen.tv_navigation_width)
@@ -275,7 +276,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updatePhoneNavigationLabelVisibility()
-        binding.tvNavRail.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
         binding.mainNavigationDivider.isVisible = !useNavigationRail &&
             prefs.getString(C.SETTINGS_UI_STYLE, "expressive") != "expressive"
     }
@@ -361,7 +361,6 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         binding.mainNavigationDivider.isVisible = prefs.getString(C.SETTINGS_UI_STYLE, "expressive") != "expressive"
         setContentView(binding.root)
-        updateNavigationPresentation(resources.configuration)
         appBackgroundController = ActivityBackgroundController(
             root = binding.root,
             image = binding.appBackgroundImage,
@@ -370,21 +369,19 @@ class MainActivity : AppCompatActivity() {
         )
         makeBackdropAwareChrome(binding.root)
         restoreAppOrientation()
-        binding.tvNavigationContainer.isVisible = isTv
-        binding.navBarContainer.isVisible = !isTv
         binding.playerContainer.isFocusable = !isTv
         if (isTv) {
             binding.root.disableTvClippingUpTree(levels = 2)
             binding.tvNavigationContainer.disableTvClippingUpTree(levels = 1)
             binding.navHostFragment.applyTvSafePadding()
-        }
-        binding.tvSearch.setOnClickListener {
-            leavePlayerForBrowsing()
-            navController.navigate(R.id.action_global_searchPagerFragment)
-        }
-        binding.tvAccount.setOnClickListener { openTvAccount() }
-        binding.tvSettings.setOnClickListener {
-            settingsResultLauncher?.launch(Intent(this, com.github.andreyasadchy.xtra.ui.settings.SettingsActivity::class.java))
+            rail.tvSearch.setOnClickListener {
+                leavePlayerForBrowsing()
+                navController.navigate(R.id.action_global_searchPagerFragment)
+            }
+            rail.tvAccount.setOnClickListener { openTvAccount() }
+            rail.tvSettings.setOnClickListener {
+                settingsResultLauncher?.launch(Intent(this, com.github.andreyasadchy.xtra.ui.settings.SettingsActivity::class.java))
+            }
         }
         PerfFrameMetricsDiagnostics.attach(this)
         fragmentLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -1130,6 +1127,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateNavigationPresentation(newConfig)
+        setupActiveNavigation()
         navController.currentDestination?.let(::syncBottomNavigationSelection)
         setNavBarColor(newConfig.orientation == Configuration.ORIENTATION_PORTRAIT)
     }
@@ -2015,31 +2013,56 @@ class MainActivity : AppCompatActivity() {
                     rootNavigationView().post { drainBottomNavigation() }
                 }
         }
-        navigationViews().forEach { navigationView ->
-            navigationView.apply {
-            val menuBuilder = menu as? MenuBuilder
-            menuBuilder?.stopDispatchingItemsChanged()
-            try {
-            menu.clear()
-            if (hasNavigationDestinations) {
-                val destinations = if (navigationView === binding.navBar) {
-                    phoneBottomNavigationDestinations
-                } else {
-                    enabledNavigationDestinations
-                }
+        setupActiveNavigation()
+        navController.currentDestination?.let(::syncBottomNavigationSelection)
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            rootNavigationView().post {
+                if (isFinishing || isDestroyed || navController.currentDestination != destination) return@post
+                syncBottomNavigationSelection(destination)
+            }
+        }
+    }
+
+    // A resizable activity may switch between a phone bar and a rail without recreation.
+    private val configuredNavigation = mutableSetOf<NavigationBarView>()
+
+    // Material 1.14 resumes MenuBuilder dispatch after each add. Dynamic tabs cannot use
+    // inflateMenu's XML API, so mirror its presenter batching here. Recheck on upgrades.
+    @android.annotation.SuppressLint("RestrictedApi")
+    private inline fun NavigationBarView.batchMenuUpdates(update: () -> Unit) {
+        val menuPresenter = presenter
+        menuPresenter.setUpdateSuspended(true)
+        try {
+            update()
+        } finally {
+            menuPresenter.setUpdateSuspended(false)
+        }
+        menuPresenter.updateMenuView(true)
+    }
+
+    private fun setupActiveNavigation() {
+        val navigationView = rootNavigationView()
+        val firstSetup = configuredNavigation.add(navigationView)
+        val phone = navigationView === binding.navBar
+        val destinations = if (phone) phoneBottomNavigationDestinations else enabledNavigationDestinations
+        val includeSearch = phone && hasNavigationDestinations
+        navigationView.apply {
+            val itemCount = destinations.size + if (includeSearch) 1 else 0
+            if (!firstSetup && menu.size() == itemCount &&
+                destinations.indices.all { menu.getItem(it).itemId == destinations[it].id } &&
+                (!includeSearch || menu.getItem(destinations.size).itemId == R.id.searchPagerFragment)
+            ) return
+            batchMenuUpdates {
+                menu.clear()
                 destinations.forEach { destination ->
                     menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
                         .setIcon(destination.icon)
                 }
-                if (navigationView === binding.navBar) {
+                if (includeSearch) {
                     menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
                         .setIcon(R.drawable.baseline_search_black_24)
                 }
             }
-            } finally {
-                menuBuilder?.startDispatchingItemsChanged()
-            }
-            setupWithNavController(navController)
             post {
                 val menuView = getChildAt(0) as? ViewGroup ?: return@post
                 for (index in 0 until minOf(menu.size(), menuView.childCount)) {
@@ -2055,24 +2078,15 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            if (!firstSetup) return
             setOnItemSelectedListener {
-                if (suppressBottomNavigationSelection) return@setOnItemSelectedListener true
                 pendingBottomNavigationItemId = it.itemId
                 drainBottomNavigation()
                 return@setOnItemSelectedListener false
             }
             setOnItemReselectedListener {
-                if (suppressBottomNavigationSelection) return@setOnItemReselectedListener
                 if (bottomNavigationTransactionInFlight) return@setOnItemReselectedListener
                 reselectNavigationDestination(it.itemId)
-            }
-            }
-        }
-        navController.currentDestination?.let(::syncBottomNavigationSelection)
-        navController.addOnDestinationChangedListener { _, destination, _ ->
-            rootNavigationView().post {
-                if (isFinishing || isDestroyed || navController.currentDestination != destination) return@post
-                syncBottomNavigationSelection(destination)
             }
         }
     }
@@ -2088,7 +2102,7 @@ class MainActivity : AppCompatActivity() {
         val railItems = (0 until rootNavigationView().menu.size())
             .mapNotNull { rootNavigationView().menu.getItem(it)?.itemId }
             .mapNotNull { rootNavigationView().findViewById<View>(it) }
-        val actions = listOf(binding.tvSearch, binding.tvAccount, binding.tvSettings)
+        val actions = listOf(rail.tvSearch, rail.tvAccount, rail.tvSettings)
         val ordered = railItems + actions
         ordered.forEachIndexed { index, view ->
             ordered.getOrNull(index - 1)?.id?.takeIf { it != View.NO_ID }?.let { view.nextFocusUpId = it }
@@ -2105,16 +2119,17 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun allToolbarViews(): List<Toolbar> {
+    private fun allToolbarViews(visibleOnly: Boolean = false): List<Toolbar> {
         val fragmentManager = (supportFragmentManager.findFragmentById(R.id.navHostFragment) as? NavHostFragment)
             ?.childFragmentManager ?: return emptyList()
         return fragmentManager.fragments.mapNotNull { fragment ->
+            if (visibleOnly && fragment.isHidden) return@mapNotNull null
             fragment.view?.findViewById<Toolbar>(R.id.toolbar)
         }.distinct()
     }
 
     private fun bindVisibleToolbarMenu() {
-        allToolbarViews().forEach { toolbar ->
+        allToolbarViews(visibleOnly = true).forEach { toolbar ->
             SettingsUpdateIndicator.update(toolbar, this)
             ProfileMenuBinder.bind(toolbar, this)
             TwitchInboxMenuBinder.bind(toolbar, this)
@@ -2143,35 +2158,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun selectBottomNavigationItem(destinationId: Int) {
-        setBottomNavigationSelectedItem(destinationId)
-    }
-
     private fun syncBottomNavigationSelection(destination: androidx.navigation.NavDestination) {
-        val rootDestinationId = navigationDestinationId(destination)
-        if (rootDestinationId != null) {
-            selectBottomNavigationItem(rootDestinationId)
-        } else {
-            val selectedItemId = R.id.searchPagerFragment.takeIf { isSearchDestination(destination) }
-            setBottomNavigationSelectedItem(selectedItemId)
-        }
+        val selected = navigationDestinationId(destination)
+            ?: R.id.searchPagerFragment.takeIf { isSearchDestination(destination) }
+        selectBottomNavigationItem(selected)
         updatePhoneNavigationLabelVisibility()
     }
 
-    private fun setBottomNavigationSelectedItem(destinationId: Int?) {
-        val navigationView = rootNavigationView()
-        suppressBottomNavigationSelection = true
-        try {
-            if (destinationId != null && navigationView.menu.findItem(destinationId) != null) {
-                navigationView.selectedItemId = destinationId
-            } else {
-                for (index in 0 until navigationView.menu.size()) {
-                    navigationView.menu.getItem(index).isChecked = false
-                }
-            }
-        } finally {
-            suppressBottomNavigationSelection = false
+    private fun selectBottomNavigationItem(destinationId: Int?) {
+        // selectedItemId dispatches a click. After a detail screen clears the check,
+        // Material can still treat restoring the previous ID as a reselect.
+        val menu = rootNavigationView().menu
+        for (index in 0 until menu.size()) {
+            val item = menu.getItem(index)
+            if (item.isChecked && item.itemId != destinationId) item.isChecked = false
         }
+        destinationId?.let(menu::findItem)?.let { if (!it.isChecked) it.isChecked = true }
     }
 
     private fun reselectNavigationDestination(destinationId: Int) {

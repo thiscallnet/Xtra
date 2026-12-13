@@ -11,7 +11,6 @@ import com.github.andreyasadchy.xtra.repository.datasource.isBroadcasterTypeFres
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -205,7 +204,7 @@ class StreamFeedCache(
         }
         return activeSnapshot.flow(feedKey.value, limit) {
             withContext(Dispatchers.IO) {
-                dao.allActiveItemsFlow(feedKey.value).first().map(CachedStreamFeedItem::toStream)
+                dao.activeItems(feedKey.value).map(CachedStreamFeedItem::toStream)
             }
         }
     }
