@@ -282,6 +282,7 @@
     <string name="image_quality">圖片品質</string>
     <string name="lang_auto">系統預設</string>
     <string name="save_default">儲存為預設</string>
+    <string name="most_watched">我的觀看時長（由長到短）</string>
     <string name="viewers_high">觀眾數（高至低）</string>
     <string name="viewers_low">觀眾數（低至高）</string>
     <string name="recommended">Twitch 推薦</string>

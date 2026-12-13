@@ -283,6 +283,7 @@
     <string name="image_quality">Görsel kalitesi</string>
     <string name="lang_auto">Sistem varsayılanı</string>
     <string name="save_default">Varsayılan olarak kaydet</string>
+    <string name="most_watched">En çok izlediklerim</string>
     <string name="viewers_high">İzleyiciler (çoktan aza)</string>
     <string name="viewers_low">İzleyiciler (azdan çoğa)</string>
     <string name="recommended">Twitch önerileri</string>

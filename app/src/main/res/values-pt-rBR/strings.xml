@@ -282,6 +282,7 @@
     <string name="image_quality">Qualidade da imagem</string>
     <string name="lang_auto">Padrão do sistema</string>
     <string name="save_default">Salvar como padrão</string>
+    <string name="most_watched">Os que mais assisto</string>
     <string name="viewers_high">Telespectadores (alto para baixo)</string>
     <string name="viewers_low">Telespectadores (baixo para alto)</string>
     <string name="recommended">Recomendações da Twitch</string>

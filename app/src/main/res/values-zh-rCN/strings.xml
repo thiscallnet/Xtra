@@ -282,6 +282,7 @@
     <string name="image_quality">图片质量</string>
     <string name="lang_auto">系统默认</string>
     <string name="save_default">储存为默认</string>
+    <string name="most_watched">我的观看时长（从长到短）</string>
     <string name="viewers_high">观众数（高至低）</string>
     <string name="viewers_low">观众数（低至高）</string>
     <string name="recommended">Twitch 推荐</string>

@@ -282,6 +282,7 @@
     <string name="image_quality">Качество изображений</string>
     <string name="lang_auto">Системный</string>
     <string name="save_default">Сохранить по умолчанию</string>
+    <string name="most_watched">По моему времени просмотра</string>
     <string name="viewers_high">Зрители (по убыванию)</string>
     <string name="viewers_low">Зрители (по возрастанию)</string>
     <string name="recommended">Рекомендации Twitch</string>

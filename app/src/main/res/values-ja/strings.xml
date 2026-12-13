@@ -282,6 +282,7 @@
     <string name="image_quality">画像品質</string>
     <string name="lang_auto">システムのデフォルト</string>
     <string name="save_default">デフォルトとして保存</string>
+    <string name="most_watched">自分の視聴時間が長い順</string>
     <string name="viewers_high">視聴者数 (多い順)</string>
     <string name="viewers_low">視聴者数 (少ない順)</string>
     <string name="recommended">Twitch のおすすめ</string>

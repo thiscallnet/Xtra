@@ -34,10 +34,6 @@ import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.StreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.StreamsCompactAdapter
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
-import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog.Companion.RECENT
-import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog.Companion.RELEVANCE
-import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog.Companion.SORT_VIEWERS
-import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog.Companion.SORT_VIEWERS_ASC
 import com.github.andreyasadchy.xtra.ui.common.StreamFeedScreenController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreloadViewportController
 import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
@@ -164,13 +160,7 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStateAwar
                 viewModel.sortText.value = getString(
                     R.string.sort_by,
                     getString(
-                        when (viewModel.sort) {
-                            SORT_VIEWERS -> R.string.viewers_high
-                            SORT_VIEWERS_ASC -> R.string.viewers_low
-                            RECENT -> R.string.recent
-                            RELEVANCE -> R.string.recommended
-                            else -> R.string.recommended
-                        }
+                        StreamsSortDialog.labelRes(viewModel.sort)
                     )
                 )
                 viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {

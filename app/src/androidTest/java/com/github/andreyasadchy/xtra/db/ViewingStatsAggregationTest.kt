@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.db
 
+import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -11,6 +12,12 @@ import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRange
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRanges
 import java.util.Calendar
 import java.util.TimeZone
+import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPage
+import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCache
+import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedKey
+import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,6 +44,27 @@ class ViewingStatsAggregationTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun mostWatchedRanksAcrossPagesBeforeLimitingAndResetsWithStats() = runBlocking {
+        val cache = StreamFeedCache(database)
+        val key = StreamFeedKey.followed("account", StreamsSortDialog.MOST_WATCHED)
+        fun stream(id: String, viewers: Int) = Stream(channelId = id, viewerCount = viewers)
+        cache.replaceAfterRefresh(key, StreamFeedPage(listOf(stream("a", 100), stream("b", 50)), null), 1L)
+        cache.appendPage(key, StreamFeedPage(listOf(stream("c", 1)), null), 2L)
+        suspend fun firstTwo() = cache.activeItemsFlow(key, 2).first().map { it.channelId }
+        assertEquals(listOf("a", "b"), firstTwo())
+        for ((id, duration) in listOf("c" to 600L, "b" to 900L, "c" to 500L)) {
+            val session = insertSession(id, 0L, duration, duration)
+            database.viewingStats().insertInterval(interval(session, 0L, duration, id).copy(channelId = id))
+        }
+        assertEquals(listOf("c", "b"), firstTwo())
+        val page = cache.pagingSource(key).load(PagingSource.LoadParams.Refresh(null, 2, false))
+        assertTrue(page is PagingSource.LoadResult.Page)
+        assertEquals(listOf("c", "b"), (page as PagingSource.LoadResult.Page).data.map { it.channelId })
+        database.viewingStats().deleteAllIntervals()
+        assertEquals(listOf("a", "b"), firstTwo())
     }
 
     @Test

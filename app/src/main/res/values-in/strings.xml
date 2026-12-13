@@ -282,6 +282,7 @@
     <string name="image_quality">Kualitas gambar</string>
     <string name="lang_auto">Standar sistem</string>
     <string name="save_default">Simpan sebagai default</string>
+    <string name="most_watched">Paling sering saya tonton</string>
     <string name="viewers_high">Penonton (tertinggi ke terendah)</string>
     <string name="viewers_low">Penonton (terendah ke tertinggi)</string>
     <string name="recommended">Rekomendasi Twitch</string>

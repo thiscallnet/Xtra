@@ -674,6 +674,7 @@
 
     <string-array name="streamSortEntries" translatable="false">
         <item>@string/recommended</item>
+        <item>@string/most_watched</item>
         <item>@string/viewers_high</item>
         <item>@string/viewers_low</item>
         <item>@string/recent</item>
@@ -681,6 +682,7 @@
 
     <string-array name="streamSortValues" translatable="false">
         <item>RELEVANCE</item>
+        <item>MOST_WATCHED</item>
         <item>VIEWER_COUNT</item>
         <item>VIEWER_COUNT_ASC</item>
         <item>RECENT</item>

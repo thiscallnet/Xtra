@@ -1447,6 +1447,7 @@ Tap to search everywhere</string>
     <string name="image_quality">Image quality</string>
     <string name="lang_auto">System default</string>
     <string name="save_default">Save as default</string>
+    <string name="most_watched">Most watched by me</string>
     <string name="viewers_high">Viewers (descending)</string>
     <string name="viewers_low">Viewers (ascending)</string>
     <string name="recommended">Twitch recommendations</string>
