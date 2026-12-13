@@ -34,6 +34,7 @@ import com.github.andreyasadchy.xtra.repository.NotificationsRepository
 import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.repository.PlayerRepository
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoordinator
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
@@ -50,6 +51,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,7 +93,7 @@ class Media3PlayerViewModel(
     private val playerRepository: PlayerRepository,
     private val streamPreloadCoordinator: StreamPreloadCoordinator,
     private val bookmarksRepository: BookmarksRepository,
-    private val offlineVideosRepository: OfflineVideosRepository,
+    private val offlineVideosRepository: Lazy<OfflineVideosRepository>,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
     private val notificationsRepository: NotificationsRepository,
     private val streamFeedRefreshCoordinator: StreamFeedRefreshCoordinator,
@@ -405,18 +408,47 @@ class Media3PlayerViewModel(
         )
     }
 
-    fun loadStreamResult(networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, randomDeviceId: Boolean?, xDeviceId: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyHost: String?, proxyPort: Int?, proxyUser: String?, proxyPassword: String?) {
+    private class SelectedUrl(
+        val login: String,
+        val fingerprint: String,
+        val startedMs: Long,
+        val request: Deferred<Pair<String, Boolean>>,
+    )
+
+    private var selectedUrl: SelectedUrl? = null
+
+    fun prepareStreamUrl(login: String) {
+        val config = streamPreloadCoordinator.playbackConfiguration
+        if (config.customStreamProxyEnabled || login.isBlank() || started || selectedUrl != null) return
+        selectedUrl = SelectedUrl(login, config.fingerprint, SystemClock.elapsedRealtime(),
+            viewModelScope.async { streamPreloadCoordinator.playbackUrl(login, config) })
+    }
+
+    fun loadStreamResult(channelLogin: String) {
         if (streamResult.value != null || streamUrlLoadJob?.isActive == true) return
         val generation = streamUrlLoadGeneration.incrementAndGet()
         val attempt = streamUrlLoadAttempt.incrementAndGet()
         streamUrlResolutionFailure.value = null
         streamUrlLoadJob = viewModelScope.launch {
             try {
-                val warmUrl = streamPreloadCoordinator.resolveForPlayback(channelLogin)
-                val url = warmUrl
-                    ?: playerRepository.loadStreamPlaylistUrl(applicationContext, networkLibrary, gqlHeaders, channelLogin, randomDeviceId, xDeviceId, playerType, supportedCodecs, proxyPlaybackAccessToken, proxyHost, proxyPort, proxyUser, proxyPassword)
+                val config = streamPreloadCoordinator.playbackConfiguration
+                val pending = selectedUrl
+                val (url, warm) = if (pending != null && pending.login == channelLogin &&
+                    pending.fingerprint == config.fingerprint &&
+                    SystemClock.elapsedRealtime() - pending.startedMs < StreamPreloadPolicy.URL_TTL_MS
+                ) {
+                    try {
+                        pending.request.await()
+                    } finally {
+                        if (selectedUrl === pending) selectedUrl = null
+                    }
+                } else {
+                    pending?.request?.cancel()
+                    selectedUrl = null
+                    streamPreloadCoordinator.playbackUrl(channelLogin, config)
+                }
                 if (generation != streamUrlLoadGeneration.get()) return@launch
-                streamUrlWarm.value = warmUrl != null
+                streamUrlWarm.value = warm
                 streamUrlAvailableElapsedMs = SystemClock.elapsedRealtime()
                 streamResult.value = url
             } catch (e: Exception) {
@@ -436,6 +468,8 @@ class Media3PlayerViewModel(
 
     fun invalidateStreamUrlLoad() {
         streamUrlLoadGeneration.incrementAndGet()
+        selectedUrl?.request?.cancel()
+        selectedUrl = null
         streamUrlLoadJob?.cancel()
         streamUrlLoadJob = null
         streamResult.value = null
@@ -932,7 +966,7 @@ class Media3PlayerViewModel(
 
     fun getOfflineVideoPosition(id: Int, fallbackPosition: Long? = null) {
         viewModelScope.launch {
-            savedOfflineVideoPosition.value = offlineVideosRepository.getById(id)?.lastWatchPosition
+            savedOfflineVideoPosition.value = offlineVideosRepository.value.getById(id)?.lastWatchPosition
                 ?.takeIf { it > 0L }
                 ?: fallbackPosition
                 ?: 0L
@@ -1077,7 +1111,7 @@ class Media3PlayerViewModel(
             initializer {
                 val application = (this[APPLICATION_KEY] as XtraApp)
                 val xtraModule = application.xtraModule
-                Media3PlayerViewModel(application.applicationContext, xtraModule.httpEngine, xtraModule.httpExecutor, xtraModule.okHttpClient, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.playerRepository, xtraModule.streamPreloadCoordinator, xtraModule.bookmarksRepository, xtraModule.offlineVideosRepository, xtraModule.localChannelFollowsRepository, xtraModule.notificationsRepository, xtraModule.streamFeedRefreshCoordinator, xtraModule.playbackPersistence)
+                Media3PlayerViewModel(application.applicationContext, xtraModule.httpEngine, xtraModule.httpExecutor, xtraModule.okHttpClient, xtraModule.graphQLRepository, xtraModule.helixRepository, xtraModule.playerRepository, xtraModule.streamPreloadCoordinator, xtraModule.bookmarksRepository, lazy { xtraModule.offlineVideosRepository }, xtraModule.localChannelFollowsRepository, xtraModule.notificationsRepository, xtraModule.streamFeedRefreshCoordinator, xtraModule.playbackPersistence)
             }
         }
     }

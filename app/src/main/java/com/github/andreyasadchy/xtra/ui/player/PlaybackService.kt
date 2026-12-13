@@ -6199,7 +6199,7 @@ class PlaybackService : MediaSessionService() {
             mediaId = playbackMediaItem.mediaId,
             continuityStore = liveTimelineContinuityStore,
         )
-        val playbackSource = preloaded?.mediaSource ?: runtime.createLiveMediaSource(mediaItem)
+        val playbackSource = preloaded?.mediaSource ?: runtime.createLiveMediaSource(mediaItem, desired)
         updateLiveClipSource(playbackMediaItem)
         val activePlayer = setPlaybackSource(player, playbackSource)
         runtime.setVaftEvidenceAlternateSource(playbackMediaItem, isAlternate = false)

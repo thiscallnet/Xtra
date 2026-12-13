@@ -698,6 +698,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             enableNetworkCheck = false
         }
         super.onCreate(savedInstanceState)
+        // Overlap the selected stream's token request with view inflation and MediaController setup.
+        if (videoType == STREAM && savedInstanceState == null &&
+            requireArguments().containsKey(KEY_TAP_ELAPSED_MS) && !requireArguments().getBoolean(KEY_RESTORED_PLAYBACK)
+        ) {
+            requireArguments().getString(KEY_CHANNEL_LOGIN)?.let(viewModel::prepareStreamUrl)
+        }
         xtraModule.liveCaptionManager.setEnabled(
             videoType == STREAM &&
                 requireContext().prefs().getBoolean(C.PLAYER_LIVE_CAPTIONS, false),
@@ -5282,20 +5288,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (viewModel.useCustomProxy) {
                     viewModel.useCustomProxy = false
                 }
-                viewModel.loadStreamResult(
-                    networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), requireContext().prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_STREAM, true)),
-                    channelLogin = channelLogin,
-                    randomDeviceId = requireContext().prefs().getBoolean(C.TOKEN_RANDOM_DEVICE_ID, true),
-                    xDeviceId = requireContext().prefs().getString(C.TOKEN_X_DEVICE_ID, "twitch-web-wall-mason"),
-                    playerType = requireContext().prefs().getString(C.TOKEN_PLAYER_TYPE, "site"),
-                    supportedCodecs = requireContext().prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
-                    proxyPlaybackAccessToken = requireContext().prefs().getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false),
-                    proxyHost = requireContext().prefs().httpProxyHost(),
-                    proxyPort = requireContext().prefs().httpProxyPort(),
-                    proxyUser = requireContext().prefs().getString(C.PROXY_USER, null),
-                    proxyPassword = requireContext().prefs().getString(C.PROXY_PASSWORD, null),
-                )
+                viewModel.loadStreamResult(channelLogin)
             }
         }
     }
