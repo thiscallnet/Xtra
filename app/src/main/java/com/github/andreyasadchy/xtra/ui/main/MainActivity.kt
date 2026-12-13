@@ -2027,6 +2027,20 @@ class MainActivity : AppCompatActivity() {
     // A resizable activity may switch between a phone bar and a rail without recreation.
     private val configuredNavigation = mutableSetOf<NavigationBarView>()
 
+    // Material 1.14 resumes MenuBuilder dispatch after each add. Dynamic tabs cannot use
+    // inflateMenu's XML API, so mirror its presenter batching here. Recheck on upgrades.
+    @android.annotation.SuppressLint("RestrictedApi")
+    private inline fun NavigationBarView.batchMenuUpdates(update: () -> Unit) {
+        val menuPresenter = presenter
+        menuPresenter.setUpdateSuspended(true)
+        try {
+            update()
+        } finally {
+            menuPresenter.setUpdateSuspended(false)
+        }
+        menuPresenter.updateMenuView(true)
+    }
+
     private fun setupActiveNavigation() {
         val navigationView = rootNavigationView()
         val firstSetup = configuredNavigation.add(navigationView)
@@ -2039,12 +2053,7 @@ class MainActivity : AppCompatActivity() {
                 destinations.indices.all { menu.getItem(it).itemId == destinations[it].id } &&
                 (!includeSearch || menu.getItem(destinations.size).itemId == R.id.searchPagerFragment)
             ) return
-            // Material resumes MenuBuilder dispatch after each add. Batch at the presenter
-            // like NavigationBarView.inflateMenu does, so item views are built only once.
-            @android.annotation.SuppressLint("RestrictedApi")
-            val menuPresenter = presenter
-            menuPresenter.setUpdateSuspended(true)
-            try {
+            batchMenuUpdates {
                 menu.clear()
                 destinations.forEach { destination ->
                     menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
@@ -2054,10 +2063,7 @@ class MainActivity : AppCompatActivity() {
                     menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
                         .setIcon(R.drawable.baseline_search_black_24)
                 }
-            } finally {
-                menuPresenter.setUpdateSuspended(false)
             }
-            menuPresenter.updateMenuView(true)
             post {
                 val menuView = getChildAt(0) as? ViewGroup ?: return@post
                 for (index in 0 until minOf(menu.size(), menuView.childCount)) {
