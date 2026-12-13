@@ -187,6 +187,8 @@ android {
         unitTests.isReturnDefaultValues = true
     }
     packaging {
+        // Store aligned DEX so ART can map code directly from the APK on cold launch.
+        dex.useLegacyPackaging = false
         jniLibs {
             useLegacyPackaging = true
             excludes.addAll(listOf(

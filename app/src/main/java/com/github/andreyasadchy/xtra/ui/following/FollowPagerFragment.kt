@@ -95,7 +95,7 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
                     else -> false
                 }
             }
-            val showVideosTab = !TwitchApiHelper.getGQLHeaders(requireContext(), true)[C.HEADER_TOKEN].isNullOrBlank()
+            val showVideosTab = !requireContext().tokenPrefs().getString(C.GQL_TOKEN_WEB, null).isNullOrBlank()
             val tabPreference = requireContext().prefs().getString(C.UI_FOLLOWING_TABS, null)
             val tabList = FollowingTabs.resolve(tabPreference)
             val tabs = FollowingTabs.visibleKeys(tabList, showVideosTab)

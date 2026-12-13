@@ -59,7 +59,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
 import androidx.navigation.ui.R as NavigationUiR
-import androidx.navigation.ui.setupWithNavController
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -2030,34 +2029,35 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupActiveNavigation() {
         val navigationView = rootNavigationView()
-        if (!configuredNavigation.add(navigationView)) return
+        val firstSetup = configuredNavigation.add(navigationView)
+        val phone = navigationView === binding.navBar
+        val destinations = if (phone) phoneBottomNavigationDestinations else enabledNavigationDestinations
+        val includeSearch = phone && hasNavigationDestinations
         navigationView.apply {
+            val itemCount = destinations.size + if (includeSearch) 1 else 0
+            if (!firstSetup && menu.size() == itemCount &&
+                destinations.indices.all { menu.getItem(it).itemId == destinations[it].id } &&
+                (!includeSearch || menu.getItem(destinations.size).itemId == R.id.searchPagerFragment)
+            ) return
             // Material resumes MenuBuilder dispatch after each add. Batch at the presenter
             // like NavigationBarView.inflateMenu does, so item views are built only once.
             @android.annotation.SuppressLint("RestrictedApi")
             val menuPresenter = presenter
             menuPresenter.setUpdateSuspended(true)
             try {
-                if (hasNavigationDestinations) {
-                    val destinations = if (navigationView === binding.navBar) {
-                        phoneBottomNavigationDestinations
-                    } else {
-                        enabledNavigationDestinations
-                    }
-                    destinations.forEach { destination ->
-                        menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
-                            .setIcon(destination.icon)
-                    }
-                    if (navigationView === binding.navBar) {
-                        menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
-                            .setIcon(R.drawable.baseline_search_black_24)
-                    }
+                menu.clear()
+                destinations.forEach { destination ->
+                    menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
+                        .setIcon(destination.icon)
+                }
+                if (includeSearch) {
+                    menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
+                        .setIcon(R.drawable.baseline_search_black_24)
                 }
             } finally {
                 menuPresenter.setUpdateSuspended(false)
             }
             menuPresenter.updateMenuView(true)
-            setupWithNavController(navController)
             post {
                 val menuView = getChildAt(0) as? ViewGroup ?: return@post
                 for (index in 0 until minOf(menu.size(), menuView.childCount)) {
@@ -2073,6 +2073,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            if (!firstSetup) return
             setOnItemSelectedListener {
                 if (suppressBottomNavigationSelection) return@setOnItemSelectedListener true
                 pendingBottomNavigationItemId = it.itemId
@@ -2115,16 +2116,17 @@ class MainActivity : AppCompatActivity() {
         return null
     }
 
-    private fun allToolbarViews(): List<Toolbar> {
+    private fun allToolbarViews(visibleOnly: Boolean = false): List<Toolbar> {
         val fragmentManager = (supportFragmentManager.findFragmentById(R.id.navHostFragment) as? NavHostFragment)
             ?.childFragmentManager ?: return emptyList()
         return fragmentManager.fragments.mapNotNull { fragment ->
+            if (visibleOnly && fragment.isHidden) return@mapNotNull null
             fragment.view?.findViewById<Toolbar>(R.id.toolbar)
         }.distinct()
     }
 
     private fun bindVisibleToolbarMenu() {
-        allToolbarViews().forEach { toolbar ->
+        allToolbarViews(visibleOnly = true).forEach { toolbar ->
             SettingsUpdateIndicator.update(toolbar, this)
             ProfileMenuBinder.bind(toolbar, this)
             TwitchInboxMenuBinder.bind(toolbar, this)
@@ -2172,8 +2174,9 @@ class MainActivity : AppCompatActivity() {
         val navigationView = rootNavigationView()
         suppressBottomNavigationSelection = true
         try {
-            if (destinationId != null && navigationView.menu.findItem(destinationId) != null) {
-                navigationView.selectedItemId = destinationId
+            val item = destinationId?.let(navigationView.menu::findItem)
+            if (item != null) {
+                if (!item.isChecked) navigationView.selectedItemId = item.itemId
             } else {
                 for (index in 0 until navigationView.menu.size()) {
                     navigationView.menu.getItem(index).isChecked = false
