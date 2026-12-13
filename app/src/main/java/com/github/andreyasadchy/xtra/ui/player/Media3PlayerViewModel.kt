@@ -421,7 +421,7 @@ class Media3PlayerViewModel(
         val config = streamPreloadCoordinator.playbackConfiguration
         if (config.customStreamProxyEnabled || login.isBlank() || started || selectedUrl != null) return
         selectedUrl = SelectedUrl(login, config.fingerprint, SystemClock.elapsedRealtime(),
-            viewModelScope.async { streamPreloadCoordinator.playbackUrl(login, config) })
+            viewModelScope.async { streamPreloadCoordinator.playbackUrl(login, config, selected = true) })
     }
 
     fun loadStreamResult(channelLogin: String) {

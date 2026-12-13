@@ -3,11 +3,19 @@ package com.github.andreyasadchy.xtra.player.hls
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
 import com.github.andreyasadchy.xtra.BuildConfig
+import java.io.ByteArrayOutputStream
+import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** One-use handoff seeds, never a cache for ongoing live playlist refreshes. */
 object ProbedPlaylists {
@@ -29,8 +37,64 @@ object ProbedPlaylists {
     }
 }
 
-/** Uses the response already inspected by VAFT for the first load only. */
-class ProbedPlaylistDataSource(private val upstream: DataSource) : DataSource {
+/** One selected master only. The normal Media3 loader still owns parsing, variants and retries. */
+internal class SelectedLivePlaylist {
+    private class Pending(val url: String, val fingerprint: String, val task: PlaylistRequest<ProbedPlaylists.Snapshot?>)
+    private val pending = AtomicReference<Pending?>()
+
+    fun start(scope: CoroutineScope, url: String, fingerprint: String, source: ((okhttp3.Call) -> Unit) -> DataSource) {
+        val task = PlaylistRequest { register -> readMaster(source(register), url) }
+        val next = Pending(url, fingerprint, task)
+        pending.getAndSet(next)?.task?.cancel()
+        scope.launch(Dispatchers.IO) {
+            task.run()
+            delay(2_000)
+            pending.compareAndSet(next, null)
+        }
+    }
+
+    fun forSource(upstream: DataSource.Factory, uri: Uri?, fingerprint: String): DataSource.Factory {
+        val entry = pending.get() ?: return upstream
+        if (entry.url != uri?.toString() || entry.fingerprint != fingerprint) return upstream
+        return DataSource.Factory {
+            ProbedPlaylistDataSource(upstream.createDataSource()) { url -> take(url, fingerprint) }
+        }
+    }
+
+    // Only the loader thread can wait, and only for the exact initial GET.
+    private fun take(url: String, fingerprint: String): ProbedPlaylists.Snapshot? {
+        val entry = pending.get() ?: return null
+        if (entry.url != url || entry.fingerprint != fingerprint || !pending.compareAndSet(entry, null)) return null
+        return entry.task.await()?.takeIf { SystemClock.elapsedRealtime() - it.elapsedMs <= 2_000 }
+    }
+
+    private fun readMaster(source: DataSource, url: String): ProbedPlaylists.Snapshot? {
+        val spec = DataSpec.Builder().setUri(url).setFlags(DataSpec.FLAG_ALLOW_GZIP).build()
+        try {
+            source.open(spec)
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (true) {
+                val count = source.read(buffer, 0, buffer.size)
+                if (count < 0) break
+                if (count == 0 || bytes.size() + count > 512 * 1024) return null
+                bytes.write(buffer, 0, count)
+            }
+            val payload = bytes.toByteArray()
+            if (payload.size < 7 || payload.decodeToString(0, 7) != "#EXTM3U") return null
+            return ProbedPlaylists.Snapshot(source.uri ?: spec.uri, payload, SystemClock.elapsedRealtime())
+        } finally {
+            source.close()
+        }
+    }
+}
+
+/** Uses a response from the selected stream or VAFT for the first load only. */
+@OptIn(UnstableApi::class)
+class ProbedPlaylistDataSource(
+    private val upstream: DataSource,
+    private val lookup: (String) -> ProbedPlaylists.Snapshot? = ProbedPlaylists::take,
+) : DataSource {
     private var active: DataSource? = null
     private val listeners = mutableListOf<TransferListener>()
 
@@ -40,10 +104,12 @@ class ProbedPlaylistDataSource(private val upstream: DataSource) : DataSource {
     }
 
     override fun open(dataSpec: DataSpec): Long {
-        val seed = if (dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.httpBody == null) {
-            ProbedPlaylists.take(dataSpec.uri.toString())
+        val seed = if (dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET && dataSpec.httpBody == null &&
+            dataSpec.position == 0L && dataSpec.length == androidx.media3.common.C.LENGTH_UNSET.toLong()
+        ) {
+            lookup(dataSpec.uri.toString())
         } else null
-        if (seed != null && BuildConfig.DEBUG) Log.d("XtraVaft", "handoff playlist seed reused ageMs=${SystemClock.elapsedRealtime() - seed.elapsedMs}")
+        if (seed != null && BuildConfig.DEBUG) Log.d("StreamStartup", "handoff playlist seed reused ageMs=${SystemClock.elapsedRealtime() - seed.elapsedMs}")
         val source = if (seed != null) ByteArrayDataSource(seed.bytes).also { memory ->
             listeners.forEach(memory::addTransferListener)
         } else upstream

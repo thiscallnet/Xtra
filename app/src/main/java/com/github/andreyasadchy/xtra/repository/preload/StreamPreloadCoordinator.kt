@@ -10,6 +10,8 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.model.ui.Stream
@@ -23,6 +25,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 
@@ -41,6 +44,7 @@ internal fun cancelBrowsingFlights(
  * candidates. This class owns dwell timing, request limits, cache lifetime and
  * cancellation so recycled view holders cannot create request storms.
  */
+@OptIn(UnstableApi::class)
 class StreamPreloadCoordinator(
     context: Context,
     private val playerRepository: PlayerRepository,
@@ -221,10 +225,16 @@ class StreamPreloadCoordinator(
 
     internal val playbackConfiguration get() = configurationStore.refresh().configuration
 
-    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration): Pair<String, Boolean> {
+    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration, selected: Boolean = false): Pair<String, Boolean> {
         refreshConfiguration(config)
         val warm = resolveForPlayback(login, config)
-        return (warm ?: requestStreamUrl(login, config)) to (warm != null)
+        if (warm != null) return warm to true
+        // Resume on IO so the playlist can start even during a long first layout on main.
+        return withContext(Dispatchers.IO) {
+            val url = requestStreamUrl(login, config)
+            if (selected) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, url, config)
+            url to false
+        }
     }
 
     private suspend fun resolveForPlayback(login: String, config: StreamPlaybackConfiguration): String? {

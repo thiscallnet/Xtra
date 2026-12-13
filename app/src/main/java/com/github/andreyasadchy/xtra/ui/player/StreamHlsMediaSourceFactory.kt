@@ -13,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -51,6 +52,7 @@ import com.github.andreyasadchy.xtra.util.m3u8.VaftSegmentEvidenceRecorder
 import com.github.andreyasadchy.xtra.util.NetworkUtils.proxyCandidates
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.isVaftEnabled
+import okhttp3.Call
 import okhttp3.Credentials
 import java.io.IOException
 import java.net.Proxy
@@ -160,9 +162,9 @@ class StreamHlsMediaSourceFactory(
     private val sourceDataSourceFactories = ConcurrentHashMap<String, DataSource.Factory>()
     private val timelineContinuityStoresByMediaId = ConcurrentHashMap<String, TwitchHlsPlaylistContinuityStore>()
     private val renditionFormats = ConcurrentHashMap<String, androidx.media3.common.Format>()
-    private val defaultMediaSourceFactory = DefaultMediaSourceFactory(
-        DefaultDataSource.Factory(context, dataSourceFactory(StreamProxyState(), streamSource = false))
-    )
+    private val defaultMediaSourceFactory by lazy {
+        DefaultMediaSourceFactory(DefaultDataSource.Factory(context, dataSourceFactory(StreamProxyState(), streamSource = false)))
+    }
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource = createMediaSource(mediaItem, null)
 
@@ -192,6 +194,10 @@ class StreamHlsMediaSourceFactory(
         state.controlledPlaylist = controlled
         val handoffFactory = if (mediaItem.mediaId.startsWith("vaft-source:")) {
             DataSource.Factory { ProbedPlaylistDataSource(networkFactory.createDataSource()) }
+        } else if (streamSource && channel != null) {
+            xtraModule.streamMedia3Runtime.selectedPlaylist.forSource(
+                networkFactory, mediaItem.localConfiguration?.uri, configuration.fingerprint,
+            )
         } else networkFactory
         val sourceDataSourceFactory = DefaultDataSource.Factory(
             context,
@@ -384,8 +390,18 @@ class StreamHlsMediaSourceFactory(
         timelineContinuityStoresByMediaId[mediaId] = continuityStore
     }
 
-    @SuppressLint("NewApi")
-    private fun dataSourceFactory(state: StreamProxyState, streamSource: Boolean): DataSource.Factory {
+    private fun dataSourceFactory(state: StreamProxyState, streamSource: Boolean) =
+        StreamPlaybackNetwork(context, xtraModule, configuration).factory(state, streamSource)
+}
+
+@OptIn(UnstableApi::class)
+internal class StreamPlaybackNetwork(
+    private val context: Context,
+    private val xtraModule: XtraModule,
+    private val configuration: StreamPlaybackConfiguration,
+    private val registerCall: ((Call) -> Unit)? = null,
+) {
+    fun factory(state: StreamProxyState, streamSource: Boolean): DataSource.Factory {
         val useHttpEngine = configuration.networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null
         val observedRequestRoutes = if (BuildConfig.DEBUG) ConcurrentHashMap.newKeySet<String>() else null
         val observeRequest = java.util.function.Consumer<StreamRequestObservation> { observation ->
@@ -402,7 +418,7 @@ class StreamHlsMediaSourceFactory(
             proxyServers.isNotEmpty()
         val proxyMediaPlaylist = streamSource && proxyServers.isNotEmpty()
 
-        val upstreamFactory: DataSource.Factory = when {
+        val upstreamFactory: HttpDataSource.Factory = when {
             useHttpEngine ->
                 createHttpEngineFactory(
                     state,
@@ -427,10 +443,7 @@ class StreamHlsMediaSourceFactory(
         }
         return upstreamFactory.apply {
             if (streamSource && configuration.streamHeaders.isNotEmpty()) {
-                when (this) {
-                    is HttpEngineDataSource.Factory -> setDefaultRequestProperties(configuration.streamHeaders)
-                    is OkHttpDataSource.Factory -> setDefaultRequestProperties(configuration.streamHeaders)
-                }
+                setDefaultRequestProperties(configuration.streamHeaders)
             }
         }
     }
@@ -445,7 +458,7 @@ class StreamHlsMediaSourceFactory(
         proxyMultivariantPlaylist: Boolean,
         proxyMediaPlaylist: Boolean,
         observeRequest: java.util.function.Consumer<StreamRequestObservation>,
-    ): DataSource.Factory {
+    ): HttpDataSource.Factory {
         val proxyClient = if ((proxyMultivariantPlaylist || proxyMediaPlaylist) && proxyServers.isNotEmpty()) {
             val proxyHeaders = if (!proxyUser.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {
                 listOf(android.util.Pair("Proxy-Authorization", Credentials.basic(proxyUser, proxyPassword)))
@@ -511,15 +524,19 @@ class StreamHlsMediaSourceFactory(
         proxyMultivariantPlaylist: Boolean,
         proxyMediaPlaylist: Boolean,
         observeRequest: java.util.function.Consumer<StreamRequestObservation>,
-    ): DataSource.Factory {
+    ): HttpDataSource.Factory {
         val multivariantProxy = if (proxyMultivariantPlaylist) {
             proxyOkHttpClient(proxyServers, proxyUser, proxyPassword, MULTIVARIANT_PLAYLIST_REGEX, state.requestRouteTracker, allowDirectFallback)
         } else null
         val mediaProxy = if (proxyMediaPlaylist) {
             proxyOkHttpClient(proxyServers, proxyUser, proxyPassword, MEDIA_PLAYLIST_REGEX, state.requestRouteTracker, allowDirectFallback)
         } else null
+        val client = state.requestRouteTracker.instrument(multivariantProxy ?: xtraModule.okHttpClient.value)
+        val calls = registerCall?.let { register ->
+            Call.Factory { request -> client.newCall(request).also(register) }
+        } ?: client
         return OkHttpDataSource.Factory(
-            state.requestRouteTracker.instrument(multivariantProxy ?: xtraModule.okHttpClient.value),
+            calls,
             mediaProxy?.let(state.requestRouteTracker::instrument),
             state.requestRouteTracker,
             observeRequest,
