@@ -560,6 +560,15 @@ suspend fun GraphQLRepository.findCurrentRecordingVod(
         ?.takeIf { it > 0L }
         ?: return null
 
+    return loadRecordingCandidates(networkLibrary, headers, channelId, channelLogin).currentRecording(streamStartMs)
+}
+
+internal suspend fun GraphQLRepository.loadRecordingCandidates(
+    networkLibrary: String?,
+    headers: Map<String, String>,
+    channelId: String?,
+    channelLogin: String?,
+): List<LiveRewindVodCandidate> {
     val response = loadQueryUserVideos(
         networkLibrary = networkLibrary,
         headers = headers,
@@ -571,7 +580,7 @@ suspend fun GraphQLRepository.findCurrentRecordingVod(
         after = null,
     )
 
-    val candidates = response.data?.user?.videos?.edges.orEmpty()
+    return response.data?.user?.videos?.edges.orEmpty()
         .asSequence()
         .mapNotNull { edge ->
             val video = edge?.node ?: return@mapNotNull null
@@ -592,8 +601,11 @@ suspend fun GraphQLRepository.findCurrentRecordingVod(
             )
         }
         .toList()
+}
+
+internal fun List<LiveRewindVodCandidate>.currentRecording(streamStartMs: Long): LiveRewindVod? {
     val candidate = selectCurrentRecordingVod(
-        candidates = candidates,
+        candidates = this,
         streamStartMs = streamStartMs,
         nowWallClockMs = System.currentTimeMillis(),
     ) ?: return null

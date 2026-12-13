@@ -11,6 +11,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryPage
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistorySource
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.paginateRecentChatPages
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.loadRecentChatTail
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.toV2
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -19,6 +20,23 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecentChatHistoryRepositoryTest {
+    @Test fun busyRoomSkipsOldPagesButResumesOriginalCursorForAShortTail() = runBlocking {
+        val first = List(50) { VideoMessagesResponse.Comment(id = "$it", contentOffsetSeconds = it) }
+        for (size in listOf(100, 99, 0)) {
+            val calls = mutableListOf<Pair<Int?, String?>>()
+            val tail = List(size) { VideoMessagesResponse.Comment(id = "tail$it", contentOffsetSeconds = 500 + it) }
+            val result = loadRecentChatTail(0, 600, enough = { it.size >= 100 }) { offset, cursor ->
+                calls += offset to cursor
+                if (offset == 0) RecentChatHistoryPage(first, true, "next")
+                else if (size == 0 && cursor == null) error("seek failed")
+                else RecentChatHistoryPage(tail, false, null)
+            }
+            assertEquals(if (size == 100) tail else first + tail, result)
+            assertEquals(if (size == 100) 2 else 3, calls.size)
+            if (size != 100) assertEquals(null to "next", calls.last())
+        }
+    }
+
     private val spec = LiveChatSessionSpec("42", "channel", streamId = "stream")
     private val message = ChatMessage(
         id = ChatMessageId("message"), channelId = "42", timestampMs = 1,

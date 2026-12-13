@@ -83,7 +83,8 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.session.LiveChatSessionSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistoryPage
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.RecentChatHistorySource
-import com.github.andreyasadchy.xtra.ui.chat.v2.session.paginateRecentChatPages
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.loadRecentChatTail
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.historyTimestampMs
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.toV2
 import com.github.andreyasadchy.xtra.ui.main.ChatBubbleManager
 import com.github.andreyasadchy.xtra.ui.main.DropsLiveUpdateManager
@@ -91,7 +92,8 @@ import com.github.andreyasadchy.xtra.ui.main.PredictionLiveUpdateManager
 import com.github.andreyasadchy.xtra.model.gql.video.nextCursor
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreview
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewRepository
-import com.github.andreyasadchy.xtra.ui.player.findCurrentRecordingVod
+import com.github.andreyasadchy.xtra.ui.player.currentRecording
+import com.github.andreyasadchy.xtra.ui.player.loadRecordingCandidates
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatEventParser
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransport
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransportConfig
@@ -110,6 +112,8 @@ import com.github.andreyasadchy.xtra.util.DatabaseRestoreRecovery
 import com.github.andreyasadchy.xtra.ui.settings.SettingsRestoreCoordinator
 import java.io.File
 import java.util.Locale
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -1053,46 +1057,49 @@ class XtraModule(private val application: Application) {
                     twitch = RecentChatHistorySource { liveSpec ->
                         val network = appContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
                         val headers = TwitchApiHelper.getGQLHeaders(appContext, true)
-                        val channelPage = graphQLRepository.loadQueryUserChannelPage(
-                            network, headers, id = liveSpec.channelId,
-                            login = liveSpec.channelLogin.takeIf { liveSpec.channelId.isBlank() },
-                        ).data?.user ?: return@RecentChatHistorySource emptyList()
-                        val stream = channelPage.stream ?: return@RecentChatHistorySource emptyList()
-                        if (liveSpec.streamId != null && liveSpec.streamId != stream.id) {
-                            return@RecentChatHistorySource emptyList()
-                        }
-                        val vod = graphQLRepository.findCurrentRecordingVod(
-                            networkLibrary = network,
-                            headers = headers,
-                            channelId = channelPage.id ?: liveSpec.channelId,
-                            channelLogin = channelPage.login ?: liveSpec.channelLogin,
-                            streamCreatedAt = stream.createdAt?.toString(),
-                        ) ?: return@RecentChatHistorySource emptyList()
+                        // Recording lookup needs only the channel identity. Validate the live
+                        // broadcast independently before accepting any replay messages.
+                        val vod = coroutineScope {
+                            val recordings = async {
+                                graphQLRepository.loadRecordingCandidates(
+                                    network, headers, liveSpec.channelId, liveSpec.channelLogin,
+                                )
+                            }
+                            val stream = graphQLRepository.loadQueryUserChannelPage(
+                                network, headers, id = liveSpec.channelId,
+                                login = liveSpec.channelLogin.takeIf { liveSpec.channelId.isBlank() },
+                            ).data?.user?.stream
+                            val start = stream?.createdAt?.toString()?.let {
+                                kotlin.time.Instant.parseOrNull(it)?.toEpochMilliseconds()
+                            }
+                            if (start == null || start <= 0L || (liveSpec.streamId != null && liveSpec.streamId != stream.id)) {
+                                recordings.cancel()
+                                return@coroutineScope null
+                            }
+                            recordings.await().currentRecording(start)
+                        } ?: return@RecentChatHistorySource emptyList()
                         val vodStartMs = runCatching { kotlin.time.Instant.parse(vod.createdAt).toEpochMilliseconds() }.getOrNull()
                         val currentOffset = vodStartMs?.let {
                             ((System.currentTimeMillis() - it).coerceAtLeast(0L) / 1000L).toInt()
                         } ?: 0
                         val offset = (currentOffset - RECENT_HISTORY_WINDOW_SECONDS).coerceAtLeast(0)
-                        val pagination = paginateRecentChatPages(
-                            initialOffsetSeconds = offset,
-                            load = { pageOffset, cursor ->
-                                val comments = graphQLRepository.loadVideoMessages(
-                                    network, headers, vod.id,
-                                    offset = pageOffset,
-                                    cursor = cursor,
-                                ).data?.video?.comments
-                                RecentChatHistoryPage(
-                                    items = comments?.edges.orEmpty(),
-                                    hasNextPage = comments?.pageInfo?.hasNextPage == true,
-                                    nextCursor = comments?.nextCursor,
-                                )
-                            },
-                            isAtLiveEdge = { comment ->
-                                comment?.node?.contentOffsetSeconds?.let { it >= currentOffset } == true
-                            },
-                        )
-                        if (!pagination.reachedLiveEdge) return@RecentChatHistorySource emptyList()
-                        pagination.items.mapNotNull { it?.node?.toV2(liveSpec.channelId, vodStartTimestampMs = vodStartMs) }
+                        val history = loadRecentChatTail(offset, currentOffset, enough = { items ->
+                            val now = System.currentTimeMillis()
+                            items.asSequence().filter { !it.id.isNullOrBlank() && it.historyTimestampMs(vodStartMs, now) <= now }
+                                .distinctBy { it.id }
+                                .take(100).count() == 100
+                        }) { pageOffset, cursor ->
+                            val comments = graphQLRepository.loadVideoMessages(
+                                network, headers, vod.id, offset = pageOffset, cursor = cursor,
+                            ).data?.video?.comments
+                            val items = comments?.edges.orEmpty().mapNotNull { it?.node }
+                            RecentChatHistoryPage(
+                                items = items,
+                                hasNextPage = comments?.pageInfo?.hasNextPage == true,
+                                nextCursor = comments?.nextCursor,
+                            )
+                        }
+                        history.mapNotNull { it.toV2(liveSpec.channelId, vodStartTimestampMs = vodStartMs) }
                             .filter { it.timestampMs <= System.currentTimeMillis() }
                             .sortedBy { it.timestampMs }
                             .takeLast(100)
