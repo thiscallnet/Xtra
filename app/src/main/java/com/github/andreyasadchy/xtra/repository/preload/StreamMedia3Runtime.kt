@@ -22,7 +22,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.XtraModule
+import com.github.andreyasadchy.xtra.player.hls.SelectedLivePlaylist
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistContinuityStore
+import com.github.andreyasadchy.xtra.ui.player.StreamPlaybackNetwork
+import com.github.andreyasadchy.xtra.ui.player.StreamProxyState
+import kotlinx.coroutines.CoroutineScope
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistDiagnostics
 import com.github.andreyasadchy.xtra.ui.player.StreamHlsMediaSourceFactory
 import com.github.andreyasadchy.xtra.ui.player.SmoothHlsQualityPolicy
@@ -104,6 +108,17 @@ class StreamMedia3Runtime(
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val configurationStore: StreamPlaybackConfigurationStore = StreamPlaybackConfigurationStore(context),
 ) {
+    internal val selectedPlaylist = SelectedLivePlaylist()
+
+    internal fun prepareSelectedPlaylist(scope: CoroutineScope, url: String, config: StreamPlaybackConfiguration) {
+        if (config.customStreamProxyEnabled || config.httpProxyServers.isNotEmpty() ||
+            !url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/")) return
+        selectedPlaylist.start(scope, url, config.fingerprint) { register ->
+            StreamPlaybackNetwork(context, xtraModule, config, register)
+                .factory(StreamProxyState(), streamSource = true).createDataSource()
+        }
+    }
+
     val qualitySelectionPolicy = SmoothHlsQualityPolicy()
     companion object {
         private const val TAG = "StreamMedia3"
