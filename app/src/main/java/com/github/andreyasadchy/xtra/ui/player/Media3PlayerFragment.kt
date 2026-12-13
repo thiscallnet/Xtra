@@ -111,6 +111,7 @@ import com.github.andreyasadchy.xtra.ui.tv.tvChatOverlayConfig
 import com.github.andreyasadchy.xtra.ui.tv.TvPlayerCommand
 import com.github.andreyasadchy.xtra.ui.tv.TvRemoteKeyHandler
 import com.github.andreyasadchy.xtra.ui.tv.tvPlayerCommand
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.ui.player.Media3PlayerViewModel.Companion.Media3PlayerViewModelFactory
 import com.github.andreyasadchy.xtra.ui.settings.EXTRA_SETTINGS_SCREEN
@@ -2306,7 +2307,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                         fullscreen.setOnClickListener {
                             showController(force = true)
                             requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                            requireActivity().requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                            requireActivity().applyAppOrientation()
                         }
                     } else {
                         fullscreen.setOnClickListener(null)
@@ -5592,7 +5593,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 val activity = requireActivity()
                 activity.lifecycleScope.launch {
                     delay(500.milliseconds)
-                    activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    activity.applyAppOrientation()
                 }
             }
         }

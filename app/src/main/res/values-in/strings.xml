@@ -828,6 +828,8 @@
     <string name="settings_join_discord_summary">Mengobrol dengan komunitas, dapatkan bantuan, dan bagikan masukan</string>
     <string name="settings_advanced">Tingkat Lanjut</string>
     <string name="settings_display_compatibility">Kompatibilitas tampilan</string>
+    <string name="settings_reverse_portrait">Izinkan mode potret terbalik</string>
+    <string name="settings_reverse_portrait_summary">Saat rotasi otomatis aktif, Anda dapat menggunakan Xtra dengan perangkat terbalik.</string>
     <string name="settings_display_cutouts">Gunakan area di sekitar potongan tampilan</string>
     <string name="settings_display_cutouts_summary">Izinkan konten Xtra meluas ke area takik dan area potongan kamera.</string>
     <string name="settings_pocket_touch_guard">Abaikan ketukan di saku</string>

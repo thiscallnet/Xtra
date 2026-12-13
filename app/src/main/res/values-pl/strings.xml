@@ -299,6 +299,8 @@
     <string name="settings_join_discord_summary">Porozmawiaj ze społecznością, uzyskaj pomoc i podziel się opinią</string>
     <string name="settings_advanced">Zaawansowane</string>
     <string name="settings_display_compatibility">Zgodność wyświetlacza</string>
+    <string name="settings_reverse_portrait">Zezwól na odwrócony tryb pionowy</string>
+    <string name="settings_reverse_portrait_summary">Gdy automatyczne obracanie jest włączone, możesz używać Xtra po obróceniu urządzenia o 180°.</string>
     <string name="settings_display_cutouts">Wykorzystaj obszar wokół wycięć w wyświetlaczu</string>
     <string name="settings_display_cutouts_summary">Pozwól, aby zawartość Xtra rozciągała się na obszary wycięć i wycięć kamery.</string>
     <string name="settings_pocket_touch_guard">Ignoruj dotknięcia w kieszeni</string>

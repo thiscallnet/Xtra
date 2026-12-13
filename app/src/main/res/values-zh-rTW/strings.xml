@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">與社群交流、取得協助並分享意見回饋</string>
     <string name="settings_advanced">先進的</string>
     <string name="settings_display_compatibility">顯示器相容性</string>
+    <string name="settings_reverse_portrait">允許反向直向顯示</string>
+    <string name="settings_reverse_portrait_summary">開啟自動旋轉後，將裝置上下顛倒即可反向直向使用 Xtra。</string>
     <string name="settings_display_cutouts">使用顯示器切口周圍的區域</string>
     <string name="settings_display_cutouts_summary">允許 Xtra 內容延伸到凹口和相機切口區域。</string>
     <string name="settings_pocket_touch_guard">忽略口袋中的點按</string>

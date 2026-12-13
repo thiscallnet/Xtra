@@ -112,6 +112,7 @@ import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.UiInteractionGovernor
 import com.github.andreyasadchy.xtra.util.PerfFrameMetricsDiagnostics
 import com.github.andreyasadchy.xtra.util.PlaybackRuntimeDiagnostic
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.updater.UpdateCheckScheduler
 import com.github.andreyasadchy.xtra.util.updater.UpdateState
 import com.github.andreyasadchy.xtra.ui.update.UpdateDetailsBottomSheet
@@ -367,9 +368,7 @@ class MainActivity : AppCompatActivity() {
             repository = AppearanceRepository(this),
         )
         makeBackdropAwareChrome(binding.root)
-        if (isTv) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
+        restoreAppOrientation()
         binding.tvNavigationContainer.isVisible = isTv
         binding.navBarContainer.isVisible = !isTv
         binding.playerContainer.isFocusable = !isTv
@@ -1134,8 +1133,14 @@ class MainActivity : AppCompatActivity() {
         setNavBarColor(newConfig.orientation == Configuration.ORIENTATION_PORTRAIT)
     }
 
+    private fun restoreAppOrientation() {
+        // A fullscreen player can still own the landscape request after activity recreation.
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE) applyAppOrientation()
+    }
+
     override fun onResume() {
         super.onResume()
+        restoreAppOrientation()
         val currentUiStyle = prefs.getString(C.SETTINGS_UI_STYLE, "expressive") ?: "expressive"
         if (appliedUiStyle != currentUiStyle) {
             appliedUiStyle = currentUiStyle

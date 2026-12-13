@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">与社区交流、获取帮助并分享反馈</string>
     <string name="settings_advanced">高级</string>
     <string name="settings_display_compatibility">显示兼容性</string>
+    <string name="settings_reverse_portrait">允许反向竖屏</string>
+    <string name="settings_reverse_portrait_summary">开启自动旋转后，将设备上下颠倒即可反向竖屏使用 Xtra。</string>
     <string name="settings_display_cutouts">使用显示切口周围的区域</string>
     <string name="settings_display_cutouts_summary">允许 Xtra 内容延伸到缺口中和相机剪切区域。</string>
     <string name="settings_pocket_touch_guard">忽略口袋中的点按</string>

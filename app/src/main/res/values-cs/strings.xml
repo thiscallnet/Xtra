@@ -320,6 +320,8 @@
     <string name="settings_join_discord_summary">Povídejte si s komunitou, získejte pomoc a sdílejte zpětnou vazbu</string>
     <string name="settings_advanced">Pokročilé</string>
     <string name="settings_display_compatibility">Kompatibilita displeje</string>
+    <string name="settings_reverse_portrait">Povolit obrácený režim na výšku</string>
+    <string name="settings_reverse_portrait_summary">Při zapnutém automatickém otáčení můžete Xtra používat i vzhůru nohama.</string>
     <string name="settings_display_cutouts">Použijte oblast kolem výřezů displeje</string>
     <string name="settings_display_cutouts_summary">Umožněte obsahu Xtra rozšířit se do zářezů a oblastí s výřezy pro fotoaparát.</string>
     <string name="settings_pocket_touch_guard">Ignorovat klepnutí v kapse</string>

@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">Chatta con la community, ricevi aiuto e condividi feedback</string>
     <string name="settings_advanced">Avanzate</string>
     <string name="settings_display_compatibility">Compatibilità display</string>
+    <string name="settings_reverse_portrait">Consenti la modalità verticale capovolta</string>
+    <string name="settings_reverse_portrait_summary">Quando la rotazione automatica è attiva, puoi usare Xtra con il dispositivo capovolto.</string>
     <string name="settings_display_cutouts">Usa l\'area attorno ai ritagli del display</string>
     <string name="settings_display_cutouts_summary">Consenti ai contenuti Xtra di estendersi fino al notch e aree di ritaglio della fotocamera.</string>
     <string name="settings_pocket_touch_guard">Ignora i tocchi in tasca</string>

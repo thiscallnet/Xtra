@@ -832,6 +832,8 @@
     <string name="settings_join_discord_summary">Chatea con la comunidad, obtén ayuda y comparte tus comentarios</string>
     <string name="settings_advanced">Avanzado</string>
     <string name="settings_display_compatibility">Compatibilidad de pantalla</string>
+    <string name="settings_reverse_portrait">Permitir el modo vertical invertido</string>
+    <string name="settings_reverse_portrait_summary">Con la rotación automática activada, puedes usar Xtra al girar el dispositivo 180°.</string>
     <string name="settings_display_cutouts">Usar el área alrededor de los recortes de la pantalla</string>
     <string name="settings_display_cutouts_summary">Permitir que el contenido Xtra se extienda a la muesca y áreas recortadas de la cámara.</string>
     <string name="settings_pocket_touch_guard">Ignorar toques en el bolsillo</string>
