@@ -124,6 +124,7 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
 import com.github.andreyasadchy.xtra.util.applyTheme
 import com.github.andreyasadchy.xtra.util.rawPrefs
+import com.github.andreyasadchy.xtra.util.isChatEnabled
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.util.isTelevision
@@ -1510,9 +1511,13 @@ class MainActivity : AppCompatActivity() {
 
     fun startStream(stream: Stream, openChat: Boolean = false, audioOnly: Boolean = false) {
         val tapElapsedMs = SystemClock.elapsedRealtime()
-        (application as XtraApp).xtraModule.streamPreloadCoordinator.onStreamSelected(stream)
+        val module = (application as XtraApp).xtraModule
+        module.streamPreloadCoordinator.onStreamSelected(stream)
+        if (!stream.channelId.isNullOrBlank() && prefs.isChatEnabled()) {
+            module.selectedChatCatalog.prepare(stream.channelId)
+        }
         onPlayerEnteredPlayback(isLive = true, channelLogin = stream.channelLogin)
-        (application as XtraApp).xtraModule.streamPreloadCoordinator.onPlaybackEntered()
+        module.streamPreloadCoordinator.onPlaybackEntered()
         (playerFragment as? Media3PlayerFragment)?.close()
         val fragment = Media3Fragment.newInstance(stream, tapElapsedMs)
         startPlayer(fragment)
