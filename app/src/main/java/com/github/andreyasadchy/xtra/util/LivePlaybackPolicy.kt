@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.util
 
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.DefaultLoadControl
 
 /** Catches up at the later of six seconds total offset or four seconds beyond the target. */
@@ -14,6 +16,18 @@ object LivePriorityCatchUpPolicy {
 
     fun madeProgress(previousOffsetMs: Long, currentOffsetMs: Long): Boolean =
         previousOffsetMs - currentOffsetMs >= MINIMUM_PROGRESS_MS
+
+    // During a handoff, the clock keeps advancing even when the playlist stops refreshing.
+    // A seek to a stale default would replay buffered segments. TIME_UNSET is negative.
+    fun canAdvance(player: Player): Boolean {
+        val timeline = player.currentTimeline
+        val index = player.currentMediaItemIndex
+        if (index !in 0 until timeline.windowCount) return false
+        val destinationMs = timeline.getWindow(index, Timeline.Window()).defaultPositionMs
+        return canAdvance(player.currentPosition, destinationMs)
+    }
+
+    internal fun canAdvance(positionMs: Long, destinationMs: Long) = destinationMs > positionMs
 }
 
 data class PlaybackBufferPolicy(
