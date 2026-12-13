@@ -68,6 +68,7 @@ class ControlledVaftPlaylist(
     private val channel: String,
     private val formats: ConcurrentHashMap<String, Format>,
     private val lowLatency: Boolean,
+    private val resolutionTimeoutMs: Long = 8_000L,
 ) {
     class WaitingForVerifiedMediaException : IOException("Verified live media is being resolved")
     private data class Published(
@@ -87,6 +88,8 @@ class ControlledVaftPlaylist(
     private class Feed(val fingerprints: ConcurrentHashMap<String, String> = ConcurrentHashMap()) {
         val published = mutableListOf<Published>()
         var candidate: Candidate? = null
+        var diagnosticId: String? = null
+        var attempts = 0
         var lastSearchMs = Long.MIN_VALUE
         var resolving: Job? = null
         var lastProgressMs = SystemClock.elapsedRealtime()
@@ -102,6 +105,7 @@ class ControlledVaftPlaylist(
         var initialResolutionStartReported = false
         var initialResolutionReported = false
         var lastInitialWaitDiagnosticMs = Long.MIN_VALUE
+        var lastStallDiagnosticMs = Long.MIN_VALUE
         var nextResolutionAttemptMs = Long.MIN_VALUE
         var resolutionRetryDelayMs = VAFT_RESOLUTION_RETRY_INITIAL_DELAY_MS
         var lastResolutionDiagnosticMs = Long.MIN_VALUE
@@ -112,6 +116,13 @@ class ControlledVaftPlaylist(
 
     private data class Resolution(val candidate: Candidate?, val anchor: Pair<Int, Published>?, val primary: Boolean)
     private class CandidateProbeStats {
+        val signals = ProbeCounts()
+        val failures = ProbeCounts()
+        val cachedMasters = AtomicInteger()
+        val staleMasters = AtomicInteger()
+        val emptyMasters = AtomicInteger()
+        val completedTypes = AtomicInteger()
+        @Volatile var deadlineReached = false
         val playerTypeCount = AtomicInteger()
         val masterMissCount = AtomicInteger()
         val masterFetchErrorCount = AtomicInteger()
@@ -124,18 +135,28 @@ class ControlledVaftPlaylist(
         val timelineMissCount = AtomicInteger()
 
         fun outcome(): String = when {
+            deadlineReached -> "search_deadline"
             renditionCount.get() > 0 && blockedTailCount.get() == renditionCount.get() -> "all_candidate_tails_blocked"
             partOnlyPlaylistCount.get() > 0 && renditionCount.get() == partOnlyPlaylistCount.get() -> "candidate_parts_only"
             emptyPlaylistCount.get() > 0 && renditionCount.get() == emptyPlaylistCount.get() -> "candidate_playlists_empty"
             timelineMissCount.get() > 0 -> "candidate_timeline_unmatched"
             fetchErrorCount.get() > 0 && renditionCount.get() == fetchErrorCount.get() -> "candidate_fetch_failed"
             playerTypeCount.get() > 0 && masterMissCount.get() == playerTypeCount.get() -> "no_candidate_master"
+            playerTypeCount.get() > 0 && emptyMasters.get() == playerTypeCount.get() -> "candidate_masters_empty"
             noCompatibleRenditionCount.get() > 0 && renditionCount.get() == 0 -> "no_compatible_candidate_rendition"
             else -> "no_candidate_media"
         }
 
-        fun fields(): List<DiagnosticsField> = listOf(
-            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_OUTCOME, outcome()),
+        fun fields(candidateOutcome: String?): List<DiagnosticsField> = listOfNotNull(
+            candidateOutcome?.let { DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_OUTCOME, it) },
+            signals.field(DiagnosticsFieldKey.CANDIDATE_TAIL_SIGNALS),
+            failures.field(DiagnosticsFieldKey.CANDIDATE_FAILURES),
+            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_COMPLETED_TYPE_COUNT, completedTypes.get().toString()),
+            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_CACHED_MASTER_COUNT, cachedMasters.get().toString()),
+            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_STALE_MASTER_COUNT, staleMasters.get().toString()),
+            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_EMPTY_MASTER_COUNT, emptyMasters.get().toString()),
+            DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_INCOMPATIBLE_MASTER_COUNT, noCompatibleRenditionCount.get().toString()),
+            DiagnosticsField(DiagnosticsFieldKey.SEARCH_DEADLINE_REACHED, deadlineReached.toString()),
             DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_PLAYER_TYPE_COUNT, playerTypeCount.get().toString()),
             DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_RENDITION_COUNT, renditionCount.get().toString()),
             DiagnosticsField(DiagnosticsFieldKey.CANDIDATE_MASTER_MISS_COUNT, masterMissCount.get().toString()),
@@ -172,6 +193,8 @@ class ControlledVaftPlaylist(
         } else null
     } }
 
+    // Process-local IDs group interleaved streams and renditions without recording channel names.
+    private val sourceId by lazy { module.diagnosticsLogger.newCorrelationId() }
     private val primaryType = context.prefs().getString(Settings.TOKEN_PLAYER_TYPE, "site") ?: "site"
     private val deviceId = UUID.randomUUID().toString().replace("-", "")
     private val subtitleRoutes = ConcurrentHashMap.newKeySet<String>()
@@ -278,6 +301,22 @@ class ControlledVaftPlaylist(
 
     fun transform(uri: Uri, playlist: HlsPlaylist): HlsPlaylist {
         if (playlist is HlsMultivariantPlaylist) {
+            if (module.diagnosticsLogger.isEnabled) {
+                val empty = playlist.variants.isEmpty()
+                module.diagnosticsLogger.event(
+                    category = DiagnosticsCategory.PLAYBACK,
+                    severity = if (empty) DiagnosticsSeverity.WARN else DiagnosticsSeverity.INFO,
+                    transport = DiagnosticsTransport.PLAYER,
+                    operation = "vaft_playlist",
+                    event = "master_parsed",
+                    correlationId = sourceId,
+                    code = if (empty) "no_variants" else "variants_available",
+                    fields = listOf(
+                        DiagnosticsField(DiagnosticsFieldKey.PRIMARY_PLAYER_TYPE, safePlayerType(primaryType)),
+                        DiagnosticsField(DiagnosticsFieldKey.RESULT_COUNT, playlist.variants.size.toString()),
+                    ),
+                )
+            }
             playlist.variants.forEach { formats[route(it.url)] = it.format }
             playlist.audios.forEach { rendition -> rendition.url?.let { formats[route(it)] = rendition.format } }
             playlist.subtitles.forEach { rendition -> rendition.url?.let { subtitleRoutes += route(it) } }
@@ -285,7 +324,21 @@ class ControlledVaftPlaylist(
         }
         if (playlist !is HlsMediaPlaylist) return playlist
         if (route(uri) in subtitleRoutes) return playlist
-        val format = formats[route(uri)] ?: throw IOException("Controlled live rendition is missing its format")
+        val format = formats[route(uri)] ?: run {
+            if (module.diagnosticsLogger.isEnabled) {
+                module.diagnosticsLogger.event(
+                    category = DiagnosticsCategory.PLAYBACK,
+                    severity = DiagnosticsSeverity.WARN,
+                    transport = DiagnosticsTransport.PLAYER,
+                    operation = "vaft_playlist",
+                    event = "rendition_unavailable",
+                    correlationId = sourceId,
+                    code = "missing_format",
+                    fields = listOf(DiagnosticsField(DiagnosticsFieldKey.SEGMENT_COUNT, playlist.segments.size.toString())),
+                )
+            }
+            throw IOException("Controlled live rendition is missing its format")
+        }
         val feed = feeds.getOrPut(route(uri)) { Feed() }
         return synchronized(feed) {
             feed.primaryVaftRanges = TwitchVaftDetector.visibleBoundaries(playlist).filter { it.basis == "date_range" }
@@ -362,11 +415,12 @@ class ControlledVaftPlaylist(
                 if (feed.initialResolutionStartedMs == null) {
                     feed.initialResolutionStartedMs = now
                 }
-                val initialBlockedCount = blocked.count { it }
-                val initialCleanCount = blocked.size - initialBlockedCount
                 if (!feed.initialResolutionStartReported && module.diagnosticsLogger.isEnabled) {
                     feed.initialResolutionStartReported = true
                     reportVaftResolution(
+                        feed = feed,
+                        playlist = playlist,
+                        blocked = blocked,
                         event = "resolution_wait_started",
                         phase = DiagnosticsPhase.REQUEST,
                         severity = DiagnosticsSeverity.INFO,
@@ -375,13 +429,7 @@ class ControlledVaftPlaylist(
                         format = format,
                         fields = listOf(
                             DiagnosticsField(DiagnosticsFieldKey.RESOLUTION_REASON, resolutionReason),
-                            DiagnosticsField(DiagnosticsFieldKey.COUNT, initialBlockedCount.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.SEGMENT_COUNT, playlist.segments.size.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.TRAILING_PART_COUNT, playlist.trailingParts.size.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.MEDIA_SEQUENCE, playlist.mediaSequence.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.BLOCKED_SEGMENT_COUNT, initialBlockedCount.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.CLEAN_SEGMENT_COUNT, initialCleanCount.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.TAIL_BLOCKED, (blocked.lastOrNull() == true).toString()),
+                            DiagnosticsField(DiagnosticsFieldKey.COUNT, blocked.count { it }.toString()),
                         ),
                     )
                 }
@@ -395,6 +443,9 @@ class ControlledVaftPlaylist(
                 ) {
                     feed.lastInitialWaitDiagnosticMs = now
                     reportVaftResolution(
+                        feed = feed,
+                        playlist = playlist,
+                        blocked = blocked,
                         event = "resolution_wait_pending",
                         phase = DiagnosticsPhase.EVENT,
                         severity = DiagnosticsSeverity.WARN,
@@ -404,12 +455,6 @@ class ControlledVaftPlaylist(
                         fields = listOf(
                             DiagnosticsField(DiagnosticsFieldKey.RESOLUTION_REASON, resolutionReason),
                             DiagnosticsField(DiagnosticsFieldKey.COUNT, blocked.count { it }.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.SEGMENT_COUNT, playlist.segments.size.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.TRAILING_PART_COUNT, playlist.trailingParts.size.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.MEDIA_SEQUENCE, playlist.mediaSequence.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.BLOCKED_SEGMENT_COUNT, blocked.count { it }.toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.CLEAN_SEGMENT_COUNT, (blocked.size - blocked.count { it }).toString()),
-                            DiagnosticsField(DiagnosticsFieldKey.TAIL_BLOCKED, (blocked.lastOrNull() == true).toString()),
                             DiagnosticsField(DiagnosticsFieldKey.FEED_AGE_MS, (now - feed.createdMs).coerceAtLeast(0L).toString()),
                             DiagnosticsField(DiagnosticsFieldKey.RETRY_DELAY_MS, feed.resolutionRetryDelayMs.toString()),
                         ),
@@ -420,10 +465,34 @@ class ControlledVaftPlaylist(
                 // the player restart the source and can repeatedly reset VAFT state.
                 throw WaitingForVerifiedMediaException()
             }
+            if (module.diagnosticsLogger.isEnabled) {
+                val stalledMs = now - feed.lastProgressMs
+                val wasStalled = feed.lastStallDiagnosticMs != Long.MIN_VALUE
+                val recovered = wasStalled && feed.published.lastOrNull()?.sequence != before
+                if (recovered || (stalledMs >= VAFT_RESOLUTION_DIAGNOSTIC_INTERVAL_MS &&
+                        (!wasStalled || now - feed.lastStallDiagnosticMs >= VAFT_RESOLUTION_DIAGNOSTIC_INTERVAL_MS))) {
+                    feed.lastStallDiagnosticMs = if (recovered) Long.MIN_VALUE else now
+                    reportVaftResolution(
+                        feed = feed,
+                        playlist = playlist,
+                        blocked = blocked,
+                        event = if (recovered) "publication_resumed" else "publication_stalled",
+                        phase = DiagnosticsPhase.EVENT,
+                        severity = if (recovered) DiagnosticsSeverity.INFO else DiagnosticsSeverity.WARN,
+                        code = if (recovered) "progress" else "no_new_segments",
+                        elapsedMs = if (recovered) null else stalledMs,
+                        format = format,
+                        fields = emptyList(),
+                    )
+                }
+            }
             feed.initialResolutionStartedMs?.let { startedAtMs ->
                 if (!feed.initialResolutionReported && module.diagnosticsLogger.isEnabled) {
                     feed.initialResolutionReported = true
                     reportVaftResolution(
+                        feed = feed,
+                        playlist = playlist,
+                        blocked = blocked,
                         event = "resolution_wait_ready",
                         phase = DiagnosticsPhase.RESULT,
                         severity = DiagnosticsSeverity.INFO,
@@ -483,12 +552,14 @@ class ControlledVaftPlaylist(
         }
         val wanted = wantedFormat(format)
         val known = feed.candidate?.takeIf { it.format == null || (compatible(it.format, wanted) && it.format.height <= wanted.height) }
-        val candidateStats = CandidateProbeStats().takeIf { module.diagnosticsLogger.isEnabled }
+        val candidateStats = if (module.diagnosticsLogger.isEnabled) CandidateProbeStats() else null
+        val primaryRanges = feed.primaryVaftRanges
+        val attempt = ++feed.attempts
         val generation = feed.generation
         // Retain committed segments, but never publish cached prefetch while its refresh is pending.
         feed.candidate = null
         feed.resolving = scope.launch {
-            val result = withTimeoutOrNull(8_000L) {
+            val result = withTimeoutOrNull(resolutionTimeoutMs) {
                 val primaryAnchor = contentAnchor(probe, primary, blocked)
                 val before = probe.published.lastOrNull()?.sequence
                 append(probe, primary, primaryType, blocked, primaryAnchor, format)
@@ -525,19 +596,31 @@ class ControlledVaftPlaylist(
                 result.primary -> "primary_media"
                 else -> "replacement_media"
             }
+            // The outer deadline includes alignment and can cancel the inner
+            // search before its own deadline. Its counts are only partial.
+            val candidateOutcome = when {
+                result == null -> "resolution_timeout"
+                result.candidate == null -> candidateStats?.outcome()
+                else -> null
+            }
+            val diagnosticOutcome = candidateOutcome?.let { "$outcome:$it" } ?: outcome
             val shouldReport = synchronized(feed) {
                 if (!module.diagnosticsLogger.isEnabled) return@synchronized false
-                val changed = feed.lastResolutionDiagnosticOutcome != outcome
+                val changed = feed.lastResolutionDiagnosticOutcome != diagnosticOutcome
                 val intervalElapsed = feed.lastResolutionDiagnosticMs == Long.MIN_VALUE ||
                     completedAtMs - feed.lastResolutionDiagnosticMs >= VAFT_RESOLUTION_DIAGNOSTIC_INTERVAL_MS
                 if (!changed && !intervalElapsed) return@synchronized false
-                feed.lastResolutionDiagnosticOutcome = outcome
+                feed.lastResolutionDiagnosticOutcome = diagnosticOutcome
                 feed.lastResolutionDiagnosticMs = completedAtMs
                 true
             }
             if (shouldReport) {
-                val blockedCount = blocked.count { it }
                 reportVaftResolution(
+                    feed = feed,
+                    playlist = primary,
+                    blocked = blocked,
+                    ranges = primaryRanges,
+                    attempt = attempt,
                     event = "resolution_completed",
                     phase = if (result?.candidate != null) DiagnosticsPhase.RESULT else DiagnosticsPhase.EVENT,
                     severity = if (result?.candidate != null) DiagnosticsSeverity.INFO else DiagnosticsSeverity.WARN,
@@ -547,22 +630,31 @@ class ControlledVaftPlaylist(
                     fields = listOf(
                         DiagnosticsField(DiagnosticsFieldKey.RESOLUTION_REASON, resolutionReason),
                         DiagnosticsField(DiagnosticsFieldKey.RESULT_COUNT, if (result?.candidate != null) "1" else "0"),
-                        DiagnosticsField(DiagnosticsFieldKey.SEGMENT_COUNT, primary.segments.size.toString()),
-                        DiagnosticsField(DiagnosticsFieldKey.TRAILING_PART_COUNT, primary.trailingParts.size.toString()),
-                        DiagnosticsField(DiagnosticsFieldKey.MEDIA_SEQUENCE, primary.mediaSequence.toString()),
-                        DiagnosticsField(DiagnosticsFieldKey.BLOCKED_SEGMENT_COUNT, blockedCount.toString()),
-                        DiagnosticsField(DiagnosticsFieldKey.CLEAN_SEGMENT_COUNT, (blocked.size - blockedCount).toString()),
-                        DiagnosticsField(DiagnosticsFieldKey.TAIL_BLOCKED, (blocked.lastOrNull() == true).toString()),
                         DiagnosticsField(DiagnosticsFieldKey.FEED_AGE_MS, (completedAtMs - feed.createdMs).coerceAtLeast(0L).toString()),
                         DiagnosticsField(DiagnosticsFieldKey.RETRY_DELAY_MS, retryDelayMs.toString()),
-                    ) + if (result?.candidate == null) candidateStats?.fields().orEmpty() else emptyList(),
+                    ) + candidateStats?.fields(candidateOutcome).orEmpty() +
+                        listOfNotNull(
+                            result?.candidate?.let {
+                                DiagnosticsField(DiagnosticsFieldKey.SELECTED_PLAYER_TYPE, safePlayerType(it.playerType))
+                            },
+                            result?.candidate?.format?.let {
+                                DiagnosticsField(DiagnosticsFieldKey.SELECTED_HEIGHT, it.height.toString())
+                            },
+                        ),
                 )
             }
             if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=resolve_complete channel=$channel elapsedMs=${SystemClock.elapsedRealtime() - now} ready=${result?.candidate != null}")
         }
     }
 
+    private fun safePlayerType(type: String) = type.takeIf { it in TwitchVaftController.PLAYER_TYPES } ?: "other"
+
     private fun reportVaftResolution(
+        feed: Feed,
+        playlist: HlsMediaPlaylist,
+        blocked: List<Boolean>,
+        ranges: List<VaftBoundaryObservation> = feed.primaryVaftRanges,
+        attempt: Int = feed.attempts,
         event: String,
         phase: DiagnosticsPhase,
         severity: DiagnosticsSeverity,
@@ -572,7 +664,13 @@ class ControlledVaftPlaylist(
         fields: List<DiagnosticsField>,
     ) {
         if (!module.diagnosticsLogger.isEnabled) return
+        val (correlation, publishedCount) = synchronized(feed) {
+            val id = feed.diagnosticId ?: module.diagnosticsLogger.newCorrelationId().also { feed.diagnosticId = it }
+            id to feed.published.size
+        }
         module.diagnosticsLogger.event(
+            correlationId = correlation,
+            parentCorrelationId = sourceId,
             category = DiagnosticsCategory.PLAYBACK,
             severity = severity,
             transport = DiagnosticsTransport.PLAYER,
@@ -581,7 +679,12 @@ class ControlledVaftPlaylist(
             phase = phase,
             code = code,
             elapsedMs = elapsedMs,
-            fields = fields + DiagnosticsField(DiagnosticsFieldKey.VIDEO_HEIGHT, format.height.toString()),
+            fields = listOf(
+                DiagnosticsField(DiagnosticsFieldKey.PRIMARY_PLAYER_TYPE, safePlayerType(primaryType)),
+                DiagnosticsField(DiagnosticsFieldKey.VIDEO_HEIGHT, format.height.toString()),
+                DiagnosticsField(DiagnosticsFieldKey.ATTEMPT, attempt.toString()),
+                DiagnosticsField(DiagnosticsFieldKey.PUBLISHED_SEGMENT_COUNT, publishedCount.toString()),
+            ) + primaryPlaylistFields(playlist, blocked, ranges) + fields,
         )
     }
 
@@ -663,7 +766,10 @@ class ControlledVaftPlaylist(
     private suspend fun candidateMaster(type: String, stats: CandidateProbeStats? = null): HlsMultivariantPlaylist? {
         val cached = candidateMasters[type]
         val now = SystemClock.elapsedRealtime()
-        if (cached != null && now - cached.fetchedMs < 10_000L) return cached.playlist
+        if (cached != null && now - cached.fetchedMs < 10_000L) {
+            stats?.cachedMasters?.incrementAndGet()
+            return cached.playlist
+        }
         return try {
             val prefs = context.prefs()
             val includeToken = type !in TwitchVaftController.EXTRA_PLAYER_TYPES &&
@@ -677,10 +783,16 @@ class ControlledVaftPlaylist(
             )
             (fetch(Uri.parse(url)) as? HlsMultivariantPlaylist)?.also {
                 candidateMasters[type] = CachedMaster(it, now)
-            } ?: cached?.playlist
+            } ?: run {
+                stats?.failures?.count("master_wrong_kind")
+                if (cached != null) stats?.staleMasters?.incrementAndGet()
+                cached?.playlist
+            }
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            stats?.failures?.count("master_${probeFailure(error)}")
+            if (cached != null) stats?.staleMasters?.incrementAndGet()
             stats?.masterFetchErrorCount?.incrementAndGet()
             cached?.playlist
         }
@@ -708,7 +820,12 @@ class ControlledVaftPlaylist(
                     (fetch(uri) as? HlsMediaPlaylist)?.let {
                         usableReplacement(feed, Candidate(type, uri, it, rendition), allowCurrentTail = cached == null)
                     }
-                } catch (error: CancellationException) { throw error } catch (_: IOException) { null }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (error: IOException) {
+                    stats?.failures?.count("refresh_${probeFailure(error)}")
+                    null
+                }
             }
             if (result == null) synchronized(warmRoutes) {
                 val entry = warmRoutes[type]
@@ -801,15 +918,23 @@ class ControlledVaftPlaylist(
 
     private fun route(uri: Uri): String = uri.buildUpon().clearQuery().build().toString()
 
-    private fun marked(playlist: HlsMediaPlaylist): List<Boolean> {
+    private fun marked(playlist: HlsMediaPlaylist, stats: CandidateProbeStats? = null): List<Boolean> {
         val ranges = TwitchVaftDetector.visibleBoundaries(playlist).filter { it.basis == "date_range" }
-        return playlist.segments.map { segment ->
+        val blocked = playlist.segments.map { segment ->
             val start = playlist.startTimeUs + segment.relativeStartTimeUs
             TwitchVaftDetector.isVaftTitle(segment.title) || (playlist.hasProgramDateTime && ranges.any {
-                it.epochStartTimeUs != null && start + segment.durationUs > it.epochStartTimeUs &&
-                    (it.epochEndTimeUs == null || start < it.epochEndTimeUs)
+                it.overlapsSegment(start, segment.durationUs)
             })
         }
+        if (stats != null && blocked.lastOrNull() == true) {
+            val tail = playlist.segments.last()
+            val title = TwitchVaftDetector.titleEvidence(tail.title)
+            val range = playlist.hasProgramDateTime && ranges.any {
+                it.overlapsSegment(playlist.startTimeUs + tail.relativeStartTimeUs, tail.durationUs)
+            }
+            stats.signals.count(if (range) "${title}_with_range" else title)
+        }
+        return blocked
     }
 
     private fun identity(playlist: HlsMediaPlaylist, segment: HlsMediaPlaylist.Segment): String {
@@ -1044,17 +1169,24 @@ class ControlledVaftPlaylist(
                         { abs(it.format.frameRate - wanted.frameRate) },
                         { abs(it.format.bitrate.toLong() - wanted.bitrate) },
                     ))
-                    if (master != null && compatibleVariants.isNullOrEmpty()) {
+                    if (master != null && master.variants.isEmpty()) {
+                        stats?.emptyMasters?.incrementAndGet()
+                    } else if (master != null && compatibleVariants.isNullOrEmpty()) {
                         stats?.noCompatibleRenditionCount?.incrementAndGet()
                     }
                     var selectedCandidate: Candidate? = null
                     for (selected in compatibleVariants.orEmpty()) {
                         stats?.renditionCount?.incrementAndGet()
                         val source = try {
-                            withTimeoutOrNull(1_500L) { fetch(selected.url) as? HlsMediaPlaylist }
+                            val fetched = withTimeoutOrNull(1_500L) { fetch(selected.url) }
+                            if (fetched !is HlsMediaPlaylist) {
+                                stats?.failures?.count(if (fetched == null) "media_timeout" else "media_wrong_kind")
+                            }
+                            fetched as? HlsMediaPlaylist
                         } catch (error: CancellationException) {
                             throw error
-                        } catch (_: IOException) {
+                        } catch (error: IOException) {
+                            stats?.failures?.count("media_${probeFailure(error)}")
                             // One failed rendition must not hide the healthy rungs
                             // below it, including during a background upgrade.
                             if (BuildConfig.DEBUG) Log.d("XtraVaftFeed",
@@ -1070,7 +1202,7 @@ class ControlledVaftPlaylist(
                                 }
                                 continue
                             }
-                            val blocked = marked(source)
+                            val blocked = marked(source, stats)
                             if (blocked.lastOrNull() != false) {
                                 if (selected.format.height >= 1440) highMisses[type] = SystemClock.elapsedRealtime()
                                 stats?.blockedTailCount?.incrementAndGet()
@@ -1100,10 +1232,12 @@ class ControlledVaftPlaylist(
                     selectedCandidate
                 } catch (error: CancellationException) {
                     throw error
-                } catch (_: Exception) {
+                } catch (error: Exception) {
+                    stats?.failures?.count("probe_${probeFailure(error)}")
                     stats?.fetchErrorCount?.incrementAndGet()
                     null
                 }
+                stats?.completedTypes?.incrementAndGet()
                 results.trySend(candidate)
             } }
             var best: Candidate? = null
@@ -1111,7 +1245,10 @@ class ControlledVaftPlaylist(
             try {
                 repeat(types.size) {
                     val remaining = settleDeadline - SystemClock.elapsedRealtime()
-                    if (remaining <= 0) return@coroutineScope best
+                    if (remaining <= 0) {
+                        if (best == null) stats?.deadlineReached = true
+                        return@coroutineScope best
+                    }
                     // Retain a healthy result when slower player types time out.
                     val response = withTimeoutOrNull(remaining) { results.receive() }
                     response?.let { candidate ->
@@ -1129,6 +1266,8 @@ class ControlledVaftPlaylist(
                         settleDeadline = minOf(settleDeadline, SystemClock.elapsedRealtime() + 200L)
                     }
                 }
+                if (best == null && SystemClock.elapsedRealtime() >= deadline && stats != null &&
+                    stats.completedTypes.get() < types.size) stats.deadlineReached = true
                 best
             } finally { jobs.forEach { it.cancel() }; results.close() }
         }
