@@ -3379,6 +3379,7 @@ class PlaybackService : MediaSessionService() {
             }
         }
         if (liveOffsetMs <= catchUpThresholdMs || livePriorityCatchUpSuppressed) return false
+        if (!LivePriorityCatchUpPolicy.canAdvance(player)) return false
 
         val now = SystemClock.elapsedRealtime()
         if (lastLivePriorityCatchUpRealtimeMs != Long.MIN_VALUE) {

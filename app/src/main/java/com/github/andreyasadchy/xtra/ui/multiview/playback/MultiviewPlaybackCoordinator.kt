@@ -357,7 +357,8 @@ class MultiviewPlaybackCoordinator(
                         ) &&
                         (slot.lastLivePriorityCatchUpRealtimeMs == Long.MIN_VALUE ||
                             now - slot.lastLivePriorityCatchUpRealtimeMs >= LIVE_PRIORITY_CATCH_UP_COOLDOWN_MS) &&
-                        player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION)
+                        player.isCommandAvailable(Player.COMMAND_SEEK_TO_DEFAULT_POSITION) &&
+                        LivePriorityCatchUpPolicy.canAdvance(player)
                     ) {
                         slot.lastLivePriorityCatchUpRealtimeMs = now
                         player.seekToDefaultPosition()
