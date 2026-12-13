@@ -282,6 +282,7 @@
     <string name="image_quality">جودة الصورة</string>
     <string name="lang_auto">النظام الافتراضي</string>
     <string name="save_default">حفظ كإعداد افتراضي</string>
+    <string name="most_watched">الأكثر مشاهدة لديّ</string>
     <string name="viewers_high">المشاهدون (من الأعلى إلى الأقل)</string>
     <string name="viewers_low">المشاهدون (من الأقل إلى الأعلى)</string>
     <string name="recommended">توصيات Twitch</string>

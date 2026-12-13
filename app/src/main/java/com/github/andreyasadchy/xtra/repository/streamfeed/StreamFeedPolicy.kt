@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.repository.streamfeed
 
 import com.github.andreyasadchy.xtra.db.StreamFeedState
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPageLoader
+import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -11,20 +12,23 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /** A stable, credential-free identity for one stream feed variant. */
-data class StreamFeedKey(val value: String) {
+data class StreamFeedKey(val value: String, val byWatchTime: Boolean = false) {
     override fun toString(): String = value
 
     companion object {
+        private fun sorted(value: String, sort: String) =
+            StreamFeedKey(value, byWatchTime = sort == StreamsSortDialog.MOST_WATCHED)
+
         fun top(sort: String, tags: Iterable<String>?, languages: Iterable<String>?): StreamFeedKey {
-            return StreamFeedKey("top:${component(sort)}:tags=${list(tags)}:languages=${list(languages)}")
+            return sorted("top:${component(sort)}:tags=${list(tags)}:languages=${list(languages)}", sort)
         }
 
         fun followed(accountId: String?, sort: String = "RELEVANCE"): StreamFeedKey {
             val normalized = accountId?.trim()?.takeIf { it.isNotEmpty() }
             return if (normalized == null) {
-                StreamFeedKey("followed:local:${component(sort)}")
+                sorted("followed:local:${component(sort)}", sort)
             } else {
-                StreamFeedKey("followed:account:${component(normalized)}:${component(sort)}")
+                sorted("followed:account:${component(normalized)}:${component(sort)}", sort)
             }
         }
 
@@ -39,8 +43,8 @@ data class StreamFeedKey(val value: String) {
             val identity = gameId?.trim()?.takeIf { it.isNotEmpty() }?.let { "id:${component(it)}" }
                 ?: gameSlug?.trim()?.takeIf { it.isNotEmpty() }?.let { "slug:${component(it)}" }
                 ?: "name:${component(gameName.orEmpty())}"
-            return StreamFeedKey(
-                "game:$identity:${component(sort)}:tags=${list(tags)}:languages=${list(languages)}"
+            return sorted(
+                "game:$identity:${component(sort)}:tags=${list(tags)}:languages=${list(languages)}", sort,
             )
         }
 

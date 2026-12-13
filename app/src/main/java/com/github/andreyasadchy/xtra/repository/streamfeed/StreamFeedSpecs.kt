@@ -58,7 +58,7 @@ object StreamFeedSpecs {
             key = StreamFeedKey.followed(userId, sort),
             loader = FollowedStreamsPageLoader(
                 userId = userId,
-                sort = sort,
+                sort = querySortName(sort),
                 gqlQuerySort = querySort(sort),
                 localChannelFollowsRepository = localChannelFollowsRepository,
                 gqlHeaders = { TwitchApiHelper.getGQLHeaders(context, true) },

@@ -10,7 +10,9 @@ import com.github.andreyasadchy.xtra.repository.ProcessLocalFeedSnapshot
 import com.github.andreyasadchy.xtra.repository.datasource.isBroadcasterTypeFresh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 
@@ -192,9 +194,15 @@ class StreamFeedCache(
 
     private val activeSnapshot = ProcessLocalFeedSnapshot<Stream>()
 
-    override fun pagingSource(feedKey: StreamFeedKey) = dao.pagingSource(feedKey.value)
+    override fun pagingSource(feedKey: StreamFeedKey) =
+        if (feedKey.byWatchTime) dao.mostWatchedPagingSource(feedKey.value) else dao.pagingSource(feedKey.value)
 
     fun activeItemsFlow(feedKey: StreamFeedKey, limit: Int): Flow<List<Stream>> {
+        if (feedKey.byWatchTime) {
+            return dao.mostWatchedItems(feedKey.value, limit).distinctUntilChanged().map { rows ->
+                withContext(Dispatchers.Default) { rows.map(CachedStreamFeedItem::toStream) }
+            }
+        }
         return activeSnapshot.flow(feedKey.value, limit) {
             withContext(Dispatchers.IO) {
                 dao.allActiveItemsFlow(feedKey.value).first().map(CachedStreamFeedItem::toStream)
@@ -202,13 +210,7 @@ class StreamFeedCache(
         }
     }
 
-    fun allActiveItemsFlow(feedKey: StreamFeedKey): Flow<List<Stream>> {
-        return activeSnapshot.flow(feedKey.value, Int.MAX_VALUE) {
-            withContext(Dispatchers.IO) {
-                dao.allActiveItemsFlow(feedKey.value).first().map(CachedStreamFeedItem::toStream)
-            }
-        }
-    }
+    fun allActiveItemsFlow(feedKey: StreamFeedKey): Flow<List<Stream>> = activeItemsFlow(feedKey, Int.MAX_VALUE)
 
     override suspend fun state(feedKey: StreamFeedKey): StreamFeedState? = withContext(Dispatchers.IO) {
         dao.state(feedKey.value)

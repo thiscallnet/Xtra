@@ -27,6 +27,7 @@ class StreamsSortDialog : BottomSheetDialogFragment(), SearchTagsDialog.OnTagSel
     }
 
     companion object {
+        const val MOST_WATCHED = "MOST_WATCHED"
         const val SORT_VIEWERS = "VIEWER_COUNT"
         const val SORT_VIEWERS_ASC = "VIEWER_COUNT_ASC"
         const val RECENT = "RECENT"
@@ -61,6 +62,7 @@ class StreamsSortDialog : BottomSheetDialogFragment(), SearchTagsDialog.OnTagSel
         }
 
         fun labelRes(sort: String): Int = when (sort) {
+            MOST_WATCHED -> R.string.most_watched
             SORT_VIEWERS -> R.string.viewers_high
             SORT_VIEWERS_ASC -> R.string.viewers_low
             RECENT -> R.string.recent
@@ -116,6 +118,7 @@ class StreamsSortDialog : BottomSheetDialogFragment(), SearchTagsDialog.OnTagSel
                 }
             }
             val originalSortId = when (args.getString(SORT)) {
+                MOST_WATCHED -> R.id.most_watched
                 SORT_VIEWERS -> R.id.viewers_high
                 SORT_VIEWERS_ASC -> R.id.viewers_low
                 RECENT -> R.id.recent
@@ -181,6 +184,7 @@ class StreamsSortDialog : BottomSheetDialogFragment(), SearchTagsDialog.OnTagSel
             listener.onChange(
                 when (checkedSortId) {
                     R.id.recommended -> RELEVANCE
+                    R.id.most_watched -> MOST_WATCHED
                     R.id.viewers_high -> SORT_VIEWERS
                     R.id.viewers_low -> SORT_VIEWERS_ASC
                     R.id.recent -> RECENT

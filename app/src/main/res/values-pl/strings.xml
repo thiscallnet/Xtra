@@ -818,6 +818,7 @@
     <string name="image_quality">Jakość obrazu</string>
     <string name="lang_auto">Domyślne systemowe</string>
     <string name="save_default">Zapisz jako domyślne</string>
+    <string name="most_watched">Najdłużej oglądane przeze mnie</string>
     <string name="viewers_high">Widzowie (malejąco)</string>
     <string name="viewers_low">Widzowie (rosnąco)</string>
     <string name="recommended">Polecane przez Twitcha</string>

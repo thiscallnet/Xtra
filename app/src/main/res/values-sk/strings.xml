@@ -841,6 +841,7 @@
     <string name="image_quality">Kvalita obrazu</string>
     <string name="lang_auto">Predvolené nastavenie systému</string>
     <string name="save_default">Uložiť ako predvolené</string>
+    <string name="most_watched">Moje najsledovanejšie</string>
     <string name="viewers_high">Diváci (zostupne)</string>
     <string name="viewers_low">Diváci (vzostupne)</string>
     <string name="recommended">Odporúčania Twitchu</string>

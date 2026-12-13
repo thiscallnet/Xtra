@@ -7,11 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-@Dao
-interface StreamFeedDao {
-
-    @Query(
-        """
+private const val ACTIVE_STREAMS = """
         SELECT items.*
         FROM stream_feed_items AS items
         WHERE items.feedKey = :feedKey
@@ -25,53 +21,37 @@ interface StreamFeedDao {
                 WHERE feedKey = :feedKey
             )
           )
-        ORDER BY items.position ASC, items.itemKey ASC
-        """
-    )
+"""
+
+private const val POSITIONED_STREAMS = ACTIVE_STREAMS + " ORDER BY items.position ASC, items.itemKey ASC"
+
+// Use the channel index and sort before paging or applying the overview limit.
+private const val MOST_WATCHED_STREAMS = ACTIVE_STREAMS + """
+    ORDER BY COALESCE((
+        SELECT SUM(watched_ms) FROM viewing_intervals
+        WHERE channel_id = items.channelId AND watched_ms > 0
+    ), 0) DESC, items.viewerCount DESC, items.position ASC, items.itemKey ASC
+"""
+
+@Dao
+interface StreamFeedDao {
+
+    @Query(POSITIONED_STREAMS)
     fun pagingSource(feedKey: String): PagingSource<Int, CachedStreamFeedItem>
+
+    @Query(MOST_WATCHED_STREAMS)
+    fun mostWatchedPagingSource(feedKey: String): PagingSource<Int, CachedStreamFeedItem>
+
+    @Query(MOST_WATCHED_STREAMS + " LIMIT :limit")
+    fun mostWatchedItems(feedKey: String, limit: Int): Flow<List<CachedStreamFeedItem>>
 
     @Query("SELECT * FROM stream_feed_items WHERE feedKey = :feedKey ORDER BY position ASC, itemKey ASC")
     fun itemsForFeed(feedKey: String): List<CachedStreamFeedItem>
 
-    @Query(
-        """
-        SELECT items.*
-        FROM stream_feed_items AS items
-        WHERE items.feedKey = :feedKey
-          AND (
-            NOT EXISTS (
-                SELECT 1 FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-            OR items.generation = (
-                SELECT activeGeneration FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-          )
-        ORDER BY items.position ASC, items.itemKey ASC
-        LIMIT :limit
-        """
-    )
+    @Query(POSITIONED_STREAMS + " LIMIT :limit")
     fun activeItemsFlow(feedKey: String, limit: Int): Flow<List<CachedStreamFeedItem>>
 
-    @Query(
-        """
-        SELECT items.*
-        FROM stream_feed_items AS items
-        WHERE items.feedKey = :feedKey
-          AND (
-            NOT EXISTS (
-                SELECT 1 FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-            OR items.generation = (
-                SELECT activeGeneration FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-          )
-        ORDER BY items.position ASC, items.itemKey ASC
-        """
-    )
+    @Query(POSITIONED_STREAMS)
     fun allActiveItemsFlow(feedKey: String): Flow<List<CachedStreamFeedItem>>
 
     @Query(

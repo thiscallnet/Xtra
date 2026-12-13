@@ -282,6 +282,7 @@
     <string name="image_quality">Calidade da imaxe</string>
     <string name="lang_auto">Predeterminado do sistema</string>
     <string name="save_default">Gardar como predeterminado</string>
+    <string name="most_watched">Os que máis vexo</string>
     <string name="viewers_high">Espectadores (descendente)</string>
     <string name="viewers_low">Espectadores (ascendente)</string>
     <string name="recommended">Recomendacións de Twitch</string>
