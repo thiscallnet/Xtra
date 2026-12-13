@@ -18,6 +18,10 @@ import com.github.andreyasadchy.xtra.util.NetworkUtils
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -608,6 +612,45 @@ internal class PersistentStringSingleFlightCache<K>(
     }
 }
 
+/** One disk read for the selected channel. No provider traffic or chat session until chat opens. */
+internal class SelectedChatCatalog(private val context: Context, private val scope: CoroutineScope) {
+    private class Pending(val channelId: String, val read: Deferred<TwitchChatCatalogCache.Prepared>)
+    private var pending: Pending? = null
+    private var expiry: kotlinx.coroutines.Job? = null
+
+    @Synchronized
+    fun prepare(channelId: String) {
+        if (pending?.channelId == channelId) return
+        expiry?.cancel()
+        pending?.read?.cancel()
+        val next = Pending(channelId, scope.async(Dispatchers.IO) {
+            TwitchChatCatalogCache(context, channelId).prepare()
+        })
+        pending = next
+        expiry = scope.launch {
+            delay(5_000)
+            synchronized(this@SelectedChatCatalog) {
+                if (pending === next) {
+                    pending = null
+                    next.read.cancel()
+                }
+            }
+        }
+    }
+
+    @Synchronized
+    fun take(channelId: String): TwitchChatCatalogCache {
+        val cache = TwitchChatCatalogCache(context, channelId)
+        pending?.takeIf { it.channelId == channelId }?.let {
+            expiry?.cancel()
+            expiry = null
+            pending = null
+            cache.prepared = it.read
+        }
+        return cache
+    }
+}
+
 /** Structured, versioned last-good catalog storage for one playback channel. */
 class TwitchChatCatalogCache(
     context: Context,
@@ -633,17 +676,50 @@ class TwitchChatCatalogCache(
         runCatching { decode(JSONObject(file.readText())) }.getOrNull()
     }
 
+    internal class Prepared(val modified: Long, val compact: Boolean, val entry: ChatCatalogCacheEntry?)
+    internal var prepared: Deferred<Prepared>? = null
+
+    private fun compactGroups() = context.prefs().getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false)
+
+    internal fun prepare(): Prepared {
+        val modified = file.lastModified()
+        val compact = compactGroups()
+        return Prepared(modified, compact, readDisk(compact))
+    }
+
     override suspend fun readEntry(): ChatCatalogCacheEntry? = withContext(Dispatchers.IO) {
-        if (!file.isFile) return@withContext null
-        runCatching {
-            val root = JSONObject(file.readText())
+        val early = prepared
+        prepared = null
+        if (early != null) {
+            val result = try {
+                early.await()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                null
+            }
+            if (result != null && result.modified == file.lastModified() && result.compact == compactGroups()) {
+                if (BuildConfig.DEBUG) android.util.Log.d("ChatCatalog", "Selected channel cache hit=${result.entry != null}")
+                return@withContext result.entry
+            }
+        }
+        try {
+            readDisk(compactGroups())
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
+
+    private fun readDisk(compact: Boolean): ChatCatalogCacheEntry? {
+        if (!file.isFile) return null
+        val text = file.readText()
+        return runCatching {
+            val root = JSONObject(text)
             val snapshot = decode(root)
             // Keep the established flat picker's last-good cache behavior. Compact mode needs
             // fresh restriction metadata before it can present labeled groups, so it opts out of
             // incomplete caches and lets the normal provider refresh repopulate Twitch.
-            val compactGroupsEnabled = context.prefs()
-                .getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false)
-            if (compactGroupsEnabled) {
+            if (compact) {
                 check(root.optInt("schemaVersion") >= 9)
                 check(snapshot.twitch.values.all { !it.twitchRestrictionType.isNullOrBlank() })
             }

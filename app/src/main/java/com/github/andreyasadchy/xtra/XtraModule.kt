@@ -72,7 +72,7 @@ import com.github.andreyasadchy.xtra.ui.chat.Twemoji
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.CoilChatAssetLoader
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogRepository
-import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.TwitchChatCatalogCache
+import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.SelectedChatCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.TwitchChatCatalogSource
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEvent
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatModerationDisplayMode
@@ -905,6 +905,8 @@ class XtraModule(private val application: Application) {
     }
 
     /** Process-owned live chat entry point. ChatFragment only observes its active handle. */
+    internal val selectedChatCatalog by lazy { SelectedChatCatalog(application, (application as XtraApp).applicationScope) }
+
     val chatSessionManager by lazy {
         val appContext = application.applicationContext
         ChatSessionManager(
@@ -1048,7 +1050,7 @@ class XtraModule(private val application: Application) {
                 ChatCatalogRepository(
                     scope = scope,
                     source = source,
-                    cache = TwitchChatCatalogCache(appContext, spec.channelId),
+                    cache = selectedChatCatalog.take(spec.channelId),
                     personalEmoteSetLoader = source::loadPersonalEmoteSet,
                 )
             },
