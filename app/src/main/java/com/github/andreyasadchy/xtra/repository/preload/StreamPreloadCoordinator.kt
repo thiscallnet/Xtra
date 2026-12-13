@@ -219,9 +219,15 @@ class StreamPreloadCoordinator(
         debug("selected", stream.channelLogin)
     }
 
-    suspend fun resolveForPlayback(channelLogin: String?): String? {
-        val login = channelLogin?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        val config = refreshConfiguration()
+    internal val playbackConfiguration get() = configurationStore.refresh().configuration
+
+    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration): Pair<String, Boolean> {
+        refreshConfiguration(config)
+        val warm = resolveForPlayback(login, config)
+        return (warm ?: requestStreamUrl(login, config)) to (warm != null)
+    }
+
+    private suspend fun resolveForPlayback(login: String, config: StreamPlaybackConfiguration): String? {
         urlOwnership.forPlayback(login, config.fingerprint)?.let {
             debug("playback_hit_url", login)
             return it
@@ -339,24 +345,27 @@ class StreamPreloadCoordinator(
         }
         return resolver.preload(channelLogin, streamKey, config.fingerprint, forPreview = forPreview) {
             debug("url_start", channelLogin)
-            playerRepository.loadStreamPlaylistUrl(
-                context = context,
-                networkLibrary = config.networkLibrary,
-                gqlHeaders = config.gqlHeaders,
-                channelLogin = channelLogin,
-                randomDeviceId = config.randomDeviceId,
-                xDeviceId = config.xDeviceId,
-                playerType = config.playerType,
-                supportedCodecs = config.supportedCodecs,
-                proxyPlaybackAccessToken = config.proxyPlaybackAccessToken,
-                proxyHost = config.proxyHost,
-                proxyPort = config.proxyPort,
-                proxyUser = config.proxyUser,
-                proxyPassword = config.proxyPassword,
-                lowLatency = config.lowLatency,
-            )
+            requestStreamUrl(channelLogin, config)
         }
     }
+
+    private suspend fun requestStreamUrl(channelLogin: String, config: StreamPlaybackConfiguration) =
+        playerRepository.loadStreamPlaylistUrl(
+            context = context,
+            networkLibrary = config.networkLibrary,
+            gqlHeaders = config.gqlHeaders,
+            channelLogin = channelLogin,
+            randomDeviceId = config.randomDeviceId,
+            xDeviceId = config.xDeviceId,
+            playerType = config.playerType,
+            supportedCodecs = config.supportedCodecs,
+            proxyPlaybackAccessToken = config.proxyPlaybackAccessToken,
+            proxyHost = config.proxyHost,
+            proxyPort = config.proxyPort,
+            proxyUser = config.proxyUser,
+            proxyPassword = config.proxyPassword,
+            lowLatency = config.lowLatency,
+        )
 
     private fun onResolverSuccess(key: StreamPreloadFlightKey, url: String) {
         if (refreshConfiguration().fingerprint == key.configurationFingerprint) {
@@ -527,8 +536,7 @@ class StreamPreloadCoordinator(
         clearMediaPreloads()
     }
 
-    private fun refreshConfiguration(): StreamPlaybackConfiguration {
-        val next = configurationStore.current
+    private fun refreshConfiguration(next: StreamPlaybackConfiguration = configurationStore.current): StreamPlaybackConfiguration {
         if (configuration?.fingerprint != next.fingerprint) {
             cache.setConfiguration(next.fingerprint)
             vodPreviewUrls.clear()

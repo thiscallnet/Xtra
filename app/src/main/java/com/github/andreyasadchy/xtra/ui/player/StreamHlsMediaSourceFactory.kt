@@ -164,7 +164,9 @@ class StreamHlsMediaSourceFactory(
         DefaultDataSource.Factory(context, dataSourceFactory(StreamProxyState(), streamSource = false))
     )
 
-    override fun createMediaSource(mediaItem: MediaItem): MediaSource {
+    override fun createMediaSource(mediaItem: MediaItem): MediaSource = createMediaSource(mediaItem, null)
+
+    fun createMediaSource(mediaItem: MediaItem, initialQuality: DesiredHlsQuality?): MediaSource {
         if (!StreamMediaSourceRouting.isHls(
                 mimeType = mediaItem.localConfiguration?.mimeType,
                 uriPath = mediaItem.localConfiguration?.uri?.path,
@@ -202,6 +204,9 @@ class StreamHlsMediaSourceFactory(
                 TwitchHlsPlaylistParserFactory(
                     lowLatencyEnabled = lowLatencyEnabled,
                     continuityStore = timelineContinuityStore,
+                    preferInitialVariant = initialQuality?.takeUnless { it.isAuto }?.let { quality ->
+                        { format -> format.label.equals(quality.name, ignoreCase = true) && quality.matches(format) }
+                    },
                     transform = { uri, parsed ->
                         hiddenAudio?.observe(uri, parsed)
                         val published = controlled?.transform(uri, parsed) ?: parsed

@@ -150,6 +150,7 @@ class TwitchHlsPlaylistParserFactory(
     private val diagnostics: TwitchHlsDiagnosticsSink? = null,
     private val transform: (Uri, HlsPlaylist) -> HlsPlaylist = { _, playlist -> playlist },
     private val continuityStore: TwitchHlsPlaylistContinuityStore = TwitchHlsPlaylistContinuityStore(),
+    private val preferInitialVariant: ((Format) -> Boolean)? = null,
 ) : HlsPlaylistParserFactory {
 
     private val delegate = DefaultHlsPlaylistParserFactory()
@@ -241,6 +242,7 @@ class TwitchHlsPlaylistParserFactory(
             val compatible = transform(uri, TwitchMultivariantPlaylistCompatibility.apply(
                 parsed = parsed,
                 rawPlaylist = finalAdaptation.playlistText,
+                preferInitialVariant = preferInitialVariant,
                 playlistUri = uri,
             ))
             val compatibleMediaPlaylist = compatible as? HlsMediaPlaylist
@@ -479,6 +481,7 @@ private object TwitchMultivariantPlaylistCompatibility {
         parsed: HlsPlaylist,
         rawPlaylist: String,
         playlistUri: Uri,
+        preferInitialVariant: ((Format) -> Boolean)? = null,
     ): HlsPlaylist {
         val multivariant = parsed as? HlsMultivariantPlaylist ?: return parsed
         val rawVariants = parseRawVariants(rawPlaylist, playlistUri)
@@ -540,6 +543,7 @@ private object TwitchMultivariantPlaylistCompatibility {
                 )
             }
         }
+        val firstPublished = variants.size
         multivariant.variants.forEach { variant ->
             val rawVariant = rawByUri[variant.url]?.removeFirstOrNull()
             if (rawVariant == null) {
@@ -555,6 +559,12 @@ private object TwitchMultivariantPlaylistCompatibility {
             variants += variant.copyWithFormat(labeledFormat)
         }
 
+        // Media3 loads the first rendition before track selection. Only promote an
+        // advertised variant, keeping synthesized IVS entries and all track IDs intact.
+        if (preferInitialVariant != null) {
+            val index = (firstPublished until variants.size).firstOrNull { preferInitialVariant(variants[it].format) }
+            if (index != null && index > 0) variants.add(0, variants.removeAt(index))
+        }
         return withCea608Fallback(
             HlsMultivariantPlaylist(
                 multivariant.baseUri,
