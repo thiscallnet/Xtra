@@ -75,3 +75,23 @@ diff --git a/toolkit/moz.configure b/toolkit/moz.configure
 +
 +set_config("MOZ_TWITCH_AUTH_LITE", twitch_auth_lite)
 +set_define("MOZ_TWITCH_AUTH_LITE", twitch_auth_lite)
+diff --git a/dom/media/platforms/PDMFactory.cpp b/dom/media/platforms/PDMFactory.cpp
+--- a/dom/media/platforms/PDMFactory.cpp
++++ b/dom/media/platforms/PDMFactory.cpp
+@@ -571,2 +570,0 @@
+-  StartupPDM(AgnosticDecoderModule::Create(),
+-             StaticPrefs::media_prefer_non_ffvpx());
+@@ -609,2 +606,0 @@
+-    StartupPDM(AgnosticDecoderModule::Create(),
+-               StaticPrefs::media_prefer_non_ffvpx());
+@@ -691,2 +686,0 @@
+-    StartupPDM(AgnosticDecoderModule::Create(),
+-               StaticPrefs::media_prefer_non_ffvpx());
+@@ -751,2 +744,0 @@
+-  StartupPDM(AgnosticDecoderModule::Create(),
+-             StaticPrefs::media_prefer_non_ffvpx());
+diff --git a/dom/media/platforms/moz.build b/dom/media/platforms/moz.build
+--- a/dom/media/platforms/moz.build
++++ b/dom/media/platforms/moz.build
+@@ -27 +26,0 @@
+-    "agnostic/AgnosticDecoderModule.cpp",

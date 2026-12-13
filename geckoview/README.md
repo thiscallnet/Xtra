@@ -228,8 +228,11 @@ The purpose-built radical footprint experiment is dispatched separately:
 GECKO_BUILD_JOBS=1 ./geckoview/scripts/build-aar.sh x86_64 twitch-auth-radical-r1
 ```
 
-It does not include `--disable-webspeech`; the standalone build saved only
-about 0.13% of the AAR. This radical profile keeps the ordinary DOM,
+The candidate includes the Web Speech cut (about 0.13% in isolation) and
+ThinLTO. It omits the software AV1/VP8/VP9 fallback module in Gecko while
+retaining Android platform decoding, audio and image support. Check login
+challenges on older devices without platform AV1 support. Xtra playback
+uses its own player. This radical profile keeps the ordinary DOM,
 networking, storage, cryptography, rendering, canvas/WebGL, timing, and browser
 environment surfaces intact, and must pass real Twitch authentication before
 any of its bundled cuts are retained.

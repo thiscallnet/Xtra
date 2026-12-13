@@ -63,6 +63,7 @@ def main():
         expected_booleans.update(
             {
                 "MOZ_TWITCH_AUTH_LITE": True,
+                "MOZ_LTO": True,
                 "MOZ_WEBSPEECH": False,
                 "MOZ_WEBSPEECH_TEST_BACKEND": False,
                 "MOZ_REAL_TIME_TRACING": False,

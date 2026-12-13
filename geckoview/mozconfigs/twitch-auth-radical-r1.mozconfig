@@ -8,6 +8,7 @@ ac_add_options --enable-optimize="-Oz"
 # --enable-optimize does not set the Cargo optimization level.
 export RUSTC_OPT_LEVEL=z
 ac_add_options --enable-icf
+ac_add_options --enable-lto=thin
 ac_add_options --enable-minify=properties,js
 ac_add_options --disable-profiling
 ac_add_options --disable-execution-tracing
