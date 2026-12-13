@@ -42,6 +42,7 @@ class ChannelPointContextResponse(
 
     @Serializable
     class CommunityPointsSettings(
+        val isEnabled: Boolean? = null,
         val name: String? = null,
         val image: RewardImage? = null,
         val customRewards: List<CustomReward> = emptyList(),
