@@ -29,6 +29,7 @@
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/userImage"
+                android:background="?attr/colorSurfaceContainerHighest"
                 android:layout_width="56dp"
                 android:layout_height="56dp"
                 android:contentDescription="@string/open_channel"
@@ -45,10 +46,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
-                android:layout_marginEnd="8dp"
                 android:minHeight="56dp"
                 android:orientation="vertical"
-                app:layout_constraintEnd_toStartOf="@id/userDetailsProgress"
+                app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/userImage"
                 app:layout_constraintTop_toTopOf="parent">
 
@@ -138,66 +138,10 @@
                 android:layout_height="24dp"
                 android:importantForAccessibility="no"
                 android:visibility="gone"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintTop_toTopOf="parent" />
-
-            <LinearLayout
-                android:id="@+id/badgesHeader"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="16dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:visibility="gone"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/userIdentity"
-                tools:visibility="visible">
-
-                <TextView
-                    android:id="@+id/badgesTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/user_card_badges"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/viewAllBadges"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
-                    android:minHeight="48dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorPrimary"
-                    android:textAllCaps="false"
-                    android:visibility="gone"
-                    tools:text="View all (24)"
-                    tools:visibility="visible" />
-            </LinearLayout>
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/badgesRecyclerView"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:clipToPadding="false"
-                android:nestedScrollingEnabled="false"
-                android:overScrollMode="never"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
-                android:visibility="gone"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/badgesHeader"
-                tools:itemCount="8"
-                tools:listitem="@layout/item_user_card_badge"
-                tools:visibility="visible" />
+                app:layout_constraintStart_toStartOf="@id/userImage"
+                app:layout_constraintEnd_toEndOf="@id/userImage"
+                app:layout_constraintBottom_toBottomOf="@id/userImage"
+                app:layout_constraintTop_toTopOf="@id/userImage" />
 
             <LinearLayout
                 android:id="@+id/userActionRow"
@@ -208,7 +152,7 @@
                 android:orientation="horizontal"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/badgesRecyclerView">
+                app:layout_constraintTop_toBottomOf="@id/userIdentity">
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/giftSubButton"
@@ -273,28 +217,13 @@
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toBottomOf="@id/userActionRow" />
 
-            <TextView
-                android:id="@+id/moderatorToolsStatus"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:background="?attr/selectableItemBackground"
-                android:gravity="center"
-                android:minHeight="48dp"
-                android:paddingStart="8dp"
-                android:paddingEnd="8dp"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?android:attr/textColorSecondary"
-                android:visibility="gone"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@id/moderatorToolsButton"
-                tools:text="Couldn't verify moderator access. Tap to retry."
-                tools:visibility="visible" />
-
         </androidx.constraintlayout.widget.ConstraintLayout>
 
+        <!-- Collapsed badges need up to 148dp (52dp header + two 44dp rows + 8dp padding).
+             History fills the balance. Explicit expansion and large text may grow the sheet. -->
         <LinearLayout
             android:id="@+id/messageLayout"
+            android:minHeight="232dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="5dp"
@@ -308,24 +237,79 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/userLayout">
 
-            <FrameLayout
+            <TextView
+                android:id="@+id/moderatorToolsStatus"
                 android:layout_width="match_parent"
-                android:layout_height="200dp">
+                android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
+                android:gravity="center"
+                android:minHeight="48dp"
+                android:paddingStart="8dp"
+                android:paddingEnd="8dp"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?android:attr/textColorSecondary"
+                android:visibility="gone"
+                tools:text="Couldn't verify moderator access. Tap to retry."
+                tools:visibility="visible" />
 
-                <androidx.recyclerview.widget.RecyclerView
-                    android:id="@+id/recyclerView"
-                    android:layout_width="match_parent"
-                    android:layout_height="match_parent"
-                    android:visibility="gone"
-                    tools:listitem="@layout/chat_list_item" />
+            <LinearLayout
+                android:id="@+id/badgesHeader"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone"
+                tools:visibility="visible">
 
-                <ProgressBar
-                    android:id="@+id/historyLoading"
+                <TextView
+                    android:id="@+id/badgesTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="@string/user_card_badges"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/viewAllBadges"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_gravity="center"
-                    android:importantForAccessibility="no" />
-            </FrameLayout>
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center"
+                    android:minHeight="48dp"
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:textAppearance="?attr/textAppearanceLabelLarge"
+                    android:textColor="?attr/colorPrimary"
+                    android:textAllCaps="false"
+                    android:visibility="gone"
+                    tools:text="View all (24)"
+                    tools:visibility="visible" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/badgesRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:clipToPadding="false"
+                android:nestedScrollingEnabled="false"
+                android:overScrollMode="never"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
+                android:visibility="gone"
+                tools:itemCount="8"
+                tools:listitem="@layout/item_user_card_badge"
+                tools:visibility="visible" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/recyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="80dp"
+                android:layout_weight="1"
+                tools:listitem="@layout/chat_list_item" />
         </LinearLayout>
 
         <LinearLayout

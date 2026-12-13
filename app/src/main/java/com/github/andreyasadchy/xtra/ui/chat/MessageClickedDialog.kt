@@ -15,7 +15,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat.getSystemService
-import androidx.core.view.doOnPreDraw
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -109,7 +108,48 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         listener = parentFragment as OnButtonClickListener
     }
 
+    private var initialMessage: ChatMessage? = null
+    private var initialCard: SavedUserCard? = null
+
+    private fun prepareUser(selectedMessage: ChatMessage): SavedUserCard? {
+        if (selectedMessage.userId == null && selectedMessage.userLogin == null) return null
+        val targetId = requireArguments().getString(KEY_CHANNEL_ID)
+        val targetLogin = requireArguments().getString(KEY_CHANNEL_LOGIN)
+        val targetKey = messageClickedChannelCacheKey(targetId, targetLogin)
+        val viewerId = currentViewerId()
+        val cachedUser = if (targetKey != null && selectedMessage.userId != null) {
+            synchronized(savedUsers) {
+                savedUsers.find {
+                    it.user.id == selectedMessage.userId &&
+                        it.targetKey == targetKey &&
+                        it.viewerId == viewerId
+                }
+            }
+        } else {
+            null
+        }
+
+        if (cachedUser == null) {
+            viewModel.loadUser(
+                channelId = selectedMessage.userId,
+                channelLogin = selectedMessage.userLogin,
+                targetId = targetId,
+                targetLogin = targetLogin,
+                networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), true),
+                helixHeaders = TwitchApiHelper.getHelixHeaders(requireContext()),
+                isSubscribedHint = selectedMessage.badges.orEmpty().any {
+                    it.setId.equals("subscriber", ignoreCase = true)
+                },
+            )
+        }
+        return cachedUser
+    }
+
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        // Start the lookup before inflating the sheet. History is already available locally.
+        initialMessage = listener.onInitialMessageClickedChatMessage()
+        initialCard = initialMessage?.let(::prepareUser)
         _binding = DialogChatMessageClickBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -120,7 +160,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         val behavior = BottomSheetBehavior.from(view.parent as View)
         behavior.skipCollapsed = true
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        val initialSelectedMessage = listener.onInitialMessageClickedChatMessage()
+        val initialSelectedMessage = initialMessage
         with(binding) {
             badgesRecyclerView.apply {
                 layoutManager = GridLayoutManager(requireContext(), 6)
@@ -135,19 +175,14 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                     override fun onTouch(v: View, event: MotionEvent): Boolean {
                         when (event.action) {
                             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> behavior.isDraggable = false
-                            MotionEvent.ACTION_UP -> behavior.isDraggable = true
+                            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> behavior.isDraggable = true
                         }
                         return false
                     }
                 })
-                it.doOnPreDraw {
-                    it.post {
-                        if (_binding == null) return@post
-                        showMessageHistory(initialSelectedMessage)
-                    }
-                }
             }
             initialSelectedMessage?.let(::showSelectedMessage)
+            showMessageHistory(initialSelectedMessage)
             if (requireContext().prefs().getBoolean(C.DEBUG_CHAT_FULL_MSG, false)) {
                 copyFullMsg.visibility = View.VISIBLE
             }
@@ -178,7 +213,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         val historyAdapter = listener.onCreateMessageClickedChatAdapter()
         adapter = historyAdapter
         currentBinding.recyclerView.adapter = historyAdapter
-        currentBinding.historyLoading.isVisible = false
         currentBinding.recyclerView.isVisible = historyAdapter != null
         val currentAdapter = historyAdapter ?: return
 
@@ -194,7 +228,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         }
 
         currentAdapter.selectedMessage?.let { selectedMessage ->
-            updateButtons(selectedMessage)
             val selectedPosition = synchronized(currentAdapter.messages) {
                 currentAdapter.messages.indexOfFirst { message ->
                     if (!selectedMessage.id.isNullOrBlank()) message.id == selectedMessage.id
@@ -212,20 +245,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
 
         val targetId = requireArguments().getString(KEY_CHANNEL_ID)
         val targetLogin = requireArguments().getString(KEY_CHANNEL_LOGIN)
-        val targetKey = messageClickedChannelCacheKey(targetId, targetLogin)
-        val viewerId = currentViewerId()
-        val cachedUser = if (targetKey != null && selectedMessage.userId != null) {
-            synchronized(savedUsers) {
-                savedUsers.find {
-                    it.user.id == selectedMessage.userId &&
-                        it.targetKey == targetKey &&
-                        it.viewerId == viewerId
-                }
-            }
-        } else {
-            null
-        }
-
+        val cachedUser = if (initialMessage != null) initialCard else prepareUser(selectedMessage)
         if (cachedUser != null) {
             userCardUser = cachedUser.user
             updateUserLayout(cachedUser.user, followDataLoaded = true)
@@ -236,18 +256,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                 updateUserLayout(previewUser, isLoading = true)
             }
             binding.userDetailsProgress.isVisible = true
-            viewModel.loadUser(
-                channelId = selectedMessage.userId,
-                channelLogin = selectedMessage.userLogin,
-                targetId = targetId,
-                targetLogin = targetLogin,
-                networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                helixHeaders = TwitchApiHelper.getHelixHeaders(requireContext()),
-                isSubscribedHint = selectedMessage.badges.orEmpty().any {
-                    it.setId.equals("subscriber", ignoreCase = true)
-                },
-            )
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     viewModel.user.collectLatest { result ->
@@ -262,6 +270,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                             showReplyWithResolvedName(activeMessage, user.name)
                             viewModel.user.value = Pair(null, false)
                         } else if (error == true) {
+                            userCardUser?.let { updateUserLayout(it) }
                             currentBinding.viewProfile.isVisible = true
                         }
                     }
@@ -392,7 +401,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                                 transformations(CircleCropTransformation())
                             }
                         }
-                        .crossfade(true)
+                        .crossfade(false)
                         .target(userImage)
                         .build(),
                 )
@@ -401,7 +410,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                     dismiss()
                 }
             } ?: run {
-                userImage.isVisible = false
+                userImage.isVisible = isLoading
                 userImage.contentDescription = null
                 userImage.setOnClickListener(null)
             }
@@ -448,6 +457,12 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             userFollowed.isVisible = showFollowedSince && followedDate != null
             userFollowed.text = followedDate?.let { getString(R.string.user_card_following_since, it) }
             userFollowedUnavailable.isVisible = showFollowedSince && followDataLoaded && followedDate == null
+
+            if (isLoading) {
+                // Measure the usual detail rows now so the sheet stays anchored as data arrives.
+                if (preferences.getBoolean(C.UI_USER_CARD_SHOW_ACCOUNT_CREATED, true)) userCreated.visibility = View.INVISIBLE
+                if (showFollowedSince) userFollowedUnavailable.visibility = View.INVISIBLE
+            }
 
             val months = user.subscriptionMonths ?: 0
             userSubscription.isVisible = preferences.getBoolean(C.UI_USER_CARD_SHOW_SUBSCRIPTION, true) && (months > 0 || user.isSubscribed)
@@ -555,7 +570,8 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         moderatorToolsStatus.isVisible = requireArguments().getBoolean(KEY_MESSAGING) &&
             user.id?.isNotBlank() == true && user.login?.isNotBlank() == true && roleContextMatches &&
             currentChatViewerRole.role == ChatViewerRole.UNKNOWN &&
-            (currentChatViewerRole.verificationInProgress || currentChatViewerRole.verificationFailed)
+            (currentChatViewerRole.verificationFailed ||
+                (currentChatViewerRole.verificationInProgress && !viewAllBadges.isVisible))
         moderatorToolsStatus.setText(
             if (currentChatViewerRole.verificationFailed) R.string.moderator_role_retry
             else R.string.moderator_role_checking,
@@ -781,6 +797,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             savedUsers.removeAll {
                 it.user.id == user.id && it.targetKey == targetKey && it.viewerId == viewerId
             }
+            if (savedUsers.size >= 64) savedUsers.removeAt(0)
             savedUsers.add(SavedUserCard(user, targetKey, viewerId))
         }
     }
