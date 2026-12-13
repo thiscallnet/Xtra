@@ -37,7 +37,6 @@ import androidx.activity.viewModels
 import androidx.annotation.OptIn
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.appcompat.view.menu.MenuBuilder
 import androidx.appcompat.widget.Toolbar
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
@@ -68,6 +67,7 @@ import kotlinx.coroutines.CancellationException
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.databinding.ActivityMainBinding
+import com.github.andreyasadchy.xtra.databinding.MainNavigationRailBinding
 import com.github.andreyasadchy.xtra.model.ui.Clip
 import com.github.andreyasadchy.xtra.model.ui.DropStreamFilter
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
@@ -238,11 +238,17 @@ class MainActivity : AppCompatActivity() {
     private var phoneBottomNavigationDestinations: List<RootNavigationDestination> = emptyList()
     private val isTv: Boolean get() = isTelevision()
 
-    private fun rootNavigationView(): NavigationBarView =
-        if (useNavigationRail) binding.tvNavRail else binding.navBar
+    private val rail by lazy {
+        MainNavigationRailBinding.inflate(layoutInflater, binding.tvNavigationContainer).also {
+            it.tvSearch.isVisible = isTv
+            it.tvAccount.isVisible = isTv
+            it.tvSettings.isVisible = isTv
+            makeBackdropAwareChrome(binding.tvNavigationContainer)
+        }
+    }
 
-    private fun navigationViews(): List<NavigationBarView> =
-        listOf(binding.navBar, binding.tvNavRail)
+    private fun rootNavigationView(): NavigationBarView =
+        if (useNavigationRail) rail.tvNavRail else binding.navBar
 
     private fun updateNavigationPresentation(configuration: Configuration) {
         useNavigationRail = isTv || configuration.smallestScreenWidthDp >= 600
@@ -261,9 +267,6 @@ class MainActivity : AppCompatActivity() {
             updateTopSearchVisibility(toolbar)
             updateTopNavigationItems(toolbar)
         }
-        binding.tvSearch.isVisible = isTv
-        binding.tvAccount.isVisible = isTv
-        binding.tvSettings.isVisible = isTv
         binding.tvNavigationContainer.layoutParams = binding.tvNavigationContainer.layoutParams.apply {
             width = if (isTv) {
                 resources.getDimensionPixelSize(R.dimen.tv_navigation_width)
@@ -275,7 +278,6 @@ class MainActivity : AppCompatActivity() {
             }
         }
         updatePhoneNavigationLabelVisibility()
-        binding.tvNavRail.labelVisibilityMode = NavigationBarView.LABEL_VISIBILITY_LABELED
         binding.mainNavigationDivider.isVisible = !useNavigationRail &&
             prefs.getString(C.SETTINGS_UI_STYLE, "expressive") != "expressive"
     }
@@ -361,7 +363,6 @@ class MainActivity : AppCompatActivity() {
         binding = ActivityMainBinding.inflate(layoutInflater)
         binding.mainNavigationDivider.isVisible = prefs.getString(C.SETTINGS_UI_STYLE, "expressive") != "expressive"
         setContentView(binding.root)
-        updateNavigationPresentation(resources.configuration)
         appBackgroundController = ActivityBackgroundController(
             root = binding.root,
             image = binding.appBackgroundImage,
@@ -370,21 +371,19 @@ class MainActivity : AppCompatActivity() {
         )
         makeBackdropAwareChrome(binding.root)
         restoreAppOrientation()
-        binding.tvNavigationContainer.isVisible = isTv
-        binding.navBarContainer.isVisible = !isTv
         binding.playerContainer.isFocusable = !isTv
         if (isTv) {
             binding.root.disableTvClippingUpTree(levels = 2)
             binding.tvNavigationContainer.disableTvClippingUpTree(levels = 1)
             binding.navHostFragment.applyTvSafePadding()
-        }
-        binding.tvSearch.setOnClickListener {
-            leavePlayerForBrowsing()
-            navController.navigate(R.id.action_global_searchPagerFragment)
-        }
-        binding.tvAccount.setOnClickListener { openTvAccount() }
-        binding.tvSettings.setOnClickListener {
-            settingsResultLauncher?.launch(Intent(this, com.github.andreyasadchy.xtra.ui.settings.SettingsActivity::class.java))
+            rail.tvSearch.setOnClickListener {
+                leavePlayerForBrowsing()
+                navController.navigate(R.id.action_global_searchPagerFragment)
+            }
+            rail.tvAccount.setOnClickListener { openTvAccount() }
+            rail.tvSettings.setOnClickListener {
+                settingsResultLauncher?.launch(Intent(this, com.github.andreyasadchy.xtra.ui.settings.SettingsActivity::class.java))
+            }
         }
         PerfFrameMetricsDiagnostics.attach(this)
         fragmentLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -1130,6 +1129,7 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         updateNavigationPresentation(newConfig)
+        setupActiveNavigation()
         navController.currentDestination?.let(::syncBottomNavigationSelection)
         setNavBarColor(newConfig.orientation == Configuration.ORIENTATION_PORTRAIT)
     }
@@ -2015,30 +2015,48 @@ class MainActivity : AppCompatActivity() {
                     rootNavigationView().post { drainBottomNavigation() }
                 }
         }
-        navigationViews().forEach { navigationView ->
-            navigationView.apply {
-            val menuBuilder = menu as? MenuBuilder
-            menuBuilder?.stopDispatchingItemsChanged()
+        setupActiveNavigation()
+        navController.currentDestination?.let(::syncBottomNavigationSelection)
+        navController.addOnDestinationChangedListener { _, destination, _ ->
+            rootNavigationView().post {
+                if (isFinishing || isDestroyed || navController.currentDestination != destination) return@post
+                syncBottomNavigationSelection(destination)
+            }
+        }
+    }
+
+    // A resizable activity may switch between a phone bar and a rail without recreation.
+    private val configuredNavigation = mutableSetOf<NavigationBarView>()
+
+    private fun setupActiveNavigation() {
+        val navigationView = rootNavigationView()
+        if (!configuredNavigation.add(navigationView)) return
+        navigationView.apply {
+            // Material resumes MenuBuilder dispatch after each add. Batch at the presenter
+            // like NavigationBarView.inflateMenu does, so item views are built only once.
+            @android.annotation.SuppressLint("RestrictedApi")
+            val menuPresenter = presenter
+            menuPresenter.setUpdateSuspended(true)
             try {
-            menu.clear()
-            if (hasNavigationDestinations) {
-                val destinations = if (navigationView === binding.navBar) {
-                    phoneBottomNavigationDestinations
-                } else {
-                    enabledNavigationDestinations
+                if (hasNavigationDestinations) {
+                    val destinations = if (navigationView === binding.navBar) {
+                        phoneBottomNavigationDestinations
+                    } else {
+                        enabledNavigationDestinations
+                    }
+                    destinations.forEach { destination ->
+                        menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
+                            .setIcon(destination.icon)
+                    }
+                    if (navigationView === binding.navBar) {
+                        menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
+                            .setIcon(R.drawable.baseline_search_black_24)
+                    }
                 }
-                destinations.forEach { destination ->
-                    menu.add(Menu.NONE, destination.id, Menu.NONE, destination.label)
-                        .setIcon(destination.icon)
-                }
-                if (navigationView === binding.navBar) {
-                    menu.add(Menu.NONE, R.id.searchPagerFragment, Menu.NONE, R.string.search)
-                        .setIcon(R.drawable.baseline_search_black_24)
-                }
-            }
             } finally {
-                menuBuilder?.startDispatchingItemsChanged()
+                menuPresenter.setUpdateSuspended(false)
             }
+            menuPresenter.updateMenuView(true)
             setupWithNavController(navController)
             post {
                 val menuView = getChildAt(0) as? ViewGroup ?: return@post
@@ -2066,14 +2084,6 @@ class MainActivity : AppCompatActivity() {
                 if (bottomNavigationTransactionInFlight) return@setOnItemReselectedListener
                 reselectNavigationDestination(it.itemId)
             }
-            }
-        }
-        navController.currentDestination?.let(::syncBottomNavigationSelection)
-        navController.addOnDestinationChangedListener { _, destination, _ ->
-            rootNavigationView().post {
-                if (isFinishing || isDestroyed || navController.currentDestination != destination) return@post
-                syncBottomNavigationSelection(destination)
-            }
         }
     }
 
@@ -2088,7 +2098,7 @@ class MainActivity : AppCompatActivity() {
         val railItems = (0 until rootNavigationView().menu.size())
             .mapNotNull { rootNavigationView().menu.getItem(it)?.itemId }
             .mapNotNull { rootNavigationView().findViewById<View>(it) }
-        val actions = listOf(binding.tvSearch, binding.tvAccount, binding.tvSettings)
+        val actions = listOf(rail.tvSearch, rail.tvAccount, rail.tvSettings)
         val ordered = railItems + actions
         ordered.forEachIndexed { index, view ->
             ordered.getOrNull(index - 1)?.id?.takeIf { it != View.NO_ID }?.let { view.nextFocusUpId = it }

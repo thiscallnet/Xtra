@@ -38,6 +38,8 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -276,9 +278,9 @@ class FollowingOverviewViewModel(
                 }
                 coroutineScope {
                     val followedChannels = if (loadUpcomingStreams) {
-                        async { loadFollowedChannels() }
+                        async(Dispatchers.IO) { loadFollowedChannels() }
                     } else null
-                    val recentVideos = async {
+                    val recentVideos = async(Dispatchers.IO) {
                         if (loadRecentVideos) {
                             loadRecentFollowedVideos {
                                 if (followedChannels != null) followedChannels.await()
@@ -288,7 +290,9 @@ class FollowingOverviewViewModel(
                     }
                     val loadedRecentVideos = recentVideos.await()
                     val loadedUpcomingStreams = if (loadUpcomingStreams) {
-                        followedChannels?.await()?.let { loadUpcomingStreams(it, _upcomingStreams.value) }
+                        followedChannels?.await()?.let { channels ->
+                            withContext(Dispatchers.IO) { loadUpcomingStreams(channels, _upcomingStreams.value) }
+                        }
                     } else null
                     if (isCurrentOverviewRequest(generation, requestAccountId)) {
                         loadedRecentVideos?.let {
@@ -339,10 +343,13 @@ class FollowingOverviewViewModel(
         _channelVodsLoading.value = true
         channelVodsJob = viewModelScope.launch {
             try {
-                val channels = if (showExpectedSoon) loadFollowedChannels() else null
-                val vods = loadRecentFollowedVideos(CHANNEL_VODS_LIMIT) {
-                    channels ?: loadFollowedChannels()
-                } ?: return@launch
+                val (channels, vods) = withContext(Dispatchers.IO) {
+                    val channels = if (showExpectedSoon) loadFollowedChannels() else null
+                    channels to loadRecentFollowedVideos(CHANNEL_VODS_LIMIT) {
+                        channels ?: loadFollowedChannels()
+                    }
+                }
+                if (vods == null) return@launch
                 val nowMs = System.currentTimeMillis()
                 val liveChannelIds = allLiveChannelIds.first()
                 val recentlyOffline = if (showRecentlyOffline) {
