@@ -6,6 +6,84 @@ import org.junit.Test
 import org.json.JSONObject
 
 class HudLayoutEngineTest {
+    @Test
+    fun `saved corner controls stay above the fixed scrub target`() {
+        val profile = defaultProfile().copy(
+            mode = HudProfileMode.CUSTOM,
+            placements = mapOf(
+                HudElementId.VOLUME to HudPlacement(true, 0f, 1f, 1f),
+                HudElementId.FULLSCREEN to HudPlacement(true, 1f, 1f, 1.25f),
+            ),
+        )
+        for ((width, height) in viewports) {
+            val safe = HudRect(12f, 4f, width - 8f, height - 4f)
+            for (orientation in HudOrientation.entries) {
+                val elements = engine().resolve(safe, orientation, profile, sizes(width, height), availability = profile.placements.keys)
+                for (id in profile.placements.keys) {
+                    val element = elements.single { it.id == id }
+                    assertEquals(safe.bottom - 48f, element.visualRect.bottom, .01f)
+                    assertEquals(element.visualRect, element.hitRect)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `stacked saved buttons retain independent hit regions above timestamps`() {
+        val safe = HudRect(0f, 0f, 640f, 360f)
+        val profile = defaultProfile().copy(
+            mode = HudProfileMode.CUSTOM,
+            placements = mapOf(
+                HudElementId.VOLUME to HudPlacement(true, .1f, 326f / 360f, 1f),
+                HudElementId.FULLSCREEN to HudPlacement(true, .1f, 285f / 360f, 1f),
+            ),
+        )
+        val result = engine().resolve(
+            safe, HudOrientation.LANDSCAPE, profile, sizes(640f, 360f),
+            availability = profile.placements.keys,
+        )
+        assertEquals(2, result.size)
+        assertTrue(result.all { it.hitRect.bottom <= 312f })
+        assertTrue(!result.first().hitRect.overlaps(result.last().hitRect))
+    }
+
+    @Test
+    fun `crowded controls leave neighbors alone and return when space permits`() {
+        val profile = defaultProfile().copy(
+            mode = HudProfileMode.CUSTOM,
+            placements = mapOf(
+                HudElementId.VOLUME to HudPlacement(true, 0f, 0f, 1f),
+                HudElementId.FULLSCREEN to HudPlacement(true, 0f, 1f, 1f),
+            ),
+        )
+        fun layout(width: Float) = engine().resolve(
+            HudRect(0f, 0f, width, 90f), HudOrientation.PORTRAIT, profile, sizes(width, 90f),
+            availability = profile.placements.keys,
+        )
+        val neighbor = layout(60f).single()
+        assertEquals(HudElementId.VOLUME, neighbor.id)
+        val wider = layout(120f)
+        assertEquals(neighbor, wider.single { it.id == neighbor.id })
+        val moved = wider.single { it.id == HudElementId.FULLSCREEN }
+        assertTrue(!neighbor.hitRect.overlaps(moved.hitRect))
+        assertTrue(moved.hitRect.bottom <= 42f)
+    }
+
+    @Test
+    fun `fullscreen dragged in compact preview stays clear of More in wider playback`() {
+        val profile = defaultProfile().copy(
+            mode = HudProfileMode.CUSTOM,
+            placements = mapOf(HudElementId.FULLSCREEN to HudPlacement(true, .95f, .68f, 1f)),
+        )
+        val elements = engine().resolve(
+            HudRect(0f, 0f, 560f, 315f), HudOrientation.LANDSCAPE, profile, sizes(560f, 315f),
+        )
+        val fullscreen = elements.single { it.id == HudElementId.FULLSCREEN }
+        val more = elements.single { it.id == HudElementId.MORE }
+        assertTrue(!fullscreen.hitRect.overlaps(more.hitRect))
+        assertTrue(fullscreen.hitRect.bottom <= 315f - 48f)
+    }
+
     private val viewports = listOf(
         320f to 180f,
         360f to 203f,
