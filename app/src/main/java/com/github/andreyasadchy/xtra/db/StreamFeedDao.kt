@@ -48,11 +48,8 @@ interface StreamFeedDao {
     @Query("SELECT * FROM stream_feed_items WHERE feedKey = :feedKey ORDER BY position ASC, itemKey ASC")
     fun itemsForFeed(feedKey: String): List<CachedStreamFeedItem>
 
-    @Query(POSITIONED_STREAMS + " LIMIT :limit")
-    fun activeItemsFlow(feedKey: String, limit: Int): Flow<List<CachedStreamFeedItem>>
-
     @Query(POSITIONED_STREAMS)
-    fun allActiveItemsFlow(feedKey: String): Flow<List<CachedStreamFeedItem>>
+    fun activeItems(feedKey: String): List<CachedStreamFeedItem>
 
     @Query(
         """

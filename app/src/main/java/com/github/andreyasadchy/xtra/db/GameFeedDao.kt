@@ -5,7 +5,6 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface GameFeedDao {
@@ -49,10 +48,9 @@ interface GameFeedDao {
             )
           )
         ORDER BY items.position ASC, items.itemKey ASC
-        LIMIT :limit
         """
     )
-    fun activeItemsFlow(feedKey: String, limit: Int): Flow<List<CachedGameFeedItem>>
+    fun activeItems(feedKey: String): List<CachedGameFeedItem>
 
     @Query("SELECT * FROM game_feed_states WHERE feedKey = :feedKey")
     fun state(feedKey: String): GameFeedState?

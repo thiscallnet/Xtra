@@ -146,7 +146,8 @@ class FollowPagerFragment : Fragment(), Scrollable, FragmentHost {
                 )
                 firstLaunch = false
             }
-            viewPager.configureForSmoothPaging()
+            // Let RecyclerView prefetch on demand instead of inflating a second feed at launch.
+            viewPager.configureForSmoothPaging(keepAdjacentPages = false)
             TabLayoutMediator(tabLayout, viewPager) { tab, position ->
                 tab.text = getString(FollowingTabs.titleRes(tabs.getOrNull(position).orEmpty()))
             }.attach()
