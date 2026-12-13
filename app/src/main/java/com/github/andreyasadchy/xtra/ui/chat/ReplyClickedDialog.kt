@@ -70,7 +70,6 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
         with(binding) {
             adapter = listener.onCreateReplyClickedChatAdapter()
-            historyLoading.isVisible = false
             recyclerView.isVisible = adapter != null
             recyclerView.let {
                 it.adapter = adapter
