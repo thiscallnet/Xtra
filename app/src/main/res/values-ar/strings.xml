@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">تحدث مع المجتمع، واحصل على المساعدة، وشارك ملاحظاتك</string>
     <string name="settings_advanced">المتقدمة</string>
     <string name="settings_display_compatibility">توافق العرض</string>
+    <string name="settings_reverse_portrait">السماح بالوضع العمودي المقلوب</string>
+    <string name="settings_reverse_portrait_summary">اقلب جهازك لتدوير Xtra عند تفعيل التدوير التلقائي.</string>
     <string name="settings_display_cutouts">استخدم المنطقة حول قواطع الشاشة</string>
     <string name="settings_display_cutouts_summary">اسمح لمحتوى Xtra بالتوسع إلى الدرجة ومناطق انقطاع الكاميرا.</string>
     <string name="settings_pocket_touch_guard">تجاهل النقرات في الجيب</string>

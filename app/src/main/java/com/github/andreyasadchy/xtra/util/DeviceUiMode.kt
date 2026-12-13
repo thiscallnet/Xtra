@@ -1,6 +1,8 @@
 package com.github.andreyasadchy.xtra.util
 
+import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 
@@ -31,4 +33,13 @@ fun Context.isTelevision(): Boolean {
         uiMode = uiMode,
         supportsTelevisionFeature = TelevisionFeatureCache.isSupported(packageManager),
     )
+}
+
+internal fun Activity.applyAppOrientation(reversePortrait: Boolean = prefs().getBoolean(C.UI_REVERSE_PORTRAIT, false)) {
+    val orientation = when {
+        isTelevision() -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        reversePortrait -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    if (requestedOrientation != orientation) requestedOrientation = orientation
 }

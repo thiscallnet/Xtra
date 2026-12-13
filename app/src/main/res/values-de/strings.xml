@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">Tausche dich mit der Community aus, erhalte Hilfe und teile Feedback</string>
     <string name="settings_advanced">Erweitert</string>
     <string name="settings_display_compatibility">Display-Kompatibilität</string>
+    <string name="settings_reverse_portrait">Umgekehrtes Hochformat erlauben</string>
+    <string name="settings_reverse_portrait_summary">Bei aktivierter automatischer Drehung kannst du Xtra auch kopfüber verwenden.</string>
     <string name="settings_display_cutouts">Bereich um Display-Ausschnitte verwenden</string>
     <string name="settings_display_cutouts_summary">Ermöglicht Xtra-Inhalten, sich in Notch- und Kameraausschnittbereiche auszudehnen.</string>
     <string name="settings_pocket_touch_guard">Tippen in der Tasche ignorieren</string>

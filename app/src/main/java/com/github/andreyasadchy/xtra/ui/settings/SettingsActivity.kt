@@ -2,7 +2,6 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -40,6 +39,7 @@ import com.github.andreyasadchy.xtra.ui.appearance.AppearanceRepository
 import com.github.andreyasadchy.xtra.ui.appearance.makeBackdropAwareChrome
 import com.github.andreyasadchy.xtra.ui.following.FollowingTabs
 import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.ui.search.SearchTabs
 import com.github.andreyasadchy.xtra.util.C
@@ -102,9 +102,7 @@ class SettingsActivity : AppCompatActivity() {
             repository = AppearanceRepository(this),
         )
         makeBackdropAwareChrome(binding.root)
-        if (isTelevision()) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
+        applyAppOrientation()
         loginResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             accountActionIsLogout = false
             if (result.resultCode == RESULT_OK) {

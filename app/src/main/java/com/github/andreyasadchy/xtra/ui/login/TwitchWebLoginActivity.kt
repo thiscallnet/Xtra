@@ -22,6 +22,7 @@ import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.repository.auth.TwitchWebSessionManager
 import com.github.andreyasadchy.xtra.repository.auth.TwitchWebSessionState
 import com.github.andreyasadchy.xtra.databinding.ActivityTwitchWebLoginBinding
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.isTelevision
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
@@ -39,6 +40,7 @@ class TwitchWebLoginActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (!isTelevision()) applyAppOrientation()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         binding = ActivityTwitchWebLoginBinding.inflate(layoutInflater)

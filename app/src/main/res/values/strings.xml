@@ -483,6 +483,8 @@
     <string name="settings_join_discord_summary">Chat with the community, get help, and share feedback</string>
     <string name="settings_advanced">Advanced</string>
     <string name="settings_display_compatibility">Display compatibility</string>
+    <string name="settings_reverse_portrait">Allow reverse portrait</string>
+    <string name="settings_reverse_portrait_summary">Turn your device upside down to rotate Xtra when auto-rotate is on.</string>
     <string name="settings_display_cutouts">Use area around display cutouts</string>
     <string name="settings_display_cutouts_summary">Allow Xtra content to extend into notch and camera-cutout areas.</string>
     <string name="settings_pocket_touch_guard">Ignore taps in pocket</string>

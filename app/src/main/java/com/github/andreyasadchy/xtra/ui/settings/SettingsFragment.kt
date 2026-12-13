@@ -52,6 +52,7 @@ import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.forEach
 import androidx.recyclerview.widget.RecyclerView
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.SettingsDragListItem
@@ -74,6 +75,7 @@ import com.github.andreyasadchy.xtra.util.PocketTouchGuard
 import com.github.andreyasadchy.xtra.util.SettingsMigration
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.util.updater.UpdateVersionDisplay
 import com.github.andreyasadchy.xtra.util.chatBadgeSizeOrDefault
 import com.github.andreyasadchy.xtra.util.DEFAULT_CHAT_UI_BATCH_INTERVAL_MS
@@ -668,6 +670,13 @@ class SettingsFragment : MaterialPreferenceFragment() {
                         }
                     )
                 )
+                true
+            }
+        }
+        findPreference<SwitchPreferenceCompat>(C.UI_REVERSE_PORTRAIT)?.apply {
+            isVisible = !requireContext().isTelevision()
+            setOnPreferenceChangeListener { _, value ->
+                requireActivity().applyAppOrientation(value as Boolean)
                 true
             }
         }

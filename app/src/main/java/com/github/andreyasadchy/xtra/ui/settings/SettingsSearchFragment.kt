@@ -168,6 +168,7 @@ class SettingsSearchFragment : Fragment() {
                         if (!translationSupported && preference.key == "chat_translation_page") return@preferenceLoop
                         if (preference.key == "phone_chat_category" && televisionDevice) return@preferenceLoop
                         if (preference.key == "tv_chat_category" && !televisionDevice) return@preferenceLoop
+                        if (preference.key == C.UI_REVERSE_PORTRAIT && televisionDevice) return@preferenceLoop
                         if (preference.key == C.POCKET_TOUCH_GUARD && !PocketTouchGuard.isSupported(requireContext())) return@preferenceLoop
                         when (preference) {
                             is PreferenceGroup -> addPreferences(preference)

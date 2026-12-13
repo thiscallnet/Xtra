@@ -6,7 +6,6 @@ import android.content.ClipboardManager
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.content.pm.ActivityInfo
 import android.text.Editable
 import android.text.InputFilter
 import android.text.InputType
@@ -58,8 +57,8 @@ import com.github.andreyasadchy.xtra.ui.tv.TvFocusHelper
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
+import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.applyTheme
-import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
@@ -135,9 +134,7 @@ class AccountActivity : AppCompatActivity() {
             repository = AppearanceRepository(this),
         )
         makeBackdropAwareChrome(binding.root)
-        if (isTelevision()) {
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        }
+        applyAppOrientation()
         setupWindowInsets()
         binding.toolbar.setNavigationOnClickListener { finish() }
         binding.toolbar.menu.add(R.string.account_refresh).apply {

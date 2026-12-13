@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">コミュニティで交流したり、ヘルプを受けたり、フィードバックを共有できます</string>
     <string name="settings_advanced">詳細</string>
     <string name="settings_display_compatibility">ディスプレイの互換性</string>
+    <string name="settings_reverse_portrait">上下逆の縦向きを許可</string>
+    <string name="settings_reverse_portrait_summary">自動回転がオンのときに、端末を上下逆にしても Xtra を縦向きで使えます。</string>
     <string name="settings_display_cutouts">ディスプレイのカットアウトの周囲の領域を使用</string>
     <string name="settings_display_cutouts_summary">許可ノッチ領域とカメラカットアウト領域に拡張する追加コンテンツ。</string>
     <string name="settings_pocket_touch_guard">ポケット内のタップを無視</string>

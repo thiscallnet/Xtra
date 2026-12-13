@@ -827,6 +827,8 @@
     <string name="settings_join_discord_summary">Общайтесь с сообществом, получайте помощь и делитесь отзывами</string>
     <string name="settings_advanced">Дополнительно</string>
     <string name="settings_display_compatibility">Совместимость дисплея</string>
+    <string name="settings_reverse_portrait">Разрешить перевёрнутую книжную ориентацию</string>
+    <string name="settings_reverse_portrait_summary">При включённом автоповороте можно пользоваться Xtra, повернув устройство на 180°.</string>
     <string name="settings_display_cutouts">Использовать область вокруг вырезов дисплея</string>
     <string name="settings_display_cutouts_summary">Разрешить контенту Xtra распространяться на области вырезов и вырезов камеры.</string>
     <string name="settings_pocket_touch_guard">Игнорировать нажатия в кармане</string>
