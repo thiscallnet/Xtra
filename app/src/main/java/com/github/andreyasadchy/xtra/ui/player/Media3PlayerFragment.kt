@@ -846,43 +846,24 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (isPortrait) {
                     slidingLayout.updatePadding(left = 0, top = insets.top, right = 0, bottom = 0)
                 } else {
+                    // The IME can reveal a side navigation bar over the Send button.
+                    val sides = when {
+                        landscapeStreamImeBottom > 0 -> insets
+                        ignoreCutouts -> androidx.core.graphics.Insets.NONE
+                        else -> windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
+                    }
+                    var left = sides.left
+                    var right = sides.right
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && cornerPadding) {
                         val rootWindowInsets = view.rootView.rootWindowInsets
                         val topLeft = rootWindowInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT)
                         val topRight = rootWindowInsets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT)
                         val bottomLeft = rootWindowInsets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT)
                         val bottomRight = rootWindowInsets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT)
-                        val leftRadius = max(topLeft?.radius ?: 0, bottomLeft?.radius ?: 0)
-                        val rightRadius = max(topRight?.radius ?: 0, bottomRight?.radius ?: 0)
-                        if (ignoreCutouts) {
-                            slidingLayout.updatePadding(
-                                left = leftRadius,
-                                top = 0,
-                                right = rightRadius,
-                                bottom = landscapeStreamImeBottom,
-                            )
-                        } else {
-                            val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                            slidingLayout.updatePadding(
-                                left = max(cutoutInsets.left, leftRadius),
-                                top = 0,
-                                right = max(cutoutInsets.right, rightRadius),
-                                bottom = landscapeStreamImeBottom,
-                            )
-                        }
-                    } else {
-                        if (ignoreCutouts) {
-                            slidingLayout.updatePadding(left = 0, top = 0, right = 0, bottom = landscapeStreamImeBottom)
-                        } else {
-                            val cutoutInsets = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout())
-                            slidingLayout.updatePadding(
-                                left = cutoutInsets.left,
-                                top = 0,
-                                right = cutoutInsets.right,
-                                bottom = landscapeStreamImeBottom,
-                            )
-                        }
+                        left = maxOf(left, topLeft?.radius ?: 0, bottomLeft?.radius ?: 0)
+                        right = maxOf(right, topRight?.radius ?: 0, bottomRight?.radius ?: 0)
                     }
+                    slidingLayout.updatePadding(left = left, top = 0, right = right, bottom = landscapeStreamImeBottom)
                 }
                 chatLayout.updatePadding(bottom = if (landscapeStreamImeBottom > 0) 0 else insets.bottom)
                 if (

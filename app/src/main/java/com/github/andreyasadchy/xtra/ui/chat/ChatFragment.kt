@@ -14,7 +14,6 @@ import android.text.format.DateUtils
 import android.text.method.LinkMovementMethod
 import android.text.util.Linkify
 import android.util.Log
-import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -1097,14 +1096,12 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                         )
                                         lastChannelPointsBalance = points.balance
                                         channelPoints.visibility = View.VISIBLE
-                                        updateComposerDensity()
                                     } else {
                                         channelPointsBalanceAnimator?.cancel()
                                         lastChannelPointsBalance = null
                                         channelPointsAccessibilityLabel = null
                                         updateChannelPointsIcon(null)
                                         channelPoints.visibility = View.GONE
-                                        updateComposerDensity()
                                     }
                                 }
                             }
@@ -1369,10 +1366,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         updateRecommendationVisibility()
                         editText.isEnabled = canEditChatDraft()
                         updateSlowModeIndicator(viewModel.slowModeState.value)
-                        messageView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                            updateComposerDensity()
-                        }
-                        updateComposerDensity()
                         val pickerPreferences = requireContext().prefs()
                         val allPickerSectionNames = EmotePickerSection.entries.map { it.name }.toSet()
                         val configuredPickerSections = pickerPreferences.getStringSet(
@@ -2992,10 +2985,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private fun updateChatComposerTextLayout() {
         val editText = _binding?.editText ?: return
         val hasDraft = !editText.text.isNullOrEmpty()
-        val maxLines = if (hasDraft) Int.MAX_VALUE else 1
-        if (editText.maxLines != maxLines) {
-            editText.maxLines = maxLines
-        }
+        // A pixel maxHeight overrides maxLines. Disable wrapping only while showing the hint.
+        editText.setHorizontallyScrolling(!hasDraft)
+        binding.messageView.requestLayout()
         val ellipsize = if (hasDraft) null else android.text.TextUtils.TruncateAt.END
         if (editText.ellipsize != ellipsize) {
             editText.ellipsize = ellipsize
@@ -3166,56 +3158,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val description: String,
         val alpha: Float,
     )
-
-    private fun updateComposerDensity() {
-        if (_binding == null || binding.messageView.width <= 0) return
-        val compactWidth = (320 * resources.displayMetrics.density).toInt()
-        val compact = binding.messageView.width < compactWidth
-        val controlSize = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            if (compact) 40f else 48f,
-            resources.displayMetrics,
-        ).toInt()
-        // This method is called from a layout-change listener. Reassigning identical params
-        // here schedules another layout pass and can create a permanent invalidation loop.
-        listOf(binding.chatIdentity, binding.clear, binding.emotes, binding.send).forEach { control ->
-            val params = control.layoutParams as? LinearLayout.LayoutParams
-            if (params != null) {
-                var paramsChanged = false
-                if (params.width != controlSize) {
-                    params.width = controlSize
-                    paramsChanged = true
-                }
-                if (params.height != controlSize) {
-                    params.height = controlSize
-                    paramsChanged = true
-                }
-                if (paramsChanged) control.layoutParams = params
-            }
-            if (control.minimumWidth != controlSize) control.minimumWidth = controlSize
-        }
-        val channelPointsTextVisible = binding.channelPoints.isVisible && !compact
-        if (binding.channelPointsText.isVisible != channelPointsTextVisible) {
-            binding.channelPointsText.isVisible = channelPointsTextVisible
-        }
-        val channelPointsWidth = if (compact) controlSize else ViewGroup.LayoutParams.WRAP_CONTENT
-        val channelPointsParams = binding.channelPoints.layoutParams as? LinearLayout.LayoutParams
-        if (channelPointsParams != null) {
-            var paramsChanged = false
-            if (channelPointsParams.width != channelPointsWidth) {
-                channelPointsParams.width = channelPointsWidth
-                paramsChanged = true
-            }
-            if (channelPointsParams.height != controlSize) {
-                channelPointsParams.height = controlSize
-                paramsChanged = true
-            }
-            if (paramsChanged) binding.channelPoints.layoutParams = channelPointsParams
-        }
-        if (binding.channelPoints.minimumWidth != controlSize) {
-            binding.channelPoints.minimumWidth = controlSize
-        }
-    }
 
     private fun setupEmotePickerSizing() {
         listOf(
