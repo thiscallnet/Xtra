@@ -1588,6 +1588,10 @@ jobs:
           manifest_abi="$(jq -er '.abi' "$manifest")"
           source_revision="$(jq -er '.sourceRevision' "$manifest")"
           config_digest="$(jq -er '.configurationDigest' "$manifest")"
+          [[ "$config_digest" == "$(bash geckoview/scripts/r1-config-digest.sh "$ABI")" ]] || {
+            echo "R1 configuration digest mismatch for $ABI" >&2
+            exit 1
+          }
           [[ "$profile" == "$R1_PROFILE" && "$manifest_abi" == "$ABI" ]] || {
             echo "R1 identity mismatch: abi=$manifest_abi profile=$profile" >&2
             exit 1
@@ -1721,18 +1725,7 @@ jobs:
           ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx6g \
             -Pkotlin.compiler.execution.strategy=in-process "-PxtraGeckoViewAar=$aar" \
             "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID:?}" :app:assembleRelease -x :app:lintVitalRelease
-          apks=app/build/outputs/apk/release
-          apksigner="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n1)"
-          python3 .github/scripts/compress-release-apks.py "$apksigner" "$(dirname "$apksigner")/zipalign" "$apks"/*.apk
-          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            apk="$apks/app-$abi-release.apk"
-            for entry in "lib/$abi/libxul.so" assets/omni.ja; do
-              expected="$(unzip -p "$aar" "${entry/#lib\//jni/}" | sha256sum)"
-              actual="$(unzip -p "$apk" "$entry" | sha256sum)"
-              [[ "$expected" == "$actual" ]] || { echo "$apk differs from candidate: $entry" >&2; exit 1; }
-            done
-            stat -c '%n %s bytes' "$apk" >> "$GITHUB_STEP_SUMMARY"
-          done
+          bash geckoview/scripts/verify-r1-release.sh "$aar"
 
   publish-r1:
     name: Publish immutable R1 ABI set
