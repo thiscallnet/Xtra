@@ -2,7 +2,7 @@
 
 Run with Python and ffmpeg on PATH. Media is generated in a temporary directory.
 Control it with /control?primary_vaft=true, /control?primary_vaft=false,
-/control?backup_vaft=true, /control?fail=embed, /control?delay=3,
+/control?backup_vaft=true, /control?fail=embed,popout, /control?delay=3,
 /control?token_delay=3, /control?token_fail=true, or
 /control?primary_date_offset=-30 to simulate a stale live-edge clock. Use
 --primary-date-offset=-30 to start with a stale clock.
@@ -60,7 +60,7 @@ def captured_vaft_range(first, last, state):
 def real_backup_master(player_type):
     # Optional wire verification: only the primary is simulated. Backup media
     # comes directly from Twitch, without forwarding account credentials.
-    variables = {"login": "ironmouse", "platform": "android" if player_type == "autoplay" else "web", "playerType": player_type}
+    variables = {"login": "ironmouse", "platform": "android" if player_type in ("autoplay", "mobile_feed") else "web", "playerType": player_type}
     body = json.dumps({"query": 'query StreamPlaybackAccessToken($login:String!,$platform:String!,$playerType:String!){streamPlaybackAccessToken(channelName:$login,params:{platform:$platform,playerType:$playerType}){signature value}}', "variables": variables}).encode()
     request = urllib.request.Request("https://gql.twitch.tv/gql", data=body, headers={
         "Client-ID": "kimne78kx3ncx6brgo4mv6wki5h1ko", "X-Device-Id": DEVICE_ID, "Content-Type": "application/json"})
@@ -239,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
             state["primary_date_offset_changes"] = list(STATE["primary_date_offset_changes"])
         player_type = query.get("sig", ["site"])[0] if parsed.path == "/master" else None
         if parsed.path in ("/master", "/vod/master"):
-            if player_type == state["fail"]:
+            if player_type in state["fail"].split(","):
                 self.respond("fixture failure", "text/plain", 503)
                 return
             if player_type and player_type != "site":
@@ -299,6 +299,8 @@ class Handler(BaseHTTPRequestHandler):
             if state["unavailable"] and "chunked" in parts:
                 vaft_required = True
             lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:2", f"#EXT-X-MEDIA-SEQUENCE:{first}"]
+            if not replay:
+                lines.append(f"#EXT-X-TWITCH-LIVE-SEQUENCE:{first}")
             changes = state["primary_date_offset_changes"] if primary else []
             lines.append(f"#EXT-X-DISCONTINUITY-SEQUENCE:{max(0, (first - 1) // segment_count)}")
             if replay:
