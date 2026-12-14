@@ -23,9 +23,9 @@ class HudConfigStore(private val context: Context) {
         }
     }
 
-    fun resetPortrait() = save(load().copy(portrait = PlayerHudDefaults.config().portrait))
+    fun resetPortrait() = save(load().copy(portrait = PlayerHudDefaults.config().portrait, vodPortrait = null))
 
-    fun resetLandscape() = save(load().copy(landscape = PlayerHudDefaults.config().landscape))
+    fun resetLandscape() = save(load().copy(landscape = PlayerHudDefaults.config().landscape, vodLandscape = null))
 
     fun resetBoth() = save(PlayerHudDefaults.config())
 
@@ -49,6 +49,8 @@ internal object HudConfigJson {
             version = CURRENT_VERSION,
             portrait = readProfile(json.optJSONObject("portrait"), HudOrientation.PORTRAIT),
             landscape = readProfile(json.optJSONObject("landscape"), HudOrientation.LANDSCAPE),
+            vodPortrait = json.optJSONObject("vodPortrait")?.let { readProfile(it, HudOrientation.PORTRAIT) },
+            vodLandscape = json.optJSONObject("vodLandscape")?.let { readProfile(it, HudOrientation.LANDSCAPE) },
             migrationVersion = json.optInt("migrationVersion", HudConfigMigration.INITIAL)
                 .coerceAtLeast(HudConfigMigration.INITIAL),
         )
@@ -63,6 +65,7 @@ internal object HudConfigJson {
             emptyMap(),
             HudDefaultPolicy.CURRENT,
         )
+        val snap = json.optBoolean("snapToGuides", true)
         val mode = runCatching { HudProfileMode.valueOf(json.optString("mode")) }
             .getOrDefault(HudProfileMode.DEFAULT)
         val globalScale = json.optDouble("globalScale", 1.0).toFloat()
@@ -83,7 +86,7 @@ internal object HudConfigJson {
             // DEFAULT has no user-authored placements, so it should always
             // receive the latest shipped responsive policy. A CUSTOM profile
             // keeps its explicit policy below for backwards compatibility.
-            return HudProfile(mode, globalScale, emptyMap(), HudDefaultPolicy.CURRENT)
+            return HudProfile(mode, globalScale, emptyMap(), HudDefaultPolicy.CURRENT, snapToGuides = snap)
         }
         val elements = json.optJSONObject("elements")
         val placements = buildMap {
@@ -129,7 +132,7 @@ internal object HudConfigJson {
                 placements.keys.firstOrNull { it.name == name }
             }.distinct()
         }.orEmpty()
-        return HudProfile(mode, globalScale, placements, defaultPolicyVersion, order)
+        return HudProfile(mode, globalScale, placements, defaultPolicyVersion, order, snap)
     }
 
     private fun encodeConfig(config: PlayerHudConfig): JSONObject = JSONObject().apply {
@@ -137,10 +140,13 @@ internal object HudConfigJson {
         put("migrationVersion", config.migrationVersion.coerceAtLeast(HudConfigMigration.INITIAL))
         put("portrait", encodeProfile(config.portrait))
         put("landscape", encodeProfile(config.landscape))
+        config.vodPortrait?.let { put("vodPortrait", encodeProfile(it)) }
+        config.vodLandscape?.let { put("vodLandscape", encodeProfile(it)) }
     }
 
     private fun encodeProfile(profile: HudProfile): JSONObject = JSONObject().apply {
         put("mode", profile.mode.name)
+        if (!profile.snapToGuides) put("snapToGuides", false)
         put("globalScale", HudScale.clampGlobal(profile.globalScale))
         val policyFallback = if (profile.mode == HudProfileMode.DEFAULT) {
             HudDefaultPolicy.CURRENT

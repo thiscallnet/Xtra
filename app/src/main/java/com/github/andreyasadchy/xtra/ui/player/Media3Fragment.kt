@@ -4516,10 +4516,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         // HLS timeline refreshes must not replace that duration with the player
         // window duration, including when the rewind renderer's state is unchanged.
         if (videoType == STREAM) return
-        val showTimeLabels =
-            (videoType == VIDEO || videoType == CLIP || videoType == OFFLINE_VIDEO) && durationMs > 0L
-        binding.playerControls.position.visibility = if (showTimeLabels) View.VISIBLE else View.GONE
-        binding.playerControls.duration.visibility = if (showTimeLabels) View.VISIBLE else View.GONE
+        binding.playerControls.timelineContent.setTimeLabels(
+            finite = videoType == VIDEO || videoType == CLIP || videoType == OFFLINE_VIDEO,
+            durationMs = durationMs,
+        )
         if (durationMs == renderedDurationMs) {
             return
         }
