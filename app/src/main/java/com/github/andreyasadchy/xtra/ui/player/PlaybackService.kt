@@ -4329,7 +4329,9 @@ class PlaybackService : MediaSessionService() {
                 // the published live range and honor the configured target offset.
                 val livePositionMs = (durationMs - targetOffsetMs).coerceAtLeast(0L)
                 var recoveredToLive = false
-                if (player.playWhenReady) controlled.consumeRecovery(windowStartUs, windowEndUs)?.let { recovery ->
+                if (player.playWhenReady) controlled.consumeRecovery(
+                    windowStartUs, windowEndUs, window.defaultPositionMs, targetOffsetMs,
+                )?.let { recovery ->
                     if (recovery.prioritizeLive) {
                         val recoveryOffsetMs = player.currentLiveOffset.takeIf { it != Media3C.TIME_UNSET && it >= 0L }
                         lastLivePriorityCatchUpOffsetMs = recoveryOffsetMs
@@ -4345,10 +4347,11 @@ class PlaybackService : MediaSessionService() {
                             targetOffsetMs = targetOffsetMs,
                             source = "vaft_recovery",
                         )
-                        player.seekToDefaultPosition()
+                        val seekPositionMs = recovery.seekPositionMs
+                        if (seekPositionMs != null) player.seekTo(seekPositionMs) else player.seekToDefaultPosition()
                         lastLivePriorityCatchUpRealtimeMs = SystemClock.elapsedRealtime()
                         recoveredToLive = true
-                        if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=live_priority_recovery_seek method=default")
+                        if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=live_priority_recovery_seek method=${if (seekPositionMs == null) "default" else "fresh_segment"}")
                     } else {
                         player.seekToDefaultPosition()
                     }

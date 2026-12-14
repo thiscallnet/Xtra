@@ -8,7 +8,13 @@ internal data class StreamQualityCatalogIdentity(
     val sourceUri: String,
     val isPrimary: Boolean,
     val catalogUri: String?,
+    val trackRows: Set<LiveTrackRow>? = null,
 )
+
+internal data class LiveTrackRow(val name: String?, val codecs: String?, val bitrate: Int?, val frameRate: Float?)
+
+internal fun List<VideoQuality>.trackRows(): Set<LiveTrackRow> =
+    mapTo(mutableSetOf()) { LiveTrackRow(it.name, it.codecs, it.bitrate, it.frameRate) }
 
 internal fun qualityCatalogRowsToken(qualities: List<VideoQuality>?): String {
     if (qualities.isNullOrEmpty()) return "none"

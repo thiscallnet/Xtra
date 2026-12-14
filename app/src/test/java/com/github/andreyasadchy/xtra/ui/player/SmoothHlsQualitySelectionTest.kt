@@ -39,6 +39,26 @@ class SmoothHlsQualitySelectionTest {
     }
 
     @Test
+    fun unknownBitrateIsNotAWildcardAndTrackChangesIgnoreSelection() {
+        fun tracks(rate: Int, firstSelected: Boolean): Tracks {
+            fun video(bitrate: Int) = Format.Builder().setSampleMimeType("video/avc")
+                .setHeight(720).setFrameRate(60f).setAverageBitrate(bitrate).build()
+            return Tracks(listOf(Tracks.Group(
+                TrackGroup(video(Format.NO_VALUE), video(rate)), true,
+                intArrayOf(C.FORMAT_HANDLED, C.FORMAT_HANDLED),
+                booleanArrayOf(firstSelected, !firstSelected),
+            )))
+        }
+        val original = tracks(2_000_000, false)
+        val rows = liveTrackQualities(original)
+        assertEquals(2, rows.size)
+        assertEquals(listOf(0), videoQualityTrackOverride(original, rows.first())?.trackIndices)
+        assertEquals(listOf(1), videoQualityTrackOverride(original, rows.last())?.trackIndices)
+        assertEquals(rows.trackRows(), liveTrackQualities(tracks(2_000_000, true)).trackRows())
+        assertFalse(rows.trackRows() == liveTrackQualities(tracks(3_000_000, false)).trackRows())
+    }
+
+    @Test
     fun codecProfilesRemainDistinct() {
         assertFalse(
             desired(codecs = "avc1.4D401F,mp4a.40.2")

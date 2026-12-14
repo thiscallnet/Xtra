@@ -369,7 +369,9 @@ internal fun liveTrackQualities(tracks: Tracks): List<VideoQuality> =
         }
         .mapNotNull { format ->
             val name = videoRenditionName(format.height, format.frameRate) ?: return@mapNotNull null
-            VideoQuality(name, format.codecs, format.bitrate.takeIf { it > 0 },
+            // NO_VALUE identifies an actual unknown-rate track. Null is a wildcard
+            // in videoQualityTrackOverride and would select a known-rate sibling.
+            VideoQuality(name, format.codecs, format.bitrate,
                 frameRate = format.frameRate.takeIf { it > 0f })
         }
         .distinctBy { Triple(it.name, it.codecs, it.bitrate) }

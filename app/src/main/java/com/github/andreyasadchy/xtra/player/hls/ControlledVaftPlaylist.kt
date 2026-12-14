@@ -182,15 +182,34 @@ class ControlledVaftPlaylist(
         initializationClocks.clear()
     }
 
-    data class Recovery(val prioritizeLive: Boolean)
+    data class Recovery(val prioritizeLive: Boolean, val seekPositionMs: Long? = null)
 
-    fun consumeRecovery(windowStartUs: Long, windowEndUs: Long): Recovery? = currentFeed?.let { feed -> synchronized(feed) {
-        val recovery = feed.recoveryEpochUs
-        val epochUs = if (feed.recoveryAtWindowEnd) windowEndUs else windowStartUs
-        if (recovery != null && epochUs >= recovery) {
-            feed.recoveryEpochUs = null
-            Recovery(feed.recoveryAtWindowEnd)
+    fun consumeRecovery(
+        windowStartUs: Long,
+        windowEndUs: Long,
+        defaultPositionMs: Long,
+        targetOffsetMs: Long,
+    ): Recovery? = currentFeed?.let { feed -> synchronized(feed) {
+        val recovery = feed.recoveryEpochUs ?: return@synchronized null
+        val prioritizeLive = feed.recoveryAtWindowEnd
+        if (!prioritizeLive && windowStartUs < recovery) return@synchronized null
+        // The default position can snap to a retained segment before the gap.
+        // Wait for a complete fresh segment in the player's millisecond timeline,
+        // then use its real boundary if the default would replay old footage.
+        val position = if (prioritizeLive) {
+            val first = feed.visible.firstOrNull { it.epochUs >= recovery } ?: return@synchronized null
+            if (first.epochUs + first.segment.durationUs > windowEndUs + 999L) return@synchronized null
+            if (defaultPositionMs < 0L || windowStartUs + defaultPositionMs * 1_000L < first.epochUs) {
+                val targetUs = windowEndUs - targetOffsetMs * 1_000L
+                val destination = feed.visible.lastOrNull {
+                    it.epochUs >= recovery && it.epochUs <= targetUs &&
+                        it.epochUs + it.segment.durationUs <= windowEndUs + 999L
+                } ?: first
+                ((destination.epochUs - windowStartUs + 999L) / 1_000L).coerceAtLeast(0L)
+            } else null
         } else null
+        feed.recoveryEpochUs = null
+        Recovery(prioritizeLive, position)
     } }
 
     // Process-local IDs group interleaved streams and renditions without recording channel names.

@@ -1545,7 +1545,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         }
                         setSubtitlesButton()
                         if (!tracks.isEmpty) {
-                            if (viewModel.qualities.isNullOrEmpty() || viewModel.updateQualities) {
+                            val fallbackRows = viewModel.streamQualityCatalogIdentity?.trackRows
+                            if (viewModel.qualities.isNullOrEmpty() || viewModel.updateQualities ||
+                                (fallbackRows != null && isQualityCatalogCurrent() &&
+                                    liveTrackQualities(tracks).trackRows() != fallbackRows)
+                            ) {
                                 requestQualities()
                             }
                             if (viewModel.qualities?.find { it.name == AUTO_QUALITY } != null
@@ -6300,10 +6304,12 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 } else {
                     null
                 }
+                val currentCatalog = viewModel.streamQualityCatalogIdentity?.takeIf { isQualityCatalogCurrent() }
                 val list = if (manifestRows.isNullOrEmpty() && videoType == STREAM &&
-                    !isLiveRewindActiveOrSwitching() && !isQualityCatalogCurrent()
+                    !isLiveRewindActiveOrSwitching() && (currentCatalog == null || currentCatalog.trackRows != null)
                 ) {
-                    liveTrackQualities(requestedPlayer.currentTracks)
+                    val previousRows = currentCatalog?.trackRows
+                    liveTrackQualities(requestedPlayer.currentTracks).takeUnless { it.trackRows() == previousRows }
                 } else manifestRows
                 if (!list.isNullOrEmpty()) {
                     controlledQualitySelections = selectionMap
@@ -6315,6 +6321,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             sourceUri = responseSourceUri,
                             isPrimary = catalogPrimary,
                             catalogUri = catalogUri,
+                            trackRows = if (manifestRows.isNullOrEmpty()) list.trackRows() else null,
                         )
                         if (BuildConfig.DEBUG) {
                             Log.d(
