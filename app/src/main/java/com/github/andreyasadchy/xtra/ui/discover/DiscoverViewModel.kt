@@ -48,8 +48,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 
 data class DiscoverSectionState<T>(
     val data: T,
@@ -104,7 +102,6 @@ class DiscoverViewModel(
     private val trendingStreamsSection = MutableStateFlow(
         DiscoverSectionState<List<Stream>>(emptyList(), refreshing = true),
     )
-    private val recommendationsMutex = Mutex()
     private var currentTrendingSpec: StreamFeedSpec? = null
     private var lastVisibleRefreshAt = 0L
     private var recommendationsRefreshGeneration = 0L
@@ -249,49 +246,45 @@ class DiscoverViewModel(
     private fun refreshRecommendations() {
         if (recommendationsJob?.isActive == true) return
         recommendationsJob = viewModelScope.launch {
-            recommendationsMutex.withLock {
-                recommendationsSection.update { it.copy(refreshing = true) }
-                try {
-                    val result = recommendationsRepository.getLiveRecommendations(
-                        limit = STREAM_LIMIT,
-                        excludedChannelIds = topStreamsSection.value.data.mapNotNull { it.channelId }.toSet(),
-                    )
-                    val streams = result.streams.withHelixBroadcasterTypes(
-                        networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                        headers = TwitchApiHelper.getHelixHeaders(applicationContext),
-                        helixRepository = helixRepository,
-                    )
-                    recommendationsSection.update { current ->
-                        if (result.isFailure) {
-                            current.copy(refreshing = false, error = IllegalStateException("Recommendations unavailable"))
-                        } else {
-                            val recommendationsChanged = !result.isCacheHit ||
-                                !recommendationStreamsSame(current.data, streams)
-                            val generation = if (recommendationsChanged) {
-                                ++recommendationsRefreshGeneration
-                            } else {
-                                current.data.firstOrNull()?.thumbnailGeneration
-                                    ?: recommendationsRefreshGeneration
-                            }
-                            current.copy(
-                                data = if (recommendationsChanged) {
-                                    streams.map { stream ->
-                                        stream.withThumbnailGeneration(generation)
-                                    }
-                                } else {
-                                    current.data
-                                },
-                                refreshing = false,
-                                hasLoadedOnce = true,
-                                error = null,
-                            )
-                        }
+            try {
+                val result = recommendationsRepository.getLiveRecommendations(
+                    limit = STREAM_LIMIT,
+                    excludedChannelIds = topStreamsSection.value.data.mapNotNull { it.channelId }.toSet(),
+                    onCacheMiss = { recommendationsSection.update { it.copy(refreshing = true) } },
+                )
+                if (result.isFailure) {
+                    recommendationsSection.update {
+                        it.copy(refreshing = false, error = IllegalStateException("Recommendations unavailable"))
                     }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Throwable) {
-                    recommendationsSection.update { current -> current.copy(refreshing = false, error = error) }
+                    return@launch
                 }
+
+                // Both the first cards and their badges belong to one thumbnail refresh.
+                var generation: Long? = null
+                fun publish(streams: List<Stream>) {
+                    val current = recommendationsSection.value
+                    val changed = (generation == null && !result.isCacheHit) ||
+                        !recommendationStreamsSame(current.data, streams)
+                    val data = if (changed) {
+                        val next = generation ?: ++recommendationsRefreshGeneration
+                        generation = next
+                        streams.map { it.withThumbnailGeneration(next) }
+                    } else current.data
+                    recommendationsSection.value = current.copy(
+                        data = data, refreshing = false, hasLoadedOnce = true, error = null,
+                    )
+                }
+                val streams = result.streams.withHelixBroadcasterTypes(
+                    networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                    headers = TwitchApiHelper.getHelixHeaders(applicationContext),
+                    helixRepository = helixRepository,
+                    onLookupPending = ::publish,
+                )
+                publish(streams)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                recommendationsSection.update { it.copy(refreshing = false, error = error) }
             }
         }
     }
@@ -451,7 +444,9 @@ class DiscoverViewModel(
 private fun recommendationStreamsSame(
     first: List<Stream>,
     second: List<Stream>,
-): Boolean = first.size == second.size && first.zip(second).all { (old, new) ->
+): Boolean = first.size == second.size && first.indices.all { index ->
+    val old = first[index]
+    val new = second[index]
     old.id == new.id &&
         old.channelId == new.channelId &&
         old.channelLogin == new.channelLogin &&

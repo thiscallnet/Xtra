@@ -14,10 +14,6 @@ import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.engine.DiskCacheStrategy
-import com.bumptech.glide.load.model.GlideUrl
-import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.chat.Chatter
@@ -27,12 +23,8 @@ import com.github.andreyasadchy.xtra.ui.chat.Twemoji
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
-import com.github.andreyasadchy.xtra.util.C
-import com.github.andreyasadchy.xtra.util.prefs
 import java.util.Collections
-import java.util.Locale
 import java.util.WeakHashMap
-import java.util.regex.Pattern
 
 class AutoCompleteAdapter<T>(
     context: Context,
@@ -45,8 +37,6 @@ class AutoCompleteAdapter<T>(
     private var objects: List<T?> = originalValues
     private val emojiSubscriptions = LinkedHashSet<EmojiAssetSubscription>()
     private val activeImageViews = Collections.newSetFromMap(WeakHashMap<ImageView, Boolean>())
-    private val imageLibrary = "0"
-    private val emoteQuality = "4"
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
         val view = super.getView(position, convertView, parent)
@@ -64,45 +54,19 @@ class AutoCompleteAdapter<T>(
                     // Dropdown rows are recycled; clear the previous emote before
                     // the async load completes so a stale image never flashes.
                     it.setImageDrawable(null)
-                    if (imageLibrary == "0" || (imageLibrary == "1" && !item.format.equals("webp", true))) {
-                        val request = context.imageLoader.enqueue(
-                            ImageRequest.Builder(context).apply {
-                                data(
-                                    when (emoteQuality) {
-                                        "4" -> item.url4x ?: item.url3x ?: item.url2x ?: item.url1x
-                                        "3" -> item.url3x ?: item.url2x ?: item.url1x
-                                        "2" -> item.url2x ?: item.url1x
-                                        else -> item.url1x
-                                    }
-                                )
-                                if (item.thirdParty) {
-                                    httpHeaders(NetworkHeaders.Builder().apply {
-                                        add("User-Agent", "Xtra/" + BuildConfig.VERSION_NAME)
-                                    }.build())
-                                }
-                                crossfade(true)
-                                target(it)
-                            }.build()
-                        )
-                        it.setTag(R.id.autocomplete_image_request, request)
-                    } else {
-                        Glide.with(context)
-                            .load(
-                                when (emoteQuality) {
-                                    "4" -> item.url4x ?: item.url3x ?: item.url2x ?: item.url1x
-                                    "3" -> item.url3x ?: item.url2x ?: item.url1x
-                                    "2" -> item.url2x ?: item.url1x
-                                    else -> item.url1x
-                                }.let {
-                                    if (item.thirdParty) {
-                                        GlideUrl(it) { mapOf("User-Agent" to "Xtra/" + BuildConfig.VERSION_NAME) }
-                                    } else it
-                                }
-                            )
-                            .diskCacheStrategy(DiskCacheStrategy.DATA)
-                            .transition(DrawableTransitionOptions.withCrossFade())
-                            .into(it)
-                    }
+                    val request = context.imageLoader.enqueue(
+                        ImageRequest.Builder(context).apply {
+                            data(item.url4x ?: item.url3x ?: item.url2x ?: item.url1x)
+                            if (item.thirdParty) {
+                                httpHeaders(NetworkHeaders.Builder().apply {
+                                    add("User-Agent", "Xtra/" + BuildConfig.VERSION_NAME)
+                                }.build())
+                            }
+                            crossfade(true)
+                            target(it)
+                        }.build()
+                    )
+                    it.setTag(R.id.autocomplete_image_request, request)
                 }
                 view.findViewById<TextView>(R.id.name)?.text = item.name
             }
@@ -187,40 +151,7 @@ class AutoCompleteAdapter<T>(
                 FilterResults()
             } else {
                 val list = synchronized(originalValues) { originalValues.toList() }
-                val regex = constraint.map {
-                    "${Pattern.quote(it.lowercase(Locale.ROOT))}\\S*?"
-                }.joinToString("").toRegex()
-                val aliasPrefix = constraint.toString()
-                    .takeIf { it.startsWith(":") && it.length > 1 }
-                    ?.removePrefix(":")
-                    ?.removeSuffix(":")
-                    ?.takeIf { it.isNotBlank() }
-                val results = list.mapNotNull { item ->
-                    when (item) {
-                        is EmojiPickerItem -> {
-                            val alias = if (aliasPrefix != null) {
-                                matchingEmojiAliasPrefix(item, aliasPrefix)
-                            } else {
-                                matchingEmojiAlias(item, regex)
-                            }
-                            alias?.let {
-                                @Suppress("UNCHECKED_CAST")
-                                item.copy(matchedAlias = it) as T?
-                            }
-                        }
-                        null -> null
-                        is Emote -> if (aliasPrefix != null) {
-                            item.takeIf { it.name?.startsWith(aliasPrefix, ignoreCase = true) == true }
-                        } else {
-                            item.takeIf { regex.matches(it.toString().lowercase(Locale.ROOT)) }
-                        }
-                        else -> if (aliasPrefix == null) {
-                            item.takeIf { regex.matches(it.toString().lowercase(Locale.ROOT)) }
-                        } else {
-                            null
-                        }
-                    }
-                }
+                val results = filterChatSuggestions(list, constraint.toString())
                 FilterResults().apply {
                     values = results
                     count = results.size
@@ -243,12 +174,6 @@ class AutoCompleteAdapter<T>(
 
     override fun getItem(position: Int): T? = objects[position]
 
-    private fun matchingEmojiAlias(item: EmojiPickerItem, regex: Regex): String? =
-        item.aliases.firstOrNull { alias -> regex.matches(":$alias:".lowercase(Locale.ROOT)) }
-
-    private fun matchingEmojiAliasPrefix(item: EmojiPickerItem, prefix: String): String? =
-        item.aliases.firstOrNull { alias -> alias.startsWith(prefix, ignoreCase = true) }
-
     private fun clearEmojiSubscription(image: ImageView) {
         (image.tag as? EmojiAssetSubscription)?.let { subscription ->
             subscription.repository.removeObserver(subscription.key, subscription.callback)
@@ -260,7 +185,6 @@ class AutoCompleteAdapter<T>(
     private fun clearImageRequest(image: ImageView) {
         (image.getTag(R.id.autocomplete_image_request) as? Disposable)?.dispose()
         image.setTag(R.id.autocomplete_image_request, null)
-        Glide.with(image.context).clear(image)
     }
 
     private data class EmojiAssetSubscription(

@@ -55,10 +55,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.withStarted
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hierarchy
-import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavOptions
 import androidx.navigation.fragment.NavHostFragment
-import androidx.navigation.ui.R as NavigationUiR
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -2267,7 +2264,7 @@ class MainActivity : AppCompatActivity() {
             bottomNavigationDestinationInFlight = itemId
             UiInteractionGovernor.setInteracting(bottomNavigationInteractionSource, true)
             val rootSelectionCommitted = try {
-                navigateToBottomRoot(itemId)
+                navigator.navigateToBottomRoot(navController, itemId)
                 navigator.endBottomRootSelection(navController.currentDestination?.id)
             } catch (exception: RuntimeException) {
                 navigator.endBottomRootSelection(navController.currentDestination?.id)
@@ -2285,19 +2282,6 @@ class MainActivity : AppCompatActivity() {
                 completeBottomNavigationSelection(itemId)
             }
         }
-    }
-
-    private fun navigateToBottomRoot(destinationId: Int) {
-        val options = NavOptions.Builder()
-            .setLaunchSingleTop(true)
-            .setRestoreState(true)
-            .setEnterAnim(NavigationUiR.animator.nav_default_enter_anim)
-            .setExitAnim(NavigationUiR.animator.nav_default_exit_anim)
-            .setPopEnterAnim(NavigationUiR.animator.nav_default_pop_enter_anim)
-            .setPopExitAnim(NavigationUiR.animator.nav_default_pop_exit_anim)
-            .setPopUpTo(navController.graph.findStartDestination().id, false, true)
-            .build()
-        navController.navigate(destinationId, null, options)
     }
 
     @OptIn(UnstableApi::class)

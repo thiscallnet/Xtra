@@ -299,12 +299,11 @@ class StatisticsFragment : Fragment() {
         binding.selectedBucketSummary.visibility = if (selectedBucket == null) View.GONE else View.VISIBLE
         binding.viewBucketDetails.visibility = if (selectedBucket == null) View.GONE else View.VISIBLE
         selectedBucket?.let { bucket ->
-            val detail = state.selectedBucketDetail
             val date = DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(bucket.startAt))
             val duration = formatDuration(bucket.watchedMs)
             val singularEnglishSession = bucket.sessionCount == 1 &&
                 resources.configuration.locales[0]?.language == "en"
-            val topChannel = detail?.topChannels?.firstOrNull()
+            val topChannel = state.selectedBucketTopChannel
             binding.selectedBucketSummary.text = if (topChannel == null && singularEnglishSession) {
                 getString(R.string.statistics_selected_bucket_summary_singular, date, duration)
             } else if (topChannel == null) {

@@ -840,17 +840,22 @@ class FollowingOverviewViewModel(
                     }
                     return@launch
                 }
-                val streams = result.streams.withHelixBroadcasterTypes(
-                    networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                    headers = TwitchApiHelper.getHelixHeaders(applicationContext),
-                    helixRepository = helixRepository,
-                )
-                if (isCurrentRecommendationRequest(generation, requestAccountId)) {
+                fun publish(streams: List<Stream>) {
+                    if (!isCurrentRecommendationRequest(generation, requestAccountId)) return
                     _recommendedStreams.value = streams
                     _recommendationSource.value = result.source
                     _recommendationAuthMode.value = result.authMode
                     _recommendationsFailed.value = false
+                    _recommendationsLoading.value = false
+                    _recommendationsResolved.value = true
                 }
+                val streams = result.streams.withHelixBroadcasterTypes(
+                    networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+                    headers = TwitchApiHelper.getHelixHeaders(applicationContext),
+                    helixRepository = helixRepository,
+                    onLookupPending = ::publish,
+                )
+                publish(streams)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

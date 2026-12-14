@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.navigation.NavHostController
-import androidx.navigation.NavOptions
 import androidx.navigation.createGraph
 import androidx.navigation.fragment.fragment
 import androidx.test.core.app.ActivityScenario
@@ -59,18 +58,28 @@ class RootSwitchWorkloadTest {
                     fragment<Tab>(home)
                     fragment<Tab>(browse)
                     fragment<Tab>(saved)
+                    fragment<Tab>(R.id.searchPagerFragment)
                 }
                 manager.executePendingTransactions()
-                val start = manager.primaryNavigationFragment as Tab
-                val options = NavOptions.Builder().setLaunchSingleTop(true).setRestoreState(true)
-                    .setPopUpTo(home, false, true).build()
                 fun switch(id: Int): Tab {
                     assertTrue(navigator.beginBottomRootSelection(id))
-                    controller.navigate(id, null, options)
+                    navigator.navigateToBottomRoot(controller, id)
                     assertTrue(navigator.endBottomRootSelection(controller.currentDestination?.id))
                     assertEquals(id, controller.currentDestination?.id)
                     return manager.primaryNavigationFragment as Tab
                 }
+                // Search is opened as a global action. It must not be restored on top of
+                // the tab that launched it when returning through the bottom bar.
+                controller.navigate(R.id.searchPagerFragment)
+                manager.executePendingTransactions()
+                switch(saved)
+                switch(home)
+                controller.navigate(R.id.searchPagerFragment)
+                manager.executePendingTransactions()
+                switch(home)
+                assertEquals(1, manager.fragments.count { it.isAdded && !it.isHidden })
+
+                val start = manager.primaryNavigationFragment as Tab
                 val a = switch(browse)
                 val b = switch(saved)
                 val startResumes = start.resumes

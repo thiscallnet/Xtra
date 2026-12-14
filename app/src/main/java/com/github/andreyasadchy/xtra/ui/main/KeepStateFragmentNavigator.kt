@@ -8,9 +8,12 @@ import androidx.fragment.app.FragmentManager
 import androidx.fragment.app.FragmentTransaction
 import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavOptions
 import androidx.navigation.Navigator
 import androidx.navigation.fragment.FragmentNavigator
+import androidx.navigation.ui.R as NavigationUiR
 import com.github.andreyasadchy.xtra.R
 
 /**
@@ -79,6 +82,27 @@ class KeepStateFragmentNavigator(
         bottomRootSelectionMutationCount = 0
         bottomRootSelectionFinalDestinationId = null
         return true
+    }
+
+    internal fun navigateToBottomRoot(controller: NavController, destinationId: Int) {
+        // Search is opened over a tab. Saving it together with that tab makes
+        // restoreState reopen Search when the user explicitly selects the tab.
+        if (controller.currentDestination?.id == R.id.searchPagerFragment &&
+            controller.previousBackStackEntry?.destination?.id in tabDestinationIds
+        ) {
+            controller.popBackStack()
+            if (controller.currentDestination?.id == destinationId) return
+        }
+        val options = NavOptions.Builder()
+            .setLaunchSingleTop(true)
+            .setRestoreState(true)
+            .setEnterAnim(NavigationUiR.animator.nav_default_enter_anim)
+            .setExitAnim(NavigationUiR.animator.nav_default_exit_anim)
+            .setPopEnterAnim(NavigationUiR.animator.nav_default_pop_enter_anim)
+            .setPopExitAnim(NavigationUiR.animator.nav_default_pop_exit_anim)
+            .setPopUpTo(controller.graph.findStartDestination().id, false, true)
+            .build()
+        controller.navigate(destinationId, null, options)
     }
 
     fun endBottomRootSelection(navControllerDestinationId: Int?): Boolean {

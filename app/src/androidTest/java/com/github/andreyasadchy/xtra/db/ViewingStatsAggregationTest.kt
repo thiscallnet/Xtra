@@ -120,6 +120,11 @@ class ViewingStatsAggregationTest {
         assertEquals(HOUR, snapshot.topCategories.single().watchedMs)
         assertEquals("live", snapshot.contentTypes.single().contentType)
         assertTrue(snapshot.timeline.any { it.watchedMs == HOUR })
+
+        val start = now - HOUR - HOUR / 2
+        val detail = repository.loadBucketDetail(start, now)
+        assertEquals(detail.topChannels.first(), repository.loadBucketTopChannel(start, now))
+        assertEquals(null, repository.loadBucketTopChannel(now - HOUR, now))
     }
 
     @Test

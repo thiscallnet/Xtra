@@ -21,6 +21,7 @@ internal suspend fun List<Stream>.withHelixBroadcasterTypes(
     networkLibrary: String?,
     headers: Map<String, String>,
     helixRepository: HelixRepository,
+    onLookupPending: ((List<Stream>) -> Unit)? = null,
 ): List<Stream> {
     if (isEmpty()) return this
 
@@ -42,19 +43,25 @@ internal suspend fun List<Stream>.withHelixBroadcasterTypes(
         )
     }
 
-    val channelIds = mapNotNull(Stream::channelId).distinct()
-    if (channelIds.isEmpty()) return map { it.withBroadcasterType(null) }
-
-    val requestIdentity = BroadcasterTypeCache.requestIdentity(headers)
-    val idsNeedingRefresh = channelIds.filter { id ->
-        BroadcasterTypeCache.needsRefresh(id, requestIdentity, nowElapsedMs, nowEpochMs)
+    val missing = linkedSetOf<String>()
+    val initial = map { stream ->
+        val cached = stream.channelId?.let { id ->
+            BroadcasterTypeCache.getFresh(id, nowElapsedMs, nowEpochMs).also {
+                if (it == null) missing.add(id)
+            }
+        }
+        stream.withBroadcasterType(cached?.broadcasterType, cached?.fetchedAtEpochMs)
     }
-    if (!headers[C.HEADER_TOKEN].isNullOrBlank() && idsNeedingRefresh.isNotEmpty()) {
+    if (missing.isEmpty() || headers[C.HEADER_TOKEN].isNullOrBlank()) return initial
+    val requestIdentity = BroadcasterTypeCache.requestIdentity(headers)
+    if (BroadcasterTypeCache.canRequest(requestIdentity, nowElapsedMs)) {
+        // Show cards with any still-valid badges before waiting on optional metadata.
+        onLookupPending?.invoke(initial)
         var failure: Exception? = null
         try {
             val completed = withTimeoutOrNull(HELIX_LOOKUP_TIMEOUT_MS) {
                 // Twitch permits at most 100 IDs in one Get Users request.
-                for (ids in idsNeedingRefresh.chunked(MAX_USER_IDS_PER_REQUEST)) {
+                for (ids in missing.chunked(MAX_USER_IDS_PER_REQUEST)) {
                     val users = try {
                         helixRepository.getUsers(networkLibrary, headers, ids = ids).data
                     } catch (error: CancellationException) {
@@ -146,13 +153,10 @@ private object BroadcasterTypeCache {
         }
     }
 
-    fun needsRefresh(
-        id: String,
+    fun canRequest(
         requestIdentity: HelixRequestIdentity?,
         nowElapsedMs: Long,
-        nowEpochMs: Long,
     ): Boolean {
-        if (getFresh(id, nowElapsedMs, nowEpochMs) != null) return false
         val retryAfter = requestIdentity?.let {
             synchronized(retryLock) { retryAfterElapsedMs.get(it) ?: 0L }
         } ?: 0L

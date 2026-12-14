@@ -63,6 +63,8 @@ import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 
 internal fun searchTabsForDropsFilter(
@@ -89,6 +91,7 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
     private var _binding: FragmentSearchBinding? = null
     private val binding get() = _binding!!
     private val viewModel: SearchPagerViewModel by viewModels { SearchPagerViewModelFactory }
+    internal val cachedSuggestions get() = viewModel.cachedSuggestions
     private var firstLaunch = true
     private var liftTargetConnector: RecyclerViewLiftTargetConnector? = null
     private var dropsFilters: List<DropStreamFilter> = emptyList()
@@ -216,23 +219,20 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
             }
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.cachedSuggestions.collectLatest {
+                    cachedSuggestions.collectLatest {
                         streamSuggestionsAdapter.submitStreams(it)
-                        updateLandingContent()
+                        updateLandingIntro()
                     }
                 }
             }
             viewLifecycleOwner.lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.history.collectLatest {
-                        updateLandingContent()
-                        viewModel.refreshLive(it)
-                    }
-                }
-            }
-            viewLifecycleOwner.lifecycleScope.launch {
-                repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.live.collectLatest { updateLandingContent() }
+                repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    var first = true
+                    viewModel.history.onEach {
+                        viewModel.refreshLive(it, force = first)
+                        first = false
+                    }.combine(viewModel.live) { history, live -> history to live }
+                        .collect { (history, live) -> updateLandingContent(history, live) }
                 }
             }
             streamTabPosition = tabs.indexOf("1")
@@ -383,8 +383,6 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
     override fun onResume() {
         super.onResume()
         viewModel.refreshCachedSuggestions()
-        viewModel.refreshLive(viewModel.history.value, force = true)
-        if (_binding != null) updateLandingContent()
     }
 
     private fun searchCurrent(query: String) {
@@ -435,17 +433,20 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
         snackbar.show()
     }
 
-    private fun updateLandingContent() {
+    private fun updateLandingContent(history: List<SearchHistoryItem>, live: LiveChannels) {
         if (_binding == null || !::recentSearchesAdapter.isInitialized) return
         val items = if (requireContext().prefs().getBoolean(C.UI_STORE_RECENT_SEARCHES, true)) {
-            viewModel.history.value.ranked().take(MAX_LANDING_ITEMS)
+            history.ranked().take(MAX_LANDING_ITEMS)
         } else {
             emptyList()
         }
-        val live = viewModel.live.value
         recentSearchesAdapter.submitList(items.map { searchEntry(requireContext(), it, live, removable = true) })
         binding.recentSearchesHeader.isVisible = items.isNotEmpty()
-        val showIntro = viewModel.cachedSuggestions.value.isEmpty() && items.isEmpty()
+        updateLandingIntro()
+    }
+
+    private fun updateLandingIntro() {
+        val showIntro = cachedSuggestions.value.isEmpty() && !binding.recentSearchesHeader.isVisible
         binding.searchLandingTitle.isVisible = showIntro
         binding.searchLandingSummary.isVisible = showIntro
     }

@@ -56,6 +56,10 @@ class ViewingActivityChartView @JvmOverloads constructor(
 
     private var buckets: List<TimelineWatchTotal> = emptyList()
     private var selectedIndex = -1
+    private var axisTicks: List<AxisTick>? = null
+    private var shortDateFormat = DateFormat.getDateInstance(DateFormat.SHORT)
+    private var selectedTitle = ""
+    private var selectedValue = ""
     private var dragging = false
     private var horizontalGesture = false
     private var moved = false
@@ -87,18 +91,35 @@ class ViewingActivityChartView @JvmOverloads constructor(
 
     fun setBuckets(value: List<TimelineWatchTotal>) {
         buckets = value
+        axisTicks = null
+        shortDateFormat = DateFormat.getDateInstance(DateFormat.SHORT)
         selectedIndex = selectedIndex.coerceIn(-1, value.lastIndex)
         updateContentDescription()
         invalidate()
     }
 
     fun setSelectedIndex(index: Int) {
-        selectedIndex = index.coerceIn(-1, buckets.lastIndex)
+        val next = index.coerceIn(-1, buckets.lastIndex)
+        if (next == selectedIndex) return
+        selectedIndex = next
         updateContentDescription()
         invalidate()
     }
 
     fun selectedBucket(): TimelineWatchTotal? = buckets.getOrNull(selectedIndex)
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        axisTicks = null
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        axisTicks = null
+        shortDateFormat = DateFormat.getDateInstance(DateFormat.SHORT)
+        updateContentDescription()
+        invalidate()
+    }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
@@ -113,7 +134,6 @@ class ViewingActivityChartView @JvmOverloads constructor(
         val maxValue = buckets.maxOfOrNull { it.watchedMs } ?: 0L
         val bucketWidth = (right - left) / buckets.size.coerceAtLeast(1)
         val gap = minOf(density * 3f, bucketWidth * 0.25f)
-        val labelStep = max(1, ceil(buckets.size / 6f).toInt())
 
         baseline.strokeWidth = density
         canvas.drawLine(left, bottom, right, bottom, baseline)
@@ -145,36 +165,14 @@ class ViewingActivityChartView @JvmOverloads constructor(
             )
         }
 
-        val labelIndices = (0..buckets.lastIndex step labelStep).toMutableList()
-        if (buckets.lastIndex !in labelIndices) labelIndices += buckets.lastIndex
-        val axisTicks = mutableListOf<AxisTick>()
-        val dateFormat = DateFormat.getDateInstance(DateFormat.SHORT)
-        val labelSpacing = density * 4f
-        labelIndices.forEach { index ->
-            val text = formatAxisDateLabel(buckets[index], dateFormat)
-            val textWidth = label.measureText(text)
-            if (textWidth > right - left) return@forEach
-            val halfTextWidth = textWidth / 2f
-            val bucketCenter = left + (index + 0.5f) * bucketWidth
-            val centerX = bucketCenter.coerceIn(left + halfTextWidth, right - halfTextWidth)
-            val tick = AxisTick(text, centerX, centerX - halfTextWidth, centerX + halfTextWidth)
-            val terminalTick = index == buckets.lastIndex
-            while (terminalTick && axisTicks.lastOrNull()?.let { tick.left < it.right + labelSpacing } == true) {
-                axisTicks.removeAt(axisTicks.lastIndex)
-            }
-            if (axisTicks.lastOrNull()?.let { tick.left < it.right + labelSpacing } != true) {
-                axisTicks += tick
-            }
-        }
+        val ticks = axisTicks ?: buildAxisTicks(left, right, bucketWidth).also { axisTicks = it }
         val labelBaseline = height - density * 8f
-        axisTicks.forEach { tick -> canvas.drawText(tick.text, tick.centerX, labelBaseline, label) }
+        ticks.forEach { tick -> canvas.drawText(tick.text, tick.centerX, labelBaseline, label) }
 
-        buckets.getOrNull(selectedIndex)?.let { bucket ->
+        buckets.getOrNull(selectedIndex)?.let {
             val x = left + (selectedIndex + 0.5f) * bucketWidth
             marker.strokeWidth = density * 1.5f
             canvas.drawLine(x, top, x, bottom, marker)
-            val title = formatDateLabel(bucket, dateFormat)
-            val value = formatDuration(bucket.watchedMs)
             calloutText.textSize = spToPx(11f)
             val fontMetrics = calloutText.fontMetrics
             val lineHeight = fontMetrics.bottom - fontMetrics.top
@@ -202,13 +200,13 @@ class ViewingActivityChartView @JvmOverloads constructor(
             if (availableTextWidth <= 0f) return@let
 
             val displayTitle = TextUtils.ellipsize(
-                title,
+                selectedTitle,
                 calloutText,
                 availableTextWidth,
                 TextUtils.TruncateAt.END,
             ).toString()
             val displayValue = TextUtils.ellipsize(
-                value,
+                selectedValue,
                 calloutText,
                 availableTextWidth,
                 TextUtils.TruncateAt.END,
@@ -223,6 +221,32 @@ class ViewingActivityChartView @JvmOverloads constructor(
             canvas.drawText(displayTitle, boxLeft + boxWidth / 2f, titleBaseline, calloutText)
             canvas.drawText(displayValue, boxLeft + boxWidth / 2f, valueBaseline, calloutText)
         }
+    }
+
+    private fun buildAxisTicks(left: Float, right: Float, bucketWidth: Float): List<AxisTick> {
+        val labelStep = max(1, ceil(buckets.size / 6f).toInt())
+        val labelIndices = (0..buckets.lastIndex step labelStep).toMutableList()
+        if (buckets.lastIndex !in labelIndices) labelIndices += buckets.lastIndex
+        val axisTicks = mutableListOf<AxisTick>()
+        val dateFormat = shortDateFormat
+        val labelSpacing = resources.displayMetrics.density * 4f
+        labelIndices.forEach { index ->
+            val text = formatAxisDateLabel(buckets[index], dateFormat)
+            val textWidth = label.measureText(text)
+            if (textWidth > right - left) return@forEach
+            val halfTextWidth = textWidth / 2f
+            val bucketCenter = left + (index + 0.5f) * bucketWidth
+            val centerX = bucketCenter.coerceIn(left + halfTextWidth, right - halfTextWidth)
+            val tick = AxisTick(text, centerX, centerX - halfTextWidth, centerX + halfTextWidth)
+            val terminalTick = index == buckets.lastIndex
+            while (terminalTick && axisTicks.lastOrNull()?.let { tick.left < it.right + labelSpacing } == true) {
+                axisTicks.removeAt(axisTicks.lastIndex)
+            }
+            if (axisTicks.lastOrNull()?.let { tick.left < it.right + labelSpacing } != true) {
+                axisTicks += tick
+            }
+        }
+        return axisTicks
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -352,8 +376,10 @@ class ViewingActivityChartView @JvmOverloads constructor(
                 context.getString(R.string.statistics_chart_description, buckets.size, formatDuration(buckets.sumOf { it.watchedMs }))
             }
             else -> {
-                val date = formatDateLabel(selected)
+                val date = formatDateLabel(selected, shortDateFormat)
                 val duration = formatDuration(selected.watchedMs)
+                selectedTitle = date
+                selectedValue = duration
                 if (selected.sessionCount == 1 && resources.configuration.locales[0]?.language == "en") {
                     context.getString(R.string.statistics_chart_selected_description_singular, date, duration)
                 } else {
@@ -370,7 +396,7 @@ class ViewingActivityChartView @JvmOverloads constructor(
 
     private fun formatDateLabel(
         bucket: TimelineWatchTotal,
-        dateFormat: DateFormat = DateFormat.getDateInstance(DateFormat.SHORT),
+        dateFormat: DateFormat,
     ): String {
         val first = dateFormat.format(Date(bucket.startAt))
         val last = dateFormat.format(Date((bucket.endAt - 1L).coerceAtLeast(bucket.startAt)))
