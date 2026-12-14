@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.util
 import android.os.Build
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -39,7 +40,17 @@ class WebSocket(
     @Volatile
     private var connected = false
 
-    var coroutineScope: CoroutineScope? = null
+    // Only the serialized listener callbacks arm a timer. Capture the native socket
+    // so even a timeout racing with reconnection cannot close its successor.
+    private var heartbeat: SocketHeartbeat? = null
+
+    internal fun resetChatPing() {
+        heartbeat?.resetChatPing()
+    }
+
+    internal fun resetReadTimeout(timeoutMs: Long) {
+        heartbeat?.resetReadTimeout(timeoutMs)
+    }
 
     private val client by lazy {
         OkHttpClient.Builder().apply {
@@ -102,10 +113,10 @@ class WebSocket(
 
     private suspend fun runConnection(): ConnectionResult {
         val events = Channel<Event>(EVENT_QUEUE_CAPACITY)
-        fun enqueue(event: Event) {
+        fun enqueue(sender: okhttp3.WebSocket, event: Event) {
             if (events.trySend(event).isFailure) {
                 events.close(IOException("WebSocket event queue overflow"))
-                socket?.cancel()
+                sender.cancel()
             }
         }
         val request = Request.Builder().url(url).apply {
@@ -113,15 +124,15 @@ class WebSocket(
         }.build()
         val currentSocket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: okhttp3.WebSocket, response: Response) {
-                enqueue(Event.Open)
+                enqueue(webSocket, Event.Open)
             }
 
             override fun onMessage(webSocket: okhttp3.WebSocket, text: String) {
-                enqueue(Event.Message(text))
+                enqueue(webSocket, Event.Message(text))
             }
 
             override fun onMessage(webSocket: okhttp3.WebSocket, bytes: ByteString) {
-                enqueue(Event.Message(bytes.utf8()))
+                enqueue(webSocket, Event.Message(bytes.utf8()))
             }
 
             override fun onClosing(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
@@ -129,14 +140,21 @@ class WebSocket(
             }
 
             override fun onClosed(webSocket: okhttp3.WebSocket, code: Int, reason: String) {
-                enqueue(Event.Closed)
+                enqueue(webSocket, Event.Closed)
             }
 
             override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: Response?) {
-                enqueue(Event.Failed(t, response?.code))
+                enqueue(webSocket, Event.Failed(t, response?.code))
             }
         })
         socket = currentSocket
+        heartbeat = SocketHeartbeat(
+            scope = CoroutineScope(currentCoroutineContext()),
+            ping = { currentSocket.send("PING") },
+            expire = {
+                if (!currentSocket.close(NORMAL_CLOSURE, null)) currentSocket.cancel()
+            },
+        )
 
         var opened = false
         try {
@@ -158,6 +176,8 @@ class WebSocket(
                 }
             }
         } finally {
+            heartbeat?.cancel()
+            heartbeat = null
             events.close()
         }
         return ConnectionResult(connected = opened)
@@ -176,6 +196,7 @@ class WebSocket(
 
     /** Closes only the current connection so [start] can establish a replacement. */
     suspend fun reconnect() = withContext(Dispatchers.IO) {
+        heartbeat?.cancel()
         closeCurrentConnection()
     }
 

@@ -14,7 +14,7 @@ class SearchPagerAdapter(
     fragment: Fragment,
     private val tabs: List<String>,
     private val dropsFilters: List<DropStreamFilter> = emptyList(),
-) : FragmentStateAdapter(fragment) {
+) : FragmentStateAdapter(fragment.childFragmentManager, fragment.viewLifecycleOwner.lifecycle) {
 
     override fun createFragment(position: Int): Fragment {
         return when (tabs.getOrNull(position)) {

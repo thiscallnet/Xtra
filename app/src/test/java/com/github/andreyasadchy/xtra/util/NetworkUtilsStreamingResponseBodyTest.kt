@@ -1,10 +1,7 @@
 package com.github.andreyasadchy.xtra.util
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -50,19 +47,21 @@ class NetworkUtilsStreamingResponseBodyTest {
             cancelled.set(true)
             body.cancel()
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val writer = scope.launch {
+        val writer = launch(Dispatchers.IO) {
             started.complete(Unit)
-            body.write(ByteBuffer.wrap(ByteArray(512 * 1024)))
+            org.junit.Assert.assertThrows(IOException::class.java) {
+                body.write(ByteBuffer.wrap(ByteArray(512 * 1024)))
+            }
         }
 
-        withTimeout(1_000) { started.await() }
-        delay(50)
-        assertFalse(writer.isCompleted)
-
-        body.source.close()
+        try {
+            withTimeout(1_000) { started.await() }
+            delay(50)
+            assertFalse(writer.isCompleted)
+        } finally {
+            body.source.close()
+        }
         withTimeout(1_000) { writer.join() }
         assertTrue(cancelled.get())
-        scope.cancel()
     }
 }

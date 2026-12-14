@@ -60,7 +60,7 @@ class SearchPagerViewModel(
     /** Everything the user opened from search; callers rank it with [ranked]. */
     val history = searchHistoryRepository.getAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), emptyList())
-    private var cachedSuggestionRequest = 0L
+    private var suggestionJob: Job? = null
 
     /** Viewer counts of channels that are live right now; last known value is kept on failures. */
     private val _live = MutableStateFlow<LiveChannels>(emptyMap())
@@ -96,16 +96,18 @@ class SearchPagerViewModel(
             try {
                 var complete = true
                 suspend fun collect(ids: List<String>?, logins: List<String>?) {
-                    val users = graphQLRepository.loadQueryUsersStream(networkLibrary, headers, ids, logins).data?.users
-                    if (users == null) {
+                    val response = graphQLRepository.loadQueryUsersStream(networkLibrary, headers, ids, logins)
+                    currentCoroutineContext().ensureActive()
+                    val users = response.data?.users
+                    if (users == null || !response.errors.isNullOrEmpty() || response.exception != null) {
                         complete = false
                         return
                     }
                     users.forEach { user ->
-                            val viewers = user?.stream?.viewersCount ?: return@forEach
-                            user.id?.let { found[it] = viewers }
-                            user.login?.let { found[it.lowercase()] = viewers }
-                        }
+                        val viewers = user?.stream?.viewersCount ?: return@forEach
+                        user.id?.let { found[it] = viewers }
+                        user.login?.let { found[it.lowercase()] = viewers }
+                    }
                 }
                 ids.chunked(100).forEach { collect(it, null) }
                 logins.chunked(100).forEach { collect(null, it) }
@@ -114,7 +116,9 @@ class SearchPagerViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Offline or throttled: keep what we showed before instead of dropping every badge.
+                currentCoroutineContext().ensureActive()
+                // Keep the last confirmed badges, but allow another attempt for the same channels.
+                liveKeys = emptySet()
             }
         }
     }
@@ -155,19 +159,24 @@ class SearchPagerViewModel(
     }
 
     fun refreshCachedSuggestions() {
-        val request = ++cachedSuggestionRequest
-        viewModelScope.launch {
-            val suggestions = runCatching {
+        suggestionJob?.cancel()
+        suggestionJob = viewModelScope.launch {
+            val suggestions = try {
                 recommendationsRepository.peekCachedRecommendations(limit = 8)
-            }.getOrDefault(emptyList())
-            if (request != cachedSuggestionRequest) return@launch
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
+            currentCoroutineContext().ensureActive()
             val enriched = suggestions.withHelixBroadcasterTypes(
                 networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
                 headers = TwitchApiHelper.getHelixHeaders(applicationContext),
                 helixRepository = helixRepository,
                 onLookupPending = { cachedSuggestions.value = it },
             )
-            if (request == cachedSuggestionRequest) cachedSuggestions.value = enriched
+            currentCoroutineContext().ensureActive()
+            cachedSuggestions.value = enriched
         }
     }
 

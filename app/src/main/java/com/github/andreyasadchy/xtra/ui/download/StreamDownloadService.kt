@@ -53,7 +53,6 @@ import com.github.andreyasadchy.xtra.util.httpProxyHost
 import com.github.andreyasadchy.xtra.util.httpProxyPort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,7 +151,6 @@ class StreamDownloadService : LifecycleService() {
     class DownloadJob(
         var id: Int,
         var job: Job? = null,
-        var chatReadWebSocket: ChatReadWebSocket? = null,
     )
 
     interface Listener {
@@ -168,15 +166,11 @@ class StreamDownloadService : LifecycleService() {
         if (activeDownloads.find { it.id == videoId } == null) {
             val downloadJob = DownloadJob(videoId)
             lifecycleScope.launch(Dispatchers.IO) {
-                val offlineVideo = xtraModule.offlineVideosRepository.getById(videoId)
-                if (offlineVideo != null) {
-                    val downloadProgress = DownloadProgress(
-                        id = videoId,
-                        bytes = offlineVideo.bytes,
-                        chatBytes = offlineVideo.chatBytes,
-                        lastSegmentUrl = offlineVideo.lastSegmentUrl,
-                        liveCommentsArrayStarted = offlineVideo.liveCommentsArrayStarted,
-                    )
+                val initial = xtraModule.offlineVideosRepository.getById(videoId)
+                if (initial != null) {
+                    val recording = StreamRecording(initial)
+                    val offlineVideo = recording.video
+                    val downloadProgress = recording.progress
                     offlineVideos.add(offlineVideo)
                     activeDownloads.add(downloadProgress)
                     xtraModule.offlineVideosRepository.update(offlineVideo.apply {
@@ -196,48 +190,27 @@ class StreamDownloadService : LifecycleService() {
                         )
                     }
                     sendNotification(offlineVideo, downloadProgress)
-                    var failed = false
-                    val done = try {
-                        val channelLogin = offlineVideo.channelLogin!!
-                        downloadStream(offlineVideo, downloadProgress, downloadJob, channelLogin)
-                        true
+                    val outcome = try {
+                        downloadStream(recording, downloadJob, offlineVideo.channelLogin!!)
                     } catch (e: CancellationException) {
                         ensureActive()
-                        false
+                        RecordingOutcome.INTERRUPTED
                     } catch (e: DownloadStorageException) {
                         Log.e("StreamDownloadService", "Download storage failed", e)
-                        failed = true
-                        false
+                        RecordingOutcome.STORAGE_FAILURE
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
                         Log.w("StreamDownloadService", "Download interrupted; will retry", e)
-                        false
+                        RecordingOutcome.INTERRUPTED
                     }
-                    offlineVideos.remove(offlineVideo)
-                    activeDownloads.remove(downloadProgress)
-                    xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                        status = when {
-                            done -> OfflineVideo.STATUS_DOWNLOADED
-                            failed -> OfflineVideo.STATUS_FAILED
-                            else -> {
-                                val waitForWifi = if (prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)) {
-                                    val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                    val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-                                    networkCapabilities != null && networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                                } else false
-                                if (waitForWifi) OfflineVideo.STATUS_WAITING_FOR_WIFI else OfflineVideo.STATUS_PENDING
-                            }
-                        }
-                        bytes = downloadProgress.bytes
-                        chatBytes = downloadProgress.chatBytes
-                        lastSegmentUrl = downloadProgress.lastSegmentUrl
-                        liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
-                    })
+                    offlineVideos.remove(recording.video)
+                    activeDownloads.remove(recording.progress)
+                    val waitForWifi = outcome == RecordingOutcome.INTERRUPTED && shouldWaitForWifi()
+                    xtraModule.offlineVideosRepository.update(recording.finish(outcome, waitForWifi))
                     val nextOfflineVideo = offlineVideos.firstOrNull()
                     val nextDownload = activeDownloads.firstOrNull()
                     if (nextOfflineVideo != null && nextDownload != null) {
                         sendNotification(nextOfflineVideo, nextDownload)
-                        notificationManager?.cancel(videoId)
+                        notificationManager?.cancel(recording.video.id)
                     } else {
                         listener?.unbind()
                         stopSelf()
@@ -253,7 +226,7 @@ class StreamDownloadService : LifecycleService() {
         }
     }
 
-    private suspend fun downloadStream(currentOfflineVideo: OfflineVideo, currentDownloadProgress: DownloadProgress, downloadJob: DownloadJob, channelLogin: String) = withContext(Dispatchers.IO) {
+    private suspend fun downloadStream(recording: StreamRecording, downloadJob: DownloadJob, channelLogin: String): RecordingOutcome = withContext(Dispatchers.IO) {
         val offlineCheck = 10_000L
         val startWait = (prefs().getString(C.DOWNLOAD_STREAM_START_WAIT, "120")?.toLongOrNull())?.times(60000L)
         val endWait = (prefs().getString(C.DOWNLOAD_STREAM_END_WAIT, "15")?.toLongOrNull())?.times(60000L)
@@ -269,14 +242,16 @@ class StreamDownloadService : LifecycleService() {
         val proxyPort = prefs().httpProxyPort()
         val proxyUser = prefs().getString(C.PROXY_USER, null)
         val proxyPassword = prefs().getString(C.PROXY_PASSWORD, null)
-        var offlineVideo = currentOfflineVideo
-        var downloadProgress = currentDownloadProgress
+        val offlineVideo = recording.video
         val path = offlineVideo.downloadPath!!
         val quality = offlineVideo.quality
         var startTime = System.currentTimeMillis()
+        var retrying = false
         var endTime = startWait?.let { System.currentTimeMillis() + it }
         var playlistUrl = xtraModule.playerRepository.loadStreamPlaylistUrl(this@StreamDownloadService, networkLibrary, gqlHeaders, channelLogin, randomDeviceId, xDeviceId, playerType, supportedCodecs, false, null, null, null, null, lowLatency = false)
         while (true) {
+            val current = recording.video
+            val downloadProgress = recording.progress
             val playlist = when {
                 networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
                     val response = suspendCancellableCoroutine { continuation ->
@@ -333,40 +308,33 @@ class StreamDownloadService : LifecycleService() {
                             } ?: qualities.first()
                         }
                     } else qualities.first()
-                    xtraModule.offlineVideosRepository.update(offlineVideo.apply {
+                    xtraModule.offlineVideosRepository.update(current.apply {
                         status = OfflineVideo.STATUS_DOWNLOADING
                     })
                     downloadProgress.isLive = true
-                    sendNotification(offlineVideo, downloadProgress)
-                    val done = try {
-                        download(offlineVideo, downloadProgress, downloadJob, channelLogin, selectedQuality.url!!, path, networkLibrary)
-                        true
+                    sendNotification(current, downloadProgress)
+                    val previousSegment = downloadProgress.lastSegmentUrl
+                    val attempt = try {
+                        download(recording, channelLogin, selectedQuality.url!!, path, networkLibrary)
+                        RecordingOutcome.FINALIZED
+                    } catch (e: PlaylistDiscontinuity) {
+                        RecordingOutcome.INTERRUPTED
                     } catch (e: CancellationException) {
                         ensureActive()
-                        false
+                        null
                     } catch (e: DownloadStorageException) {
                         throw e
                     } catch (e: Exception) {
                         if (e is CancellationException) throw e
                         Log.e("StreamDownloadService", "Download failed", e)
-                        false
-                    } finally {
-                        MainScope().launch(Dispatchers.IO) {
-                            downloadJob.chatReadWebSocket?.disconnect(null)
-                        }
+                        null
                     }
-                    val waitForWifi = if (prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)) {
-                        val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                        val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-                        networkCapabilities != null && networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                    } else false
-                    if (waitForWifi) {
-                        throw Exception()
-                    }
+                    if (shouldWaitForWifi()) return@withContext RecordingOutcome.INTERRUPTED
                     val continueDownloading = endWait == null || endWait > 0
-                    if (done) {
-                        if (offlineVideo.downloadChat && !offlineVideo.chatUrl.isNullOrBlank()) {
-                            val chatUrl = offlineVideo.chatUrl!!
+                    if (attempt != RecordingOutcome.FINALIZED && !continueDownloading) return@withContext RecordingOutcome.INTERRUPTED
+                    if (attempt == RecordingOutcome.FINALIZED) {
+                        if (current.downloadChat && !current.chatUrl.isNullOrBlank()) {
+                            val chatUrl = current.chatUrl!!
                             val isShared = chatUrl.toUri().scheme == ContentResolver.SCHEME_CONTENT
                             if (isShared) {
                                 openFileDescriptor(chatUrl.toUri(), "rw").use {
@@ -388,52 +356,45 @@ class StreamDownloadService : LifecycleService() {
                                 fileWriter.write("}")
                             }
                         }
-                        if (continueDownloading) {
-                            offlineVideos.remove(offlineVideo)
-                            activeDownloads.remove(downloadProgress)
-                            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                                status = OfflineVideo.STATUS_DOWNLOADED
-                            })
-                            val oldId = offlineVideo.id
-                            val newId = xtraModule.offlineVideosRepository.save(OfflineVideo(
-                                channelId = offlineVideo.channelId,
-                                channelLogin = offlineVideo.channelLogin,
-                                channelName = offlineVideo.channelName,
-                                channelLogo = offlineVideo.channelLogo,
-                                downloadPath = offlineVideo.downloadPath,
-                                status = OfflineVideo.STATUS_WAITING_FOR_STREAM,
-                                quality = offlineVideo.quality,
-                                downloadChat = offlineVideo.downloadChat,
-                                downloadChatEmotes = offlineVideo.downloadChatEmotes,
-                                live = true
-                            )).toInt()
-                            val newVideo = xtraModule.offlineVideosRepository.getById(newId)!!
-                            val newDownloadProgress = DownloadProgress(
-                                id = newId,
-                                bytes = offlineVideo.bytes,
-                                chatBytes = offlineVideo.chatBytes,
-                                lastSegmentUrl = offlineVideo.lastSegmentUrl,
-                                liveCommentsArrayStarted = offlineVideo.liveCommentsArrayStarted,
-                            )
-                            offlineVideo = newVideo
-                            downloadProgress = newDownloadProgress
-                            downloadJob.id = newId
-                            offlineVideos.add(offlineVideo)
-                            activeDownloads.add(downloadProgress)
-                            sendNotification(offlineVideo, downloadProgress)
-                            notificationManager?.cancel(oldId)
-                        }
+                        if (!continueDownloading) return@withContext RecordingOutcome.FINALIZED
+                    }
+                    if (attempt != null) {
+                        offlineVideos.remove(current)
+                        activeDownloads.remove(downloadProgress)
+                        xtraModule.offlineVideosRepository.update(recording.finish(attempt))
+                        val oldId = current.id
+                        val newId = xtraModule.offlineVideosRepository.save(OfflineVideo(
+                            channelId = current.channelId,
+                            channelLogin = current.channelLogin,
+                            channelName = current.channelName,
+                            channelLogo = current.channelLogo,
+                            downloadPath = current.downloadPath,
+                            status = OfflineVideo.STATUS_WAITING_FOR_STREAM,
+                            quality = current.quality,
+                            downloadChat = current.downloadChat,
+                            downloadChatEmotes = current.downloadChatEmotes,
+                            live = true
+                        )).toInt()
+                        val newVideo = xtraModule.offlineVideosRepository.getById(newId)!!
+                        recording.advance(newVideo)
+                        downloadJob.id = newId
+                        offlineVideos.add(newVideo)
+                        activeDownloads.add(recording.progress)
+                        sendNotification(newVideo, recording.progress)
+                        notificationManager?.cancel(oldId)
                     } else {
-                        if (continueDownloading) {
-                            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                                status = OfflineVideo.STATUS_WAITING_FOR_STREAM
-                            })
-                        }
+                        downloadProgress.isLive = false
+                        xtraModule.offlineVideosRepository.update(current.apply {
+                            status = OfflineVideo.STATUS_WAITING_FOR_STREAM
+                        })
+                        sendNotification(current, downloadProgress)
                     }
-                    endTime = endWait?.let { System.currentTimeMillis() + it }
-                    if (continueDownloading) {
-                        playlistUrl = xtraModule.playerRepository.loadStreamPlaylistUrl(this@StreamDownloadService, networkLibrary, gqlHeaders, channelLogin, randomDeviceId, xDeviceId, playerType, supportedCodecs, false, null, null, null, null, lowLatency = false)
+                    // Repeated verification failures must not extend the wait forever.
+                    if (!retrying || attempt != null || previousSegment != downloadProgress.lastSegmentUrl) {
+                        endTime = endWait?.let { System.currentTimeMillis() + it }
                     }
+                    retrying = attempt == null
+                    playlistUrl = xtraModule.playerRepository.loadStreamPlaylistUrl(this@StreamDownloadService, networkLibrary, gqlHeaders, channelLogin, randomDeviceId, xDeviceId, playerType, supportedCodecs, false, null, null, null, null, lowLatency = false)
                 }
             }
             val currentTime = System.currentTimeMillis()
@@ -447,6 +408,14 @@ class StreamDownloadService : LifecycleService() {
                 break
             }
         }
+        RecordingOutcome.TIMED_OUT
+    }
+
+    private fun shouldWaitForWifi(): Boolean {
+        if (!prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)) return false
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        return connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true
     }
 
     private suspend fun proxyPlaylist(playlistUrl: String, networkLibrary: String?, gqlHeaders: Map<String, String>, channelLogin: String, randomDeviceId: Boolean?, xDeviceId: String?, playerType: String?, supportedCodecs: String?, proxyPlaybackAccessToken: Boolean, proxyMultivariantPlaylist: Boolean, proxyHost: String, proxyPort: Int, proxyUser: String?, proxyPassword: String?): String? = withContext(Dispatchers.IO) {
@@ -578,13 +547,13 @@ class StreamDownloadService : LifecycleService() {
             }
     }
 
-    private suspend fun download(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, downloadJob: DownloadJob, channelLogin: String, sourceUrl: String, path: String, networkLibrary: String?) = withContext(Dispatchers.IO) {
+    private suspend fun download(recording: StreamRecording, channelLogin: String, sourceUrl: String, path: String, networkLibrary: String?) = withRecordingChat { startChat ->
+        val offlineVideo = recording.video
+        val downloadProgress = recording.progress
         val isShared = path.toUri().scheme == ContentResolver.SCHEME_CONTENT
         val liveCheck = 2_000L
         val downloadDate = System.currentTimeMillis()
         var startTime = System.currentTimeMillis()
-        var lastUrl = downloadProgress.lastSegmentUrl
-        var initSegmentUri: String?
         val playlist = when {
             networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
                 val response = suspendCancellableCoroutine { continuation ->
@@ -606,7 +575,7 @@ class StreamDownloadService : LifecycleService() {
                         PlaylistUtils.parseMediaPlaylist(it)
                     }
                 } else {
-                    return@withContext
+                    throw IOException("Playlist request failed with HTTP ${response.info.httpStatusCode}")
                 }
             }
             else -> {
@@ -616,23 +585,22 @@ class StreamDownloadService : LifecycleService() {
                             PlaylistUtils.parseMediaPlaylist(it)
                         }
                     } else {
-                        return@withContext
+                        throw IOException("Playlist request failed with HTTP ${response.code}")
                     }
                 }
             }
         }
-        val firstUrls = if (playlist.segments.isNotEmpty()) {
-            val urls = playlist.segments.takeLastWhile { it.uri != lastUrl }
+        if (playlist.segments.isEmpty()) throw IOException("No initial stream segments")
+        // Verify continuity before starting chat or opening either existing file.
+        val firstUrls = run {
+            val urls = recording.segmentsToAppend(playlist.segments)
             val streamStartTime = urls.firstOrNull()?.programDateTime
-            if (offlineVideo.downloadChat && !streamStartTime.isNullOrBlank()) {
-                launch(Dispatchers.IO) {
-                    startChatJob(offlineVideo, downloadProgress, downloadJob, channelLogin, path, downloadDate, streamStartTime, networkLibrary)
+            if (recording.shouldStartChat(streamStartTime)) {
+                startChat {
+                    startChatJob(recording, channelLogin, path, downloadDate, streamStartTime, networkLibrary)
                 }
             }
-            initSegmentUri = playlist.initSegmentUri
             urls.map { it.uri }
-        } else {
-            return@withContext
         }
         val videoFileUri = if (!offlineVideo.url.isNullOrBlank()) {
             val fileUri = offlineVideo.url!!
@@ -655,7 +623,7 @@ class StreamDownloadService : LifecycleService() {
             } else {
                 "$path${File.separator}$fileName"
             }
-            val initSegmentBytes = initSegmentUri?.let { url ->
+            val initSegmentBytes = playlist.initSegmentUri?.let { url ->
                 when {
                     networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
                         val response = suspendCancellableCoroutine { continuation ->
@@ -725,7 +693,6 @@ class StreamDownloadService : LifecycleService() {
                     outputStream.write(body)
                 }
                 downloadProgress.bytes += body.size
-                lastUrl = url
                 downloadProgress.lastSegmentUrl = url
                 val currentTime = System.currentTimeMillis()
                 if (currentTime - downloadProgress.lastSaved >= 5000L) {
@@ -744,6 +711,7 @@ class StreamDownloadService : LifecycleService() {
             lastSegmentUrl = downloadProgress.lastSegmentUrl
             liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
         })
+        if (playlist.end) return@withRecordingChat
         while (true) {
             val playlist = when {
                 networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
@@ -766,7 +734,7 @@ class StreamDownloadService : LifecycleService() {
                             PlaylistUtils.parseMediaPlaylist(it)
                         }
                     } else {
-                        return@withContext
+                        throw IOException("Playlist request failed with HTTP ${response.info.httpStatusCode}")
                     }
                 }
                 else -> {
@@ -776,13 +744,13 @@ class StreamDownloadService : LifecycleService() {
                                 PlaylistUtils.parseMediaPlaylist(it)
                             }
                         } else {
-                            return@withContext
+                            throw IOException("Playlist request failed with HTTP ${response.code}")
                         }
                     }
                 }
             }
             if (playlist.segments.isNotEmpty()) {
-                val urls = playlist.segments.map { it.uri }.takeLastWhile { it != lastUrl }
+                val urls = recording.segmentsToAppend(playlist.segments).map { it.uri }
                 DownloadIo.forEachParallelOrdered(
                     items = urls,
                     concurrency = 10,
@@ -796,7 +764,6 @@ class StreamDownloadService : LifecycleService() {
                             outputStream.write(body)
                         }
                         downloadProgress.bytes += body.size
-                        lastUrl = url
                         downloadProgress.lastSegmentUrl = url
                         val currentTime = System.currentTimeMillis()
                         if (currentTime - downloadProgress.lastSaved >= 5000L) {
@@ -817,10 +784,11 @@ class StreamDownloadService : LifecycleService() {
                     liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
                 })
                 if (playlist.end) {
-                    return@withContext
+                    return@withRecordingChat
                 }
             } else {
-                return@withContext
+                if (playlist.end) return@withRecordingChat
+                throw IOException("Missing stream segments")
             }
             val timeTaken = System.currentTimeMillis() - startTime
             if ((timeTaken) < liveCheck) {
@@ -861,7 +829,7 @@ class StreamDownloadService : LifecycleService() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 val helixHeaders = TwitchApiHelper.getHelixHeaders(this@StreamDownloadService)
-                if (helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) throw Exception()
+                if (helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) return@withContext
                 try {
                     xtraModule.helixRepository.getStreams(
                         networkLibrary = networkLibrary,
@@ -952,9 +920,11 @@ class StreamDownloadService : LifecycleService() {
         }
     }
 
-    private suspend fun startChatJob(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, downloadJob: DownloadJob, channelLogin: String, path: String, downloadDate: Long, streamStartTime: String, networkLibrary: String?) = withContext(Dispatchers.IO) {
+    private suspend fun startChatJob(recording: StreamRecording, channelLogin: String, path: String, downloadDate: Long, streamStartTime: String?, networkLibrary: String?) = withContext(Dispatchers.IO) {
+        val offlineVideo = recording.video
+        val downloadProgress = recording.progress
         val isShared = path.toUri().scheme == ContentResolver.SCHEME_CONTENT
-        val resumed = !offlineVideo.chatUrl.isNullOrBlank() && downloadProgress.chatBytes > 0
+        val resumed = recording.hasSavedChat
         val fileUri = if (resumed) {
             offlineVideo.chatUrl!!
         } else {
@@ -1088,9 +1058,9 @@ class StreamDownloadService : LifecycleService() {
             emoteList.sortBy { it.source }
         }
         var position = downloadProgress.chatBytes
-        val savedTwitchEmotes = mutableListOf<String>()
-        val savedBadges = mutableListOf<Pair<String, String>>()
-        val savedEmotes = mutableListOf<String>()
+        val savedTwitchEmotes = hashSetOf<String>()
+        val savedBadges = hashSetOf<Pair<String, String>>()
+        val savedEmotes = hashSetOf<String>()
         if (resumed) {
             if (isShared) {
                 openFileDescriptor(fileUri.toUri(), "rw").use {
@@ -1250,7 +1220,7 @@ class StreamDownloadService : LifecycleService() {
             }
         }
         downloadProgress.chatBytes = position
-        downloadJob.chatReadWebSocket = ChatReadWebSocket(
+        ChatReadWebSocket(
             channelLogin = channelLogin,
             trustManager = xtraModule.trustManager,
             listener = object : ChatReadWebSocket.Listener {
@@ -1270,10 +1240,10 @@ class StreamDownloadService : LifecycleService() {
                     saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emoteList)
                 }
             }
-        ).apply { connect(this@withContext) }
+        ).connect(this@withContext).join()
     }
 
-    private suspend fun saveMessage(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, message: ChatUtils.IRCMessage, isShared: Boolean, fileUri: String, downloadEmotes: Boolean, networkLibrary: String?, emoteQuality: String, savedTwitchEmotes: MutableList<String>, savedBadges: MutableList<Pair<String, String>>, savedEmotes: MutableList<String>, globalBadgeList: List<TwitchBadge>, channelBadgeList: List<TwitchBadge>, cheerEmoteList: List<CheerEmote>, emoteList: List<Emote>) = withContext(Dispatchers.IO) {
+    private suspend fun saveMessage(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, message: ChatUtils.IRCMessage, isShared: Boolean, fileUri: String, downloadEmotes: Boolean, networkLibrary: String?, emoteQuality: String, savedTwitchEmotes: MutableSet<String>, savedBadges: MutableSet<Pair<String, String>>, savedEmotes: MutableSet<String>, globalBadgeList: List<TwitchBadge>, channelBadgeList: List<TwitchBadge>, cheerEmoteList: List<CheerEmote>, emoteList: List<Emote>) = withContext(Dispatchers.IO) {
         var position = downloadProgress.chatBytes
         var liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
         if (isShared) {
@@ -1700,15 +1670,7 @@ class StreamDownloadService : LifecycleService() {
                 Notification.Action.Builder(
                     Icon.createWithResource(this@StreamDownloadService, android.R.drawable.ic_delete),
                     ContextCompat.getString(this@StreamDownloadService, R.string.stop),
-                    PendingIntent.getService(
-                        this@StreamDownloadService,
-                        REQUEST_CODE_STOP,
-                        Intent(this@StreamDownloadService, StreamDownloadService::class.java).apply {
-                            action = INTENT_STOP
-                            putExtra(KEY_VIDEO_ID, offlineVideo.id)
-                        },
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                    )
+                    this@StreamDownloadService.downloadAction(StreamDownloadService::class.java, offlineVideo.id, INTENT_STOP)
                 ).build()
             )
         }.build()
@@ -1783,9 +1745,7 @@ class StreamDownloadService : LifecycleService() {
         private const val HTTP_TIMEOUT = 300_000L
         private const val GROUP_KEY = "com.github.andreyasadchy.xtra.DOWNLOADS"
 
-        private const val REQUEST_CODE_STOP = 0
-
-        const val KEY_VIDEO_ID = "videoId"
+        const val KEY_VIDEO_ID = VideoDownloadService.KEY_VIDEO_ID
 
         const val INTENT_STOP = "com.github.andreyasadchy.xtra.STOP"
         const val INTENT_CANCEL = "com.github.andreyasadchy.xtra.CANCEL"

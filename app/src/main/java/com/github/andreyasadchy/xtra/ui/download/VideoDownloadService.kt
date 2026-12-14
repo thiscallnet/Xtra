@@ -34,7 +34,6 @@ import com.github.andreyasadchy.xtra.model.chat.TwitchEmote
 import com.github.andreyasadchy.xtra.model.ui.DownloadProgress
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.model.gql.video.lastNode
-import com.github.andreyasadchy.xtra.model.gql.video.nextCursor
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.DownloadStorageException
@@ -597,7 +596,7 @@ class VideoDownloadService : LifecycleService() {
             })
             playlistFileUri
         }
-        val downloadedSegments = mutableListOf<String>()
+        val downloadedSegments = hashSetOf<String>()
         if (isShared) {
             val playlists = xtraModule.offlineVideosRepository.getPlaylists().mapNotNull { video ->
                 video.url?.takeIf {
@@ -961,10 +960,10 @@ class VideoDownloadService : LifecycleService() {
                 }
                 var position = downloadProgress.chatBytes
                 val startOffset = downloadProgress.chatOffsetSeconds
-                val latestSavedMessageIds = mutableListOf<String>()
-                val savedTwitchEmotes = mutableListOf<String>()
-                val savedBadges = mutableListOf<Pair<String, String>>()
-                val savedEmotes = mutableListOf<String>()
+                val resume = ChatDownloadResume(startOffset, resumed)
+                val savedTwitchEmotes = hashSetOf<String>()
+                val savedBadges = hashSetOf<Pair<String, String>>()
+                val savedEmotes = hashSetOf<String>()
                 if (resumed) {
                     if (isShared) {
                         openFileDescriptor(fileUri.toUri(), "rw").use {
@@ -1005,15 +1004,17 @@ class VideoDownloadService : LifecycleService() {
                                                             while (reader.hasNext()) {
                                                                 reader.beginObject()
                                                                 var id: String? = null
+                                                                var offset: Int? = null
                                                                 while (reader.hasNext()) {
                                                                     when (reader.nextName()) {
                                                                         "id" -> id = reader.nextString()
+                                                                        "contentOffsetSeconds" -> if (reader.peek() == JsonToken.NUMBER) {
+                                                                            offset = reader.nextInt()
+                                                                        } else reader.skipValue()
                                                                         else -> reader.skipValue()
                                                                     }
                                                                 }
-                                                                if (!id.isNullOrBlank()) {
-                                                                    latestSavedMessageIds.add(id)
-                                                                }
+                                                                resume.remember(id, offset)
                                                                 reader.endObject()
                                                             }
                                                             reader.endArray()
@@ -1148,18 +1149,8 @@ class VideoDownloadService : LifecycleService() {
                     }
                     val comments = response.data?.video?.comments
                         ?: throw IllegalStateException("Video comments were unavailable")
-                    val edges = comments.edges.orEmpty()
-                    val messages = if (cursor == null && resumed) {
-                        edges.mapNotNull { item ->
-                            val node = item?.node ?: return@mapNotNull null
-                            val id = node.id
-                            val offset = node.contentOffsetSeconds
-                            node.takeIf { id != null && offset != null && ((offset == startOffset && !latestSavedMessageIds.contains(id)) || offset > startOffset) }
-                        }
-                    } else {
-                        edges.mapNotNull { it?.node }
-                    }
-                    cursor = if (comments.pageInfo?.hasNextPage != false) comments.nextCursor else null
+                    val messages = resume.readPage(comments)
+                    cursor = resume.cursor
                     if (messages.isNotEmpty()) {
                         if (isShared) {
                             openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
@@ -1182,7 +1173,7 @@ class VideoDownloadService : LifecycleService() {
                             val twitchBadges = mutableListOf<TwitchBadge>()
                             val cheerEmotes = mutableListOf<CheerEmote>()
                             val emotes = mutableListOf<Emote>()
-                            val words = mutableListOf<String>()
+                            val words = hashSetOf<String>()
                             messages.forEach { item ->
                                 item.message?.let { message ->
                                     val chatMessage = StringBuilder()
@@ -1213,8 +1204,7 @@ class VideoDownloadService : LifecycleService() {
                                         }
                                     }
                                     chatMessage.toString().split(" ").forEach { string ->
-                                        if (!words.contains(string)) {
-                                            words.add(string)
+                                        if (words.add(string)) {
                                             if (!savedEmotes.contains(string)) {
                                                 val bitsCount = string.takeLastWhile { it.isDigit() }
                                                 val parsedBits = bitsCount.toIntOrNull()
@@ -1613,15 +1603,7 @@ class VideoDownloadService : LifecycleService() {
                     Notification.Action.Builder(
                         Icon.createWithResource(this@VideoDownloadService, R.drawable.baseline_play_arrow_black_48),
                         ContextCompat.getString(this@VideoDownloadService, R.string.resume),
-                        PendingIntent.getService(
-                            this@VideoDownloadService,
-                            REQUEST_CODE_RESUME,
-                            Intent(this@VideoDownloadService, VideoDownloadService::class.java).apply {
-                                action = INTENT_RESUME
-                                putExtra(KEY_VIDEO_ID, offlineVideo.id)
-                            },
-                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                        )
+                        this@VideoDownloadService.downloadAction(VideoDownloadService::class.java, offlineVideo.id, INTENT_RESUME)
                     ).build()
                 )
             } else {
@@ -1629,15 +1611,7 @@ class VideoDownloadService : LifecycleService() {
                     Notification.Action.Builder(
                         Icon.createWithResource(this@VideoDownloadService, R.drawable.baseline_pause_black_48),
                         ContextCompat.getString(this@VideoDownloadService, R.string.pause),
-                        PendingIntent.getService(
-                            this@VideoDownloadService,
-                            REQUEST_CODE_PAUSE,
-                            Intent(this@VideoDownloadService, VideoDownloadService::class.java).apply {
-                                action = INTENT_PAUSE
-                                putExtra(KEY_VIDEO_ID, offlineVideo.id)
-                            },
-                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                        )
+                        this@VideoDownloadService.downloadAction(VideoDownloadService::class.java, offlineVideo.id, INTENT_PAUSE)
                     ).build()
                 )
             }
@@ -1645,15 +1619,7 @@ class VideoDownloadService : LifecycleService() {
                 Notification.Action.Builder(
                     Icon.createWithResource(this@VideoDownloadService, android.R.drawable.ic_delete),
                     ContextCompat.getString(this@VideoDownloadService, R.string.stop),
-                    PendingIntent.getService(
-                        this@VideoDownloadService,
-                        REQUEST_CODE_STOP,
-                        Intent(this@VideoDownloadService, VideoDownloadService::class.java).apply {
-                            action = INTENT_STOP
-                            putExtra(KEY_VIDEO_ID, offlineVideo.id)
-                        },
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                    )
+                    this@VideoDownloadService.downloadAction(VideoDownloadService::class.java, offlineVideo.id, INTENT_STOP)
                 ).build()
             )
         }.build()
@@ -1733,10 +1699,6 @@ class VideoDownloadService : LifecycleService() {
     companion object {
         private const val HTTP_TIMEOUT = 300_000L
         private const val GROUP_KEY = "com.github.andreyasadchy.xtra.DOWNLOADS"
-
-        private const val REQUEST_CODE_PAUSE = 0
-        private const val REQUEST_CODE_RESUME = 1
-        private const val REQUEST_CODE_STOP = 2
 
         const val KEY_VIDEO_ID = "videoId"
 

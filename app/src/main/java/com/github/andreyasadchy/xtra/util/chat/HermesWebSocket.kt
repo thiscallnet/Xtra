@@ -18,9 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
-import java.util.Timer
 import javax.net.ssl.X509TrustManager
-import kotlin.concurrent.schedule
 import kotlin.time.Clock
 import kotlin.uuid.Uuid
 
@@ -41,7 +39,6 @@ class HermesWebSocket(
     private val diagnosticsLogger: DiagnosticsLogger? = null,
 ) {
     private var webSocket: WebSocket? = null
-    private var pongTimer: Timer? = null
     private var timeout = 15000L
     private var topics = emptyMap<String, String>()
     private val subscriptionResponseTopics = mutableMapOf<String, String>()
@@ -83,7 +80,6 @@ class HermesWebSocket(
         privateSubscriptionsSent = false
         subscriptionsSentNotified = false
         webSocket = WebSocket("wss://hermes.twitch.tv/v1?clientId=${gqlClientId}", trustManager, WebSocketListener())
-        webSocket?.coroutineScope = coroutineScope
         return coroutineScope.launch(Dispatchers.IO) {
             webSocket?.start()
         }
@@ -99,7 +95,6 @@ class HermesWebSocket(
             )
         }
         Log.d(WatchCreditTelemetry.LOG_TAG, "Hermes disconnect requested")
-        pongTimer?.cancel()
         job?.cancel()
         webSocket?.disconnect()
     }
@@ -311,16 +306,6 @@ class HermesWebSocket(
         }
     }
 
-    private suspend fun startPongTimer() = withContext(Dispatchers.IO) {
-        pongTimer = Timer().apply {
-            schedule(timeout) {
-                webSocket?.coroutineScope?.launch {
-                    webSocket?.reconnect()
-                }
-            }
-        }
-    }
-
     interface Listener {
         suspend fun onConnect() {}
         /** Called after every topic (re-)subscription message has been sent. */
@@ -369,8 +354,7 @@ class HermesWebSocket(
                 }
                 when (json?.optString("type")) {
                     "notification" -> {
-                        pongTimer?.cancel()
-                        startPongTimer()
+                        webSocket.resetReadTimeout(timeout)
                         val notification = json.optJSONObject("notification")
                         val subscription = notification?.optJSONObject("subscription")
                         val subscriptionId = subscription?.optString("id")
@@ -459,8 +443,7 @@ class HermesWebSocket(
                         }
                     }
                     "keepalive" -> {
-                        pongTimer?.cancel()
-                        startPongTimer()
+                        webSocket.resetReadTimeout(timeout)
                     }
                     "authenticated" -> {
                         authenticationAccepted = true
@@ -493,7 +476,6 @@ class HermesWebSocket(
                         }
                         //val reconnect = json.optJSONObject("reconnect")
                         //val reconnectUrl = if (reconnect?.isNull("url") == false) reconnect.optString("url").takeIf { it.isNotBlank() } else null
-                        pongTimer?.cancel()
                         webSocket.reconnect()
                     }
                     "welcome" -> {
@@ -513,8 +495,7 @@ class HermesWebSocket(
                             )
                         }
                         keepaliveSec?.let { timeout = it * 1000L }
-                        pongTimer?.cancel()
-                        startPongTimer()
+                        webSocket.resetReadTimeout(timeout)
                         Log.d(WatchCreditTelemetry.LOG_TAG, "Hermes welcome received collectPoints=$collectPoints listenForDrops=$listenForDrops userIdPresent=${!userId.isNullOrBlank()} gqlTokenPresent=${!gqlToken.isNullOrBlank()}")
                         subscribe()
                     }
