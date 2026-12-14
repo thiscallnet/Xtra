@@ -281,6 +281,36 @@ data class DropsUiState(
 
 }
 
+// Apply the event before a potentially slow claim. A rejected claim leaves the
+// completed reward available for manual retry, unless Inventory itself is stale.
+internal suspend fun MutableStateFlow<DropsUiState>.publishInventoryProgress(
+    progress: TwitchDrop,
+    inventoryError: Throwable?,
+    showDrops: Boolean,
+    autoClaim: Boolean,
+    claim: suspend () -> Unit,
+): Boolean {
+    if (showDrops) {
+        update { state ->
+            state.copy(
+                drops = state.drops.map { drop ->
+                    when {
+                        drop.id == progress.id -> progress.copy(
+                            dropInstanceId = progress.dropInstanceId.takeIf { inventoryError == null },
+                        )
+                        inventoryError != null -> drop.copy(dropInstanceId = null)
+                        else -> drop
+                    }
+                },
+                lastError = inventoryError?.message,
+            )
+        }
+    }
+    if (!autoClaim || inventoryError != null || !progress.isClaimable) return false
+    claim()
+    return true
+}
+
 private fun useInventoryDropState(
     drops: List<TwitchDrop>,
     inventory: List<TwitchDrop>,
@@ -4863,7 +4893,7 @@ class ChatViewModel(
                             false,
                         )
                     ) {
-                        dropsRepository.autoClaimCompletedDrops()
+                        autoClaimAndUpdateDrops()
                     }
 
                     nextDelayMillis = DROPS_REFRESH_MILLIS
@@ -4892,6 +4922,16 @@ class ChatViewModel(
                     nextDelayMillis = DROPS_REFRESH_MILLIS
                 }
             }
+        }
+    }
+
+    private suspend fun autoClaimAndUpdateDrops() {
+        if (dropsRepository.autoClaimCompletedDropsIfEnabled() == 0) return
+        val inventory = dropsRepository.inventory.value
+        _dropsUiState.update { state ->
+            state.copy(drops = state.drops.filter { drop ->
+                drop.sessionOnly || inventory.drops.any { it.id == drop.id && !it.isClaimed }
+            })
         }
     }
 
@@ -6477,33 +6517,22 @@ class ChatViewModel(
                 return
             }
 
-            if (!showDrops) return
-
-            val required = update.requiredMinutesWatched ?: previous?.requiredMinutesWatched
-            val isComplete = required != null && update.currentMinutesWatched >= required
-            _dropsUiState.update { state ->
-                state.copy(
-                    drops = state.drops.map { drop ->
-                        if (drop.id != update.dropId) {
-                            drop
-                        } else {
-                            drop.copy(
-                                currentMinutesWatched = maxOf(
-                                    drop.currentMinutesWatched,
-                                    update.currentMinutesWatched,
-                                ),
-                                requiredMinutesWatched = drop.requiredMinutesWatched.takeIf { it > 0 }
-                                    ?: update.requiredMinutesWatched
-                                    ?: drop.requiredMinutesWatched,
-                            )
-                        }
-                    },
-                    lastError = null,
-                )
+            val inventory = dropsRepository.inventory.value
+            val progress = inventory.drops.firstOrNull { it.id == update.dropId } ?: return
+            val required = progress.requiredMinutesWatched
+            val isComplete = required > 0 && progress.currentMinutesWatched >= required
+            val handled = _dropsUiState.publishInventoryProgress(
+                progress, inventory.error, showDrops, autoClaimDrops,
+            ) { autoClaimAndUpdateDrops() }
+            if (handled) return
+            if (autoClaimDrops && isComplete && !progress.isClaimed) {
+                refreshDropsAfterEvent(confirmSessionDropId = update.dropId)
+                return
             }
+            if (!showDrops) return
             Log.d(
                 WatchCreditTelemetry.LOG_TAG,
-                "Drops progress updated dropId=${update.dropId} currentMinutes=${update.currentMinutesWatched} requiredMinutes=${required ?: "unknown"}",
+                "Drops progress updated dropId=${update.dropId} currentMinutes=${update.currentMinutesWatched} requiredMinutes=$required",
             )
 
             // The event does not include the claim instance id. Refresh once at completion so
@@ -6614,7 +6643,7 @@ class ChatViewModel(
                 if (inventory.error == null &&
                     applicationContext.prefs().getBoolean(C.CHAT_DROPS_AUTO_CLAIM, false)
                 ) {
-                    dropsRepository.autoClaimCompletedDrops()
+                    autoClaimAndUpdateDrops()
                 }
             } catch (error: CancellationException) {
                 throw error

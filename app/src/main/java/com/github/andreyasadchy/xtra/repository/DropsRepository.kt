@@ -32,6 +32,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
 import java.io.IOException
 
@@ -41,6 +42,8 @@ data class DropsInventoryState(
     val refreshing: Boolean = false,
     val error: Throwable? = null,
     val authenticated: Boolean = false,
+    val autoClaiming: Boolean = false,
+    val autoClaimFailed: Boolean = false,
 )
 
 interface DropsPageRepository {
@@ -67,7 +70,7 @@ class DropsRepository(
     private val progressMutex = Mutex()
     private val cacheMutex = Mutex()
     private val cacheWriteMutex = Mutex()
-    private val completedClaims = mutableSetOf<String>()
+    private val completedClaims = ConcurrentHashMap.newKeySet<String>()
     private val channelDropScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO,
     )
@@ -120,6 +123,7 @@ class DropsRepository(
 
             val now = SystemClock.elapsedRealtime()
             if (!force &&
+                lastInventoryRefreshElapsed != 0L &&
                 _inventory.value.loaded &&
                 now - lastInventoryRefreshElapsed < INVENTORY_CACHE_MILLIS
             ) {
@@ -128,7 +132,6 @@ class DropsRepository(
 
             _inventory.value = _inventory.value.copy(
                 refreshing = true,
-                error = null,
                 authenticated = true,
             )
             try {
@@ -138,13 +141,22 @@ class DropsRepository(
                 )
                 val drops = GqlDropsParser.parseInventory(body)
                     ?: error("Twitch Drops inventory response changed or failed")
+                if (userId != currentUserId()) return@withLock _inventory.value
                 lastInventoryRefreshElapsed = SystemClock.elapsedRealtime()
-                _inventory.value = DropsInventoryState(
-                    drops = drops,
-                    loaded = true,
-                    refreshing = false,
-                    authenticated = true,
-                )
+                _inventory.update { current ->
+                    current.copy(
+                        drops = drops.map { drop ->
+                            // Inventory can lag a successful mutation by one or more refreshes.
+                            if (drop.dropInstanceId != null && drop.dropInstanceId in completedClaims) {
+                                drop.copy(isClaimed = true, dropInstanceId = null)
+                            } else drop
+                        },
+                        loaded = true,
+                        refreshing = false,
+                        error = null,
+                        authenticated = true,
+                    )
+                }
                 logDiagnostics {
                     event(
                     category = DiagnosticsCategory.DROPS,
@@ -215,6 +227,7 @@ class DropsRepository(
                             fields = listOf(DiagnosticsField(DiagnosticsFieldKey.COUNT, it.size.toString())),
                             )
                         }
+                        if (currentUserId() != userId) return@withLock _dashboard.value
                         _dashboard.value = it
                         _dashboardError.value = null
                         dashboardLoaded = true
@@ -243,19 +256,19 @@ class DropsRepository(
     override suspend fun loadCampaignDetails(campaignId: String): TwitchDropCampaign? {
         if (campaignId.isBlank()) return null
 
-        val account = currentCampaignDetailsAccount() ?: return null
+        val account = currentUserId() ?: return null
         val headers = TwitchApiHelper.getGQLHeaders(context, true)
-        if (headers[C.HEADER_TOKEN].isNullOrBlank() || currentCampaignDetailsAccount() != account) return null
+        if (headers[C.HEADER_TOKEN].isNullOrBlank() || currentUserId() != account) return null
 
-        val details = campaignDetails.get(CampaignDetailsCacheKey(account.userId, campaignId)) {
+        val details = campaignDetails.get(CampaignDetailsCacheKey(account, campaignId)) {
             try {
                 val body = graphQLRepository.loadDropCampaignDetails(
                     context.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
                     headers,
-                    account.login,
+                    account,
                     campaignId,
                 )
-                if (currentCampaignDetailsAccount() == account) {
+                if (currentUserId() == account) {
                     GqlDropsParser.parseCampaignDetails(body, campaignId)
                 } else {
                     null
@@ -266,7 +279,7 @@ class DropsRepository(
                 null
             }
         }
-        return details?.takeIf { currentCampaignDetailsAccount() == account }
+        return details?.takeIf { currentUserId() == account }
     }
 
     suspend fun refreshChannelDropCatalog(
@@ -620,7 +633,7 @@ class DropsRepository(
             }
             // Session progress does not validate the Inventory claim identifiers or
             // claimed state, so it must not clear an Inventory refresh failure.
-            _inventory.value = current.copy(drops = drops)
+            if (!_inventory.compareAndSet(current, current.copy(drops = drops))) return@withLock false
             persistCachedState(expectedUserId)
         }
         changed
@@ -633,11 +646,16 @@ class DropsRepository(
     }
 
     private suspend fun claimWithoutReconciliation(drop: TwitchDrop): Boolean {
-        if (!drop.isClaimable) return false
+        val userId = currentUserId() ?: return false
+        val state = inventory.value
+        if (!drop.isClaimable || state.error != null || !state.authenticated ||
+            cacheAccountId != userId ||
+            state.drops.none { it.id == drop.id && it.dropInstanceId == drop.dropInstanceId && it.isClaimable }
+        ) return false
         val claimId = drop.dropInstanceId?.takeIf { it.isNotBlank() }
             ?: return false
         if (claimId in completedClaims) {
-            removeClaimedDrop(claimId)
+            markClaimed(claimId)
             return true
         }
 
@@ -658,9 +676,10 @@ class DropsRepository(
             claimId,
         )
         val success = GqlDropsParser.claimSucceeded(body)
+        if (userId != currentUserId() || userId != cacheAccountId) return false
         if (success) {
             completedClaims += claimId
-            removeClaimedDrop(claimId)
+            markClaimed(claimId)
         }
         logDiagnostics {
             event(
@@ -679,57 +698,44 @@ class DropsRepository(
         return success
     }
 
-    suspend fun autoClaimCompletedDrops(maxClaims: Int = MAX_AUTO_CLAIMS): Int {
-        val snapshot = inventory.value.drops.filter(TwitchDrop::isClaimable).take(maxClaims)
+    override suspend fun autoClaimCompletedDropsIfEnabled(): Int {
+        val userId = currentUserId() ?: return 0
+        fun enabled(): Boolean = userId == currentUserId() && userId == cacheAccountId &&
+            context.prefs().getBoolean(C.CHAT_DROPS_AUTO_CLAIM, false) &&
+            inventory.value.run { authenticated && loaded && error == null }
+
         val claimed = claimMutex.withLock {
-            var count = 0
-            for (drop in snapshot) {
-                if (claimWithoutReconciliation(drop)) count++
+            if (!enabled()) return 0
+            val ready = inventory.value.drops.filter(TwitchDrop::isClaimable).distinctBy { it.dropInstanceId }
+            _inventory.update { it.copy(autoClaiming = ready.isNotEmpty(), autoClaimFailed = false) }
+            try {
+                claimReadyDrops(ready, ::enabled, ::claimWithoutReconciliation).also { count ->
+                    if (enabled() && count < ready.size) {
+                        _inventory.update { it.copy(autoClaimFailed = true) }
+                    }
+                }
+            } finally {
+                _inventory.update { it.copy(autoClaiming = false) }
             }
-            count
         }
-        if (claimed > 0) refreshInventory(force = true)
-        logDiagnostics {
-            event(
-            category = DiagnosticsCategory.DROPS,
-            transport = DiagnosticsTransport.LOCAL,
-            operation = "DropsRepository",
-            event = "auto_claim_completed",
-            fields = listOf(DiagnosticsField(DiagnosticsFieldKey.COUNT, claimed.toString())),
-            )
-        }
+        if (claimed > 0 && currentUserId() == userId) refreshInventory(force = true)
         return claimed
     }
 
-    override suspend fun autoClaimCompletedDropsIfEnabled(): Int =
-        autoClaimCompletedDropsIfEnabled(MAX_AUTO_CLAIMS)
-
-    private suspend fun autoClaimCompletedDropsIfEnabled(maxClaims: Int): Int {
-        val current = inventory.value
-        if (!context.prefs().getBoolean(C.CHAT_DROPS_AUTO_CLAIM, false) ||
-            !current.authenticated ||
-            !current.loaded ||
-            current.error != null
-        ) {
-            return 0
+    private suspend fun markClaimed(claimId: String) {
+        _inventory.update { state ->
+            state.copy(drops = state.drops.map {
+                if (it.dropInstanceId == claimId) it.copy(isClaimed = true, dropInstanceId = null) else it
+            })
         }
-        return autoClaimCompletedDrops(maxClaims)
-    }
-
-    private suspend fun removeClaimedDrop(claimId: String) {
-        val current = _inventory.value
-        val updated = current.drops.filterNot { it.dropInstanceId == claimId }
-        if (updated != current.drops) {
-            _inventory.value = current.copy(drops = updated, error = null)
-            persistCachedState(currentUserId())
-        }
+        persistCachedState(currentUserId())
     }
 
     private suspend fun loadCachedState(userId: String?) {
         if (userId.isNullOrBlank()) return
         cacheMutex.withLock {
             if (!dropsCacheMustReload(cacheAccountId, userId)) return@withLock
-            cacheAccountId = userId
+            completedClaims.clear()
             channelCatalogReconcileAttempts.clear()
             val cached = runCatching { metadataCache.readDrops(userId) }.getOrNull()
             _inventory.value = if (cached == null) {
@@ -741,6 +747,8 @@ class DropsRepository(
                     authenticated = true,
                 )
             }
+            cacheAccountId = userId
+            _dashboardError.value = null
             _dashboard.value = cached?.campaigns.orEmpty()
             dashboardLoaded = false
             lastInventoryRefreshElapsed = 0L
@@ -750,6 +758,7 @@ class DropsRepository(
 
     private suspend fun clearUnauthenticatedState() {
         cacheMutex.withLock {
+            completedClaims.clear()
             cacheAccountId = null
             _inventory.value = DropsInventoryState()
             _dashboard.value = emptyList()
@@ -777,13 +786,6 @@ class DropsRepository(
     private fun currentUserId(): String? =
         context.tokenPrefs().getString(C.USER_ID, null)?.takeIf { it.isNotBlank() }
 
-    private fun currentCampaignDetailsAccount(): CampaignDetailsAccount? {
-        val tokenPrefs = context.tokenPrefs()
-        val login = tokenPrefs.getString(C.USERNAME, null)?.takeIf { it.isNotBlank() } ?: return null
-        val userId = tokenPrefs.getString(C.USER_ID, null)?.takeIf { it.isNotBlank() } ?: login.lowercase()
-        return CampaignDetailsAccount(userId, login)
-    }
-
     private fun logCurrentDropSessionEvent(eventName: String, channelId: String) {
         logDiagnostics {
             event(
@@ -805,7 +807,6 @@ class DropsRepository(
         private const val CAMPAIGN_DETAILS_CACHE_MILLIS = 5 * 60_000L
         private const val MAX_CAMPAIGN_DETAILS_CACHE_ENTRIES = 64
         private const val MAX_CHANNEL_DROP_REQUESTS = 3
-        private const val MAX_AUTO_CLAIMS = 10
         private const val TAG = "DropsRepository"
     }
 }
@@ -815,10 +816,24 @@ private data class CampaignDetailsCacheKey(
     val campaignId: String,
 )
 
-private data class CampaignDetailsAccount(
-    val userId: String,
-    val login: String,
-)
+internal suspend fun claimReadyDrops(
+    ready: List<TwitchDrop>,
+    enabled: () -> Boolean,
+    claim: suspend (TwitchDrop) -> Boolean,
+): Int {
+    var claimed = 0
+    for (drop in ready) {
+        if (!enabled()) break
+        try {
+            if (claim(drop)) claimed++
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            // A failed request must not starve unrelated rewards later in the inventory.
+        }
+    }
+    return claimed
+}
 
 internal fun projectDropsForChannel(
     drops: List<TwitchDrop>,
@@ -831,9 +846,9 @@ internal fun mergeDropsWithDashboard(
 ): List<TwitchDrop> = drops.map { drop ->
     val campaign = campaigns.firstOrNull { it.id == drop.campaignId }
     val catalog = campaign?.drops?.firstOrNull { it.id == drop.id }
-    val catalogImage = catalog?.benefits?.firstOrNull()?.imageUrl
+    val catalogImage = catalog?.benefits?.firstNotNullOfOrNull { it.imageUrl }
     val useCatalogImage = drop.imageSource == TwitchDropImageSource.GAME_BOX_ART && catalogImage != null
-    val dashboardImage = if (useCatalogImage) catalogImage else drop.imageUrl ?: catalogImage ?: campaign?.imageUrl
+    val dashboardImage = if (useCatalogImage) catalogImage else drop.imageUrl ?: catalogImage
     drop.copy(
         campaignName = drop.campaignName ?: campaign?.name,
         gameName = drop.gameName ?: campaign?.gameName,
@@ -841,7 +856,6 @@ internal fun mergeDropsWithDashboard(
         imageSource = when {
             drop.imageUrl != null && !useCatalogImage -> drop.imageSource
             catalogImage != null -> TwitchDropImageSource.ORIGINAL
-            campaign?.imageUrl != null -> campaign.imageSource
             else -> drop.imageSource
         },
         benefits = drop.benefits.ifEmpty { catalog?.benefits.orEmpty() },

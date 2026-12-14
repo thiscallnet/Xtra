@@ -49,15 +49,11 @@ internal object GqlDropsParser {
             ?.optJSONObject("inventory")
             ?: return null
 
-        // Distinguish "valid empty inventory" from "Twitch changed the schema".
-        if (!inventory.has("dropCampaignsInProgress")) {
-            return null
-        }
+        val campaigns = inventory.optJSONArray("dropCampaignsInProgress") ?: return null
+        val history = inventory.optJSONObject("gameEventDropsConnection")?.optJSONArray("edges")
+            ?: inventory.optJSONArray("gameEventDrops")
 
-        val campaigns = inventory.optJSONArray("dropCampaignsInProgress")
-            ?: return emptyList()
-
-        return buildList {
+        return buildList<TwitchDrop> {
             for (campaignIndex in 0 until campaigns.length()) {
                 val campaign =
                     campaigns.optJSONObject(campaignIndex) ?: continue
@@ -82,7 +78,7 @@ internal object GqlDropsParser {
                         self?.optionalInt("currentMinutesWatched") ?: 0
 
                     val benefits = parseBenefits(drop)
-                    val benefit = benefits.firstOrNull()
+                    val benefit = benefits.firstOrNull { it.imageUrl != null } ?: benefits.firstOrNull()
 
                     add(
                         TwitchDrop(
@@ -102,14 +98,41 @@ internal object GqlDropsParser {
                                 self?.optionalString("dropInstanceID"),
                             currentMinutesWatched = current.coerceAtLeast(0),
                             requiredMinutesWatched = required.coerceAtLeast(0),
-                                isClaimed =
-                                    self?.optBoolean("isClaimed", false) == true,
-                                benefits = benefits,
-                                campaignStartTime = campaign.optionalString("startTime", "startDate"),
-                                campaignEndTime = campaign.optionalString("endTime", "endDate"),
-                            ),
+                            isClaimed = self?.optBoolean("isClaimed", false) == true,
+                            prerequisitesMet = self?.optBoolean("hasPreconditionsMet", true) ?: true,
+                            requiredSubs = drop.optInt("requiredSubs").coerceAtLeast(0),
+                            currentSubs = self?.optInt("currentSubs")?.coerceAtLeast(0) ?: 0,
+                            requiredTurboSubs = drop.optInt("requiredTurboSubs").coerceAtLeast(0),
+                            startsAt = drop.optionalString("startAt"),
+                            endsAt = drop.optionalString("endAt"),
+                            benefits = benefits,
+                            campaignStartTime = campaign.optionalString("startAt", "startTime", "startDate"),
+                            campaignEndTime = campaign.optionalString("endAt", "endTime", "endDate"),
+                        ),
                     )
                 }
+            }
+            // Twitch also reports awarded benefits after their campaign leaves progress.
+            val claimedBenefits = filter { it.isClaimed }.flatMap { it.benefits }.mapNotNull { it.id }.toSet()
+            for (edge in history.objects()) {
+                val reward = edge.optJSONObject("node") ?: edge
+                val id = reward.optionalString("id") ?: continue
+                val benefitId = reward.optJSONObject("benefit")?.optionalString("id")
+                if (benefitId in claimedBenefits) continue
+                val name = reward.optionalString("name") ?: continue
+                add(TwitchDrop(
+                    id = "awarded:$id",
+                    campaignId = null,
+                    campaignName = null,
+                    gameName = reward.optJSONObject("game")?.optionalString("name"),
+                    name = name,
+                    rewardName = name,
+                    imageUrl = reward.optionalString("imageURL"),
+                    currentMinutesWatched = 0,
+                    requiredMinutesWatched = 0,
+                    isClaimed = true,
+                    awardedAt = reward.optionalString("lastAwardedAt"),
+                ))
             }
         }.mergeById(::mergeDrops)
     }
@@ -159,8 +182,8 @@ internal object GqlDropsParser {
                         name = campaign.optionalString("name"),
                         gameName = game?.optionalString("displayName", "name"),
                         imageUrl = gameImage,
-                        startTime = campaign.optionalString("startTime", "startDate"),
-                        endTime = campaign.optionalString("endTime", "endDate"),
+                        startTime = campaign.optionalString("startAt", "startTime", "startDate"),
+                        endTime = campaign.optionalString("endAt", "endTime", "endDate"),
                         isUpcoming = campaign.optBoolean(
                             "isUpcoming",
                             campaign.optionalString("status")?.equals("UPCOMING", true) == true,
@@ -507,6 +530,7 @@ internal object GqlDropsParser {
             .mapNotNull { it.optJSONObject("benefit") }
             .map {
                 TwitchDropBenefit(
+                    id = it.optionalString("id"),
                     name = it.optionalString("name"),
                     imageUrl = it.optionalString("imageAssetURL", "imageURL"),
                 )
@@ -555,13 +579,11 @@ internal object GqlDropsParser {
             return false
         }
 
-        val status = data
-            .optJSONObject("claimDropRewards")
-            ?.optionalString("status")
-            ?.uppercase()
-            ?: return false
+        val result = data.optJSONObject("claimDropRewards") ?: return false
+        if (!result.isNull("error")) return false
+        val status = result.optionalString("status")?.uppercase() ?: return false
 
-        return status == "ELIGIBLE_FOR_ALL" ||
+        return status == "ELIGIBLE_FOR_ALL" || status == "LIMITED" ||
             status == "DROP_INSTANCE_ALREADY_CLAIMED"
     }
 
