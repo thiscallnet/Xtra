@@ -645,6 +645,7 @@ class ControlledVaftPlaylistInstrumentedTest {
             val resumed = refresh(34..46)
             val staleDefaultMs = 58_000L
             assertNull(controlled.consumeRecovery(resumed.startTimeUs, epoch + 88_000_000L, staleDefaultMs, 2_000L))
+            assertNull(controlled.consumeRecovery(epoch + 32_000_000L, resumed.endTimeUs, staleDefaultMs, 2_000L))
             val recovery = controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, staleDefaultMs, 2_000L)
             assertEquals(ControlledVaftPlaylist.Recovery(true, (epoch + 92_000_000L - resumed.startTimeUs) / 1_000L),
                 recovery)

@@ -1411,6 +1411,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             }
                         }
                         if (playbackState == Player.STATE_READY) {
+                            if (fallbackTracksChanged(controller)) requestQualities()
                             clearPlaybackTroubleshooterRecovery()
                             playbackTroubleshooterFailureTimesMs.clear()
                             if (
@@ -1545,10 +1546,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         }
                         setSubtitlesButton()
                         if (!tracks.isEmpty) {
-                            val fallbackRows = viewModel.streamQualityCatalogIdentity?.trackRows
                             if (viewModel.qualities.isNullOrEmpty() || viewModel.updateQualities ||
-                                (fallbackRows != null && isQualityCatalogCurrent() &&
-                                    liveTrackQualities(tracks).trackRows() != fallbackRows)
+                                fallbackTracksChanged(controller)
                             ) {
                                 requestQualities()
                             }
@@ -6180,6 +6179,20 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    private fun fallbackTracksChanged(controller: Player): Boolean {
+        val rows = viewModel.streamQualityCatalogIdentity?.trackRows ?: return false
+        return isQualityCatalogCurrent() && trackQualityUpdate(controller, rows) != null
+    }
+
+    private fun trackQualityUpdate(controller: Player, previous: Set<LiveTrackRow>?) =
+        changedLiveTrackQualities(
+            controller.currentTracks,
+            previous,
+            ready = controller.playbackState == Player.STATE_READY,
+            videoDisabled = viewModel.quality?.name == AUDIO_ONLY_QUALITY ||
+                Media3C.TRACK_TYPE_VIDEO in controller.trackSelectionParameters.disabledTrackTypes,
+        )
+
     private fun requestQualities(onReady: (() -> Unit)? = null) {
         onReady?.let { pendingQualityCallbacks += it }
         if (isLiveRewindSourceTransitioning()) {
@@ -6308,10 +6321,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 val list = if (manifestRows.isNullOrEmpty() && videoType == STREAM &&
                     !isLiveRewindActiveOrSwitching() && (currentCatalog == null || currentCatalog.trackRows != null)
                 ) {
-                    val previousRows = currentCatalog?.trackRows
-                    liveTrackQualities(requestedPlayer.currentTracks).takeUnless { it.trackRows() == previousRows }
+                    trackQualityUpdate(requestedPlayer, currentCatalog?.trackRows)
                 } else manifestRows
-                if (!list.isNullOrEmpty()) {
+                if (list != null && list.isEmpty() && currentCatalog?.trackRows != null &&
+                    !isLiveRewindActiveOrSwitching()
+                ) {
+                    // Keep the requested quality for when video returns. Only change the menu.
+                    viewModel.qualities = playerQualityOptions(emptyList())
+                    viewModel.streamQualityCatalogIdentity = currentCatalog.copy(trackRows = emptySet())
+                    viewModel.updateQualities = false
+                    refreshOpenQualityDialog()
+                } else if (!list.isNullOrEmpty()) {
                     controlledQualitySelections = selectionMap
                     val catalogPrimary = extras.getBoolean(PlaybackService.QUALITIES_CATALOG_PRIMARY)
                     val catalogUri = extras.getString(PlaybackService.QUALITIES_CATALOG_URI)

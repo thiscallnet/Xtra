@@ -376,3 +376,19 @@ internal fun liveTrackQualities(tracks: Tracks): List<VideoQuality> =
         }
         .distinctBy { Triple(it.name, it.codecs, it.bitrate) }
         .toList()
+
+// Null keeps the current rows through a transient gap. An empty update removes
+// manual video choices only after playback settles on an audio-only source.
+@OptIn(UnstableApi::class)
+internal fun changedLiveTrackQualities(
+    tracks: Tracks,
+    previous: Set<LiveTrackRow>?,
+    ready: Boolean,
+    videoDisabled: Boolean,
+): List<VideoQuality>? {
+    val rows = liveTrackQualities(tracks)
+    if (rows.trackRows() == previous) return null
+    if (rows.isNotEmpty()) return rows
+    if (previous == null || !ready || videoDisabled) return null
+    return rows.takeIf { tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } }
+}

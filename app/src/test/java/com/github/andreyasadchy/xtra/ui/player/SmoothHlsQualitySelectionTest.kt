@@ -59,6 +59,25 @@ class SmoothHlsQualitySelectionTest {
     }
 
     @Test
+    fun sameSourceDropsVideoChoicesOnlyWhenAudioAloneIsConfirmed() {
+        fun selected(format: Format) = Tracks.Group(
+            TrackGroup(format), false, intArrayOf(C.FORMAT_HANDLED), booleanArrayOf(true),
+        )
+        val audio = selected(Format.Builder().setSampleMimeType("audio/mp4a-latm").build())
+        val video = selected(format("avc1.4D401F").buildUpon().setSampleMimeType("video/avc").build())
+        val both = Tracks(listOf(video, audio))
+        val prior = liveTrackQualities(both).trackRows()
+        assertEquals(1, prior.size)
+        val audioOnly = Tracks(listOf(audio))
+        assertEquals(null, changedLiveTrackQualities(Tracks.EMPTY, prior, true, false))
+        assertEquals(null, changedLiveTrackQualities(audioOnly, prior, false, false))
+        assertEquals(null, changedLiveTrackQualities(audioOnly, prior, true, true))
+        val removed = requireNotNull(changedLiveTrackQualities(audioOnly, prior, true, false))
+        assertEquals(emptyList<VideoQuality>(), removed)
+        assertEquals(prior, changedLiveTrackQualities(both, removed.trackRows(), true, false)?.trackRows())
+    }
+
+    @Test
     fun codecProfilesRemainDistinct() {
         assertFalse(
             desired(codecs = "avc1.4D401F,mp4a.40.2")

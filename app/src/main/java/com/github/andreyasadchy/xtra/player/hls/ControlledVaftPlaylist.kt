@@ -197,6 +197,10 @@ class ControlledVaftPlaylist(
         // Wait for a complete fresh segment in the player's millisecond timeline,
         // then use its real boundary if the default would replay old footage.
         val position = if (prioritizeLive) {
+            // The new track can be selected before its timeline replaces the old one.
+            // A window from the previous quality may also overlap the recovery epoch.
+            val start = feed.visible.firstOrNull()?.epochUs ?: return@synchronized null
+            if (start / 1_000L != windowStartUs / 1_000L) return@synchronized null
             val first = feed.visible.firstOrNull { it.epochUs >= recovery } ?: return@synchronized null
             if (first.epochUs + first.segment.durationUs > windowEndUs + 999L) return@synchronized null
             if (defaultPositionMs < 0L || windowStartUs + defaultPositionMs * 1_000L < first.epochUs) {
