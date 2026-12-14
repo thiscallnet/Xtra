@@ -73,13 +73,27 @@ contain Gecko's default `tab0` through `tab39` and `isolatedTab0` through
 `isolatedTab39` services. A single-content-service AAR is rejected because it
 cannot provide a valid baseline for multi-origin authentication pages.
 
+## GitHub native builds
+
+The R1 matrix allows all four ABIs to run concurrently. CI checks the
+requested archive keys without downloading them. It prepares shared tools
+only if needed. Each runner restores the compiled archive first. On an
+exact hit it verifies the recipe, AAR,
+ELF Build ID and Maven archive against the saved manifest before uploading
+the inputs for fresh Xtra integration. A mismatch fails verification. On a
+miss the runner restores the shared toolchain or rebuilds it locally if
+it was evicted. R1 and x86_64 experiments use two native workers on runners
+with at least two CPUs and 14 GiB of RAM, otherwise one. Swap is separate
+from that budget.
+
 ## GitHub experiment builds
 
 The x86_64 experiments are built on a standard GitHub-hosted runner so a
 developer workstation does not compile Gecko. Dispatch `Custom GeckoView`
 with `experiment=x86_64-auth` first. The job cleans disposable runner tools,
-restores only the pinned compressed source archive and Mozilla toolchain state,
-and runs the native build with `GECKO_BUILD_JOBS=1`. It does not cache the
+restores the pinned source archive and Mozilla toolchain, and reuses compiled
+archives with the same recipe as the release matrix. Diagnostic symbols and
+configure-only checks bypass the compiled cache. CI does not cache the
 expanded Gecko checkout or object directory. Because the final `gkrust` Rust
 compile can exceed the runner's physical RAM, the job raises total swap to
 12 GiB for this disposable runner and removes that temporary swap before the
