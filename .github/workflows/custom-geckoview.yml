@@ -89,7 +89,7 @@ concurrency:
 
 env:
   CACHE_SCHEMA: v3
-  TOOLCHAIN_CACHE_SCHEMA: v4
+  TOOLCHAIN_CACHE_SCHEMA: v5
   GECKO_RUST_VERSION: '1.97.1'
 
 jobs:
@@ -435,7 +435,7 @@ jobs:
       - name: Install Gecko build tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes binutils ninja-build patch unzip
+          sudo apt-get install --yes binutils ninja-build patch sccache unzip
 
       - name: Configure R1 build swap
         if: ${{ needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true' }}
@@ -515,6 +515,16 @@ jobs:
             ~/.rustup
           key: ${{ steps.keys.outputs.toolchain_key }}
 
+      # The second pair of ABIs may start hours after preparation, after cache eviction.
+      - name: Bootstrap missing Mozilla toolchain on this runner
+        id: local-bootstrap
+        if: steps.mozbuild-cache.outputs.cache-hit != 'true'
+        env:
+          GECKO_BOOTSTRAP_ONLY: '1'
+          GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
+          GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
+        run: ./geckoview/scripts/build-aar.sh arm64-v8a safe
+
       - name: Use Mozilla sccache
         shell: bash
         run: |
@@ -560,6 +570,7 @@ jobs:
         id: build
         env:
           GECKO_SKIP_BOOTSTRAP: '1'
+          GECKO_REUSE_SOURCE: ${{ steps.local-bootstrap.outcome == 'success' && '1' || '0' }}
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
           GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
           GECKO_COMPILED_CACHE_DIR: ${{ runner.temp }}/gecko-built-cache
@@ -596,17 +607,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/gecko-source-snapshot
           key: ${{ steps.keys.outputs.source_cache_key }}
-
-      - name: Save shared Mozilla toolchain cache
-        if: always() && steps.mozbuild-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        continue-on-error: true
-        with:
-          path: |
-            ~/.mozbuild
-            ~/.cargo
-            ~/.rustup
-          key: ${{ steps.keys.outputs.toolchain_key }}
 
       - name: Save compiled Gecko output
         if: always() && steps.build.outcome == 'success' && steps.compiled-cache.outputs.cache-hit != 'true'
