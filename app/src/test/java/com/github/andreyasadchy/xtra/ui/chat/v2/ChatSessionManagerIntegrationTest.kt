@@ -216,9 +216,13 @@ class ChatSessionManagerIntegrationTest {
             parentScope = parent,
             transportFactory = { transport },
             catalogFactory = { _, scope -> ChatCatalogRepository(scope, EMPTY_CATALOG_SOURCE) },
+            recentHistory = { _, _ -> listOf(message(0)) },
         )
         val active = manager.start(LiveChatSessionSpec("channel-id", "channel-login"))
         withTimeout(1_000) { while (transport.activeCollectors != 1) delay(1) }
+        // Startup reconciliation publishes Full independently of transport subscription.
+        // Attach after it lands so only the delete can replace our live append window.
+        awaitLast(active.session, "0")
 
         val local = ArrayDeque<ChatMessage>()
         val initial = CompletableDeferred<Unit>()
@@ -250,7 +254,8 @@ class ChatSessionManagerIntegrationTest {
             }
         }
         withTimeout(2_000) { initial.await() }
-        repeat(5) { transport.send(active.key, message(it)) }
+        assertEquals(listOf("0"), local.map { it.id.value })
+        for (index in 1..4) transport.send(active.key, message(index))
         withTimeout(2_000) { appended.await() }
 
         transport.send(
