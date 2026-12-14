@@ -139,8 +139,19 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Check Android API compatibility
+      shell: bash
       run: |
-        ./gradlew :app:lintRelease -PxtraLintErrorsOnly=true --console=plain
+        lint=(./gradlew :app:lintRelease -PxtraLintErrorsOnly=true --console=plain)
+        log="$RUNNER_TEMP/lint-release.log"
+        if "${lint[@]}" 2>&1 | tee "$log"; then
+          exit 0
+        else
+          status=$?
+        fi
+        grep -Fq 'Received status code 429 from server' "$log" || exit "$status"
+        echo "::warning::Dependency download rate limited. Retrying lint once in 60 seconds."
+        sleep 60
+        "${lint[@]}"
 
   release_package:
     runs-on: ubuntu-latest
