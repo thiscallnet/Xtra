@@ -14,7 +14,9 @@ import java.util.Locale
 data class EmoteRecommendationCatalog(
     val emotes: List<ChatCatalogEmote>,
     val emojis: List<EmojiPickerItem> = emptyList(),
-)
+) {
+    internal val searchNames by lazy { emotes.map { it.name.lowercase(Locale.ROOT) } }
+}
 
 data class EmoteRecommendationState(
     val viewerId: String,
@@ -42,8 +44,7 @@ object EmoteUsageKeys {
         viewerId: String,
     ): String {
         val usageChannel = channelIdFor(emote.scope, channelId)
-        return listOf(normalizeViewerId(viewerId), emote.provider.name, emote.scope.name, usageChannel.orEmpty(), emote.id)
-            .joinToString("|")
+        return "${normalizeViewerId(viewerId)}|${emote.provider.name}|${emote.scope.name}|${usageChannel.orEmpty()}|${emote.id}"
     }
 
     fun channelIdFor(scope: ChatEmoteScope, channelId: String): String? = when (scope) {
@@ -80,62 +81,62 @@ class EmoteRecommendationEngine(
             .trim()
             .removePrefix(":")
             .removeSuffix(":")
-        if (normalizedQuery.isBlank()) return emptyList()
+        if (normalizedQuery.isBlank() || maxResults <= 0) return emptyList()
         val usageByKey = usage.associateBy(EmoteUsage::usageKey)
-        val emoteRecommendations = catalog.emotes.mapNotNull { emote ->
-            val match = matcher.match(emote.name, normalizedQuery) ?: return@mapNotNull null
-            val record = usageByKey[EmoteUsageKeys.forEmote(emote, channelId, viewerId)]
-            EmoteRecommendation(
-                emote = emote,
-                match = match,
-                useCount = record?.useCount ?: 0L,
-                lastUsedAt = record?.lastUsedAt ?: 0L,
+        val results = ArrayList<EmoteRecommendation>(maxResults)
+        // Keep only the visible suggestions, preserving catalog order on ties.
+        fun offer(candidate: EmoteRecommendation) {
+            var index = results.size
+            if (index == maxResults && ranking.compare(candidate, results.last()) >= 0) return
+            while (index > 0 && ranking.compare(candidate, results[index - 1]) < 0) index--
+            if (results.size == maxResults) results.removeAt(results.lastIndex)
+            results.add(index, candidate)
+        }
+
+        val queryKey = normalizedQuery.lowercase(Locale.ROOT)
+        val names = catalog.searchNames
+        catalog.emotes.forEachIndexed { index, emote ->
+            val match = matcher.matchNormalized(names[index], queryKey) ?: return@forEachIndexed
+            val record = if (usageByKey.isEmpty()) null else usageByKey[EmoteUsageKeys.forEmote(emote, channelId, viewerId)]
+            offer(EmoteRecommendation(emote, match, record?.useCount ?: 0L, record?.lastUsedAt ?: 0L))
+        }
+        if (!includeEmojis || emojiSearchQuery.isBlank()) return results
+        val exact = if (trimmedQuery.startsWith(":")) {
+            EmojiPickerCatalog.findByAlias(if (trimmedQuery.endsWith(":")) trimmedQuery else "$trimmedQuery:")
+        } else null
+        var pinned: EmoteRecommendation? = null
+        for (emoji in catalog.emojis) {
+            var best: EmojiAliasRecommendation? = null
+            for (alias in emoji.aliases) {
+                if (!alias.startsWith(emojiSearchQuery, ignoreCase = true)) continue
+                val match = matcher.match(alias, emojiSearchQuery) ?: continue
+                if (best == null || match.score > best.match.score ||
+                    (match.score == best.match.score && alias > best.alias)
+                ) best = EmojiAliasRecommendation(alias, match)
+            }
+            val winner = best ?: continue
+            val candidate = EmoteRecommendation(
+                emojiAsCatalogEmote(emoji), winner.match, 0L, 0L, emoji.copy(matchedAlias = winner.alias),
             )
+            if (emoji.name == exact?.name && (pinned == null || ranking.compare(candidate, pinned) < 0)) {
+                pinned?.let(::offer)
+                pinned = candidate
+            } else offer(candidate)
         }
-        val emojiRecommendations = if (includeEmojis) catalog.emojis.mapNotNull { emoji ->
-            if (emojiSearchQuery.isBlank()) return@mapNotNull null
-            val aliasMatch = emoji.aliases.asSequence()
-                .filter { alias ->
-                    alias.equals(emojiSearchQuery, ignoreCase = true) ||
-                            alias.startsWith(emojiSearchQuery, ignoreCase = true)
-                }
-                .mapNotNull { alias ->
-                    matcher.match(alias, emojiSearchQuery)?.let { match -> EmojiAliasRecommendation(alias, match) }
-                }
-                .maxWithOrNull(compareBy<EmojiAliasRecommendation> { it.match.score }.thenBy { it.alias })
-                ?: return@mapNotNull null
-            EmoteRecommendation(
-                emote = emojiAsCatalogEmote(emoji),
-                match = aliasMatch.match,
-                useCount = 0L,
-                lastUsedAt = 0L,
-                emoji = emoji.copy(matchedAlias = aliasMatch.alias),
-            )
-        } else {
-            emptyList()
+        pinned?.let {
+            if (results.size == maxResults) results.removeAt(results.lastIndex)
+            results.add(0, it)
         }
-        val exactEmoji = if (includeEmojis && trimmedQuery.startsWith(":")) {
-            EmojiPickerCatalog.findByAlias(
-                if (trimmedQuery.endsWith(":")) trimmedQuery else "$trimmedQuery:",
-            )
-        } else {
-            null
-        }
-        val sorted = (emoteRecommendations + emojiRecommendations).sortedWith(
-            compareBy<EmoteRecommendation> { recommendationGroup(it) }
-                .thenByDescending { it.useCount }
-                .thenByDescending { it.match.score }
-                .thenByDescending { it.lastUsedAt }
-                .thenBy { it.emote.name.lowercase(Locale.ROOT) }
-                .thenBy { it.emote.provider.name }
-                .thenBy { it.emote.id },
-        )
-        val exactEmojiRecommendation = exactEmoji?.let { item -> sorted.firstOrNull { it.emoji?.name == item.name } }
-        return buildList(maxResults) {
-            exactEmojiRecommendation?.let(::add)
-            addAll(sorted.asSequence().filterNot { it === exactEmojiRecommendation }.take(maxResults - size).toList())
-        }
+        return results
     }
+
+    private val ranking = compareBy<EmoteRecommendation> { recommendationGroup(it) }
+        .thenByDescending { it.useCount }
+        .thenByDescending { it.match.score }
+        .thenByDescending { it.lastUsedAt }
+        .thenBy { it.emote.name.lowercase(Locale.ROOT) }
+        .thenBy { it.emote.provider.name }
+        .thenBy { it.emote.id }
 
     private fun emojiAsCatalogEmote(emoji: EmojiPickerItem): ChatCatalogEmote = ChatCatalogEmote(
         name = emoji.name,

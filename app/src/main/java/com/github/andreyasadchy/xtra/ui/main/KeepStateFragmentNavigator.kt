@@ -41,6 +41,7 @@ class KeepStateFragmentNavigator(
     private var hiddenTabTrimPending = false
     private var pendingAsyncTransactions = 0
     private var bottomRootSelectionDestinationId: Int? = null
+    private var outgoingTab: Fragment? = null
     private var bottomRootSelectionMutationCount = 0
     private var bottomRootSelectionFinalDestinationId: Int? = null
 
@@ -73,6 +74,7 @@ class KeepStateFragmentNavigator(
             lastUsedTabAt.remove(destinationId)
             forget(stale)
         }
+        outgoingTab = fragmentManager.primaryNavigationFragment
         bottomRootSelectionDestinationId = destinationId
         bottomRootSelectionMutationCount = 0
         bottomRootSelectionFinalDestinationId = null
@@ -102,6 +104,7 @@ class KeepStateFragmentNavigator(
             pendingFragments.isEmpty() &&
             !hiddenTabTrimPending &&
             !fragmentManager.isStateSaved
+        outgoingTab = null
         bottomRootSelectionDestinationId = null
         bottomRootSelectionMutationCount = 0
         bottomRootSelectionFinalDestinationId = null
@@ -314,7 +317,13 @@ class KeepStateFragmentNavigator(
         }
 
         val poppedEntries = backStack.subList(popUpToIndex, backStack.size).toList()
-        val incomingEntry = backStack.getOrNull(popUpToIndex - 1)
+        // popUpTo traverses the start tab before navigating to the selected root.
+        // Leave that intermediate tab hidden instead of inflating and resuming it
+        // for the duration of a single synchronous navigation call.
+        val incomingEntry = backStack.getOrNull(popUpToIndex - 1)?.takeUnless {
+            isBottomRootSelectionActive && isTabDestination(it.destination.id) &&
+                it.destination.id != bottomRootSelectionDestinationId
+        }
         val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
         val addedInThisTransaction = mutableSetOf<Fragment>()
         val removedFragments = mutableSetOf<Fragment>()
@@ -436,16 +445,13 @@ class KeepStateFragmentNavigator(
 
     private fun isPending(fragment: Fragment): Boolean = pendingFragments.values.any { it === fragment }
 
-    // CREATED destroys the view. Keep only the outgoing feed warm for direct switches
-    // between Overview and Following. Detail screens and low-RAM devices release it.
+    // Only the outgoing root stays warm after a switch. During popUpTo, also
+    // preserve the requested root until navigate() shows it in the next transaction.
     private fun hiddenState(fragment: Fragment, destinationId: Int?): Lifecycle.State {
-        if (lowRam || fragment.view == null) return Lifecycle.State.CREATED
-        val pairedFeed = when (bottomRootSelectionDestinationId) {
-            R.id.rootTopFragment -> R.id.followPagerFragment
-            R.id.followPagerFragment -> R.id.rootTopFragment
-            else -> return Lifecycle.State.CREATED
-        }
-        return if (destinationId == pairedFeed) Lifecycle.State.STARTED else Lifecycle.State.CREATED
+        if (lowRam || !isBottomRootSelectionActive || fragment.view == null) return Lifecycle.State.CREATED
+        return if (fragment === outgoingTab || destinationId == bottomRootSelectionDestinationId) {
+            Lifecycle.State.STARTED
+        } else Lifecycle.State.CREATED
     }
 
     /** Keep FragmentManager's attached fragments in sync with the navigation destination. */
@@ -547,13 +553,17 @@ class KeepStateFragmentNavigator(
     fun trimHiddenTabs() {
         if (fragmentManager.isStateSaved || fragmentManager.isDestroyed || hiddenTabTrimPending) return
         val hiddenTabs = preservedFragments.entries.filter { (_, fragment) ->
-            fragment.isAdded && fragment.isHidden && fragment.lifecycle.currentState == Lifecycle.State.CREATED
+            fragment.isAdded && fragment.isHidden
         }
         if (hiddenTabs.isEmpty()) return
 
         hiddenTabTrimPending = true
         val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
         hiddenTabs.forEach { (destinationId, fragment) ->
+            if (fragment.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                transaction.setMaxLifecycle(fragment, Lifecycle.State.CREATED)
+                return@forEach
+            }
             transaction.remove(fragment)
             preservedFragments.remove(destinationId)
             lastUsedTabAt.remove(destinationId)

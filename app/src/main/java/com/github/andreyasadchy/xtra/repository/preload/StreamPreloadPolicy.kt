@@ -41,6 +41,18 @@ object StreamPreloadPolicy {
     const val SCORE_VISIBILITY_WEIGHT = 0.65f
     const val SCORE_CENTER_WEIGHT = 0.35f
 
+    internal fun urlCandidates(
+        candidates: Collection<StreamPreloadCandidate>,
+        playingLogin: String?,
+    ): List<StreamPreloadCandidate> {
+        val ranked = rank(candidates)
+        if (playingLogin == null) return ranked.take(MAX_URL_CANDIDATES)
+        return listOfNotNull(ranked.firstOrNull {
+            !it.channelLogin.trim().equals(playingLogin, ignoreCase = true) &&
+                it.visibleFraction >= StreamPreviewSelectionPolicy.START_VISIBLE_FRACTION
+        })
+    }
+
     fun score(candidate: StreamPreloadCandidate): Float {
         return SCORE_VISIBILITY_WEIGHT * candidate.visibleFraction.coerceIn(0f, 1f) +
             SCORE_CENTER_WEIGHT * candidate.centerProximity.coerceIn(0f, 1f)

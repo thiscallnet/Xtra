@@ -20,6 +20,8 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoor
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -80,6 +82,9 @@ class StreamPreloadCoordinator(
 
     @Volatile
     private var selectedChannelLogin: String? = null
+
+    @Volatile
+    private var minimizedLogin: String? = null
 
     @Volatile
     private var previewActive = false
@@ -201,7 +206,8 @@ class StreamPreloadCoordinator(
 
     /** Stop browsing work when playback takes ownership, retaining only the selected flight. */
     fun onPlaybackEntered() {
-        viewports.clear()
+        // Keep only card metadata. A stationary list won't send another scroll event
+        // on minimize. Detach, pause and app background still drop the viewport.
         dwellStarts.clear()
         cancelScheduledJobs()
         val selected = selectedChannelLogin
@@ -212,6 +218,21 @@ class StreamPreloadCoordinator(
             configurationFingerprint = config.fingerprint,
         )
         clearMediaPreloads(selected)
+    }
+
+    fun onPlayerVisibilityChanged(minimizedChannel: String?) {
+        val wasMinimized = minimizedLogin != null
+        minimizedLogin = minimizedChannel?.trim()?.takeIf { it.isNotEmpty() }
+        if (minimizedLogin == null) {
+            if (wasMinimized) {
+                cancelScheduledJobs()
+                cancelBrowsingFlights()
+            }
+            return
+        }
+        if (viewports.isEmpty() || !allowsSpeculativeStreamPreload(previewMode(), preloadMode())) return
+        dwellStarts.clear()
+        reconcilePreloads(refreshConfiguration())
     }
 
     fun onStreamSelected(stream: Stream) {
@@ -225,10 +246,39 @@ class StreamPreloadCoordinator(
 
     internal val playbackConfiguration get() = configurationStore.refresh().configuration
 
+    internal class SelectedUrl(
+        val login: String,
+        val fingerprint: String,
+        val startedMs: Long,
+        val request: Deferred<Pair<String, Boolean>>,
+    ) {
+        fun matches(channelLogin: String, configuration: String, nowMs: Long) =
+            login == channelLogin && configuration == fingerprint &&
+                nowMs - startedMs in 0 until StreamPreloadPolicy.URL_TTL_MS
+    }
+
+    /** Explicit playback only. Join a promoted preview or start the cold request at tap time. */
+    internal fun prepareSelectedUrl(login: String): SelectedUrl? {
+        if (login.isBlank()) return null
+        val config = playbackConfiguration
+        if (config.customStreamProxyEnabled) return null
+        val startedMs = elapsedRealtimeMs()
+        val request = scope.async(Dispatchers.Main.immediate) {
+            playbackUrl(login, config, selected = true)
+        }
+        return SelectedUrl(login, config.fingerprint, startedMs, request)
+    }
+
     internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration, selected: Boolean = false): Pair<String, Boolean> {
         refreshConfiguration(config)
+        // A mini-player can warm a URL but never runs a second media source.
+        // On selection, overlap the master request with player view creation.
+        val urlOnly = minimizedLogin != null
         val warm = resolveForPlayback(login, config)
-        if (warm != null) return warm to true
+        if (warm != null) {
+            if (selected && urlOnly) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, warm, config)
+            return warm to true
+        }
         // Resume on IO so the playlist can start even during a long first layout on main.
         return withContext(Dispatchers.IO) {
             val url = requestStreamUrl(login, config)
@@ -295,7 +345,7 @@ class StreamPreloadCoordinator(
             return
         }
         val ranked = if (canPreload() && canResolveStream() && viewports.values.none { it.scrolling }) {
-            StreamPreloadPolicy.rank(currentCandidates()).take(StreamPreloadPolicy.MAX_URL_CANDIDATES)
+            StreamPreloadPolicy.urlCandidates(currentCandidates(), minimizedLogin)
         } else {
             emptyList()
         }
@@ -446,7 +496,8 @@ class StreamPreloadCoordinator(
     }
 
     private fun mediaPreloadEligible(): Boolean =
-        allowsSpeculativeStreamPreload(previewMode(), preloadMode()) &&
+        !streamFeedRefreshCoordinator.isPlayerActive &&
+            allowsSpeculativeStreamPreload(previewMode(), preloadMode()) &&
             !previewActive &&
             viewports.isNotEmpty() &&
             viewports.values.none { it.scrolling } &&
@@ -489,8 +540,8 @@ class StreamPreloadCoordinator(
         // Speculative preloading is intentionally bounded, but visible previews are not.
         // Every selected preview gets a shared resolver flight; the resolver semaphore still
         // limits network work while allowing the remaining visible cards to queue behind it.
-        val rankedCandidates = StreamPreloadPolicy.rank(currentCandidates())
-            .let { if (forPreview) it else it.take(StreamPreloadPolicy.MAX_URL_CANDIDATES) }
+        val rankedCandidates = if (forPreview) StreamPreloadPolicy.rank(currentCandidates())
+            else StreamPreloadPolicy.urlCandidates(currentCandidates(), minimizedLogin)
         val rankedKeys = rankedCandidates
             .map { it.streamKey.ifBlank { it.channelLogin.trim().lowercase() } }
         return streamKey in rankedKeys
@@ -571,9 +622,12 @@ class StreamPreloadCoordinator(
         val prefs = context.prefs()
         if (prefs.getBoolean(C.PLAYER_STREAM_PROXY, false) && prefs.getString(C.PLAYER_PROXY_URL, null).isNullOrBlank()) return false
         if ((context as? XtraApp)?.isInForeground == false) return false
-        if (streamFeedRefreshCoordinator.isPlayerFullscreen || streamFeedRefreshCoordinator.isPlayerActive) return false
+        if (streamFeedRefreshCoordinator.isPlayerFullscreen) return false
         val powerManager = context.getSystemService(PowerManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && powerManager?.isPowerSaveMode == true) return false
+        if (streamFeedRefreshCoordinator.isPlayerActive) {
+            return minimizedLogin != null && canResolvePreview() && canResolveStream()
+        }
         return canResolveStream() || canResolvePreview()
     }
 

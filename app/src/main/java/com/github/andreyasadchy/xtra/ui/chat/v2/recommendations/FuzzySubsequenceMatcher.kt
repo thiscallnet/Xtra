@@ -13,25 +13,26 @@ data class FuzzyMatch(
 
 /** Matches every query character in order, while allowing gaps in the candidate. */
 class FuzzySubsequenceMatcher {
-    fun match(candidate: String, query: String): FuzzyMatch? {
-        val normalizedCandidate = candidate.lowercase(Locale.ROOT)
-        val normalizedQuery = query.lowercase(Locale.ROOT)
-        if (normalizedCandidate.isEmpty() || normalizedQuery.isEmpty()) return null
+    fun match(candidate: String, query: String): FuzzyMatch? =
+        matchNormalized(candidate.lowercase(Locale.ROOT), query.lowercase(Locale.ROOT))
 
+    internal fun matchNormalized(normalizedCandidate: String, normalizedQuery: String): FuzzyMatch? {
+        if (normalizedQuery.isEmpty() || normalizedQuery.length > normalizedCandidate.length) return null
+        val start = normalizedCandidate.indexOf(normalizedQuery[0])
+        if (start < 0) return null
         val indexes = ArrayList<Int>(normalizedQuery.length)
-        var candidateIndex = 0
-        normalizedQuery.forEach { queryChar ->
-            val matchIndex = normalizedCandidate.indexOf(queryChar, candidateIndex)
-            if (matchIndex < 0) return null
-            indexes += matchIndex
-            candidateIndex = matchIndex + 1
+        indexes.add(start)
+        var end = start
+        var consecutivePairs = 0
+        for (i in 1 until normalizedQuery.length) {
+            val next = normalizedCandidate.indexOf(normalizedQuery[i], end + 1)
+            if (next < 0) return null
+            if (next == end + 1) consecutivePairs++
+            indexes.add(next)
+            end = next
         }
-
-        val start = indexes.first()
-        val end = indexes.last()
         val span = end - start + 1
         val gapCount = span - indexes.size
-        val consecutivePairs = indexes.zipWithNext().count { (left, right) -> right == left + 1 }
         val score = when {
             normalizedCandidate == normalizedQuery -> 1_000_000
             normalizedCandidate.startsWith(normalizedQuery) -> 800_000

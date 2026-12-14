@@ -1517,6 +1517,7 @@ class MainActivity : AppCompatActivity() {
         val tapElapsedMs = SystemClock.elapsedRealtime()
         val module = (application as XtraApp).xtraModule
         module.streamPreloadCoordinator.onStreamSelected(stream)
+        val selected = stream.channelLogin?.let(module.streamPreloadCoordinator::prepareSelectedUrl)
         if (!stream.channelId.isNullOrBlank() && prefs.isChatEnabled()) {
             module.selectedChatCatalog.prepare(stream.channelId)
             if (prefs.isRecentChatHistoryEnabled()) module.prepareRecording(stream.channelId, stream.id)
@@ -1525,6 +1526,7 @@ class MainActivity : AppCompatActivity() {
         module.streamPreloadCoordinator.onPlaybackEntered()
         (playerFragment as? Media3PlayerFragment)?.close()
         val fragment = Media3Fragment.newInstance(stream, tapElapsedMs)
+        fragment.pendingStreamUrl = selected
         startPlayer(fragment)
         if (openChat) binding.root.postDelayed({ (playerFragment as? Media3PlayerFragment)?.showChat() }, 500L)
         if (audioOnly) requestAudioOnlyPlayback()
@@ -1579,6 +1581,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayer(fragment: Fragment) {
         playbackRestoreGeneration++
+        // A second tap can supersede an asynchronous commit before onCreate takes ownership.
+        (playerFragment as? Media3PlayerFragment)?.pendingStreamUrl?.request?.cancel()
         val backend = backendForPlayerFragment(fragment)
         if (BuildConfig.DEBUG) {
             Log.d(
@@ -1660,13 +1664,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun onPlayerReturnedToBrowsing(playerStillOpen: Boolean) {
-        (application as XtraApp).xtraModule.streamPreviewCoordinator.onPlaybackReturned(playerStillOpen)
-        (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.playbackReturned(playerStillOpen)
+    fun onPlayerReturnedToBrowsing(playerStillOpen: Boolean, minimizedChannel: String? = null) {
+        val module = (application as XtraApp).xtraModule
+        module.streamPreviewCoordinator.onPlaybackReturned(playerStillOpen)
+        module.streamFeedRefreshCoordinator.playbackReturned(playerStillOpen)
+        module.streamPreloadCoordinator.onPlayerVisibilityChanged(minimizedChannel)
     }
 
     fun onPlayerEnteredPlayback(isLive: Boolean = true, channelLogin: String? = null) {
         viewModel.isPlayerOpened = true
+        (application as XtraApp).xtraModule.streamPreloadCoordinator.onPlayerVisibilityChanged(null)
         (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.playbackEntered(isLive)
         (application as XtraApp).xtraModule.streamPreviewCoordinator.onFullscreenPlaybackStarted(channelLogin)
     }

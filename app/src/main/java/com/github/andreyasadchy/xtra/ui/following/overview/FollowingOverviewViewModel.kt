@@ -57,6 +57,22 @@ import java.time.ZoneId
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+private const val OVERVIEW_REQUEST_CONCURRENCY = 6
+
+// Acquire the schedule quota first, so even a hundred schedules cannot queue
+// ahead of a late Helix fallback or a local supplement for Continue.
+internal class UpcomingRequests(private val shared: Semaphore, recentVideos: Job?) {
+    private val reserved = if (recentVideos == null) 0 else OVERVIEW_REQUEST_CONCURRENCY / 2
+    private val quota = Semaphore(OVERVIEW_REQUEST_CONCURRENCY, acquiredPermits = reserved)
+
+    init {
+        recentVideos?.invokeOnCompletion { repeat(reserved) { quota.release() } }
+    }
+
+    suspend fun <T> withPermit(request: suspend () -> T): T =
+        quota.withPermit { shared.withPermit { request() } }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class FollowingOverviewViewModel(
     applicationContext: Context,
@@ -299,7 +315,7 @@ class FollowingOverviewViewModel(
                     } else null
                     val loadedUpcomingStreams = followedChannels?.await()?.let { channels ->
                         withContext(Dispatchers.IO) {
-                            loadUpcomingStreams(channels, _upcomingStreams.value, requests)
+                            loadUpcomingStreams(channels, _upcomingStreams.value, UpcomingRequests(requests, recentVideos))
                         }
                     }
                     if (loadUpcomingStreams && isCurrentOverviewRequest(generation, requestAccountId)) {
@@ -568,7 +584,7 @@ class FollowingOverviewViewModel(
     private suspend fun loadUpcomingStreams(
         channels: List<FollowedChannel>,
         cachedStreams: List<UpcomingStream>,
-        requestSemaphore: Semaphore,
+        requestSemaphore: UpcomingRequests,
     ): List<UpcomingStream>? {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
@@ -907,7 +923,6 @@ class FollowingOverviewViewModel(
         private const val RECENT_VOD_LIMIT = 20
         private const val RECENT_VOD_CHANNEL_LIMIT = 30
         private const val RECENT_VODS_PER_CHANNEL = 3
-        private const val OVERVIEW_REQUEST_CONCURRENCY = 6
         private const val RECOMMENDATIONS_TTL_MS = 5 * 60_000L
         private const val RECOMMENDATIONS_RETRY_MS = 45_000L
         private const val RECENT_VIDEOS_TTL_MS = 5 * 60_000L
