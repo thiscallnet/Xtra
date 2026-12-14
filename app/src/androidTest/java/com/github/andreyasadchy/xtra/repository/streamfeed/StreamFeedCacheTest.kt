@@ -39,6 +39,23 @@ class StreamFeedCacheTest {
     }
 
     @Test
+    fun coldAppendRepairsLegacyGapsDropsOldGenerationsAndKeepsOverlapsInPlace() = runBlocking {
+        val key = StreamFeedKey("top:cold")
+        val dao = database.streamFeedDao()
+        StreamFeedCache(database).replaceAfterRefresh(key, StreamFeedPage(streams("a", "b"), null), 1L)
+        val rows = dao.activeItems(key.value)
+        dao.insertItems(listOf(rows.last().copy(position = 2), rows.first().copy(itemKey = "old", generation = 0)))
+        val cache = StreamFeedCache(database)
+        val incoming = listOf(Stream(), Stream(channelId = "b", title = "updated"), Stream(channelId = "c"))
+        cache.appendPage(key, StreamFeedPage(incoming, null), 2L)
+        val durable = dao.itemsForFeed(key.value)
+        assertEquals(listOf("a", "b", "c"), durable.map { it.channelId })
+        assertEquals(listOf(0, 1, 2), durable.map { it.position })
+        assertEquals("updated", durable[1].title)
+        assertEquals(durable.map { it.title }, cache.allActiveItemsFlow(key).first().map { it.title })
+    }
+
+    @Test
     fun successfulRefreshReplacesTheCompleteSnapshot() = runBlocking {
         val cache = StreamFeedCache(database)
         val feedKey = StreamFeedKey("top:cache-layout")

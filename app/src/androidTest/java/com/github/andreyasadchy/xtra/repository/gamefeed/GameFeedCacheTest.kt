@@ -35,6 +35,26 @@ class GameFeedCacheTest {
     }
 
     @Test
+    fun appendPromotesStaleCategoriesAndPrunesOnlyAtTheRequestedEnd() = runBlocking {
+        val key = GameFeedKey.top(null)
+        val cache = GameFeedCache(database)
+        val dao = database.gameFeedDao()
+        val cursor = GameFeedCursor("gql", "next")
+        cache.replaceAfterRefresh(key, GameFeedPage(games("a", "b", "c"), cursor), 1L, false, true)
+        cache.replaceAfterRefresh(key, GameFeedPage(games("a"), cursor), 2L, true, false)
+        val cold = GameFeedCache(database)
+        cold.appendPage(key, GameFeedPage(games("d", "b", "d", "a"), cursor), 3L, false)
+        val rows = dao.itemsForFeed(key.value)
+        assertEquals(listOf("a", "d", "b", "c"), rows.map { it.gameId })
+        assertEquals(listOf(0, 1, 2, 3), rows.map { it.position })
+        assertEquals(rows.take(3), dao.activeItems(key.value))
+        assertEquals(2L, dao.state(key.value)?.staleTailRetainedAt)
+        cold.appendPage(key, GameFeedPage(emptyList(), null), 4L, true)
+        assertEquals(rows.take(3), dao.itemsForFeed(key.value))
+        assertEquals(null, dao.state(key.value)?.staleTailRetainedAt)
+    }
+
+    @Test
     fun automaticRefreshKeepsRoomRowsAndPagingUsesFreshGeneration() = runBlocking {
         val cache = GameFeedCache(database)
         val feedKey = GameFeedKey.top(null)

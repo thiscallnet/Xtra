@@ -1,7 +1,10 @@
 package com.github.andreyasadchy.xtra.ui.common
 
 import android.content.Context
+import android.os.LocaleList
 import android.util.LruCache
+import android.view.View
+import android.widget.TextView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -10,157 +13,86 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Immutable, bind-ready values for a stream card. No Android views or drawables are retained. */
-internal data class StreamCardPresentation(
-    val key: StreamCardPresentationKey,
-    val channelImage: String?,
-    val username: String?,
-    val title: String?,
-    val gameName: String?,
-    val viewerLabel: String?,
-    val tags: List<String>,
-)
-
-internal data class StreamCardPresentationKey(
-    val streamIdentity: String,
-    val channelId: String?,
-    val channelLogin: String?,
-    val channelName: String?,
-    val title: String?,
-    val gameName: String?,
-    val viewerCount: Int?,
-    val tags: List<String>?,
-    val preferences: FeedUiPreferences,
-)
+import java.util.Locale
 
 internal object FeedPresentationDispatcher {
-    val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.Default.limitedParallelism(2),
-    )
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(2))
 }
 
-/**
- * Prepares stream-card text away from the UI thread and shares the result
- * between all stream feed adapters. The key includes every mutable display
- * input used by the cached presentation.
- */
-internal object StreamCardPresentationCache {
-    private const val MAX_ENTRIES = 512
+internal fun Stream.displayName(preferences: FeedUiPreferences): String? {
+    if (channelName == null || channelLogin == null || channelLogin.equals(channelName, true)) return channelName
+    return when (preferences.nameDisplay) {
+        "0" -> "$channelName($channelLogin)"
+        "1" -> channelName
+        else -> channelLogin
+    }
+}
 
-    private val scope = FeedPresentationDispatcher.scope
-    private val lock = Any()
-    private val cache = object : LruCache<StreamCardPresentationKey, StreamCardPresentation>(MAX_ENTRIES) {}
-    private val pending = HashMap<StreamCardPresentationKey, MutableList<(StreamCardPresentation) -> Unit>>()
+// Only localized viewer labels need background formatting. A completion must
+// never rebind the title, reset horizontal scrolling or recreate tag views.
+internal object StreamViewerLabels {
+    private data class Key(val count: Int, val compact: Boolean, val locale: Locale, val resourceLocales: LocaleList)
+    private val cache = LruCache<Key, String>(512)
+    private val pending = mutableMapOf<Key, MutableList<TextView>>()
 
-    fun key(stream: Stream, preferences: FeedUiPreferences): StreamCardPresentationKey =
-        StreamCardPresentationKey(
-            streamIdentity = stream.streamIdentity(),
-            channelId = stream.channelId,
-            channelLogin = stream.channelLogin,
-            channelName = stream.channelName,
-            title = stream.title,
-            gameName = stream.gameName?.trim(),
-            viewerCount = stream.viewerCount,
-            tags = stream.tags,
-            preferences = preferences,
-        )
-
-    fun get(stream: Stream, preferences: FeedUiPreferences): StreamCardPresentation? =
-        synchronized(lock) { cache.get(key(stream, preferences)) }
-
-    /** Schedule each missing key once; callbacks are delivered on the main thread. */
-    fun request(
-        context: Context,
-        stream: Stream,
-        preferences: FeedUiPreferences,
-        callback: ((StreamCardPresentation) -> Unit)? = null,
-    ): StreamCardPresentation? {
-        val key = key(stream, preferences)
-        synchronized(lock) {
-            cache.get(key)?.let { return it }
-            val callbacks = pending[key]
-            if (callbacks != null) {
-                callback?.let(callbacks::add)
-                return null
-            }
-            pending[key] = callback?.let(::mutableListOf) ?: mutableListOf()
-        }
-        val applicationContext = context.applicationContext
-        scope.launch {
-            val presentation = build(applicationContext, stream, key)
-            val callbacks = synchronized(lock) {
-                cache.put(key, presentation)
-                pending.remove(key).orEmpty()
-            }
-            if (callbacks.isNotEmpty()) {
-                withContext(Dispatchers.Main.immediate) {
-                    callbacks.forEach { it(presentation) }
-                }
-            }
-        }
-        return null
+    fun update(view: TextView, uptime: StreamCardUptimeBinder, stream: Stream) {
+        val preferences = FeedUiPreferencesStore.current(view.context)
+        bind(view, stream.viewerCount, preferences)
+        uptime.bind(stream.createdAt, preferences.showUptime)
     }
 
-    /** Prepares a bounded visible window before it is handed to RecyclerView. */
+    fun bind(view: TextView, count: Int?, preferences: FeedUiPreferences) {
+        if (count == null) {
+            view.tag = null
+            view.visibility = View.GONE
+            return
+        }
+        val key = key(view.context, count, preferences)
+        view.tag = key
+        view.visibility = View.VISIBLE
+        val label = request(view.context, key, view) ?: count.toString()
+        if (view.text != label) view.text = label
+    }
+
     fun prewarm(
         context: Context,
         itemCount: Int,
         itemAt: (Int) -> Stream?,
         preferences: FeedUiPreferences,
     ) {
-        val count = minOf(itemCount, PREWARM_LIMIT)
-        // Prewarming only populates the process-local cache. It must not hop
-        // back to the main thread or cause a second bind for every card.
-        for (index in 0 until count) {
-            val stream = itemAt(index) ?: continue
-            request(context, stream, preferences)
+        for (index in 0 until minOf(itemCount, 32)) {
+            val count = itemAt(index)?.viewerCount ?: continue
+            request(context, key(context, count, preferences), null)
         }
     }
 
-    private fun build(
-        context: Context,
-        stream: Stream,
-        key: StreamCardPresentationKey,
-    ): StreamCardPresentation {
-        val viewerLabel = stream.viewerCount?.let { count ->
-            context.resources.getQuantityString(
-                R.plurals.viewers,
-                count,
-                TwitchApiHelper.formatCount(count, key.preferences.truncateViewCount),
-            )
+    private fun key(context: Context, count: Int, preferences: FeedUiPreferences) =
+        Key(count, preferences.truncateViewCount, Locale.getDefault(), context.resources.configuration.locales)
+
+    private fun request(context: Context, key: Key, view: TextView?): String? {
+        synchronized(pending) {
+            cache.get(key)?.let { return it }
+            pending[key]?.let {
+                if (view != null) it.add(view)
+                return null
+            }
+            pending[key] = if (view == null) mutableListOf() else mutableListOf(view)
         }
-        val username = stream.channelName?.let { channelName ->
-            if (stream.channelLogin != null && !stream.channelLogin.equals(channelName, true)) {
-                when (key.preferences.nameDisplay) {
-                    "0" -> "$channelName(${stream.channelLogin})"
-                    "1" -> channelName
-                    else -> stream.channelLogin
+        val resources = context.applicationContext.resources
+        FeedPresentationDispatcher.scope.launch {
+            val label = resources.getQuantityString(
+                R.plurals.viewers, key.count, TwitchApiHelper.formatCount(key.count, key.compact),
+            )
+            val targets = synchronized(pending) {
+                cache.put(key, label)
+                pending.remove(key).orEmpty()
+            }
+            if (targets.isNotEmpty()) withContext(Dispatchers.Main.immediate) {
+                targets.forEach { target ->
+                    if (target.tag == key && target.text != label) target.text = label
                 }
-            } else {
-                channelName
             }
         }
-        val tags = if (key.preferences.showTags) {
-            stream.tags.orEmpty()
-                .asSequence()
-                .map(String::trim)
-                .filter(String::isNotEmpty)
-                .take(8)
-                .toList()
-        } else {
-            emptyList()
-        }
-        return StreamCardPresentation(
-            key = key,
-            channelImage = stream.channelImage,
-            username = username,
-            title = stream.title?.takeIf { it.isNotBlank() }?.trim(),
-            gameName = stream.gameName,
-            viewerLabel = viewerLabel,
-            tags = tags,
-        )
+        return null
     }
-
-    private const val PREWARM_LIMIT = 32
 }

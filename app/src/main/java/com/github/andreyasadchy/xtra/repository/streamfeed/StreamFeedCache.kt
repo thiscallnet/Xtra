@@ -7,6 +7,7 @@ import com.github.andreyasadchy.xtra.db.StreamFeedState
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPage
 import com.github.andreyasadchy.xtra.repository.ProcessLocalFeedSnapshot
+import com.github.andreyasadchy.xtra.repository.mergeFeedPage
 import com.github.andreyasadchy.xtra.repository.datasource.isBroadcasterTypeFresh
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -110,77 +111,6 @@ private fun decodeTags(value: String): List<String>? {
     }.getOrNull()
 }
 
-internal fun refreshCachedItems(
-    feedKey: String,
-    streams: List<Stream>,
-    generation: Long = 0L,
-): List<CachedStreamFeedItem> {
-    return streams.distinctBy { it.cacheItemKey() }
-        .mapIndexedNotNull { index, stream ->
-            stream.toCachedStreamFeedItem(feedKey, index, generation)
-        }
-}
-
-/** Apply one newly downloaded page to the current refresh generation. */
-internal fun appendCachedPage(
-    feedKey: String,
-    existing: List<CachedStreamFeedItem>,
-    streams: List<Stream>,
-    generation: Long = 0L,
-): List<CachedStreamFeedItem> {
-    val activeRows = existing
-        .filter { it.generation == generation }
-        .sortedBy { it.position }
-    val pageStreams = streams
-        .mapNotNull { stream -> stream.cacheItemKey()?.let { it to stream } }
-        .distinctBy { it.first }
-    val pageByKey = pageStreams.toMap()
-    val activeKeys = activeRows.map { it.itemKey }.toSet()
-
-    val updatedActive = activeRows.map { existingItem ->
-        pageByKey[existingItem.itemKey]?.toCachedStreamFeedItem(
-            feedKey = feedKey,
-            position = existingItem.position,
-            generation = generation,
-        ) ?: existingItem
-    }
-    val newActive = pageStreams
-        .filterNot { (itemKey, _) -> itemKey in activeKeys }
-        .mapNotNull { (_, stream) -> stream.toCachedStreamFeedItem(feedKey, 0, generation) }
-    val activePrefix = (updatedActive + newActive).mapIndexed { index, item ->
-        item.copy(position = index, generation = generation)
-    }
-    return activePrefix
-}
-
-private fun normalizedStreams(streams: List<Stream>, generation: Long): List<Stream> =
-    streams.distinctBy { it.cacheItemKey() }
-        .mapNotNull { stream ->
-            stream.cacheItemKey()?.let { stream.withThumbnailGeneration(generation) }
-        }
-
-/** Mirrors [appendCachedPage] while keeping the live in-memory rows as Stream objects. */
-private fun appendStreams(
-    existing: List<Stream>,
-    streams: List<Stream>,
-    generation: Long,
-): List<Stream> {
-    val activeRows = existing.filter { it.thumbnailGeneration == generation }
-    val pageStreams = streams
-        .mapNotNull { stream -> stream.cacheItemKey()?.let { it to stream } }
-        .distinctBy { it.first }
-    val pageByKey = pageStreams.toMap()
-    val activeKeys = activeRows.mapNotNull { it.cacheItemKey() }.toSet()
-    val updatedActive = activeRows.map { old ->
-        pageByKey[old.cacheItemKey()]?.withThumbnailGeneration(generation) ?: old
-    }
-    val newActive = pageStreams
-        .filterNot { (key, _) -> key in activeKeys }
-        .map { (_, stream) -> stream.withThumbnailGeneration(generation) }
-    val activePrefix = updatedActive + newActive
-    return activePrefix
-}
-
 /**
  * Room is the durable bootstrap/offline store for stream-feed data. The
  * process-local active snapshot is the live UI source; replacement and page
@@ -260,12 +190,8 @@ class StreamFeedCache(
         database.runInTransaction {
             val current = dao.state(feedKey.value)
             val generation = (current?.activeGeneration ?: 0L) + 1L
-            val items = refreshCachedItems(feedKey.value, page.items, generation)
             dao.deleteItems(feedKey.value)
-            if (items.isNotEmpty()) {
-                dao.insertItems(items)
-            }
-            activeItems = normalizedStreams(page.items, generation)
+            activeItems = persistPage(feedKey.value, emptyList(), page.items, generation)
             dao.insertState(
                 StreamFeedState(
                     feedKey = feedKey.value,
@@ -293,20 +219,20 @@ class StreamFeedCache(
         var activeItems: List<Stream> = emptyList()
         database.runInTransaction {
             val current = dao.state(feedKey.value) ?: StreamFeedState(feedKey.value)
-            val existing = dao.itemsForFeed(feedKey.value)
-            val items = appendCachedPage(feedKey.value, existing, page.items, current.activeGeneration)
-            dao.deleteItems(feedKey.value)
-            if (items.isNotEmpty()) {
-                dao.insertItems(items)
+            val generation = current.activeGeneration
+            dao.deleteItemsExceptGeneration(feedKey.value, generation)
+            val last = dao.lastPosition(feedKey.value, generation) ?: -1
+            val existing = activeSnapshot.current(feedKey.value)?.takeIf {
+                it.lastIndex == last && (it.isEmpty() || it.first().thumbnailGeneration == generation)
+            } ?: run {
+                val rows = dao.activeItems(feedKey.value)
+                // Older refreshes could leave a gap when an item had no usable key.
+                if (rows.lastIndex != last) {
+                    dao.insertItems(rows.mapIndexed { index, row -> row.copy(position = index) })
+                }
+                rows.map(CachedStreamFeedItem::toStream)
             }
-            val existingStreams = (activeSnapshot.current(feedKey.value)
-                ?: existing.map(CachedStreamFeedItem::toStream))
-                .filter { it.thumbnailGeneration == current.activeGeneration }
-            activeItems = appendStreams(
-                existing = existingStreams,
-                streams = page.items,
-                generation = current.activeGeneration,
-            )
+            activeItems = persistPage(feedKey.value, existing, page.items, generation)
             dao.insertState(
                 current.copy(
                     nextCursor = page.nextCursor?.value,
@@ -321,6 +247,21 @@ class StreamFeedCache(
             )
         }
         activeSnapshot.publish(feedKey.value, activeItems)
+    }
+
+    private fun persistPage(
+        key: String,
+        existing: List<Stream>,
+        page: List<Stream>,
+        generation: Long,
+    ): List<Stream> {
+        val changes = ArrayList<CachedStreamFeedItem>(page.size)
+        val snapshot = mergeFeedPage(existing, page, Stream::cacheItemKey, Stream::cacheItemKey) { stream, position ->
+            changes.add(requireNotNull(stream.toCachedStreamFeedItem(key, position, generation)))
+            stream.withThumbnailGeneration(generation)
+        }
+        if (changes.isNotEmpty()) dao.insertItems(changes)
+        return snapshot
     }
 
     override suspend fun pruneStaleGeneration(feedKey: StreamFeedKey) = withContext(Dispatchers.IO) {

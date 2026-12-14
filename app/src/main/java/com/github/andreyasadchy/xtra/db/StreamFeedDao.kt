@@ -70,6 +70,9 @@ interface StreamFeedDao {
     )
     fun activeItemCount(feedKey: String): Int
 
+    @Query("SELECT MAX(position) FROM stream_feed_items WHERE feedKey = :feedKey AND generation = :generation")
+    fun lastPosition(feedKey: String, generation: Long): Int?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertItems(items: List<CachedStreamFeedItem>)
 

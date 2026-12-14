@@ -61,6 +61,12 @@ interface GameFeedDao {
     @Query("SELECT * FROM game_feed_states ORDER BY lastAccessAt DESC")
     fun allStates(): List<GameFeedState>
 
+    @Query("SELECT MAX(position) FROM game_feed_items WHERE feedKey = :feedKey AND generation = :generation")
+    fun lastPosition(feedKey: String, generation: Long): Int?
+
+    @Query("SELECT * FROM game_feed_items WHERE feedKey = :feedKey AND generation != :generation ORDER BY position, itemKey")
+    fun staleItems(feedKey: String, generation: Long): List<CachedGameFeedItem>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertItems(items: List<CachedGameFeedItem>)
 

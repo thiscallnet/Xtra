@@ -325,7 +325,19 @@ internal fun Stream.thumbnailIdentity(): String {
         ?: "fallback:${streamIdentity()}:thumbnail-hash:${thumbnailURL.orEmpty().hashCode().toString(16)}"
 }
 
-internal object StreamThumbnailChangedPayload
+internal object StreamCardDiff : androidx.recyclerview.widget.DiffUtil.ItemCallback<Stream>() {
+    override fun areItemsTheSame(oldItem: Stream, newItem: Stream) =
+        oldItem.streamIdentity() == newItem.streamIdentity()
+
+    override fun areContentsTheSame(oldItem: Stream, newItem: Stream) = streamContentsSame(oldItem, newItem)
+
+    override fun getChangePayload(oldItem: Stream, newItem: Stream): Any? =
+        if (streamMetadataSame(oldItem, newItem)) StreamLiveStatsPayload else null
+}
+
+// The holder compares the last bound generation and count with the newest
+// model, including when RecyclerView coalesces several refreshes.
+internal object StreamLiveStatsPayload
 
 private fun streamMetadataSame(oldItem: Stream, newItem: Stream): Boolean {
     return oldItem.id == newItem.id &&
@@ -339,7 +351,6 @@ private fun streamMetadataSame(oldItem: Stream, newItem: Stream): Boolean {
             oldItem.title == newItem.title &&
             oldItem.thumbnailURL == newItem.thumbnailURL &&
             oldItem.createdAt == newItem.createdAt &&
-            oldItem.viewerCount == newItem.viewerCount &&
             oldItem.tags == newItem.tags &&
             oldItem.broadcasterType == newItem.broadcasterType &&
             oldItem.dropsAvailable == newItem.dropsAvailable
@@ -347,12 +358,8 @@ private fun streamMetadataSame(oldItem: Stream, newItem: Stream): Boolean {
 
 internal fun streamContentsSame(oldItem: Stream, newItem: Stream): Boolean {
     return streamMetadataSame(oldItem, newItem) &&
+            oldItem.viewerCount == newItem.viewerCount &&
             oldItem.thumbnailGeneration == newItem.thumbnailGeneration
-}
-
-internal fun streamThumbnailOnlyChanged(oldItem: Stream, newItem: Stream): Boolean {
-    return streamMetadataSame(oldItem, newItem) &&
-            oldItem.thumbnailGeneration != newItem.thumbnailGeneration
 }
 
 /**

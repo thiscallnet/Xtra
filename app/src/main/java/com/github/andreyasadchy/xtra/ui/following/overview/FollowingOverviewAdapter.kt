@@ -61,11 +61,6 @@ class FollowingOverviewAdapter(
     private val onRetry: (String) -> Unit = {},
 ) : ListAdapter<FollowingOverviewSection, FollowingOverviewAdapter.ViewHolder>(DIFF_CALLBACK) {
 
-    private val recycledViewPool = RecyclerView.RecycledViewPool()
-    private val videoRecycledViewPool = RecyclerView.RecycledViewPool()
-    private val gameRecycledViewPool = RecyclerView.RecycledViewPool()
-    private val featuredRecycledViewPool = RecyclerView.RecycledViewPool()
-    private val skeletonRecycledViewPool = RecyclerView.RecycledViewPool()
     private val shelfLayoutStates = mutableMapOf<String, Parcelable>()
 
     init {
@@ -103,7 +98,7 @@ class FollowingOverviewAdapter(
         super.onViewDetachedFromWindow(holder)
     }
 
-        inner class ViewHolder(
+    inner class ViewHolder(
         private val binding: ItemFollowingSectionBinding,
     ) : RecyclerView.ViewHolder(binding.root) {
         private val shelfAdapter by lazy(LazyThreadSafetyMode.NONE) {
@@ -111,9 +106,6 @@ class FollowingOverviewAdapter(
         }
         private val videoShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { VideoShelfAdapter(fragment, onVideoClick) }
         private val upcomingShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { UpcomingStreamShelfAdapter(fragment, onUpcomingClick) }
-        // Upcoming holders own requests through their creating adapter's scheduler.
-        // Sharing them between section adapters leaves requests on a detached scheduler.
-        private val upcomingRecycledViewPool by lazy(LazyThreadSafetyMode.NONE) { RecyclerView.RecycledViewPool() }
         private val gameShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { GameShelfAdapter(onGameClick) }
         private val featuredShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { FeaturedStreamShelfAdapter(fragment, onStreamClick, onStreamTagClick) }
         private val feedStreamShelfAdapter by lazy {
@@ -122,8 +114,6 @@ class FollowingOverviewAdapter(
         private val feedFeaturedShelfAdapter by lazy {
             StreamsAdapter(fragment, onStreamTagClick, shelfCardSizing = true, featuredCarousel = true)
         }
-        private val feedStreamRecycledViewPool by lazy(LazyThreadSafetyMode.NONE) { RecyclerView.RecycledViewPool() }
-        private val feedFeaturedStreamRecycledViewPool by lazy(LazyThreadSafetyMode.NONE) { RecyclerView.RecycledViewPool() }
         private val skeletonShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { ShelfSkeletonAdapter() }
         private var shelfType: ShelfType? = null
         private var boundStreamShelfKey: String? = null
@@ -221,41 +211,15 @@ class FollowingOverviewAdapter(
                     ShelfType.SKELETON -> Unit
                 }
                 configureShelfLayout(nextShelfType)
-                when (nextShelfType) {
-                    ShelfType.VIDEO -> {
-                        binding.shelfRecyclerView.swapAdapter(videoShelfAdapter, true)
-                        binding.shelfRecyclerView.setRecycledViewPool(videoRecycledViewPool)
-                    }
-                    ShelfType.UPCOMING -> {
-                        binding.shelfRecyclerView.swapAdapter(upcomingShelfAdapter, true)
-                        binding.shelfRecyclerView.setRecycledViewPool(upcomingRecycledViewPool)
-                    }
-                    ShelfType.GAME -> {
-                        binding.shelfRecyclerView.swapAdapter(gameShelfAdapter, true)
-                        binding.shelfRecyclerView.setRecycledViewPool(gameRecycledViewPool)
-                    }
-                    ShelfType.FEATURED -> {
-                        binding.shelfRecyclerView.swapAdapter(
-                            if (usesFollowedStreamCardLayout) feedFeaturedShelfAdapter else featuredShelfAdapter,
-                            true,
-                        )
-                        binding.shelfRecyclerView.setRecycledViewPool(
-                            if (usesFollowedStreamCardLayout) feedFeaturedStreamRecycledViewPool else featuredRecycledViewPool,
-                        )
-                    }
-                    ShelfType.SKELETON -> {
-                        binding.shelfRecyclerView.swapAdapter(skeletonShelfAdapter, true)
-                        binding.shelfRecyclerView.setRecycledViewPool(skeletonRecycledViewPool)
-                    }
-                    ShelfType.STREAM -> {
-                        binding.shelfRecyclerView.swapAdapter(
-                            if (usesFollowedStreamCardLayout) feedStreamShelfAdapter else shelfAdapter,
-                            true,
-                        )
-                        binding.shelfRecyclerView.setRecycledViewPool(
-                            if (usesFollowedStreamCardLayout) feedStreamRecycledViewPool else recycledViewPool,
-                        )
-                    }
+                // Holders schedule images through the adapter that created them.
+                // Keep the native pool local and clear incompatible holders on type changes.
+                binding.shelfRecyclerView.adapter = when (nextShelfType) {
+                    ShelfType.VIDEO -> videoShelfAdapter
+                    ShelfType.UPCOMING -> upcomingShelfAdapter
+                    ShelfType.GAME -> gameShelfAdapter
+                    ShelfType.FEATURED -> if (usesFollowedStreamCardLayout) feedFeaturedShelfAdapter else featuredShelfAdapter
+                    ShelfType.SKELETON -> skeletonShelfAdapter
+                    ShelfType.STREAM -> if (usesFollowedStreamCardLayout) feedStreamShelfAdapter else shelfAdapter
                 }
                 shelfType = nextShelfType
             }

@@ -210,44 +210,36 @@ object TwitchApiHelper {
         return DateUtils.formatDateTime(context, time, format)
     }
 
+    // NumberFormat and pre-R CompactDecimalFormat are mutable. Keep one of
+    // each per rendering thread and rebuild only when its locale changes.
+    private val counts = ThreadLocal<Pair<Locale, NumberFormat>>()
+    private val compactCounts = ThreadLocal<Pair<Locale, (Int) -> String>>()
+
     fun formatCount(count: Int, compact: Boolean): String {
-        return if (compact) {
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> {
-                    NumberFormatter.withLocale(Locale.getDefault())
-                        .notation(Notation.compactShort())
-                        .precision(Precision.maxFraction(1))
-                        .roundingMode(RoundingMode.DOWN)
-                        .format(count)
-                        .toString()
-                }
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.N -> {
-                    val format = CompactDecimalFormat.getInstance(Locale.getDefault(), CompactDecimalFormat.CompactStyle.SHORT)
-                    format.maximumFractionDigits = 1
-                    format.roundingMode = RoundingMode.DOWN.ordinal
-                    format.format(count)
-                }
-                else -> {
-                    if (count > 1000) {
-                        val divider: Int
-                        val suffix = if (count.toString().length < 7) {
-                            divider = 1000
-                            "K"
-                        } else {
-                            divider = 1_000_000
-                            "M"
-                        }
-                        val truncated = count / (divider / 10)
-                        val hasDecimal = truncated / 10.0 != (truncated / 10).toDouble()
-                        if (hasDecimal) "${truncated / 10.0}$suffix" else "${truncated / 10}$suffix"
-                    } else {
-                        count.toString()
-                    }
-                }
-            }
-        } else {
-            NumberFormat.getInstance().format(count)
+        if (!compact) {
+            val locale = Locale.getDefault(Locale.Category.FORMAT)
+            val formatter = counts.get()?.takeIf { it.first == locale }?.second
+                ?: NumberFormat.getInstance(locale).also { counts.set(locale to it) }
+            return formatter.format(count)
         }
+        val locale = Locale.getDefault()
+        val format = compactCounts.get()?.takeIf { it.first == locale }?.second
+            ?: compactFormatter(locale).also { compactCounts.set(locale to it) }
+        return format(count)
+    }
+
+    private fun compactFormatter(locale: Locale): (Int) -> String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val formatter = NumberFormatter.withLocale(locale)
+                .notation(Notation.compactShort())
+                .precision(Precision.maxFraction(1))
+                .roundingMode(RoundingMode.DOWN)
+            return { formatter.format(it).toString() }
+        }
+        val formatter = CompactDecimalFormat.getInstance(locale, CompactDecimalFormat.CompactStyle.SHORT)
+        formatter.maximumFractionDigits = 1
+        formatter.roundingMode = RoundingMode.DOWN.ordinal
+        return { formatter.format(it) }
     }
 
     fun addTokenPrefixGQL(token: String) = "OAuth $token"
