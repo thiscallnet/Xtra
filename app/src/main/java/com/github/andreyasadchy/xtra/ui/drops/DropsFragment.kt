@@ -73,6 +73,7 @@ class DropsFragment : Fragment(), Scrollable {
         DropsViewModel.factory((requireActivity().application as XtraApp).xtraModule.dropsRepository)
     }
     private lateinit var adapter: DropsAdapter
+    private val expandedCampaignIds = mutableSetOf<String>()
     private var selectedTab = TAB_INVENTORY
     private var dropsQuery = ""
     private var requestedCampaignId: String? = null
@@ -194,10 +195,11 @@ class DropsFragment : Fragment(), Scrollable {
         binding.autoClaim.setOnCheckedChangeListener { _, enabled ->
             requireContext().prefs().edit { putBoolean(C.CHAT_DROPS_AUTO_CLAIM, enabled) }
             if (enabled) viewModel.autoClaimReadyDrops()
+            render(viewModel.uiState.value)
         }
         binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_inventory_tab))
         binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_all_campaigns_tab))
-        binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_social_badge_tab))
+        binding.tabs.addTab(binding.tabs.newTab().setText(R.string.drops_claimed_tab))
         binding.searchView.setQuery(dropsQuery, false)
         binding.searchView.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
             override fun onQueryTextSubmit(query: String): Boolean {
@@ -218,6 +220,7 @@ class DropsFragment : Fragment(), Scrollable {
         })
         val dropsLiveUpdateManager = (requireActivity().application as XtraApp).xtraModule.dropsLiveUpdateManager
         adapter = DropsAdapter(
+            expandedCampaignIds = expandedCampaignIds,
             onClaim = viewModel::claim,
             onCampaignClick = viewModel::loadCampaignDetails,
             onFindStreams = ::findStreamsForCampaign,
@@ -226,6 +229,7 @@ class DropsFragment : Fragment(), Scrollable {
             onImageClick = ::showDropImage,
         )
         binding.recyclerView.layoutManager = LinearLayoutManager(requireContext())
+        binding.recyclerView.itemAnimator = null
         binding.recyclerView.adapter = adapter
         binding.tabs.addOnTabSelectedListener(object : com.google.android.material.tabs.TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: com.google.android.material.tabs.TabLayout.Tab) {
@@ -250,12 +254,9 @@ class DropsFragment : Fragment(), Scrollable {
         // TabLayout starts with the first tab selected on every view recreation. Restore the
         // fragment's tab state before the first render so the tab label and rows cannot diverge.
         binding.tabs.getTabAt(selectedTab)?.select()
-        binding.retryButton.setOnClickListener {
-            if (selectedTab == TAB_SOCIAL_BADGE) {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TWITCH_DROPS_URL)))
-            } else {
-                viewModel.refresh()
-            }
+        binding.retryButton.setOnClickListener { viewModel.refresh() }
+        binding.openTwitch.setOnClickListener {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(TWITCH_DROPS_URL)))
         }
         binding.swipeRefresh.setOnRefreshListener { viewModel.refresh() }
         binding.swipeRefresh.setOnChildScrollUpCallback { _, _ ->
@@ -271,11 +272,23 @@ class DropsFragment : Fragment(), Scrollable {
                 }
                 launch {
                     viewModel.claimResults.collect { result ->
-                        Snackbar.make(
-                            binding.root,
-                            if (result.success) R.string.drops_claimed else R.string.drops_claim_failed,
-                            Snackbar.LENGTH_SHORT,
-                        ).show()
+                        val message = if (result.automaticCount > 0) {
+                            resources.getQuantityString(
+                                R.plurals.drops_auto_claim_success, result.automaticCount, result.automaticCount,
+                            )
+                        } else {
+                            getString(if (result.success) R.string.drops_claimed else R.string.drops_claim_failed)
+                        }
+                        val notice = Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG)
+                        if (result.success) {
+                            notice.setAction(R.string.drops_claimed_tab) {
+                                _binding?.let { page ->
+                                    page.searchView.setQuery("", false)
+                                    page.tabs.getTabAt(TAB_CLAIMED)?.select()
+                                }
+                            }
+                        }
+                        notice.show()
                     }
                 }
                 launch {
@@ -359,67 +372,63 @@ class DropsFragment : Fragment(), Scrollable {
     }
 
     private fun render(state: DropsPageUiState) {
-        binding.autoClaim.isVisible = selectedTab == TAB_INVENTORY
-        binding.summary.isVisible =
-            selectedTab == TAB_INVENTORY && state.inventory.authenticated
-        binding.swipeRefresh.isRefreshing = state.inventory.refreshing ||
-            (selectedTab == TAB_ALL_CAMPAIGNS && state.campaignsRefreshing)
+        binding.autoClaim.isVisible = selectedTab == TAB_INVENTORY && state.inventory.authenticated
+        binding.openTwitch.isVisible = selectedTab == TAB_CLAIMED
+        // Background refreshes should leave a populated list undisturbed.
+        if (!state.campaignsRefreshing && !state.inventory.refreshing) binding.swipeRefresh.isRefreshing = false
         val safeInventory = if (state.inventory.error == null) {
             state.inventory.drops
         } else {
             // Keep stale progress visible, but never leave a stale private-API claim action live.
             state.inventory.drops.map { it.copy(dropInstanceId = null) }
         }
-        val drops = mergeDropsWithDashboard(safeInventory, state.campaigns)
+        val browsing = selectedTab == TAB_ALL_CAMPAIGNS
+        val error = if (browsing) state.dashboardError else state.inventory.error
         val allRows = when (selectedTab) {
             TAB_ALL_CAMPAIGNS -> campaignRows(state)
-            TAB_SOCIAL_BADGE -> emptyList()
-            else -> inventoryRows(drops)
+            TAB_CLAIMED -> claimedRows(safeInventory)
+            else -> inventoryRows(mergeDropsWithDashboard(safeInventory.filterNot { it.isClaimed }, state.campaigns))
         }
-        val rows = filterRows(allRows, dropsQuery)
-        if (state.inventory.authenticated) {
-            binding.summary.text = getString(
-                R.string.drops_summary,
-                drops.count(TwitchDrop::isClaimable),
-                state.campaigns.count { !it.isUpcoming },
-            )
-        } else {
-            binding.summary.text = getString(R.string.drops_sign_in_required)
+        val rows = filterRows(allRows, dropsQuery).withSectionCounts()
+        val ready = safeInventory.count(TwitchDrop::isClaimable)
+        val summary = when {
+            error != null && allRows.isNotEmpty() -> getString(R.string.drops_stale)
+            !state.inventory.authenticated || browsing -> null
+            selectedTab == TAB_CLAIMED -> null
+            state.inventory.autoClaiming -> getString(R.string.drops_claiming)
+            binding.autoClaim.isChecked && state.inventory.autoClaimFailed && ready > 0 ->
+                getString(R.string.drops_auto_claim_failed)
+            else -> null
         }
-        adapter.setClaimingDropId(state.claimingDropId)
+        binding.summary.isVisible = summary != null
+        binding.summary.text = summary
+        adapter.setClaimingDropId(state.claimingDropId, state.inventory.autoClaiming)
         adapter.setCampaignDetailsLoading(state.campaignDetailsLoading)
         val pageBinding = binding
+        val atTop = !binding.recyclerView.canScrollVertically(-1)
         adapter.submitList(rows) {
-            if (_binding === pageBinding) focusRequestedCampaign(rows)
+            if (_binding === pageBinding) {
+                if (atTop && rows.isNotEmpty()) pageBinding.recyclerView.scrollToPosition(0)
+                focusRequestedCampaign(rows)
+            }
         }
-        val loading = when (selectedTab) {
-            TAB_ALL_CAMPAIGNS -> !state.campaignsLoaded && state.campaignsRefreshing
-            else -> !state.inventory.loaded && state.inventory.refreshing
+        val loading = allRows.isEmpty() && if (browsing) {
+            !state.campaignsLoaded && state.campaignsRefreshing
+        } else {
+            !state.inventory.loaded && (state.inventory.refreshing || state.campaignsRefreshing)
         }
         binding.loading.isVisible = loading
-        val socialBadge = selectedTab == TAB_SOCIAL_BADGE
-        val relevantError = when (selectedTab) {
-            TAB_ALL_CAMPAIGNS -> state.dashboardError
-            TAB_SOCIAL_BADGE -> null
-            else -> state.inventory.error
-        }
-        binding.retryButton.isVisible = socialBadge || (!loading &&
-            rows.isEmpty() &&
-            relevantError != null)
-        binding.retryButton.setText(if (socialBadge) R.string.account_open_twitch else R.string.retry)
-        binding.emptyText.isVisible = !loading &&
-            rows.isEmpty() &&
-            relevantError == null
+        binding.retryButton.isVisible = !loading && allRows.isEmpty() && error != null
+        binding.emptyText.isVisible = !loading && rows.isEmpty()
         if (binding.emptyText.isVisible) {
-            binding.emptyText.text = when {
-                !state.inventory.authenticated -> getString(R.string.drops_sign_in_required)
-                selectedTab == TAB_SOCIAL_BADGE -> getString(R.string.drops_social_badge_unavailable)
-                dropsQuery.isNotBlank() -> getString(R.string.drops_search_no_matches)
-                else -> getString(R.string.drops_no_rewards)
-            }
-        } else if (binding.retryButton.isVisible && !socialBadge) {
-            binding.emptyText.isVisible = true
-            binding.emptyText.text = getString(R.string.drops_load_failed)
+            binding.emptyText.setText(when {
+                binding.retryButton.isVisible -> R.string.drops_load_failed
+                !state.inventory.authenticated -> R.string.drops_sign_in_required
+                dropsQuery.isNotBlank() -> R.string.drops_search_no_matches
+                selectedTab == TAB_CLAIMED -> R.string.drops_no_claims
+                browsing -> R.string.drops_no_rewards
+                else -> R.string.drops_no_progress
+            })
         }
         binding.stateContainer.isVisible = loading || binding.emptyText.isVisible || binding.retryButton.isVisible
         updateStateContainerHeight(binding)
@@ -479,24 +488,52 @@ class DropsFragment : Fragment(), Scrollable {
             .show(childFragmentManager, DropImageDialog.TAG)
     }
 
-    private fun inventoryRows(drops: List<TwitchDrop>): List<DropsRow> = buildList {
-        drops.filter(TwitchDrop::isClaimable).takeIf { it.isNotEmpty() }?.let {
-            add(DropsRow.Section(getString(R.string.drops_ready_section).uppercase()))
-            it.forEach { drop -> add(DropsRow.Drop(drop)) }
+    private fun claimedRows(drops: List<TwitchDrop>): List<DropsRow> = buildList {
+        val (campaigns, history) = drops.filter { it.isClaimed }.partition { it.campaignId != null }
+        if (campaigns.isNotEmpty()) {
+            add(DropsRow.Section(getString(R.string.drops_campaign_claims)))
+            campaigns.sortedByDescending { it.campaignEndTime?.let(kotlin.time.Instant::parseOrNull) }
+                .forEach { add(DropsRow.Drop(it)) }
         }
-        drops.filter { !it.isClaimed && !it.isClaimable }.takeIf { it.isNotEmpty() }?.let {
-            add(DropsRow.Section(getString(R.string.drops_in_progress_section).uppercase()))
-            it.forEach { drop -> add(DropsRow.Drop(drop)) }
+        if (history.isNotEmpty()) {
+            add(DropsRow.Section(getString(R.string.drops_award_history)))
+            history.sortedByDescending { it.awardedAt?.let(kotlin.time.Instant::parseOrNull) }
+                .forEach { add(DropsRow.Drop(it)) }
+        }
+    }
+
+    private fun inventoryRows(drops: List<TwitchDrop>): List<DropsRow> = buildList {
+        val now = kotlin.time.Clock.System.now()
+        val groups = drops.groupBy { it.rewardStatus(now) }
+        for (status in RewardStatus.entries) {
+            val rewards = groups[status] ?: continue
+            val title = when (status) {
+                RewardStatus.READY -> R.string.drops_ready_section
+                RewardStatus.WATCHING -> R.string.drops_in_progress_section
+                RewardStatus.NOT_STARTED -> R.string.drops_not_started
+                RewardStatus.LOCKED -> R.string.drops_locked
+                RewardStatus.SUBSCRIPTION -> R.string.drops_subscription
+                RewardStatus.WAITING -> R.string.drops_waiting
+                RewardStatus.ENDED -> R.string.drops_ended
+                RewardStatus.CLAIMED -> continue
+            }
+            add(DropsRow.Section(getString(title)))
+            rewards.sortedWith(compareBy({ it.gameName }, { it.campaignName }, { it.requiredMinutesWatched }, { it.id }))
+                .forEach { add(DropsRow.Drop(it)) }
         }
     }
 
     private fun campaignRows(state: DropsPageUiState): List<DropsRow> = buildList {
-        state.campaigns.filterNot { it.isUpcoming }.takeIf { it.isNotEmpty() }?.let {
-            add(DropsRow.Section(getString(R.string.drops_active_campaigns).uppercase()))
+        val now = kotlin.time.Clock.System.now()
+        val campaigns = state.campaigns.filter {
+            it.endTime?.let(kotlin.time.Instant::parseOrNull)?.let { end -> now >= end } != true
+        }.sortedWith(compareBy({ it.gameName }, { it.name }, { it.id }))
+        campaigns.filterNot { it.isUpcoming }.takeIf { it.isNotEmpty() }?.let {
+            add(DropsRow.Section(getString(R.string.drops_active_campaigns)))
             it.forEach { campaign -> add(DropsRow.Campaign(campaign)) }
         }
-        state.campaigns.filter { it.isUpcoming }.takeIf { it.isNotEmpty() }?.let {
-            add(DropsRow.Section(getString(R.string.drops_upcoming).uppercase()))
+        campaigns.filter { it.isUpcoming }.takeIf { it.isNotEmpty() }?.let {
+            add(DropsRow.Section(getString(R.string.drops_upcoming)))
             it.forEach { campaign -> add(DropsRow.Campaign(campaign)) }
         }
     }
@@ -586,6 +623,17 @@ class DropsFragment : Fragment(), Scrollable {
         }
     }
 
+    private fun List<DropsRow>.withSectionCounts(): List<DropsRow> {
+        var nextSection = size
+        val counted = toMutableList()
+        for (index in indices.reversed()) {
+            val section = this[index] as? DropsRow.Section ?: continue
+            counted[index] = section.copy(count = nextSection - index - 1)
+            nextSection = index
+        }
+        return counted
+    }
+
     private fun filterRows(rows: List<DropsRow>, query: String): List<DropsRow> {
         if (query.isBlank()) return rows
         val result = mutableListOf<DropsRow>()
@@ -613,6 +661,7 @@ class DropsFragment : Fragment(), Scrollable {
         imeWasVisible = false
         stopObservingStateContainer()
         _binding?.root?.removeOnAttachStateChangeListener(stateContainerAttachListener)
+        binding.recyclerView.adapter = null
         _binding = null
         super.onDestroyView()
     }
@@ -626,10 +675,10 @@ class DropsFragment : Fragment(), Scrollable {
     companion object {
         const val TAB_INVENTORY = 0
         const val TAB_ALL_CAMPAIGNS = 1
-        const val TAB_SOCIAL_BADGE = 2
+        const val TAB_CLAIMED = 2
         const val SELECTED_TAB = "selected_drops_tab"
         const val SEARCH_QUERY = "drops_search_query"
-        const val TWITCH_DROPS_URL = "https://www.twitch.tv/drops"
+        const val TWITCH_DROPS_URL = "https://www.twitch.tv/drops/inventory"
         const val FOCUS_RESULT = "drops-focus-result"
         const val FOCUS_CAMPAIGN_ID = "campaignId"
     }

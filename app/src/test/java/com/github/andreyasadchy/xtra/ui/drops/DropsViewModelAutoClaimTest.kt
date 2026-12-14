@@ -9,6 +9,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
@@ -34,6 +35,7 @@ class DropsViewModelAutoClaimTest {
             advanceUntilIdle()
 
             assertEquals(1, repository.autoClaimCount)
+            assertEquals(DropsClaimResult(true, 1), viewModel.claimResults.first())
             assertTrue(viewModel.uiState.value.inventory.drops.isEmpty())
         } finally {
             Dispatchers.resetMain()

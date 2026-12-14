@@ -866,7 +866,7 @@ class GraphQLRepository(
     suspend fun loadDropCampaignDetails(
         networkLibrary: String?,
         headers: Map<String, String>,
-        channelLogin: String,
+        userId: String,
         dropId: String,
     ): String = withContext(Dispatchers.IO) {
         require(dropId.isNotBlank()) { "dropId is required" }
@@ -876,7 +876,8 @@ class GraphQLRepository(
             TwitchGqlOperations.DROP_CAMPAIGN_DETAILS_NAME,
             TwitchGqlOperations.DROP_CAMPAIGN_DETAILS_HASH,
             buildJsonObject {
-                put("channelLogin", channelLogin)
+                // This persisted operation resolves user(id: $channelLogin), despite the variable name.
+                put("channelLogin", userId)
                 put("dropID", dropId)
             },
         )

@@ -13,6 +13,7 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.AsyncListDiffer
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import coil3.dispose
 import coil3.load
 import coil3.request.crossfade
 import coil3.request.error
@@ -30,12 +31,13 @@ import com.github.andreyasadchy.xtra.util.isTelevision
 import kotlin.time.Instant
 
 sealed interface DropsRow {
-    data class Section(val title: String) : DropsRow
+    data class Section(val title: String, val count: Int = 0) : DropsRow
     data class Drop(val value: TwitchDrop) : DropsRow
     data class Campaign(val value: TwitchDropCampaign) : DropsRow
 }
 
 class DropsAdapter(
+    private val expandedCampaignIds: MutableSet<String>,
     private val onClaim: (TwitchDrop) -> Unit,
     private val onCampaignClick: (String) -> Unit,
     private val onFindStreams: (TwitchDropCampaign) -> Unit,
@@ -69,14 +71,15 @@ class DropsAdapter(
     private val rows: List<DropsRow> get() = differ.currentList
     private var submittedRows: List<DropsRow> = emptyList()
     private var claimingDropId: String? = null
+    private var autoClaiming = false
     private var trackedDropId: String? = null
-    private val expandedCampaignIds = mutableSetOf<String>()
     private var campaignDetailsLoading: Set<String> = emptySet()
 
-    fun setClaimingDropId(id: String?) {
-        if (claimingDropId == id) return
+    fun setClaimingDropId(id: String?, automatic: Boolean) {
+        if (claimingDropId == id && autoClaiming == automatic) return
         val changedIds = setOfNotNull(claimingDropId, id)
-        val availabilityChanged = (claimingDropId == null) != (id == null)
+        val availabilityChanged = (claimingDropId == null) != (id == null) || autoClaiming != automatic
+        autoClaiming = automatic
         claimingDropId = id
         rows.forEachIndexed { index, row ->
             if (row is DropsRow.Drop && (row.value.id in changedIds || availabilityChanged && row.value.isClaimable)) {
@@ -102,7 +105,7 @@ class DropsAdapter(
         rows.indexOfFirst { it is DropsRow.Campaign && it.value.id == campaignId }
             .takeIf { it >= 0 }
             ?.let { notifyItemChanged(it, STATE) }
-        onCampaignClick(campaignId)
+        if (campaignId in expandedCampaignIds) onCampaignClick(campaignId)
     }
 
     fun expandCampaign(campaignId: String) {
@@ -128,7 +131,7 @@ class DropsAdapter(
     }
 
     private fun claimDrop(drop: TwitchDrop) {
-        if (claimingDropId != null) return
+        if (claimingDropId != null || autoClaiming) return
         // A row can still show the previous model while its diff is in flight.
         // Never claim a removed row or use credentials from a stale submission.
         currentDrop(drop.id)?.takeIf { it.isClaimable }?.let(onClaim)
@@ -183,15 +186,15 @@ class DropsAdapter(
                 // Align with the cards' 12dp margin plus a 4dp optical inset.
                 setPadding(
                     (16 * density).toInt(),
-                    ((if (compact) 6 else 20) * density).toInt(),
+                    ((if (compact) 6 else 12) * density).toInt(),
                     (16 * density).toInt(),
                     ((if (compact) 4 else 6) * density).toInt(),
                 )
-                text = row.title
+                text = context.getString(R.string.drops_section_count, row.title, row.count)
             }
             is DropsRow.Drop -> (holder as DropViewHolder).bind(
                 row.value,
-                claimingDropId,
+                if (autoClaiming && row.value.isClaimable) row.value.id else claimingDropId,
                 ::claimDrop,
                 { currentDrop(it.id)?.let(onFindStreamsForDrop) },
                 { currentDrop(it.id)?.let(onTrack) },
@@ -228,10 +231,22 @@ class DropsAdapter(
                 .distinct()
                 .ifEmpty { listOfNotNull(drop.rewardName ?: drop.name ?: drop.campaignName) }
                 .joinToString(", ")
-            binding.subtitle.text = listOfNotNull(
+            val context = binding.root.context
+            val identity = listOfNotNull(
+                drop.gameName,
                 drop.campaignName,
-                "${drop.currentMinutesWatched}/${drop.requiredMinutesWatched} min",
-            ).joinToString(" · ")
+            ).distinct().joinToString(" \u00b7 ")
+            val status = drop.rewardStatus()
+            val timing = when {
+                drop.isClaimed -> drop.awardedAt.formatCampaignTime(context)
+                drop.isClaimable -> drop.claimDeadline?.toString().formatCampaignTime(context)
+                    ?.let { context.getString(R.string.drops_claim_by, it) }
+                else -> (drop.endsAt ?: drop.campaignEndTime).formatCampaignTime(context)
+                    ?.let { context.getString(R.string.stream_drops_ends, it) }
+            }
+            binding.subtitle.text = listOfNotNull(
+                identity.takeIf { it.isNotBlank() }, timing,
+            ).joinToString("\n")
             if (bindImages) {
                 bindRewards(
                     drop.benefits,
@@ -240,16 +255,25 @@ class DropsAdapter(
                 )
             }
             binding.detailsLoading.isVisible = false
-            binding.progress.isVisible = true
-            binding.progress.progress = drop.progressPercent
-            binding.progressLabel.isVisible = true
-            binding.progressLabel.text = binding.root.context.getString(
-                R.string.drops_progress_accessibility,
-                drop.currentMinutesWatched,
-                drop.requiredMinutesWatched,
-                drop.progressPercent,
-            )
-            binding.progress.contentDescription = binding.progressLabel.text
+            val watching = status == RewardStatus.WATCHING || status == RewardStatus.NOT_STARTED
+            binding.stats.isVisible = watching
+            binding.progress.isVisible = watching
+            binding.progressLabel.isVisible = false
+            if (watching) {
+                binding.progress.progress = drop.progressPercent
+                binding.watched.text = context.getString(
+                    R.string.drops_progress_short, drop.progressPercent,
+                    drop.currentMinutesWatched, drop.requiredMinutesWatched,
+                )
+                binding.remaining.text = context.getString(
+                    R.string.drops_minutes_left, drop.requiredMinutesWatched - drop.currentMinutesWatched,
+                )
+                binding.progress.contentDescription = context.getString(
+                    R.string.drops_progress_accessibility, drop.currentMinutesWatched,
+                    drop.requiredMinutesWatched, drop.progressPercent,
+                )
+            }
+            binding.findStreams.isVisible = false
             binding.claimButton.isVisible = drop.isClaimable
             binding.claimButton.isEnabled = claimingDropId == null
             binding.claimButton.text = if (claimingDropId == drop.id) {
@@ -261,17 +285,21 @@ class DropsAdapter(
             binding.card.setOnClickListener(null)
             binding.card.isClickable = false
             binding.card.isFocusable = false
-            binding.expandIcon.isVisible = false
-            val canFindStreams = dropCanFindLiveStreams(drop)
-            val canTrack = !drop.isClaimed && drop.requiredMinutesWatched > 0
+            binding.expandIcon.isVisible = drop.isClaimed
+            if (drop.isClaimed) {
+                binding.expandIcon.setImageResource(R.drawable.ic_done)
+                binding.expandIcon.rotation = 0f
+                binding.expandIcon.setContentDescription(context.getString(R.string.drops_claimed))
+            }
+            val canFindStreams = watching && dropCanFindLiveStreams(drop)
             val isTracked = trackedDropId == drop.id
-            binding.trackedLabel.isVisible = isTracked
-            binding.moreButton.isVisible = canFindStreams || canTrack
-            binding.moreButton.contentDescription = binding.root.context.getString(
+            binding.trackedLabel.isVisible = isTracked && !drop.isClaimed
+            binding.actions.isVisible = canFindStreams || isTracked
+            binding.actions.contentDescription = binding.root.context.getString(
                 R.string.drops_more_actions_for,
                 binding.title.text,
             )
-            binding.moreButton.setOnClickListener { anchor ->
+            binding.actions.setOnClickListener { anchor ->
                 val isCurrentlyTracked = trackedDropId == drop.id
                 PopupMenu(binding.root.context, anchor).apply {
                     if (canFindStreams) {
@@ -280,7 +308,7 @@ class DropsAdapter(
                             true
                         }
                     }
-                    if (canTrack) {
+                    if (canFindStreams || isCurrentlyTracked) {
                         menu.add(if (isCurrentlyTracked) R.string.drops_untrack else R.string.drops_track)
                             .setOnMenuItemClickListener {
                                 onTrack(drop)
@@ -294,14 +322,17 @@ class DropsAdapter(
                 R.string.drops_view_image,
                 drop.rewardName ?: drop.name ?: binding.root.context.getString(R.string.drops),
             )
-            binding.image.isClickable = !drop.imageUrl.isNullOrBlank()
-            binding.image.isFocusable = binding.image.isClickable
             binding.image.setOnClickListener {
                 drop.imageUrl?.takeIf { it.isNotBlank() }?.let {
                     onImageClick(it, drop.rewardName ?: drop.name, drop.imageSource)
                 }
             }
-            if (bindImages) binding.image.loadDropImage(drop.imageUrl, drop.imageSource)
+            if (bindImages) binding.image.loadDropImage(
+                drop.imageUrl.takeIf { drop.imageSource == TwitchDropImageSource.ORIGINAL },
+                drop.imageSource,
+            )
+            binding.image.isClickable = drop.imageUrl != null && drop.imageSource == TwitchDropImageSource.ORIGINAL
+            binding.image.isFocusable = binding.image.isClickable
         }
 
         fun bind(
@@ -320,12 +351,17 @@ class DropsAdapter(
                     ?.let { binding.root.context.getString(R.string.source_vod_start, it) },
                 campaign.endTime.formatCampaignTime(binding.root.context)
                     ?.let { binding.root.context.getString(R.string.source_vod_end, it) },
-            ).joinToString(" · ")
+            ).joinToString(" \u00b7 ")
             val rewardsVisible = expanded && !detailsLoading
             val rewards = if (rewardsVisible) {
                 campaign.drops.flatMap { drop ->
+                    val duration = drop.requiredMinutesWatched.takeIf { it > 0 }
+                        ?.let { binding.root.context.getString(R.string.drops_watch_minutes, it) }
                     drop.benefits.ifEmpty {
-                        listOf(TwitchDropBenefit(drop.name ?: "Drop", null))
+                        listOf(TwitchDropBenefit(drop.name, null))
+                    }.map { benefit ->
+                        benefit.copy(name = listOfNotNull(benefit.name ?: drop.name, duration)
+                            .joinToString("\n").ifBlank { binding.root.context.getString(R.string.drops) })
                     }
                 }
             } else emptyList()
@@ -335,51 +371,39 @@ class DropsAdapter(
                 onImageClick = onImageClick,
             )
             binding.detailsLoading.isVisible = expanded && detailsLoading
+            binding.stats.isVisible = false
             binding.progress.isVisible = false
-            binding.progressLabel.isVisible = false
+            binding.progressLabel.isVisible = rewardsVisible && rewards.isEmpty()
+            binding.progressLabel.setText(R.string.drops_details_unavailable)
             binding.claimButton.isVisible = false
             binding.trackedLabel.isVisible = false
-            binding.moreButton.isVisible = false
+            binding.actions.isVisible = false
             binding.claimButton.isEnabled = true
             binding.claimButton.setOnClickListener(null)
-            binding.moreButton.setOnClickListener(null)
+            binding.actions.setOnClickListener(null)
             binding.card.setOnClickListener { onClick(campaign.id) }
             binding.card.isClickable = true
             binding.card.isFocusable = true
+            binding.expandIcon.setImageResource(R.drawable.ic_expand_less)
             binding.expandIcon.isVisible = true
             binding.expandIcon.rotation = if (expanded) 0f else 180f
             binding.expandIcon.contentDescription = binding.root.context.getString(
                 if (expanded) R.string.chat_identity_campaign_collapse
                 else R.string.chat_identity_campaign_expand,
             )
-            val canFindStreams = expanded && !detailsLoading && campaignCanFindLiveStreams(campaign)
-            binding.moreButton.isVisible = canFindStreams
-            binding.moreButton.contentDescription = binding.root.context.getString(
-                R.string.drops_more_actions_for,
-                binding.title.text,
-            )
-            binding.moreButton.setOnClickListener { anchor ->
-                if (canFindStreams) {
-                    PopupMenu(binding.root.context, anchor).apply {
-                        menu.add(R.string.drops_find_streams).setOnMenuItemClickListener {
-                            onFindStreams(campaign)
-                            true
-                        }
-                        show()
-                    }
-                }
-            }
+            binding.findStreams.isVisible = expanded && campaignCanFindLiveStreams(campaign)
+            binding.findStreams.setOnClickListener { onFindStreams(campaign) }
             binding.image.contentDescription = binding.root.context.getString(
                 R.string.drops_view_image,
                 campaign.gameName ?: campaign.name ?: binding.root.context.getString(R.string.drops),
             )
-            binding.image.isClickable = !campaign.imageUrl.isNullOrBlank()
-            binding.image.isFocusable = binding.image.isClickable
+            binding.image.isFocusable = !campaign.imageUrl.isNullOrBlank()
             binding.image.setOnClickListener {
                 campaign.imageUrl?.takeIf { it.isNotBlank() }?.let {
                     onImageClick(it, campaign.gameName ?: campaign.name, campaign.imageSource)
                 }
             }
+            binding.image.isClickable = !campaign.imageUrl.isNullOrBlank()
             if (bindImage) binding.image.loadDropImage(campaign.imageUrl, campaign.imageSource)
         }
 
@@ -388,6 +412,7 @@ class DropsAdapter(
             visible: Boolean,
             onImageClick: (String, String?, TwitchDropImageSource) -> Unit,
         ) {
+            binding.rewardScroll.scrollTo(0, 0)
             binding.rewardStrip.removeAllViews()
             binding.rewardScroll.isVisible = visible && rewards.isNotEmpty()
             if (!binding.rewardScroll.isVisible) {
@@ -435,13 +460,16 @@ internal fun ImageView.loadDropImage(
     url: String?,
     source: TwitchDropImageSource,
 ) {
-    setImageResource(R.drawable.ic_drops)
-    if (url.isNullOrBlank()) return
+    if (url.isNullOrBlank()) {
+        dispose()
+        setImageResource(R.drawable.ic_drops)
+        return
+    }
     load(dropsImageUrl(url, source)) {
         placeholder(R.drawable.ic_drops)
         error(R.drawable.ic_thumbnail_error)
         fallback(R.drawable.ic_thumbnail_error)
-        crossfade(true)
+        crossfade(false)
     }
 }
 

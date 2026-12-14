@@ -19,7 +19,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 
 data class DropsPageUiState(
@@ -34,10 +34,14 @@ data class DropsPageUiState(
     val campaignDetailsLoaded: Set<String> = emptySet(),
 )
 
-data class DropsClaimResult(val success: Boolean)
+data class DropsClaimResult(val success: Boolean, val automaticCount: Int = 0)
 
 class DropsViewModel(private val repository: DropsPageRepository) : ViewModel() {
-    private val _uiState = MutableStateFlow(DropsPageUiState())
+    private val _uiState = MutableStateFlow(DropsPageUiState(
+        inventory = repository.inventory.value,
+        campaigns = repository.dashboard.value,
+        campaignsLoaded = repository.dashboard.value.isNotEmpty(),
+    ))
     val uiState: StateFlow<DropsPageUiState> = _uiState.asStateFlow()
     private val claimEvents = Channel<DropsClaimResult>(Channel.BUFFERED)
     val claimResults: Flow<DropsClaimResult> = claimEvents.receiveAsFlow()
@@ -80,21 +84,24 @@ class DropsViewModel(private val repository: DropsPageRepository) : ViewModel() 
                 supervisorScope {
                     val inventoryDeferred = async {
                         try {
-                            withTimeout(45_000L) {
+                            withTimeoutOrNull(45_000L) {
                                 repository.refreshInventory(force = force)
-                            }
+                            } ?: repository.inventory.value.copy(error = java.io.IOException("Inventory timed out"))
                         } catch (error: CancellationException) {
                             throw error
                         } catch (error: Exception) {
-                            DropsInventoryState(error = error)
+                            repository.inventory.value.copy(error = error)
                         }
                     }
+                    var dashboardFailure: Throwable? = null
                     val campaignsDeferred = async {
                         try {
-                            withTimeout(45_000L) { repository.refreshDashboard(force = force) }
+                            withTimeoutOrNull(45_000L) { repository.refreshDashboard(force = force) }
+                                ?: throw java.io.IOException("Campaigns timed out")
                         } catch (error: CancellationException) {
                             throw error
-                        } catch (_: Exception) {
+                        } catch (error: Exception) {
+                            dashboardFailure = error
                             repository.dashboard.value
                         }
                     }
@@ -110,7 +117,7 @@ class DropsViewModel(private val repository: DropsPageRepository) : ViewModel() 
                     } else {
                         inventory
                     }
-                    val dashboardError = repository.dashboardError.value
+                    val dashboardError = dashboardFailure ?: repository.dashboardError.value
                     _uiState.update {
                         it.copy(
                             inventory = currentInventory,
@@ -139,7 +146,8 @@ class DropsViewModel(private val repository: DropsPageRepository) : ViewModel() 
     }
 
     private suspend fun autoClaimReadyDropsIfEnabled(): Throwable? = try {
-        repository.autoClaimCompletedDropsIfEnabled()
+        val count = repository.autoClaimCompletedDropsIfEnabled()
+        if (count > 0) claimEvents.send(DropsClaimResult(success = true, automaticCount = count))
         null
     } catch (error: CancellationException) {
         throw error
@@ -232,7 +240,10 @@ internal fun mergeCampaignDetails(
 ): TwitchDropCampaign = details.copy(
     name = details.name ?: dashboard.name,
     gameName = details.gameName ?: dashboard.gameName,
-    imageUrl = details.imageUrl ?: dashboard.imageUrl,
+    imageUrl = dashboard.imageUrl ?: details.imageUrl,
+    imageSource = if (dashboard.imageUrl != null) dashboard.imageSource else details.imageSource,
+    gameId = dashboard.gameId ?: details.gameId,
+    gameSlug = dashboard.gameSlug ?: details.gameSlug,
     startTime = details.startTime ?: dashboard.startTime,
     endTime = details.endTime ?: dashboard.endTime,
     // The dashboard is the fresh source of campaign lifecycle state. Details are optional
