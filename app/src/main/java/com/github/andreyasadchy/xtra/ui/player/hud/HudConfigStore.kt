@@ -111,6 +111,8 @@ internal object HudConfigJson {
                             y = y,
                             scale = scale,
                             autoArrange = value.optBoolean("autoArrange", false),
+                            useDefaultMetadataWidth = id == HudElementId.STREAM_INFO &&
+                                value.optBoolean("useDefaultMetadataWidth", false),
                             timeLiftDp = if (id == HudElementId.TIME_STATUS) {
                                 value.optInt("timeLiftDp", 0).coerceIn(0, HudDefaultLayout.MAX_TIME_LIFT)
                             } else 0,
@@ -170,6 +172,9 @@ internal object HudConfigJson {
                     put("y", placement.y.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f)
                     put("scale", placement.scale.takeIf(Float::isFinite)?.let(spec::clampScale) ?: 1f)
                     put("autoArrange", placement.autoArrange)
+                    if (id == HudElementId.STREAM_INFO && placement.useDefaultMetadataWidth) {
+                        put("useDefaultMetadataWidth", true)
+                    }
                     if (id == HudElementId.TIME_STATUS) {
                         put("anchorToEnd", placement.anchorToEnd)
                         placement.timeDock?.let { put("timeDock", it.name) }

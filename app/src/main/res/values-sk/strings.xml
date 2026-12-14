@@ -1666,6 +1666,8 @@
     <string name="settings_invalid_value">Zadajte platnú hodnotu.</string>
     <string name="settings_number_range">Zadajte číslo od %1$s do %2$s.</string>
     <string name="settings_whole_number_range">Zadajte celé číslo od %1$s do %2$s.</string>
+    <string name="settings_move_left">Posunúť doľava</string>
+    <string name="settings_move_right">Posunúť doprava</string>
     <string name="settings_move_up">Posunúť nahor</string>
     <string name="settings_move_down">Posunúť nadol</string>
     <string name="settings_speed_reorder_help">Položky presuniete potiahnutím alebo tlačidlom na zmenu poradia. Zrušením začiarknutia ich skryjete.</string>

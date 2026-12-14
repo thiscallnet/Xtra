@@ -1641,6 +1641,8 @@
     <string name="settings_invalid_value">Wprowadź prawidłową wartość.</string>
     <string name="settings_number_range">Wprowadź liczbę od %1$s do %2$s.</string>
     <string name="settings_whole_number_range">Wprowadź liczbę całkowitą od %1$s do %2$s.</string>
+    <string name="settings_move_left">Przesuń w lewo</string>
+    <string name="settings_move_right">Przesuń w prawo</string>
     <string name="settings_move_up">Przesuń w górę</string>
     <string name="settings_move_down">Przesuń w dół</string>
     <string name="settings_speed_reorder_help">Przeciągnij elementy lub użyj przycisku zmiany kolejności. Odznacz, aby ukryć.</string>

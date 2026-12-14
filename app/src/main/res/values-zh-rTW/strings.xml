@@ -1643,6 +1643,8 @@
     <string name="settings_invalid_value">請輸入有效值。</string>
     <string name="settings_number_range">請輸入 %1$s 到 %2$s 之間的數字。</string>
     <string name="settings_whole_number_range">請輸入 %1$s 到 %2$s 之間的整數。</string>
+    <string name="settings_move_left">向左移動</string>
+    <string name="settings_move_right">向右移動</string>
     <string name="settings_move_up">上移</string>
     <string name="settings_move_down">下移</string>
     <string name="settings_speed_reorder_help">拖曳或使用排序按鈕移動項目。取消勾選即可隱藏。</string>

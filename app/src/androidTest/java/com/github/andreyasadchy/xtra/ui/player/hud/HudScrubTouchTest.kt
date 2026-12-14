@@ -19,6 +19,94 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudScrubTouchTest {
     @Test
+    fun editorNudgesOneDpWithoutSnappingOrMovingNeighbours() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            lateinit var hud: PlayerHudLayout
+            val play = HudElementId.PLAY_PAUSE
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                activity.root.addView(hud, (360 * density).toInt(), (203 * density).toInt())
+                hud.visibility = View.VISIBLE
+                hud.setSafeInsetsOverride(Rect())
+                hud.setEditing(true)
+                hud.setHudProfile(PlayerHudDefaults.config().portrait)
+            }
+            fun positions() = hud.resolvedElements().associate { it.id to it.visualRect }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            lateinit var before: Map<HudElementId, HudRect>
+            scenario.onActivity {
+                before = positions()
+                val nudged = requireNotNull(hud.nudgeEditorControl(play, 0, -1))
+                val saved = HudConfigJson.encode(PlayerHudDefaults.config().copy(portrait = nudged))
+                val restored = HudConfigMigration.apply(requireNotNull(HudConfigJson.decode(saved)))
+                hud.setHudProfile(restored.portrait)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val after = positions()
+                val density = hud.resources.displayMetrics.density
+                assertEquals(before.getValue(play).centerY - density, after.getValue(play).centerY, 0.1f)
+                assertEquals(before.getValue(play).centerX, after.getValue(play).centerX, 0.1f)
+                assertEquals(before - play, after - play)
+                hud.setHudProfile(requireNotNull(hud.nudgeEditorControl(play, 1, 0)))
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val after = positions()
+                val density = hud.resources.displayMetrics.density
+                assertEquals(before.getValue(play).centerX + density, after.getValue(play).centerX, 0.1f)
+                assertEquals(before.getValue(play).centerY - density, after.getValue(play).centerY, 0.1f)
+                assertEquals(before - play, after - play)
+                hud.setEditing(false)
+                assertEquals(null, hud.nudgeEditorControl(play, 0, 1))
+            }
+        }
+    }
+
+    @Test
+    fun twoStreamInfoNudgesBeforeLayoutKeepTheResponsiveWidthAndNeighbours() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            lateinit var hud: PlayerHudLayout
+            val info = HudElementId.STREAM_INFO
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                activity.root.addView(hud, (360 * density).toInt(), (202 * density).toInt())
+                hud.visibility = View.VISIBLE
+                hud.setSafeInsetsOverride(Rect())
+                hud.setPreviewPlayback(HudPlayback.LIVE)
+                hud.setEditing(true)
+                hud.setHudOrientationAndProfile(HudOrientation.PORTRAIT, PlayerHudDefaults.config().portrait)
+            }
+            fun positions() = hud.resolvedElements().associate { it.id to it.visualRect }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            lateinit var before: Map<HudElementId, HudRect>
+            scenario.onActivity {
+                before = positions()
+                repeat(2) {
+                    hud.setHudProfile(requireNotNull(hud.nudgeEditorControl(info, 0, 1)))
+                }
+                val saved = HudConfigJson.encode(PlayerHudDefaults.config().copy(portrait = hud.hudProfile()))
+                hud.setHudProfile(requireNotNull(HudConfigJson.decode(saved)).portrait)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val after = positions()
+                assertEquals(before - info, after - info)
+                val expected = before.getValue(info).offsetBy(0f, 2f * hud.resources.displayMetrics.density)
+                val actual = after.getValue(info)
+                assertEquals(expected.left, actual.left, 0.1f)
+                assertEquals(expected.top, actual.top, 0.1f)
+                assertEquals(expected.right, actual.right, 0.1f)
+                assertEquals(expected.bottom, actual.bottom, 0.1f)
+            }
+        }
+    }
+
+    @Test
     fun tapGoesLiveAndHorizontalDragScrubsFromTheSamePoint() {
         var taps = 0
         var starts = 0

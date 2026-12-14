@@ -116,7 +116,7 @@ class HudLayoutEngine(
         // migrated users could get the old wide title block overlapping the
         // packed Quality/Captions/More row.
         val metadataExplicitlyCustomized = profile.mode == HudProfileMode.CUSTOM &&
-            HudElementId.STREAM_INFO in profile.placements
+            profile.placements[HudElementId.STREAM_INFO]?.useDefaultMetadataWidth == false
         if (metadataExplicitlyCustomized) return maxWidth.coerceAtMost(safeRect.width)
 
         val compact = safeRect.height < 260f * density

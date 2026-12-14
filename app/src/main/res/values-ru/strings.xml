@@ -1643,6 +1643,8 @@
     <string name="settings_invalid_value">Введите допустимое значение.</string>
     <string name="settings_number_range">Введите число от %1$s до %2$s.</string>
     <string name="settings_whole_number_range">Введите целое число от %1$s до %2$s.</string>
+    <string name="settings_move_left">Сдвинуть влево</string>
+    <string name="settings_move_right">Сдвинуть вправо</string>
     <string name="settings_move_up">Переместить вверх</string>
     <string name="settings_move_down">Переместить вниз</string>
     <string name="settings_speed_reorder_help">Перетаскивайте элементы или используйте кнопку изменения порядка. Снимите флажок, чтобы скрыть.</string>

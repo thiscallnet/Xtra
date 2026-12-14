@@ -78,6 +78,8 @@ data class HudPlacement(
     /** Physical alignment above the scrub target, independent of the current text width. */
     val timeDock: HudEditorHorizontalAlignment? = null,
     val timeLiftDp: Int = 0,
+    /** Position-only edits can keep Stream Info sized to the responsive top row. */
+    val useDefaultMetadataWidth: Boolean = false,
 )
 
 /**

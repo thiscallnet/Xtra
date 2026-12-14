@@ -1644,6 +1644,8 @@
     <string name="settings_invalid_value">Masukkan nilai yang valid.</string>
     <string name="settings_number_range">Masukkan angka dari %1$s hingga %2$s.</string>
     <string name="settings_whole_number_range">Masukkan bilangan bulat dari %1$s hingga %2$s.</string>
+    <string name="settings_move_left">Geser ke kiri</string>
+    <string name="settings_move_right">Geser ke kanan</string>
     <string name="settings_move_up">Pindahkan ke atas</string>
     <string name="settings_move_down">Pindahkan ke bawah</string>
     <string name="settings_speed_reorder_help">Seret item atau gunakan tombol pengurutan untuk memindahkannya. Hapus centang untuk menyembunyikannya.</string>
