@@ -11,7 +11,7 @@ import kotlin.math.max
 class FollowPagerAdapter(
     fragment: Fragment,
     private val tabs: List<String>,
-) : FragmentStateAdapter(fragment) {
+) : FragmentStateAdapter(fragment.childFragmentManager, fragment.viewLifecycleOwner.lifecycle) {
 
     override fun createFragment(position: Int): Fragment {
         return when (tabs.getOrNull(position)) {

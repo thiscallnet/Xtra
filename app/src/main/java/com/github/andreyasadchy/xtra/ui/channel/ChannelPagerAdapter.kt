@@ -13,7 +13,7 @@ class ChannelPagerAdapter(
     private val fragment: Fragment,
     private val args: ChannelPagerFragmentArgs,
     private val tabs: List<String>,
-) : FragmentStateAdapter(fragment) {
+) : FragmentStateAdapter(fragment.childFragmentManager, fragment.viewLifecycleOwner.lifecycle) {
 
     override fun createFragment(position: Int): Fragment {
         return when (tabs.getOrNull(position)) {

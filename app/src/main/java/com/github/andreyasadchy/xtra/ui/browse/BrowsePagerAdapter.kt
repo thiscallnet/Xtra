@@ -9,7 +9,7 @@ import com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentArgs
 
 class BrowsePagerAdapter(
     fragment: Fragment,
-) : FragmentStateAdapter(fragment) {
+) : FragmentStateAdapter(fragment.childFragmentManager, fragment.viewLifecycleOwner.lifecycle) {
 
     override fun createFragment(position: Int): Fragment {
         return when (position) {

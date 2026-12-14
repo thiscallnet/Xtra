@@ -6,9 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Timer
 import javax.net.ssl.X509TrustManager
-import kotlin.concurrent.schedule
 import kotlin.random.Random
 
 class ChatReadWebSocket(
@@ -17,43 +15,17 @@ class ChatReadWebSocket(
     private val listener: Listener,
 ) {
     private var webSocket: WebSocket? = null
-    private var pingTimer: Timer? = null
-    private var pongTimer: Timer? = null
 
     fun connect(coroutineScope: CoroutineScope): Job {
         webSocket = WebSocket("wss://irc-ws.chat.twitch.tv", trustManager, WebSocketListener())
-        webSocket?.coroutineScope = coroutineScope
         return coroutineScope.launch(Dispatchers.IO) {
             webSocket?.start()
         }
     }
 
     suspend fun disconnect(job: Job?) = withContext(Dispatchers.IO) {
-        pingTimer?.cancel()
-        pongTimer?.cancel()
         job?.cancel()
         webSocket?.disconnect()
-    }
-
-    private suspend fun startPingTimer() = withContext(Dispatchers.IO) {
-        pingTimer = Timer().apply {
-            schedule(270000) {
-                webSocket?.coroutineScope?.launch {
-                    webSocket?.write("PING")
-                    startPongTimer()
-                }
-            }
-        }
-    }
-
-    private suspend fun startPongTimer() = withContext(Dispatchers.IO) {
-        pongTimer = Timer().apply {
-            schedule(10000) {
-                webSocket?.coroutineScope?.launch {
-                    webSocket?.reconnect()
-                }
-            }
-        }
     }
 
     interface Listener {
@@ -74,9 +46,7 @@ class ChatReadWebSocket(
             webSocket.write("NICK justinfan${Random.nextInt(1000, 10000)}")
             webSocket.write("JOIN #$channelLogin")
             listener.onConnect()
-            pingTimer?.cancel()
-            pongTimer?.cancel()
-            startPingTimer()
+            webSocket.resetChatPing()
         }
 
         override suspend fun onMessage(webSocket: WebSocket, message: String) {
@@ -86,13 +56,9 @@ class ChatReadWebSocket(
                         webSocket.write("PONG${it.removePrefix("PING")}")
                     }
                     it.startsWith("PONG") -> {
-                        pingTimer?.cancel()
-                        pongTimer?.cancel()
-                        startPingTimer()
+                        webSocket.resetChatPing()
                     }
                     it.startsWith("RECONNECT") -> {
-                        pingTimer?.cancel()
-                        pongTimer?.cancel()
                         webSocket.reconnect()
                     }
                     else -> {

@@ -255,6 +255,7 @@ class MainActivity : AppCompatActivity() {
             it in topNavigationDestinations
         }
         binding.tvNavigationContainer.isVisible = useNavigationRail && showNavigation
+        binding.navBar.updateHeight(configuration)
         val compactDropsFilter = dropsFilterKeyboardVisible &&
             configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.screenHeightDp < 480
         binding.navBarContainer.isVisible = !useNavigationRail && showNavigation && !compactDropsFilter

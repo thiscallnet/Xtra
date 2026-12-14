@@ -375,8 +375,9 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
             binding.searchView.setQuery(query, false)
         }
         updateSearchLandingVisibility()
-        binding.viewPager.post {
-            if (_binding != null) searchCurrent(binding.searchView.query.toString().trim())
+        val page = binding
+        page.viewPager.post {
+            if (_binding === page) searchCurrent(page.searchView.query.toString().trim())
         }
     }
 
@@ -672,6 +673,10 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
         dispatchPagerScrollState(false)
         liftTargetConnector?.disconnect()
         liftTargetConnector = null
+        binding.searchView.setOnQueryTextListener(null)
+        binding.searchSuggestions.adapter = null
+        binding.recentSearchesRecyclerView.adapter = null
+        backToAll = null
         super.onDestroyView()
         _binding = null
     }

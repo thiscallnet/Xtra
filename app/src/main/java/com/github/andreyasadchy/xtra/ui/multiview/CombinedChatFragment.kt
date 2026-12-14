@@ -67,7 +67,6 @@ import com.google.mlkit.nl.translate.Translator
 import com.google.mlkit.nl.translate.TranslatorOptions
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -87,9 +86,8 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
     private val translators = mutableMapOf<String, Translator>()
     private val v2Translations = mutableMapOf<String, String>()
     private var renderPosted = false
-    private var submitJob: Job? = null
-    private data class PendingSubmission(val items: List<CombinedChatMessage>, val forceScroll: Boolean)
-    private var pendingSubmission: PendingSubmission? = null
+    private var diffPending = false
+    private var renderAfterDiff = false
     private val renderRunnable = Runnable {
         renderPosted = false
         val layoutManager = _binding?.combinedChatRecyclerView?.layoutManager as? LinearLayoutManager
@@ -105,6 +103,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         val streams = requireArguments().parcelableArrayList<Stream>(ARG_STREAMS).orEmpty()
         currentStreams = streams
         viewModel.ensureStreams(streams)
+        if (filterIdentity !in viewModel.channelNames().map { it.first }) filterIdentity = null
         setupFilters()
 
         adapter = CombinedChatAdapter(this, viewModel)
@@ -112,7 +111,6 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         binding.combinedChatRecyclerView.layoutManager = layoutManager
         binding.combinedChatRecyclerView.adapter = adapter
         binding.combinedChatRecyclerView.itemAnimator = null
-        submitMessages(forceScroll = true)
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -160,6 +158,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         currentStreams = streams
         viewModel.ensureStreams(streams)
         if (_binding != null) {
+            adapter.removeInactiveRenderers()
             if (filterIdentity !in viewModel.channelNames().map { it.first }) filterIdentity = null
             setupFilters()
             submitMessages(forceScroll = true)
@@ -176,7 +175,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         }
         binding.channelFilters.addView(all)
         all.setOnCheckedChangeListener { _, checked ->
-            if (checked) {
+            if (checked && filterIdentity != null) {
                 filterIdentity = null
                 submitMessages(forceScroll = true)
             }
@@ -191,7 +190,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
             }
             binding.channelFilters.addView(chip)
             chip.setOnCheckedChangeListener { _, checked ->
-                if (checked) {
+                if (checked && filterIdentity != identity) {
                     filterIdentity = identity
                     submitMessages(forceScroll = true)
                 }
@@ -208,32 +207,29 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
     private fun submitMessages(forceScroll: Boolean) {
         _binding?.combinedChatRecyclerView?.removeCallbacks(renderRunnable)
         renderPosted = false
-        if (!::adapter.isInitialized || _binding == null) return
-        val submission = PendingSubmission(viewModel.snapshot(filterIdentity), forceScroll)
-        pendingSubmission = pendingSubmission?.let {
-            submission.copy(forceScroll = it.forceScroll || submission.forceScroll)
-        } ?: submission
-        if (submitJob?.isActive == true) return
-        submitJob = viewLifecycleOwner.lifecycleScope.launch {
-            while (true) {
-                val nextSubmission = pendingSubmission ?: break
-                pendingSubmission = null
-                if (pendingSubmission != null) continue
-                if (_binding == null) return@launch
-                adapter.submitList(nextSubmission.items) {
-                    binding.combinedChatEmpty.isVisible = nextSubmission.items.isEmpty()
-                    if (nextSubmission.forceScroll && nextSubmission.items.isNotEmpty()) {
-                        binding.combinedChatRecyclerView.scrollToPosition(nextSubmission.items.lastIndex)
-                    }
-                }
-                binding.combinedChatEmpty.isVisible = nextSubmission.items.isEmpty()
+        val page = _binding ?: return
+        val items = viewModel.snapshot(filterIdentity)
+        diffPending = true
+        renderAfterDiff = false
+        adapter.submitList(items) {
+            if (_binding !== page) return@submitList
+            diffPending = false
+            page.combinedChatEmpty.isVisible = items.isEmpty()
+            if (forceScroll && items.isNotEmpty()) {
+                page.combinedChatRecyclerView.scrollToPosition(items.lastIndex)
             }
-            submitJob = null
+            if (renderAfterDiff) scheduleMessagesRender()
         }
     }
 
     private fun scheduleMessagesRender() {
         val recyclerView = _binding?.combinedChatRecyclerView ?: return
+        // ListAdapter computes diffs asynchronously. A new list on every frame
+        // can supersede every commit while a busy chat is still rendering.
+        if (diffPending) {
+            renderAfterDiff = true
+            return
+        }
         if (renderPosted) return
         renderPosted = true
         recyclerView.postOnAnimation(renderRunnable)
@@ -408,13 +404,17 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
     }
 
     private fun translateMessage(chatMessage: LegacyChatMessage, languageTag: String?, identity: String?) {
+        val page = _binding ?: return
         val message = chatMessage.message ?: chatMessage.systemMsg ?: return
         val targetLanguage = requireContext().prefs().getString(C.CHAT_TRANSLATE_TARGET, "en") ?: "en"
         if (languageTag == null) {
             val identifier = languageIdentifier ?: LanguageIdentification.getClient().also { languageIdentifier = it }
             identifier.identifyLanguage(message)
-                .addOnSuccessListener { detected -> translateMessage(chatMessage, detected, identity) }
+                .addOnSuccessListener { detected ->
+                    if (_binding === page) translateMessage(chatMessage, detected, identity)
+                }
                 .addOnFailureListener {
+                    if (_binding !== page) return@addOnFailureListener
                     chatMessage.translatedMessage = getString(R.string.translate_failed_id)
                     chatMessage.translationFailed = true
                     syncV2Translation(chatMessage)
@@ -440,6 +440,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         }
         translator.translate(message)
             .addOnSuccessListener { translated ->
+                if (_binding !== page) return@addOnSuccessListener
                 val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
                 chatMessage.translatedMessage = getString(R.string.translated_message, languageName, translated)
                 chatMessage.translationFailed = false
@@ -449,6 +450,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
                 refreshInteractionDialogs(identity)
             }
             .addOnFailureListener {
+                if (_binding !== page) return@addOnFailureListener
                 chatMessage.translatedMessage = getString(R.string.translate_failed, Locale.forLanguageTag(sourceLanguage).displayLanguage)
                 chatMessage.translationFailed = true
                 syncV2Translation(chatMessage)
@@ -482,12 +484,15 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         renderPosted = false
         interactionAdapter = null
         interactionIdentity = null
+        selectedV2Message = null
+        _binding?.combinedChatRecyclerView?.adapter = null
+        if (::adapter.isInitialized) adapter.release()
+        languageIdentifier?.close()
         languageIdentifier = null
         translators.values.forEach(Translator::close)
         translators.clear()
-        pendingSubmission = null
-        submitJob?.cancel()
-        submitJob = null
+        diffPending = false
+        renderAfterDiff = false
         _binding = null
         super.onDestroyView()
     }
@@ -513,6 +518,15 @@ private class CombinedChatAdapter(
     private val assets = (fragment.requireContext().applicationContext as com.github.andreyasadchy.xtra.XtraApp)
         .xtraModule.chatAssetRepository
     private val renderers = mutableMapOf<String, SessionRenderer>()
+
+    fun release() {
+        submitList(null)
+        renderers.clear()
+    }
+
+    fun removeInactiveRenderers() {
+        renderers.keys.retainAll(viewModel.channelNames().map { it.first }.toSet())
+    }
 
     fun renderer(identity: String): SessionRenderer? {
         val active = viewModel.session(identity) ?: return null

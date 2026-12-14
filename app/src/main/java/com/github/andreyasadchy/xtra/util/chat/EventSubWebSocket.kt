@@ -193,7 +193,6 @@ class EventSubWebSocket(
     private fun startConnectionLocked(connection: Connection) {
         if (connection.job?.isActive == true) return
         val coroutineScope = scope ?: return
-        connection.socket.coroutineScope = coroutineScope
         connection.job = coroutineScope.launch(Dispatchers.IO) {
             connection.socket.start()
         }
