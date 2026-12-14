@@ -1,7 +1,5 @@
 package com.github.andreyasadchy.xtra.ui.player.hud
 
-import kotlin.math.roundToInt
-
 object HudDefaultLayout {
     const val NORMAL_EDGE_PADDING = 12f
     const val TV_EDGE_PADDING = 48f
@@ -11,7 +9,12 @@ object HudDefaultLayout {
     const val COMPACT_BOTTOM_VISUAL_CLEARANCE = 8f
     const val DEFAULT_BOTTOM_CONTROL_SIZE = 48f
     const val TIMELINE_TOUCH_TARGET_HEIGHT = 48f
-    const val BOTTOM_CONTROL_TIMELINE_CLEARANCE = 8f
+    // The live thumb extends 7dp above the line. Leave another 5dp of air.
+    const val LIVE_LINE_CLEARANCE = 12f
+    const val MAX_TIME_LIFT = 48
+    fun bottomClearance(live: Boolean) = if (live) LIVE_LINE_CLEARANCE else TIMELINE_TOUCH_TARGET_HEIGHT
+    fun edgeInset(safe: HudRect, density: Float) =
+        (if (safe.height < 260f * density) COMPACT_HORIZONTAL_PADDING else NORMAL_EDGE_PADDING) * density
     const val TRANSPORT_GAP = 20f
     // The compact transport needs no artificial gap. Keeping visible geometry
     // tight leaves room for the fixed middle-left lock on narrow phones.
@@ -116,7 +119,8 @@ object HudDefaultLayout {
         profile: HudProfile,
         availability: Set<HudElementId>,
         density: Float = 1f,
-    ): Set<HudElementId> = defaultBottomRowElements(safeRect, profile, availability, density)
+        live: Boolean = false,
+    ): Set<HudElementId> = defaultBottomRowElements(safeRect, profile, availability, density, live)
         .let { (start, end) -> (start + end).toSet() }
 
     private fun defaultBottomRowElements(
@@ -124,6 +128,7 @@ object HudDefaultLayout {
         profile: HudProfile,
         availability: Set<HudElementId>,
         density: Float,
+        live: Boolean,
     ): Pair<List<HudElementId>, List<HudElementId>> {
         val compact = safeRect.height < 260f * density
         val safeWidth = safeRect.width / density.coerceAtLeast(0.001f)
@@ -137,7 +142,7 @@ object HudDefaultLayout {
             listOf(HudElementId.VOLUME, HudElementId.CLIP)
         }
         val bottomEndIds = if (fixedPlayerChromeCompact) {
-            listOf(HudElementId.FULLSCREEN)
+            if (live) listOf(HudElementId.FULLSCREEN, HudElementId.CAPTIONS) else listOf(HudElementId.FULLSCREEN)
         } else if (compactLayout) {
             emptyList()
         } else {
@@ -167,7 +172,7 @@ object HudDefaultLayout {
 
         fun rowWidth(ids: List<HudElementId>): Float = ids.sumOf { id ->
             val spec = HudElementRegistry.get(id)
-            val size = if (id in bottomStartIds + bottomEndIds && id !in profile.placements) {
+            val size = if (!compact && id in bottomStartIds + bottomEndIds && id !in profile.placements) {
                 DEFAULT_BOTTOM_CONTROL_SIZE
             } else {
                 spec.visualSize(compact).width
@@ -234,18 +239,17 @@ object HudDefaultLayout {
         safeWidth: Float,
         defaultPolicyVersion: Int = HudDefaultPolicy.CURRENT,
         compact: Boolean = false,
+        live: Boolean = false,
     ): List<HudElementId> = buildList {
         if (usesCompactPhonePolicy(defaultPolicyVersion) ||
             isResponsiveCompact(defaultPolicyVersion, safeWidth, compact)
         ) {
             if (usesFixedPlayerChromePolicy(defaultPolicyVersion)) {
                 // This list is placed from the right edge toward the left.
-                // Keep overflow at the outside edge, with captions and
-                // quality beside it, matching familiar player chrome.
+                // Replay reserves the full lower scrub lane. Keep CC on
+                // the same centerline as Quality and More in that case.
                 add(HudElementId.MORE)
-                if (HudElementId.CAPTIONS in defaultEnabledElements(defaultPolicyVersion)) {
-                    add(HudElementId.CAPTIONS)
-                }
+                if (!live) add(HudElementId.CAPTIONS)
                 add(HudElementId.QUALITY)
             } else {
                 add(HudElementId.QUALITY)
@@ -307,6 +311,7 @@ object HudDefaultLayout {
         televisionEdgePadding: Float = TV_EDGE_PADDING * density,
         liveTimePosition: HudTimelineTimePosition = HudTimelineTimePosition.LEFT,
         measuredPresentations: Map<HudElementId, HudMeasuredPresentation> = emptyMap(),
+        live: Boolean = false,
     ): Map<HudElementId, HudPlacement> {
         val compact = safeRect.height < 260f * density
         val edge = if (television) {
@@ -325,7 +330,7 @@ object HudDefaultLayout {
         val safeWidth = safeRect.width / density.coerceAtLeast(0.001f)
         val responsiveCompact = isResponsiveCompact(profile.defaultPolicyVersion, safeWidth, compact)
         val fixedPlayerChromeCompact = usesFixedPlayerChromePolicy(profile.defaultPolicyVersion) && responsiveCompact
-        val (bottomStart, bottomEnd) = defaultBottomRowElements(safeRect, profile, availability, density)
+        val (bottomStart, bottomEnd) = defaultBottomRowElements(safeRect, profile, availability, density, live)
         val bottomRowIds = (bottomStart + bottomEnd).toSet()
         val placements = mutableMapOf<HudElementId, HudPlacement>()
         val globalScale = HudScale.clampGlobal(profile.globalScale)
@@ -338,7 +343,7 @@ object HudDefaultLayout {
             val spec = HudElementRegistry.get(id)
             val size = if (id == HudElementId.STREAM_INFO || id == HudElementId.TIME_STATUS) {
                 measuredVisualSizes[id] ?: spec.visualSize(compact).let { HudSize(it.width * density, it.height * density) }
-            } else if (id in bottomRowIds && id !in profile.placements) {
+            } else if (!compact && id in bottomRowIds && id !in profile.placements) {
                 HudSize(DEFAULT_BOTTOM_CONTROL_SIZE * density, DEFAULT_BOTTOM_CONTROL_SIZE * density)
             } else {
                 spec.visualSize(compact).let { HudSize(it.width * density, it.height * density) }
@@ -390,6 +395,7 @@ object HudDefaultLayout {
             safeWidth,
             profile.defaultPolicyVersion,
             compact,
+            live,
         )
             .filter {
                 it in availability && enabledByDefault(
@@ -401,13 +407,14 @@ object HudDefaultLayout {
                 )
             }
         var topEndX = if (rtl) inner.left else inner.right
+        val topCenter = inner.top + (topEnd.maxOfOrNull { scaledSize(it).height } ?: 0f) / 2f
         topEnd.forEach { id ->
             val visual = scaledSize(id)
             // Pack by the same rectangles that are drawn and touched. There is
             // no separate invisible minimum target to steal space from a
             // neighboring control.
             val center = if (rtl) topEndX + visual.width / 2f else topEndX - visual.width / 2f
-            add(id, center, inner.top + visual.height / 2f)
+            add(id, center, topCenter)
             topEndX += if (rtl) visual.width + gap else -(visual.width + gap)
         }
 
@@ -467,9 +474,9 @@ object HudDefaultLayout {
         ) {
             val lockHit = hitSize(HudElementId.INTERACTION_LOCK)
             val lockCenterX = if (rtl) {
-                safeRect.right - lockHit.width / 2f
+                inner.right - lockHit.width / 2f
             } else {
-                safeRect.left + lockHit.width / 2f
+                inner.left + lockHit.width / 2f
             }
             HudRect(
                 lockCenterX - lockHit.width / 2f,
@@ -493,19 +500,24 @@ object HudDefaultLayout {
         // next free slot. A control with no free slot is omitted and does not
         // reserve row width for its neighbors.
         val placedBottomRects = mutableListOf<HudRect>()
+        val rowBottom = safeRect.bottom - bottomClearance(live) * density
+        val rowHeight = bottomRowIds.maxOfOrNull { scaledSize(it).height } ?: 0f
+        val dock = profile.placements[HudElementId.TIME_STATUS]?.takeIf {
+            it.enabled && it.timeDock != null && HudElementId.TIME_STATUS in availability &&
+                it.timeLiftDp * density < rowHeight
+        }
         fun placeBottomRow(ids: List<HudElementId>, start: Boolean) {
-            var x = if (start) {
-                if (compact) safeRect.left else inner.left
-            } else {
-                if (compact) safeRect.right else inner.right
+            var x = if (start) inner.left else inner.right
+            // A side-docked timer leads the row. Shift the whole group to
+            // preserve spacing instead of pushing one icon up into midair.
+            if (dock?.timeDock == (if (start) HudEditorHorizontalAlignment.LEFT else HudEditorHorizontalAlignment.RIGHT)) {
+                val reservation = scaledSize(HudElementId.TIME_STATUS).width + gap
+                val width = ids.sumOf { (scaledSize(it).width + gap).toDouble() }.toFloat()
+                if (reservation + width <= inner.width) x += if (start) reservation else -reservation
             }
             ids.forEach { id ->
                 val hit = hitSize(id)
-                // Keep bottom-row hit bounds above the fixed timeline scrub
-                // lane so the two controls cannot compete for the same tap.
-                val centerY = safeRect.bottom -
-                    (TIMELINE_TOUCH_TARGET_HEIGHT + BOTTOM_CONTROL_TIMELINE_CLEARANCE) * density -
-                    hit.height / 2f
+                val centerY = rowBottom - rowHeight / 2f
                 fun rectAt(center: Float) = HudRect(
                     center - hit.width / 2f,
                     centerY - hit.height / 2f,
@@ -557,13 +569,13 @@ object HudDefaultLayout {
             )) {
             val timeSize = scaledSize(HudElementId.TIME_STATUS)
             val startReservation = bottomStart.sumOf { id ->
-                scaledSize(id).width.roundToInt() + gap.roundToInt()
+                (scaledSize(id).width + gap).toDouble()
             }.toFloat()
             val endReservation = bottomEnd.sumOf { id ->
-                scaledSize(id).width.roundToInt() + gap.roundToInt()
+                (scaledSize(id).width + gap).toDouble()
             }.toFloat()
-            val startEdge = if (compact) safeRect.left else inner.left
-            val endEdge = if (compact) safeRect.right else inner.right
+            val startEdge = inner.left
+            val endEdge = inner.right
             val x = if (liveTimePosition == HudTimelineTimePosition.RIGHT) {
                 // TIME_STATUS uses a TOP_START pivot. Keep it beside the
                 // layout-end controls when the legacy preference requests the
@@ -584,16 +596,13 @@ object HudDefaultLayout {
                 NORMAL_EDGE_PADDING * density
             }
             val legacyY = safeRect.bottom - bottomClearance - timeSize.height
-            val y = if (usesAlignedTimeRowPolicy(profile.defaultPolicyVersion)) {
+            val y = if (live) {
+                rowBottom - timeSize.height
+            } else if (usesAlignedTimeRowPolicy(profile.defaultPolicyVersion)) {
                 // Sit on the same row as the bottom controls, above the
                 // timeline scrub lane, so the row reads as one line:
                 // [start controls] time . . . [end controls].
-                val rowHeight = (bottomStart + bottomEnd)
-                    .maxOfOrNull { scaledSize(it).height }
-                    ?: (DEFAULT_BOTTOM_CONTROL_SIZE * density * globalScale)
-                val rowCenterY = safeRect.bottom -
-                    (TIMELINE_TOUCH_TARGET_HEIGHT + BOTTOM_CONTROL_TIMELINE_CLEARANCE) * density -
-                    rowHeight / 2f
+                val rowCenterY = rowBottom - rowHeight / 2f
                 val alignedY = rowCenterY - timeSize.height / 2f
                 // Short viewports push the transport buttons down into this row;
                 // keep the label clear of them instead of overlapping.
@@ -607,7 +616,7 @@ object HudDefaultLayout {
 
         if (fixedPlayerChromeCompact && HudElementId.INTERACTION_LOCK in availability) {
             val lockHit = hitSize(HudElementId.INTERACTION_LOCK)
-            val lockCenterX = if (rtl) safeRect.right - lockHit.width / 2f else safeRect.left + lockHit.width / 2f
+            val lockCenterX = if (rtl) inner.right - lockHit.width / 2f else inner.left + lockHit.width / 2f
             add(HudElementId.INTERACTION_LOCK, lockCenterX, safeRect.centerY)
         }
 

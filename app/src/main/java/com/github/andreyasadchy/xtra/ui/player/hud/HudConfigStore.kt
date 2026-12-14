@@ -108,6 +108,12 @@ internal object HudConfigJson {
                             y = y,
                             scale = scale,
                             autoArrange = value.optBoolean("autoArrange", false),
+                            timeLiftDp = if (id == HudElementId.TIME_STATUS) {
+                                value.optInt("timeLiftDp", 0).coerceIn(0, HudDefaultLayout.MAX_TIME_LIFT)
+                            } else 0,
+                            timeDock = if (id == HudElementId.TIME_STATUS) {
+                                HudEditorHorizontalAlignment.entries.firstOrNull { it.name == value.optString("timeDock") }
+                            } else null,
                             anchorToEnd = id == HudElementId.TIME_STATUS && value.optBoolean("anchorToEnd", false),
                         ),
                     )
@@ -117,7 +123,13 @@ internal object HudConfigJson {
         // CUSTOM profiles contain only explicit overrides. Missing elements
         // inherit the responsive shared default in HudLayoutEngine, which
         // keeps portrait and landscape coupled until the user edits one.
-        return HudProfile(mode, globalScale, placements, defaultPolicyVersion)
+        val order = json.optJSONArray("placementOrder")?.let { array ->
+            (0 until minOf(array.length(), placements.size)).mapNotNull { index ->
+                val name = array.optString(index)
+                placements.keys.firstOrNull { it.name == name }
+            }.distinct()
+        }.orEmpty()
+        return HudProfile(mode, globalScale, placements, defaultPolicyVersion, order)
     }
 
     private fun encodeConfig(config: PlayerHudConfig): JSONObject = JSONObject().apply {
@@ -139,6 +151,9 @@ internal object HudConfigJson {
             "defaultPolicyVersion",
             HudDefaultPolicy.sanitize(profile.defaultPolicyVersion, policyFallback),
         )
+        if (profile.placementOrder.isNotEmpty()) {
+            put("placementOrder", org.json.JSONArray(profile.placementOrder.map { it.name }))
+        }
         put("elements", JSONObject().apply {
             profile.placements.forEach { (id, placement) ->
                 if (HudElementRegistry.isSystemChrome(id)) return@forEach
@@ -149,7 +164,11 @@ internal object HudConfigJson {
                     put("y", placement.y.takeIf(Float::isFinite)?.coerceIn(0f, 1f) ?: 0.5f)
                     put("scale", placement.scale.takeIf(Float::isFinite)?.let(spec::clampScale) ?: 1f)
                     put("autoArrange", placement.autoArrange)
-                    if (id == HudElementId.TIME_STATUS) put("anchorToEnd", placement.anchorToEnd)
+                    if (id == HudElementId.TIME_STATUS) {
+                        put("anchorToEnd", placement.anchorToEnd)
+                        placement.timeDock?.let { put("timeDock", it.name) }
+                        if (placement.timeLiftDp != 0) put("timeLiftDp", placement.timeLiftDp)
+                    }
                 })
             }
         })

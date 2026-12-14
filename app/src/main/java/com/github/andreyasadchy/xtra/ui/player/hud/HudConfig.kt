@@ -75,6 +75,9 @@ data class HudPlacement(
     val autoArrange: Boolean = false,
     /** Keeps edge-aligned status text attached to layout-end as its width changes. */
     val anchorToEnd: Boolean = false,
+    /** Physical alignment above the scrub target, independent of the current text width. */
+    val timeDock: HudEditorHorizontalAlignment? = null,
+    val timeLiftDp: Int = 0,
 )
 
 /**
@@ -121,6 +124,7 @@ object HudConfigMigration {
     private fun migrateProfile(profile: HudProfile): HudProfile = when (profile.mode) {
         HudProfileMode.DEFAULT -> profile.copy(
             placements = emptyMap(),
+            placementOrder = emptyList(),
             defaultPolicyVersion = HudDefaultPolicy.CURRENT,
         )
         HudProfileMode.CUSTOM -> profile.copy(
@@ -139,6 +143,14 @@ data class HudProfile(
     val globalScale: Float,
     val placements: Map<HudElementId, HudPlacement>,
     val defaultPolicyVersion: Int = HudDefaultPolicy.CURRENT,
+    /** Most recently positioned controls get first choice of space. */
+    val placementOrder: List<HudElementId> = emptyList(),
+)
+
+internal fun HudProfile.placeFirst(id: HudElementId, placement: HudPlacement): HudProfile = copy(
+    mode = HudProfileMode.CUSTOM,
+    placements = placements + (id to placement),
+    placementOrder = listOf(id) + (placementOrder - id),
 )
 
 data class PlayerHudConfig(

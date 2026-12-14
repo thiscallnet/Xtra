@@ -1,0 +1,109 @@
+package com.github.andreyasadchy.xtra.ui.player.hud
+
+import android.graphics.Rect
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.View
+import android.widget.TextView
+import androidx.media3.ui.TimeBar
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class HudScrubTouchTest {
+    @Test
+    fun tapGoesLiveAndHorizontalDragScrubsFromTheSamePoint() {
+        var taps = 0
+        var starts = 0
+        var stops = 0
+        lateinit var hud: PlayerHudLayout
+        lateinit var bar: HudTimeBar
+        var x = 0f
+        var y = 0f
+        fun gesture(dx: Float, dy: Float = 0f, cancel: Boolean = false) {
+            val down = SystemClock.uptimeMillis()
+            fun send(action: Int, elapsed: Long, offset: Float) {
+                val event = MotionEvent.obtain(down, down + elapsed, action, x + dx * offset, y + dy * offset, 0)
+                try {
+                    assertTrue(hud.dispatchTouchEvent(event))
+                } finally {
+                    event.recycle()
+                }
+            }
+            send(MotionEvent.ACTION_DOWN, 0, 0f)
+            if (dx != 0f || dy != 0f) send(MotionEvent.ACTION_MOVE, 30, 1f)
+            send(if (cancel) MotionEvent.ACTION_CANCEL else MotionEvent.ACTION_UP, 60, 1f)
+        }
+
+        // Reuse the debug activity's empty window so Android dispatches to
+        // attached views, including the actual time bar and clickable label.
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                activity.root.addView(hud, (360 * density).toInt(), (203 * density).toInt())
+                hud.visibility = View.VISIBLE
+                hud.alpha = 1f
+                hud.setSafeInsetsOverride(Rect())
+                hud.setLiveHud(true)
+                hud.setLiveRewindEnabled(true)
+                hud.setHudProfile(PlayerHudDefaults.config().portrait.placeFirst(
+                    HudElementId.TIME_STATUS,
+                    HudPlacement(true, .2f, .8f, 1f, timeDock = HudEditorHorizontalAlignment.CENTER),
+                ))
+                hud.findViewById<TextView>(R.id.liveTimeGroup).apply {
+                    visibility = View.VISIBLE
+                    text = "32:23 ? LIVE"
+                    setOnClickListener { taps++ }
+                }
+                bar = hud.findViewById(R.id.progressBar)
+                bar.visibility = View.VISIBLE
+                bar.isEnabled = true
+                bar.setDuration(120_000L)
+                bar.addListener(object : TimeBar.OnScrubListener {
+                    override fun onScrubStart(timeBar: TimeBar, position: Long) { starts++ }
+                    override fun onScrubMove(timeBar: TimeBar, position: Long) = Unit
+                    override fun onScrubStop(timeBar: TimeBar, position: Long, canceled: Boolean) {
+                        if (!canceled) stops++
+                    }
+                })
+                hud.refreshAvailability()
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val timer = hud.resolvedElements().single { it.id == HudElementId.TIME_STATUS }.visualRect
+                x = timer.centerX
+                y = timer.centerY
+                val lane = Rect()
+                bar.getDrawingRect(lane)
+                hud.offsetDescendantRectToMyCoords(bar, lane)
+                assertTrue(lane.contains(x.toInt(), y.toInt()))
+                gesture(0f)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                assertEquals(1, taps)
+                assertEquals(0, starts)
+                gesture(hud.width / 4f)
+                assertEquals(1, starts)
+                assertEquals(1, stops)
+                gesture(-hud.width / 4f, cancel = true)
+                gesture(0f, -hud.height / 3f, cancel = true)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                assertEquals(1, taps)
+                assertEquals(2, starts)
+                assertEquals(1, stops)
+            }
+        }
+    }
+}
