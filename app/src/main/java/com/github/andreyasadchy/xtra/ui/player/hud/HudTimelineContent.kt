@@ -89,6 +89,13 @@ class HudTimelineContent @JvmOverloads constructor(
         addView(mutedSegmentSkipButton)
     }
 
+    /** Finite playback starts without labels until the duration is known. */
+    fun setTimeLabels(finite: Boolean, durationMs: Long) {
+        val visibility = if (finite && durationMs > 0L) VISIBLE else GONE
+        findViewById<TextView>(R.id.position).visibility = visibility
+        findViewById<TextView>(R.id.duration).visibility = visibility
+    }
+
     fun setLiveRewindEnabled(enabled: Boolean): Boolean {
         if (liveRewindEnabled == enabled) return false
         liveRewindEnabled = enabled

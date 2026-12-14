@@ -50,12 +50,15 @@ import com.github.andreyasadchy.xtra.ui.player.hud.HudEditorVerticalAlignment
 import com.github.andreyasadchy.xtra.ui.player.hud.HudOrientation
 import com.github.andreyasadchy.xtra.ui.player.hud.HudPlacement
 import com.github.andreyasadchy.xtra.ui.player.hud.HudPivot
+import com.github.andreyasadchy.xtra.ui.player.hud.HudPlayback
+import com.github.andreyasadchy.xtra.ui.player.hud.HudTemplate
 import com.github.andreyasadchy.xtra.ui.player.hud.HudProfile
 import com.github.andreyasadchy.xtra.ui.player.hud.HudProfileMode
 import com.github.andreyasadchy.xtra.ui.player.hud.HudScale
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudConfig
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudDefaults
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudLayout
+import com.github.andreyasadchy.xtra.ui.player.hud.hudPreviewWidth
 import com.github.andreyasadchy.xtra.ui.player.hud.profile
 import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
 import com.google.android.material.button.MaterialButton
@@ -103,6 +106,10 @@ class PlayerHudEditorFragment : Fragment() {
     private lateinit var globalScaleSlider: Slider
     private lateinit var selectedControlsContainer: LinearLayout
     private lateinit var swapButton: MaterialButton
+    private var playback = HudPlayback.LIVE
+    private lateinit var liveButton: MaterialButton
+    private lateinit var vodButton: MaterialButton
+    private lateinit var snapSwitch: MaterialSwitch
     private lateinit var portraitButton: MaterialButton
     private lateinit var landscapeButton: MaterialButton
     private lateinit var undoButton: ImageButton
@@ -130,6 +137,7 @@ class PlayerHudEditorFragment : Fragment() {
 
     private data class HudEditorSnapshot(
         val config: PlayerHudConfig,
+        val playback: HudPlayback,
         val orientation: HudOrientation,
         val selected: HudElementId?,
     )
@@ -154,6 +162,7 @@ class PlayerHudEditorFragment : Fragment() {
             HudOrientation.PORTRAIT
         }
         savedInstanceState?.let { state ->
+            playback = if (state.getBoolean("hudVod")) HudPlayback.VOD else HudPlayback.LIVE
             orientation = state.getString("hudOrientation")?.let { runCatching { HudOrientation.valueOf(it) }.getOrNull() } ?: orientation
             selected = state.getString("hudSelected")?.let { runCatching { HudElementId.valueOf(it) }.getOrNull() }
             restoreHistory(state, "hudUndo", undoStack)
@@ -165,6 +174,7 @@ class PlayerHudEditorFragment : Fragment() {
         finishSliderAction()
         super.onSaveInstanceState(outState)
         outState.putString("hudDraft", HudConfigJson.encode(workingConfig))
+        outState.putBoolean("hudVod", playback == HudPlayback.VOD)
         outState.putString("hudOrientation", orientation.name)
         outState.putString("hudSelected", selected?.name)
         saveHistory(outState, "hudUndo", undoStack)
@@ -174,7 +184,8 @@ class PlayerHudEditorFragment : Fragment() {
     private fun saveHistory(state: Bundle, key: String, history: ArrayDeque<HudEditorSnapshot>) {
         state.putParcelableArrayList(key, ArrayList(history.map { snapshot ->
             Bundle().apply {
-                putString("config", HudConfigJson.encode(snapshot.config))
+                putString("setup", HudConfigShareCodec.encode(snapshot.config))
+                putBoolean("vod", snapshot.playback == HudPlayback.VOD)
                 putString("orientation", snapshot.orientation.name)
                 putString("selected", snapshot.selected?.name)
             }
@@ -184,12 +195,13 @@ class PlayerHudEditorFragment : Fragment() {
     @Suppress("DEPRECATION")
     private fun restoreHistory(state: Bundle, key: String, history: ArrayDeque<HudEditorSnapshot>) {
         state.getParcelableArrayList<Bundle>(key)?.takeLast(HISTORY_LIMIT)?.forEach { entry ->
-            val config = entry.getString("config")?.let(HudConfigJson::decode) ?: return@forEach
+            val config = entry.getString("setup")?.let(HudConfigShareCodec::decode) ?: return@forEach
             val savedOrientation = entry.getString("orientation")?.let {
                 runCatching { HudOrientation.valueOf(it) }.getOrNull()
             } ?: return@forEach
             history.addLast(HudEditorSnapshot(
                 config,
+                if (entry.getBoolean("vod")) HudPlayback.VOD else HudPlayback.LIVE,
                 savedOrientation,
                 entry.getString("selected")?.let { runCatching { HudElementId.valueOf(it) }.getOrNull() },
             ))
@@ -277,18 +289,60 @@ class PlayerHudEditorFragment : Fragment() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
         }
+        liveButton = orientationButton("Live") { selectPlayback(HudPlayback.LIVE) }
+        vodButton = orientationButton("VOD") { selectPlayback(HudPlayback.VOD) }
         portraitButton = orientationButton("Portrait") { selectOrientation(HudOrientation.PORTRAIT) }
         landscapeButton = orientationButton("Landscape") { selectOrientation(HudOrientation.LANDSCAPE) }
-        orientationSelector.addView(portraitButton, LinearLayout.LayoutParams(0, dp(48), 1f))
-        orientationSelector.addView(landscapeButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
-        // On short phones, reserve the left pane for the player itself.
-        // Profile selection and help remain available in the inspector.
+        val modeSelector = LinearLayout(editorContext)
+        modeSelector.addView(liveButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        modeSelector.addView(vodButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(2) })
+        orientationSelector.addView(portraitButton, LinearLayout.LayoutParams(0, dp(48), .85f))
+        orientationSelector.addView(landscapeButton, LinearLayout.LayoutParams(0, dp(48), 1.15f).apply { marginStart = dp(2) })
+        val paneWidth = resources.configuration.screenWidthDp / if (wide) 2 else 1
+        val selectors = LinearLayout(editorContext).apply {
+            val stacked = shortLandscape || paneWidth < 340 || resources.configuration.fontScale > 1.15f
+            orientation = if (stacked) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            if (stacked) {
+                addView(modeSelector)
+                addView(orientationSelector)
+            } else {
+                addView(modeSelector, LinearLayout.LayoutParams(0, dp(48), .75f))
+                addView(orientationSelector, LinearLayout.LayoutParams(0, dp(48), 1.25f).apply { marginStart = dp(12) })
+            }
+        }
         if (shortLandscape) {
-            content.addView(orientationSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+            content.addView(selectors)
             content.addView(instructionLabel())
         } else {
-            previewPane.addView(orientationSelector, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+            previewPane.addView(selectors)
         }
+        snapSwitch = MaterialSwitch(editorContext).apply {
+            text = "Snap"
+            contentDescription = "Snap to alignment guides"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+            setOnCheckedChangeListener { _, checked ->
+                if (!suppressPanelCallbacks) {
+                    val before = snapshot()
+                    setProfile(currentProfile().copy(snapToGuides = checked))
+                    commitAction(before)
+                }
+            }
+        }
+        content.addView(LinearLayout(editorContext).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(alignmentButton("Templates") { showTemplates() }, LinearLayout.LayoutParams(0, dp(48), 1.2f))
+            addView(alignmentButton("Auto-fit") {
+                val fit = preview.autoFitProfile()
+                if (fit == null) guideOverlay.showDropFeedback("No room for all controls")
+                else replaceProfile(fit)
+            }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
+            if (shortLandscape || paneWidth < 300 || resources.configuration.fontScale > 1.15f) {
+                content.addView(snapSwitch)
+            } else {
+                addView(snapSwitch, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)).apply { marginStart = dp(8) })
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
         previewContainer = PreviewAspectFrameLayout(editorContext).apply {
             setBackgroundColor(Color.BLACK)
             elevation = dp(2).toFloat()
@@ -307,8 +361,7 @@ class PlayerHudEditorFragment : Fragment() {
         preview.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         preview.alpha = 1f
         preview.setSafeInsetsOverride(Rect())
-        preview.setHudOrientation(orientation)
-        preview.setPreviewMode(true)
+        preview.setPreviewPlayback(playback)
 
         previewPlayerView = inflater.cloneInContext(editorContext).inflate(
             R.layout.view_stream_preview,
@@ -706,12 +759,15 @@ class PlayerHudEditorFragment : Fragment() {
 
     private fun syncPreviewProgress() {
         if (previewPlayer == null) return
-        // The video is real Media3 playback, but its short local asset is not
-        // the stream represented by the HUD. Keep the editor's fake live state
-        // stable and use the same single live-rewind time group as production.
-        previewBinding.progressBar.setDuration(PREVIEW_LIVE_EDGE_MS)
-        previewBinding.progressBar.setPosition(PREVIEW_LIVE_EDGE_MS)
-        previewBinding.progressBar.setBufferedPosition(PREVIEW_LIVE_EDGE_MS)
+        val live = playback == HudPlayback.LIVE
+        val duration = if (live) PREVIEW_LIVE_EDGE_MS else 90 * 60_000L
+        val position = if (live) duration else (32 * 60 + 23) * 1000L
+        previewBinding.timelineContent.setTimeLabels(finite = !live, durationMs = duration)
+        previewBinding.position.text = android.text.format.DateUtils.formatElapsedTime(position / 1000)
+        previewBinding.duration.text = android.text.format.DateUtils.formatElapsedTime(duration / 1000)
+        previewBinding.progressBar.setDuration(duration)
+        previewBinding.progressBar.setPosition(position)
+        previewBinding.progressBar.setBufferedPosition(position)
         previewBinding.progressBar.setPlayedColor(0xFFB388FF.toInt())
         previewBinding.progressBar.setScrubberColor(0xFFB388FF.toInt())
     }
@@ -788,6 +844,7 @@ class PlayerHudEditorFragment : Fragment() {
     }
 
     private fun orientationButton(text: String, action: () -> Unit): MaterialButton = MaterialButton(editorContext).apply {
+        textSize = 12f
         this.text = text
         isAllCaps = false
         maxLines = 1
@@ -831,7 +888,7 @@ class PlayerHudEditorFragment : Fragment() {
         elementSwitches.clear()
         elementRows.clear()
         elementList = LinearLayout(editorContext).apply { orientation = LinearLayout.VERTICAL }
-        HudElementRegistry.all.filter { it.isMovable }.forEach { addElementRow(it.id) }
+        HudElementRegistry.all.filter { it.isMovable && it.id in playback.controls }.forEach { addElementRow(it.id) }
         updateElementList()
         val scroll = NestedScrollView(editorContext).apply { addView(elementList) }
         controlPicker = MaterialAlertDialogBuilder(editorContext)
@@ -879,6 +936,28 @@ class PlayerHudEditorFragment : Fragment() {
             .show()
     }
 
+    private fun replaceProfile(value: HudProfile) {
+        val before = snapshot()
+        setProfile(value)
+        selectElement(null)
+        commitAction(before)
+    }
+
+    private fun showTemplates() {
+        val options = listOf(
+            "Classic" to HudTemplate.CLASSIC,
+            "Compact" to HudTemplate.COMPACT,
+            "Minimal" to HudTemplate.MINIMAL,
+        )
+        MaterialAlertDialogBuilder(editorContext)
+            .setTitle("Apply template to this layout")
+            .setItems(options.map { it.first }.toTypedArray()) { _, index ->
+                replaceProfile(options[index].second.create(playback).copy(snapToGuides = currentProfile().snapToGuides))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show().also(::trackDialog)
+    }
+
     private fun showLayoutOptions() {
         val actions = listOf<Pair<String, () -> Unit>>(
             getString(R.string.settings_hud_use_for_both) to { useCurrentSetupForBoth() },
@@ -891,9 +970,11 @@ class PlayerHudEditorFragment : Fragment() {
                 commitAction(before)
                 showResetUndo("Recommended layout restored")
             },
-            "Restore recommended layout (both)" to {
+            "Reset both orientations for this mode" to {
                 val before = snapshot()
-                workingConfig = PlayerHudDefaults.config()
+                workingConfig = workingConfig
+                    .withProfile(HudOrientation.PORTRAIT, playback, PlayerHudDefaults.config().portrait)
+                    .withProfile(HudOrientation.LANDSCAPE, playback, PlayerHudDefaults.config().landscape)
                 setProfile(currentProfile())
                 selectElement(null)
                 commitAction(before)
@@ -946,6 +1027,16 @@ class PlayerHudEditorFragment : Fragment() {
         elementList.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
     }
 
+    private fun selectPlayback(value: HudPlayback) {
+        if (playback == value) return
+        finishSliderAction()
+        playback = value
+        preview.setPreviewPlayback(value)
+        syncPreviewProgress()
+        selectElement(null)
+        selectOrientation(orientation)
+    }
+
     private fun selectOrientation(value: HudOrientation) {
         orientation = value
         updateOrientationButtons()
@@ -955,7 +1046,10 @@ class PlayerHudEditorFragment : Fragment() {
     }
 
     private fun updateOrientationButtons() {
+        previewContainer.previewOrientation = orientation
         listOf(
+            liveButton to (playback == HudPlayback.LIVE),
+            vodButton to (playback == HudPlayback.VOD),
             portraitButton to (orientation == HudOrientation.PORTRAIT),
             landscapeButton to (orientation == HudOrientation.LANDSCAPE),
         ).forEach { (button, isSelected) ->
@@ -968,10 +1062,7 @@ class PlayerHudEditorFragment : Fragment() {
     }
 
     private fun setProfile(value: HudProfile) {
-        workingConfig = when (orientation) {
-            HudOrientation.PORTRAIT -> workingConfig.copy(portrait = value)
-            HudOrientation.LANDSCAPE -> workingConfig.copy(landscape = value)
-        }
+        workingConfig = workingConfig.withProfile(orientation, playback, value)
         preview.setHudOrientationAndProfile(orientation, value)
         guideOverlay.invalidate()
         updateSelectedPanel()
@@ -984,7 +1075,7 @@ class PlayerHudEditorFragment : Fragment() {
         sliderStartSnapshot = null
     }
 
-    private fun snapshot(): HudEditorSnapshot = HudEditorSnapshot(workingConfig, orientation, selected)
+    private fun snapshot(): HudEditorSnapshot = HudEditorSnapshot(workingConfig, playback, orientation, selected)
 
     private fun commitAction(before: HudEditorSnapshot) {
         val after = snapshot()
@@ -997,6 +1088,9 @@ class PlayerHudEditorFragment : Fragment() {
 
     private fun applySnapshot(value: HudEditorSnapshot) {
         workingConfig = value.config
+        playback = value.playback
+        preview.setPreviewPlayback(playback)
+        syncPreviewProgress()
         orientation = value.orientation
         selected = value.selected
         updateOrientationButtons()
@@ -1032,10 +1126,7 @@ class PlayerHudEditorFragment : Fragment() {
         redoButton.alpha = if (redoButton.isEnabled) 1f else 0.45f
     }
 
-    private fun currentProfile(): HudProfile = when (orientation) {
-        HudOrientation.PORTRAIT -> workingConfig.portrait
-        HudOrientation.LANDSCAPE -> workingConfig.landscape
-    }
+    private fun currentProfile(): HudProfile = workingConfig.profile(orientation, playback)
 
     private fun placement(id: HudElementId): HudPlacement = currentProfile().placements[id]
         ?: if (preview.isLaidOut) {
@@ -1047,10 +1138,7 @@ class PlayerHudEditorFragment : Fragment() {
     private fun materializeDefault() {
         if (currentProfile().mode != HudProfileMode.DEFAULT) return
         val materialized = preview.materializedDefaultProfile()
-        workingConfig = when (orientation) {
-            HudOrientation.PORTRAIT -> workingConfig.copy(portrait = materialized)
-            HudOrientation.LANDSCAPE -> workingConfig.copy(landscape = materialized)
-        }
+        workingConfig = workingConfig.withProfile(orientation, playback, materialized)
     }
 
     private fun selectElement(id: HudElementId?) {
@@ -1064,6 +1152,7 @@ class PlayerHudEditorFragment : Fragment() {
 
     private fun updateSelectedPanel() {
         suppressPanelCallbacks = true
+        snapSwitch.isChecked = currentProfile().snapToGuides
         bindSlider(globalScaleSlider, (HudScale.GLOBAL_MIN * 100f).roundToInt(), (HudScale.GLOBAL_MAX * 100f).roundToInt(), (currentProfile().globalScale * 100f).roundToInt())
         globalScaleValueText.text = "${globalScaleSlider.value.roundToInt()}%"
         suppressPanelCallbacks = false
@@ -1180,10 +1269,7 @@ class PlayerHudEditorFragment : Fragment() {
             mode = HudProfileMode.CUSTOM,
             placements = currentProfile().placements + (id to value),
         )
-        workingConfig = when (orientation) {
-            HudOrientation.PORTRAIT -> workingConfig.copy(portrait = next)
-            HudOrientation.LANDSCAPE -> workingConfig.copy(landscape = next)
-        }
+        workingConfig = workingConfig.withProfile(orientation, playback, next)
     }
 
     private fun alignSelected(
@@ -1226,7 +1312,7 @@ class PlayerHudEditorFragment : Fragment() {
         val first = selected ?: return
         val firstSpec = HudElementRegistry.get(first)
         if (!placement(first).enabled || !firstSpec.isInteractive || firstSpec.pivot != HudPivot.CENTER) return
-        val candidates = HudElementRegistry.activeIds.filter { id ->
+        val candidates = playback.controls.filter { id ->
             id != first &&
                 HudElementRegistry.get(id).isInteractive &&
                 HudElementRegistry.get(id).pivot == HudPivot.CENTER &&
@@ -1314,7 +1400,9 @@ class PlayerHudEditorFragment : Fragment() {
     private fun useCurrentSetupForBoth() {
         val before = snapshot()
         val current = currentProfile()
-        workingConfig = workingConfig.copy(portrait = current, landscape = current)
+        workingConfig = workingConfig
+            .withProfile(HudOrientation.PORTRAIT, playback, current)
+            .withProfile(HudOrientation.LANDSCAPE, playback, current)
         preview.setHudOrientationAndProfile(orientation, current)
         guideOverlay.clearCollision()
         guideOverlay.setDragging(false)
@@ -1405,6 +1493,13 @@ class PlayerHudEditorFragment : Fragment() {
     private fun dp(value: Int): Int = (value * density).roundToInt()
 
     private class PreviewAspectFrameLayout(context: Context) : FrameLayout(context) {
+        var previewOrientation = HudOrientation.PORTRAIT
+            set(value) {
+                if (field == value) return
+                field = value
+                requestLayout()
+            }
+
         private val aspectRatio = 16f / 9f
         private val maxPreviewWidth = (720f * resources.displayMetrics.density).roundToInt()
 
@@ -1421,14 +1516,37 @@ class PlayerHudEditorFragment : Fragment() {
             val width = availableWidth.coerceAtMost(maxPreviewWidth).coerceAtMost(heightLimitedWidth).coerceAtLeast(0)
             val height = (width / aspectRatio).roundToInt()
             setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
-            val exactWidth = MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY)
-            val exactHeight = MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY)
+            // The inspector can leave far less room than playback. Measure the
+            // production HUD and guides in player coordinates, then scale both
+            // together. Android applies the inverse transform to touch events.
+            val config = resources.configuration
+            val density = resources.displayMetrics.density
+            // When rotating to portrait, the current status/navigation bars
+            // consume height, not the width of the future portrait player.
+            val rotatedPortrait = previewOrientation == HudOrientation.PORTRAIT &&
+                config.screenWidthDp > config.screenHeightDp && rootView.height > 0
+            val playerWidth = hudPreviewWidth(
+                (config.screenWidthDp * density).roundToInt(),
+                if (rotatedPortrait) rootView.height else (config.screenHeightDp * density).roundToInt(),
+                previewOrientation,
+            ).coerceAtLeast(1)
+            val playerHeight = (playerWidth / aspectRatio).roundToInt().coerceAtLeast(1)
             for (index in 0 until childCount) {
                 val child = getChildAt(index)
-                if (child is PlayerView && child.measuredWidth == measuredWidth &&
+                val video = child is PlayerView
+                if (video && child.measuredWidth == measuredWidth &&
                     child.measuredHeight == measuredHeight && !child.isLayoutRequested
                 ) continue
-                child.measure(exactWidth, exactHeight)
+                if (!video) {
+                    child.pivotX = 0f
+                    child.pivotY = 0f
+                    child.scaleX = measuredWidth.toFloat() / playerWidth
+                    child.scaleY = measuredHeight.toFloat() / playerHeight
+                }
+                child.measure(
+                    MeasureSpec.makeMeasureSpec(if (video) measuredWidth else playerWidth, MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(if (video) measuredHeight else playerHeight, MeasureSpec.EXACTLY),
+                )
             }
         }
 
@@ -1438,7 +1556,7 @@ class PlayerHudEditorFragment : Fragment() {
                 if (child is PlayerView && !child.isLayoutRequested && child.left == 0 &&
                     child.top == 0 && child.right == width && child.bottom == height
                 ) continue
-                child.layout(0, 0, width, height)
+                child.layout(0, 0, child.measuredWidth, child.measuredHeight)
             }
         }
     }
@@ -1500,10 +1618,7 @@ class PlayerHudEditorFragment : Fragment() {
         override fun onDraw(canvas: Canvas) {
             val safe = preview.safeHudRect()
             val showGuides = dragging || collision != null || android.os.SystemClock.uptimeMillis() < feedbackUntil
-            if (showGuides) {
-                paint.style = Paint.Style.STROKE
-                paint.color = 0x99B388FF.toInt()
-                canvas.drawRect(safe.left, safe.top, safe.right, safe.bottom, paint)
+            if (showGuides && preview.hudProfile().snapToGuides) {
                 val guides = prospectiveGuides + releaseGuides
                 guides.forEach { guide ->
                     paint.style = Paint.Style.FILL

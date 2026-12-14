@@ -117,6 +117,8 @@ object HudConfigMigration {
         return config.copy(
             portrait = migrateProfile(config.portrait),
             landscape = migrateProfile(config.landscape),
+            vodPortrait = config.vodPortrait?.let(::migrateProfile),
+            vodLandscape = config.vodLandscape?.let(::migrateProfile),
             migrationVersion = CURRENT,
         )
     }
@@ -145,6 +147,7 @@ data class HudProfile(
     val defaultPolicyVersion: Int = HudDefaultPolicy.CURRENT,
     /** Most recently positioned controls get first choice of space. */
     val placementOrder: List<HudElementId> = emptyList(),
+    val snapToGuides: Boolean = true,
 )
 
 internal fun HudProfile.placeFirst(id: HudElementId, placement: HudPlacement): HudProfile = copy(
@@ -158,11 +161,65 @@ data class PlayerHudConfig(
     val portrait: HudProfile,
     val landscape: HudProfile,
     val migrationVersion: Int = HudConfigMigration.CURRENT,
-)
+    // Older v2 setups have one profile per orientation. A missing VOD
+    // profile inherits it until either mode is edited for that orientation.
+    val vodPortrait: HudProfile? = null,
+    val vodLandscape: HudProfile? = null,
+) {
+    fun withProfile(orientation: HudOrientation, playback: HudPlayback, value: HudProfile): PlayerHudConfig {
+        if (value == profile(orientation, playback)) return this
+        val live = playback == HudPlayback.LIVE
+        return when (orientation) {
+            HudOrientation.PORTRAIT -> if (live) copy(portrait = value, vodPortrait = vodPortrait ?: portrait)
+                else copy(vodPortrait = value)
+            HudOrientation.LANDSCAPE -> if (live) copy(landscape = value, vodLandscape = vodLandscape ?: landscape)
+                else copy(vodLandscape = value)
+        }
+    }
+}
 
-fun PlayerHudConfig.profile(orientation: HudOrientation): HudProfile = when (orientation) {
-    HudOrientation.PORTRAIT -> portrait
-    HudOrientation.LANDSCAPE -> landscape
+enum class HudPlayback {
+    LIVE, VOD;
+
+    val controls: Set<HudElementId> by lazy {
+        HudElementRegistry.activeIds - when (this) {
+            LIVE -> setOf(HudElementId.SPEED, HudElementId.CHAPTERS)
+            VOD -> setOf(HudElementId.GO_LIVE, HudElementId.RESTART, HudElementId.CHAT_INPUT, HudElementId.TIME_STATUS)
+        }
+    }
+}
+
+fun PlayerHudConfig.profile(orientation: HudOrientation, playback: HudPlayback = HudPlayback.LIVE): HudProfile =
+    when (orientation) {
+        HudOrientation.PORTRAIT -> if (playback == HudPlayback.LIVE) portrait else vodPortrait ?: portrait
+        HudOrientation.LANDSCAPE -> if (playback == HudPlayback.LIVE) landscape else vodLandscape ?: landscape
+    }
+
+internal fun hudPreviewWidth(width: Int, height: Int, orientation: HudOrientation): Int {
+    val short = minOf(width, height)
+    val long = maxOf(width, height)
+    return if (orientation == HudOrientation.LANDSCAPE) minOf(long, short * 16 / 9) else short
+}
+
+enum class HudTemplate {
+    CLASSIC, COMPACT, MINIMAL;
+
+    fun create(playback: HudPlayback): HudProfile {
+        val classic = HudProfile(HudProfileMode.DEFAULT, 1f, emptyMap())
+        if (this == CLASSIC) return classic
+        val profile = if (this == COMPACT) classic.copy(globalScale = .85f) else {
+            val essentials = setOf(HudElementId.PLAY_PAUSE, HudElementId.TIME_STATUS, HudElementId.MORE,
+                HudElementId.FULLSCREEN, HudElementId.INTERACTION_LOCK)
+            val hidden = (HudDefaultLayout.defaultEnabledElements() - essentials).associateWith {
+                HudPlacement(false, .5f, .5f, 1f)
+            }
+            classic.copy(mode = HudProfileMode.CUSTOM, placements = hidden)
+        }
+        return if (playback == HudPlayback.LIVE) profile.placeFirst(
+            HudElementId.TIME_STATUS,
+            HudPlacement(true, .5f, 1f, 1f, timeDock = HudEditorHorizontalAlignment.CENTER),
+        ) else profile
+    }
 }
 
 object PlayerHudDefaults {

@@ -7,6 +7,60 @@ import org.json.JSONObject
 
 class HudLayoutEngineTest {
     @Test
+    fun `legacy profiles split on first edit in either mode and survive save and sharing`() {
+        val old = PlayerHudDefaults.config().copy(portrait = defaultProfile().copy(globalScale = .91f))
+        val legacy = requireNotNull(HudConfigJson.decode(HudConfigJson.encode(old)))
+        for (first in HudPlayback.entries) for (orientation in HudOrientation.entries) {
+            val other = HudPlayback.entries.single { it != first }
+            val initial = legacy.profile(orientation)
+            assertEquals(initial, legacy.profile(orientation, first))
+            val edited = HudTemplate.COMPACT.create(first).copy(snapToGuides = false)
+            val split = legacy.withProfile(orientation, first, edited)
+            assertEquals(initial, split.profile(orientation, other))
+            val second = HudTemplate.MINIMAL.create(other)
+            val both = split.withProfile(orientation, other, second)
+            val restored = requireNotNull(HudConfigShareCodec.decode(HudConfigShareCodec.encode(both)))
+            assertEquals(both, restored)
+            assertEquals(edited, restored.profile(orientation, first))
+            assertEquals(second, restored.profile(orientation, other))
+            val untouched = HudOrientation.entries.single { it != orientation }
+            for (mode in HudPlayback.entries) assertEquals(old.profile(untouched), restored.profile(untouched, mode))
+        }
+    }
+
+    @Test
+    fun `preview fits wide and short windows before scaling to the inspector`() {
+        assertEquals(640, hudPreviewWidth(800, 360, HudOrientation.LANDSCAPE))
+        assertEquals(640, hudPreviewWidth(360, 800, HudOrientation.LANDSCAPE))
+        assertEquals(360, hudPreviewWidth(800, 360, HudOrientation.PORTRAIT))
+        assertEquals(488, hudPreviewWidth(488, 305, HudOrientation.LANDSCAPE))
+        assertEquals(305, hudPreviewWidth(488, 305, HudOrientation.PORTRAIT))
+    }
+
+    @Test
+    fun `templates keep playback actions clear of each other and their timeline`() {
+        for (mode in HudPlayback.entries) for (template in HudTemplate.entries) {
+            val live = mode == HudPlayback.LIVE
+            val profile = template.create(mode)
+            for ((width, height) in listOf(305f to 172f, 320f to 180f, 385f to 217f, 640f to 360f, 760f to 360f)) {
+                val orientation = if (width > 400f) HudOrientation.LANDSCAPE else HudOrientation.PORTRAIT
+                val result = engine().resolve(HudRect(0f, 0f, width, height), orientation, profile,
+                    sizes(width, height), availability = mode.controls, live = live,
+                    // Production measures the two text rows before packing.
+                    measuredPresentations = mapOf(HudElementId.TIME_STATUS to
+                        HudMeasuredPresentation(profile.globalScale, HudSize(76f * profile.globalScale, 28f * profile.globalScale))))
+
+                val ids = result.map { it.id }
+                val label = "$mode $template $width $ids"
+                assertTrue(label, ids.containsAll(listOf(HudElementId.PLAY_PAUSE, HudElementId.FULLSCREEN, HudElementId.MORE)))
+                assertEquals(label, live, HudElementId.TIME_STATUS in ids)
+                assertTrue(label, result.all { it.hitRect.bottom <= height - HudDefaultLayout.bottomClearance(live) + .01f })
+                assertTrue(label, result.none { a -> result.any { b -> a.id != b.id && a.hitRect.overlaps(b.hitRect) } })
+            }
+        }
+    }
+
+    @Test
     fun `live timer sits near line with adjustable lift and replay keeps full scrub height`() {
         val safe = HudRect(0f, 0f, 360f, 203f)
         val time = HudElementId.TIME_STATUS

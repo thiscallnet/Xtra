@@ -35,7 +35,6 @@ class PlayerHudLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : ViewGroup(context, attrs) {
     private companion object {
-        const val EDITOR_BOTTOM_CHROME_CLEARANCE_DP = HudDefaultLayout.LIVE_LINE_CLEARANCE
         const val EDITOR_AUTONUDGE_GAP_DP = 2f
         const val EDITOR_SNAP_DISTANCE_DP = 12f
         const val EDITOR_MAX_AUTONUDGE_DP = 48f
@@ -45,7 +44,10 @@ class PlayerHudLayout @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val store = HudConfigStore(context)
     private var orientation = currentOrientation()
-    private var profile = store.load().profile(orientation)
+    private var playback = HudPlayback.VOD
+    private val liveHud get() = playback == HudPlayback.LIVE
+    private val editorBottomClearance get() = HudDefaultLayout.bottomClearance(liveHud) * density
+    private var profile = store.load().profile(orientation, playback)
     private var safeInsets = Rect()
     private var safeInsetsOverride: Rect? = null
     private var availability: Set<HudElementId> = emptySet()
@@ -180,7 +182,7 @@ class PlayerHudLayout @JvmOverloads constructor(
 
     fun setHudOrientation(value: HudOrientation) {
         orientation = value
-        profile = store.load().profile(value)
+        profile = store.load().profile(value, playback)
         requestLayout()
     }
 
@@ -192,7 +194,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     }
 
     fun reloadProfile() {
-        profile = store.load().profile(orientation)
+        profile = store.load().profile(orientation, playback)
         requestLayout()
     }
 
@@ -210,9 +212,10 @@ class PlayerHudLayout @JvmOverloads constructor(
 
     fun hudProfile(): HudProfile = profile
 
-    fun setPreviewMode(preview: Boolean) {
-        availability = if (preview) HudElementRegistry.activeIds else runtimeAvailability()
-        if (preview) showPreviewContent() else restoreRuntimeContent()
+    fun setPreviewPlayback(value: HudPlayback) {
+        playback = value
+        availability = playback.controls
+        showPreviewContent()
         requestLayout()
     }
 
@@ -221,19 +224,18 @@ class PlayerHudLayout @JvmOverloads constructor(
     }
 
     fun refreshAvailabilityIfChanged(): Boolean {
-        val next = if (editing) HudElementRegistry.activeIds else runtimeAvailability()
+        val next = if (editing) playback.controls else runtimeAvailability()
         if (next == availability) return false
         availability = next
         requestLayout()
         return true
     }
 
-    private var liveHud = false
 
     fun setLiveHud(live: Boolean) {
         if (liveHud == live) return
-        liveHud = live
-        requestLayout()
+        playback = if (live) HudPlayback.LIVE else HudPlayback.VOD
+        reloadProfile()
     }
 
     fun setLiveRewindEnabled(enabled: Boolean) {
@@ -265,7 +267,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         editorOnDragStarted = onDragStarted
         editorOnMoved = onMoved
         editorOnDropped = onDropped
-        availability = if (enabled) HudElementRegistry.activeIds else runtimeAvailability()
+        availability = if (enabled) playback.controls else runtimeAvailability()
         requestLayout()
     }
 
@@ -292,6 +294,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         // orientation and for every untouched element.
         placements = emptyMap(),
         defaultPolicyVersion = profile.defaultPolicyVersion,
+        snapToGuides = profile.snapToGuides,
     )
 
     fun elementFrame(id: HudElementId): HudElementFrame? = frames[id]
@@ -361,7 +364,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     fun editorSnapPreview(id: HudElementId, requested: HudPlacement? = null): HudEditorSnapPreview {
         val safe = safeRect(width.toFloat(), height.toFloat())
         val raw = clampEditorPlacement(id, requested ?: profile.placements[id] ?: defaultPlacement(id))
-        if (!HudElementRegistry.get(id).isMovable) {
+        if (!profile.snapToGuides || !HudElementRegistry.get(id).isMovable) {
             return HudEditorSnapPreview(raw, raw, emptyList())
         }
         val elements = editorElements(editorProfileWith(id, raw))
@@ -463,7 +466,7 @@ class PlayerHudLayout @JvmOverloads constructor(
                     snapCoordinate = editorAnchorForVisualCenter(id, selected, selected.visualRect.centerX, safe.centerY).second,
                 ),
             )
-            val bottomGuide = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density
+            val bottomGuide = safe.bottom - editorBottomClearance
             add(
                 HudEditorGuide(
                     HudEditorGuideAxis.HORIZONTAL,
@@ -647,7 +650,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         val selected = editorElements(editorProfileWith(id, current)).firstOrNull { it.id == id } ?: return null
         val safe = safeRect(width.toFloat(), height.toFloat())
         val inner = safe.inset(HudDefaultLayout.edgeInset(safe, density))
-            .copy(bottom = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density)
+            .copy(bottom = safe.bottom - editorBottomClearance)
         val desiredCenterX = when (horizontal) {
             HudEditorHorizontalAlignment.LEFT -> inner.left + selected.visualRect.width / 2f
             HudEditorHorizontalAlignment.CENTER -> safe.centerX
@@ -700,7 +703,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         val safe = safeRect(width.toFloat(), height.toFloat())
         val maximumCorrection = EDITOR_MAX_AUTONUDGE_DP * density
         val gap = EDITOR_AUTONUDGE_GAP_DP * density
-        val bottomLimit = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density
+        val bottomLimit = safe.bottom - editorBottomClearance
         val rawRect = editorElements(rawProfile).firstOrNull { it.id == id }?.visualRect ?: return null
         val startRect = dragStart?.let { start ->
             editorElements(editorProfileWith(id, start)).firstOrNull { it.id == id }?.visualRect
@@ -823,6 +826,36 @@ class PlayerHudLayout @JvmOverloads constructor(
         return best.takeIf(::isLegal)?.placement
     }
 
+    /** Rejoin the responsive rows, keeping hidden controls and extra actions.
+     * Reject a fit that would silently send any visible control to More. */
+    fun autoFitProfile(): HudProfile? {
+        val required = resolved.keys + profile.placements.filter { (id, value) ->
+            value.enabled && id in playback.controls
+        }.keys
+        val base = profile.copy(mode = HudProfileMode.CUSTOM, placements = emptyMap(), placementOrder = emptyList())
+        val defaults = editorElements(base).mapTo(mutableSetOf()) { it.id }
+        val placements = profile.placements.toMutableMap()
+        profile.placements.forEach { (id, value) ->
+            if (!value.enabled || id !in playback.controls) return@forEach
+            when {
+                id in defaults -> placements.remove(id)
+                HudDefaultLayout.isAutoArrangeBottomAction(id) -> placements[id] = value.copy(autoArrange = true)
+                else -> placements[id] = HudDefaultLayout.semanticFallback(id, orientation).copy(enabled = true)
+            }
+        }
+        var scale = profile.globalScale
+        while (true) {
+            val candidate = base.copy(globalScale = scale, placements = placements)
+            val elements = editorElements(candidate, packed = true)
+            if (elements.map { it.id }.containsAll(required) &&
+                elements.none { editorViolatesBottomChrome(it) || editorViolatesChatGesture(it) } &&
+                elements.none { a -> elements.any { b -> a.id != b.id && a.visualRect.overlaps(b.visualRect) } }
+            ) return candidate
+            if (scale <= HudScale.GLOBAL_MIN) return null
+            scale = (scale - .05f).coerceAtLeast(HudScale.GLOBAL_MIN)
+        }
+    }
+
     /** Keep the selected pivot fixed. Other controls retain their saved
      * preferences and return to them when the obstruction goes away. */
     fun placeEditorControl(id: HudElementId, placement: HudPlacement): HudProfile? {
@@ -841,7 +874,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         if (id != HudElementId.TIME_STATUS || value.timeDock != null) return value
         val safe = safeHudRect()
         val rect = editorElements(editorProfileWith(id, value)).firstOrNull { it.id == id }?.visualRect ?: return value
-        val baseline = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density
+        val baseline = safe.bottom - editorBottomClearance
         if (abs(rect.bottom - baseline) > 1f) return value
         val inset = HudDefaultLayout.edgeInset(safe, density)
         val dock = when {
@@ -872,7 +905,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         val raw = clampEditorPlacement(id, requested)
         val snap = editorSnapPreview(id, raw)
         for (target in listOf(snap.snapped, raw).distinct()) {
-            val value = dockAtBaseline(id, target)
+            val value = if (profile.snapToGuides) dockAtBaseline(id, target) else target
             val candidate = placeEditorControl(id, value) ?: continue
             val snapped = target == snap.snapped && snap.guides.isNotEmpty()
             return HudEditorDropResult(
@@ -962,7 +995,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         val safe = safeRect(width.toFloat(), height.toFloat())
         val customProfile = candidateProfile.copy(mode = HudProfileMode.CUSTOM)
         val sizes = currentCanonicalMeasuredSizes()
-        return resolveMeasured(safe, customProfile, HudElementRegistry.activeIds, sizes, previewDrop = !packed)
+        return resolveMeasured(safe, customProfile, playback.controls, sizes, previewDrop = !packed)
     }
 
     private fun editorProfileIsLegal(
@@ -994,7 +1027,7 @@ class PlayerHudLayout @JvmOverloads constructor(
 
     private fun editorViolatesBottomChrome(element: ResolvedHudElement): Boolean =
         element.visualRect.bottom >
-            safeRect(width.toFloat(), height.toFloat()).bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density + 0.5f
+            safeRect(width.toFloat(), height.toFloat()).bottom - editorBottomClearance + 0.5f
 
     private fun editorViolatesChatGesture(element: ResolvedHudElement): Boolean {
         if (element.id != HudElementId.SEEK_BACK && element.id != HudElementId.SEEK_FORWARD) return false
@@ -1539,7 +1572,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         liveTimePosition = store.loadTimelineTimePosition(),
         measuredPresentations = measuredPresentations,
         previewDrop = previewDrop,
-        live = editing || liveHud,
+        live = liveHud,
     )
 
     private fun currentCanonicalMeasuredSizes(): Map<HudElementId, HudSize> =
@@ -1565,7 +1598,7 @@ class PlayerHudLayout @JvmOverloads constructor(
             measureTimeStatusPresentation(frame, status, safe)
         }
         val play = requested.firstOrNull { it.id == HudElementId.PLAY_PAUSE }?.visualRect
-        val bounds = safe.copy(bottom = safe.bottom - HudDefaultLayout.bottomClearance(editing || liveHud) * density)
+        val bounds = safe.copy(bottom = safe.bottom - HudDefaultLayout.bottomClearance(liveHud) * density)
         val presentation = measurements.choose(status.visualRect, play, bounds)
         if (applyToView) {
             findViewById<LinearLayout>(R.id.timeStatusLayout).orientation =
@@ -1741,7 +1774,7 @@ class PlayerHudLayout @JvmOverloads constructor(
             rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL,
             television = context.isTelevision(),
             televisionEdgePadding = resources.getDimension(R.dimen.tv_safe_horizontal),
-        ).metadataWidthBudget(safe, orientation, profile, availability, editing || liveHud)
+        ).metadataWidthBudget(safe, orientation, profile, availability, liveHud)
             .coerceAtMost(safe.width)
             .coerceAtLeast(1f)
         val topLeft = findViewById<LinearLayout>(R.id.topLeftLayout)
@@ -1918,31 +1951,19 @@ class PlayerHudLayout @JvmOverloads constructor(
         // canonical presentation. Only data-bearing fields need synthetic
         // content; recursively forcing every descendant visible makes preview
         // availability disagree with runtime (notably captions).
-        findViewById<View>(R.id.position)?.visibility = GONE
-        findViewById<View>(R.id.duration)?.visibility = GONE
-        findViewById<View>(R.id.liveCaptions)?.visibility = VISIBLE
-        findViewById<View>(R.id.subtitles)?.visibility = GONE
+        findViewById<View>(R.id.liveCaptions)?.visibility = if (liveHud) VISIBLE else GONE
+        findViewById<View>(R.id.subtitles)?.visibility = if (liveHud) GONE else VISIBLE
         findViewById<TextView>(R.id.liveTimeGroup)?.apply {
-            visibility = VISIBLE
+            visibility = if (liveHud) VISIBLE else GONE
             text = PREVIEW_LIVE_TIME
             contentDescription = context.getString(R.string.player_position, PREVIEW_LIVE_TIME)
         }
         findViewById<TextView>(R.id.bufferHealthGroup)?.apply {
-            visibility = VISIBLE
+            visibility = if (liveHud) VISIBLE else GONE
             text = "5s↓ / 8s"
             contentDescription = "5 seconds buffered, decreasing, 8 seconds behind live"
         }
-        findViewById<HudTimelineContent>(R.id.timelineContent)?.apply {
-            setLiveRewindEnabled(true)
-        }
-    }
-
-    private fun restoreRuntimeContent() {
-        findViewById<View>(R.id.channelAvatar)?.background = null
-        findViewById<View>(R.id.liveTimeGroup)?.visibility = GONE
-        findViewById<View>(R.id.bufferHealthGroup)?.visibility = GONE
-        findViewById<HudTimelineContent>(R.id.timelineContent)?.setLiveRewindEnabled(false)
-        refreshAvailability()
+        findViewById<HudTimelineContent>(R.id.timelineContent)?.setLiveRewindEnabled(liveHud)
     }
 
     private fun currentOrientation(): HudOrientation = if (

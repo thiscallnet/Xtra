@@ -561,7 +561,7 @@
     <string name="settings_hud_setup_copied">HUD setup copied</string>
     <string name="settings_hud_setup_copied_to_both">HUD setup copied to both orientations</string>
     <string name="settings_hud_paste_setup_title">Paste HUD setup?</string>
-    <string name="settings_hud_paste_setup_message">This replaces both portrait and landscape layouts. You can undo it in the editor.</string>
+    <string name="settings_hud_paste_setup_message">This replaces all Live and VOD layouts in both orientations. You can undo it in the editor.</string>
     <string name="settings_hud_setup_invalid_title">Setup not recognized</string>
     <string name="settings_hud_setup_invalid_message">The clipboard does not contain a valid Xtra HUD setup.</string>
     <string name="settings_hud_playback_timeline">Playback timeline</string>

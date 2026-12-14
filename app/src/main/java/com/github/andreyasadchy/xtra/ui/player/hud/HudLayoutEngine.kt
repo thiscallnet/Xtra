@@ -338,9 +338,12 @@ class HudLayoutEngine(
             val rank = profile.placementOrder.indexOf(it.id)
             when {
                 rank >= 0 -> rank - profile.placementOrder.size
-                it.id == HudElementId.TIME_STATUS -> 2
-                it.id in overrides -> 1
-                else -> 0
+                // On very small replay viewports metadata can otherwise
+                // displace Play before any transport control has a slot.
+                it.id == HudElementId.PLAY_PAUSE -> 0
+                it.id == HudElementId.TIME_STATUS -> 3
+                it.id in overrides -> 2
+                else -> 1
             }
         }
         for (element in priority) {
