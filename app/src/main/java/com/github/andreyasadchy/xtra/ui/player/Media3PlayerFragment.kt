@@ -2594,7 +2594,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             }
             // Prefer codec and bitrate identity, but still match a unique quality name if
             // playback metadata changed across source switches. Leave duplicate rungs unchecked.
-            val match = urlMatch ?: identityMatches.singleOrNull() ?: uniqueNameMatch ?: continue
+            val exactMatch = identityMatches.singleOrNull { (_, entry) ->
+                entry.second.codecs == selected.codecs && entry.second.bitrate == selected.bitrate
+            }
+            val match = urlMatch ?: exactMatch ?: identityMatches.singleOrNull() ?: uniqueNameMatch ?: continue
             return QualityPickerSelection(match.index, qualities[match.index].first)
         }
         return null
@@ -5760,7 +5763,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     ensureQualities {}
                     return
                 }
-                val selectedQuality = viewModel.qualities?.find { it.name == tag && it.url == tag2 } ?: return
+                val selectedQuality = viewModel.qualities?.getOrNull(index)
+                    ?.takeIf { it.name == tag && it.url == tag2 } ?: return
                 changeQuality(selectedQuality)
                 changePlayerMode()
                 setQualityText()

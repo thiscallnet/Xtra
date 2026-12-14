@@ -291,7 +291,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     viewModel.vaftQualityState.clear()
                 }
                 if (!vaftHandoffInProgress) {
-                    if (wasAlternate != viewModel.usingAlternateStream || previousRendition != viewModel.vaftVerifiedRendition ||
+                    if (wasHandoff || wasAlternate != viewModel.usingAlternateStream || previousRendition != viewModel.vaftVerifiedRendition ||
                         (wasWindowActive && !viewModel.vaftWindowActive) || viewModel.vaftQualityState.isAwaitingPrimaryReturn) {
                         invalidateQualityRequest()
                         viewModel.updateQualities = true
@@ -455,8 +455,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val playback = if (status.containsKey(PlaybackService.VAFT_LIVE_DELAY_MS)) {
             getString(R.string.vaft_playback_delay, priority, status.getLong(PlaybackService.VAFT_LIVE_DELAY_MS) / 1_000L)
         } else priority
-        return RadioButtonDialogFragment.Header(getString(R.string.vaft_quality_status_title),
-            getString(R.string.vaft_quality_status_body, source, remaining, playback))
+        val playing = confirmedVideoQualityForCurrentSource()?.name
+            ?.takeIf { it.isNotBlank() && viewModel.quality?.name != AUDIO_ONLY_QUALITY }
+        val title = getString(R.string.vaft_quality_status_title)
+        return RadioButtonDialogFragment.Header(
+            if (playing == null) title else "$title  \u00b7  ${getString(R.string.player_playing)} $playing",
+            getString(R.string.vaft_quality_status_body, source, remaining, playback),
+        )
     }
 
     protected override fun qualityPickerSelectionCandidates(): List<QualityPickerCandidate> {
@@ -1406,6 +1411,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             }
                         }
                         if (playbackState == Player.STATE_READY) {
+                            if (fallbackTracksChanged(controller)) requestQualities()
                             clearPlaybackTroubleshooterRecovery()
                             playbackTroubleshooterFailureTimesMs.clear()
                             if (
@@ -1540,7 +1546,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         }
                         setSubtitlesButton()
                         if (!tracks.isEmpty) {
-                            if (viewModel.qualities.isNullOrEmpty() || viewModel.updateQualities) {
+                            if (viewModel.qualities.isNullOrEmpty() || viewModel.updateQualities ||
+                                fallbackTracksChanged(controller)
+                            ) {
                                 requestQualities()
                             }
                             if (viewModel.qualities?.find { it.name == AUTO_QUALITY } != null
@@ -6171,6 +6179,20 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    private fun fallbackTracksChanged(controller: Player): Boolean {
+        val rows = viewModel.streamQualityCatalogIdentity?.trackRows ?: return false
+        return isQualityCatalogCurrent() && trackQualityUpdate(controller, rows) != null
+    }
+
+    private fun trackQualityUpdate(controller: Player, previous: Set<LiveTrackRow>?) =
+        changedLiveTrackQualities(
+            controller.currentTracks,
+            previous,
+            ready = controller.playbackState == Player.STATE_READY,
+            videoDisabled = viewModel.quality?.name == AUDIO_ONLY_QUALITY ||
+                Media3C.TRACK_TYPE_VIDEO in controller.trackSelectionParameters.disabledTrackTypes,
+        )
+
     private fun requestQualities(onReady: (() -> Unit)? = null) {
         onReady?.let { pendingQualityCallbacks += it }
         if (isLiveRewindSourceTransitioning()) {
@@ -6241,9 +6263,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     )
                 }
                 qualityRequestInFlight = false
-                clearQualityCatalog()
+                // A late service snapshot must not evict a valid catalog for this item.
+                if (!isQualityCatalogCurrent()) clearQualityCatalog()
                 viewModel.updateQualities = true
-                refreshOpenQualityDialog(loading = true)
+                refreshOpenQualityDialog()
                 if (drainQueuedQualityRequest()) return@addListener
                 scheduleQualityRequestRetry()
                 return@addListener
@@ -6260,7 +6283,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 if (
                     returningFromVaft &&
                     !viewModel.vaftQualityState.matchesPrimaryReturn(
-                        extras.getString(PlaybackService.QUALITIES_SOURCE_URI),
+                        responseSourceUri,
+                        confirmedPrimary = extras.getBoolean(PlaybackService.QUALITIES_CATALOG_PRIMARY),
                     )
                 ) {
                     qualityRequestInFlight = false
@@ -6275,12 +6299,12 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 val urls = extras.getStringArray(PlaybackService.URLS)
                 val selectionNames = extras.getStringArray(PlaybackService.CONTROLLED_SELECTION_NAMES)
                 val selectionCodecs = extras.getStringArray(PlaybackService.CONTROLLED_SELECTION_CODECS)
-                controlledQualitySelections = urls?.mapIndexedNotNull { index, url ->
+                val selectionMap = urls?.mapIndexedNotNull { index, url ->
                     selectionNames?.getOrNull(index)?.takeUnless { it == "null" }?.let { name ->
                         url to VideoQuality(name = name, codecs = selectionCodecs?.getOrNull(index), url = url)
                     }
                 }?.toMap().orEmpty()
-                val list = if (names != null && codecs != null && bitrates != null && urls != null) {
+                val manifestRows = if (names != null && codecs != null && bitrates != null && urls != null) {
                     names.mapIndexed { index, name ->
                         VideoQuality(
                             name,
@@ -6293,7 +6317,22 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 } else {
                     null
                 }
-                if (!list.isNullOrEmpty()) {
+                val currentCatalog = viewModel.streamQualityCatalogIdentity?.takeIf { isQualityCatalogCurrent() }
+                val list = if (manifestRows.isNullOrEmpty() && videoType == STREAM &&
+                    !isLiveRewindActiveOrSwitching() && (currentCatalog == null || currentCatalog.trackRows != null)
+                ) {
+                    trackQualityUpdate(requestedPlayer, currentCatalog?.trackRows)
+                } else manifestRows
+                if (list != null && list.isEmpty() && currentCatalog?.trackRows != null &&
+                    !isLiveRewindActiveOrSwitching()
+                ) {
+                    // Keep the requested quality for when video returns. Only change the menu.
+                    viewModel.qualities = playerQualityOptions(emptyList())
+                    viewModel.streamQualityCatalogIdentity = currentCatalog.copy(trackRows = emptySet())
+                    viewModel.updateQualities = false
+                    refreshOpenQualityDialog()
+                } else if (!list.isNullOrEmpty()) {
+                    controlledQualitySelections = selectionMap
                     val catalogPrimary = extras.getBoolean(PlaybackService.QUALITIES_CATALOG_PRIMARY)
                     val catalogUri = extras.getString(PlaybackService.QUALITIES_CATALOG_URI)
                     if (videoType == STREAM && responseMediaId != null && responseSourceUri != null) {
@@ -6302,6 +6341,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             sourceUri = responseSourceUri,
                             isPrimary = catalogPrimary,
                             catalogUri = catalogUri,
+                            trackRows = if (manifestRows.isNullOrEmpty()) list.trackRows() else null,
                         )
                         if (BuildConfig.DEBUG) {
                             Log.d(
@@ -6331,7 +6371,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 "visibleRowsToken=${qualityCatalogRowsToken(displayQualities)}",
                         )
                     }
-                    viewModel.updateQualities = false
+                    // Let the next timeline update upgrade track-only rows to the full master.
+                    viewModel.updateQualities = manifestRows.isNullOrEmpty()
                     // A source switch clears the UI quality while the new
                     // playlist is loading. On later refreshes, keep the
                     // current selection too, otherwise setDefaultQuality()
@@ -6400,6 +6441,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     refreshOpenQualityDialog()
                     qualityRetryJob?.cancel()
                     qualityRetryJob = null
+                } else if (videoType == STREAM && isQualityCatalogCurrent()) {
+                    // A direct playlist can stay track-only for its entire lifetime.
+                    // Avoid polling the service on every subsequent live segment.
+                    viewModel.updateQualities = false
                 }
             }
             qualityRequestInFlight = false

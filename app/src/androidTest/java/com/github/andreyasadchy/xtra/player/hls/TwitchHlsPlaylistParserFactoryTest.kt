@@ -9,7 +9,6 @@ import java.io.ByteArrayInputStream
 import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -68,14 +67,11 @@ class TwitchHlsPlaylistParserFactoryTest {
         assertEquals(2_000_000L, playlist.targetDurationUs)
         assertEquals(6_000L, diagnostics?.declaredTargetDurationMs)
         assertEquals(2_000L, diagnostics?.effectiveReloadTargetDurationMs)
-        assertTrue(playlist.trailingParts.isEmpty())
-        assertEquals(
-            listOf("segment-100.m4s", "segment-101.m4s", "segment-102.m4s"),
-            playlist.segments.map { it.url },
-        )
-        assertEquals(2_000_000L, playlist.segments[1].durationUs)
-        assertNotNull(playlist.segments[1].initializationSegment)
-        assertEquals("init.mp4", playlist.segments[1].initializationSegment?.url)
+        assertEquals(listOf("segment-100.m4s"), playlist.segments.map { it.url })
+        val next = playlist.trailingParts.single()
+        assertEquals("segment-101.m4s", next.url)
+        assertEquals(2_000_000L, next.durationUs)
+        assertEquals("init.mp4", next.initializationSegment?.url)
         assertTrue(playlist.segments.all { it.initializationSegment?.url == "init.mp4" })
     }
 
@@ -114,15 +110,12 @@ class TwitchHlsPlaylistParserFactoryTest {
             ),
         ) as HlsMediaPlaylist
 
-        assertEquals(listOf("segment-100.ts", "segment-101.ts", "segment-102.ts"), first.segments.map { it.url })
-        assertEquals(
-            listOf("segment-100.ts", "segment-101.ts", "segment-102.ts", "segment-103.ts"),
-            second.segments.map { it.url },
-        )
-        assertEquals(listOf(100L, 101L, 102L), first.segments.indices.map { first.mediaSequence + it })
-        assertEquals(listOf(100L, 101L, 102L, 103L), second.segments.indices.map { second.mediaSequence + it })
-        assertTrue(first.trailingParts.isEmpty())
-        assertTrue(second.trailingParts.isEmpty())
+        assertEquals(listOf("segment-100.ts"), first.segments.map { it.url })
+        assertEquals("segment-101.ts", first.trailingParts.single().url)
+        assertEquals(listOf("segment-100.ts", "segment-101.ts"), second.segments.map { it.url })
+        assertEquals("segment-102.ts", second.trailingParts.single().url)
+        assertEquals(101L, first.mediaSequence + first.segments.size)
+        assertEquals(102L, second.mediaSequence + second.segments.size)
     }
 
     @Test

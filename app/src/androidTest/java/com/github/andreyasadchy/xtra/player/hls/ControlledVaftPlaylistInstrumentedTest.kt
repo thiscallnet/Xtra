@@ -433,8 +433,8 @@ class ControlledVaftPlaylistInstrumentedTest {
                 assertEquals(before.discontinuitySequence + 1, after.discontinuitySequence)
                 assertTrue(after.segments.none { it.url.contains("vaft") })
                 assertEquals(ControlledVaftPlaylist.Recovery(prioritizeLive = false),
-                    controlled.consumeRecovery(after.startTimeUs, after.startTimeUs + after.durationUs))
-                assertNull(controlled.consumeRecovery(after.startTimeUs, after.startTimeUs + after.durationUs))
+                    controlled.consumeRecovery(after.startTimeUs, after.endTimeUs, after.durationUs / 1_000L - 2_000L, 2_000L))
+                assertNull(controlled.consumeRecovery(after.startTimeUs, after.endTimeUs, after.durationUs / 1_000L - 2_000L, 2_000L))
                 assertEquals(720, controlled.formatAt(after.startTimeUs)?.height)
             } finally { controlled.close() }
         }
@@ -625,6 +625,49 @@ class ControlledVaftPlaylistInstrumentedTest {
         } finally { controlled.close() }
     }
 
+    @Test fun revisitingExpiredRenditionRecoversOnceThenFollowsSourceClock() = withPlaybackPriority(null) {
+        val controlled = controlled(Network())
+        try {
+            val factory = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true, transform = controlled::transform)
+            val master = parse("""
+                #EXTM3U
+                #EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS="avc1.640028"
+                $uri
+            """.trimIndent()) as HlsMultivariantPlaylist
+            var previous: HlsMediaPlaylist? = null
+            fun refresh(indices: IntRange): HlsMediaPlaylist {
+                val parser = factory.createPlaylistParser(master, previous)
+                val result = parser.parse(uri, ByteArrayInputStream(media(indices).toByteArray())) as HlsMediaPlaylist
+                previous = result
+                return result
+            }
+            refresh(0..29)
+            val resumed = refresh(34..46)
+            val staleDefaultMs = 58_000L
+            assertNull(controlled.consumeRecovery(resumed.startTimeUs, epoch + 88_000_000L, staleDefaultMs, 2_000L))
+            assertNull(controlled.consumeRecovery(epoch + 32_000_000L, resumed.endTimeUs, staleDefaultMs, 2_000L))
+            val recovery = controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, staleDefaultMs, 2_000L, readyPositionMs = 58_000L)
+            assertEquals(ControlledVaftPlaylist.Recovery(true, (epoch + 92_000_000L - resumed.startTimeUs) / 1_000L),
+                recovery)
+            for (step in 1..5) {
+                val next = refresh(34 + step..46 + step)
+                assertEquals(resumed.endTimeUs + step * 2_000_000L, next.endTimeUs)
+                assertNull(controlled.consumeRecovery(next.startTimeUs, next.endTimeUs, staleDefaultMs, 2_000L))
+            }
+        } finally { controlled.close() }
+    }
+
+    @Test fun alreadyPlayingFreshSegmentsConsumesRecoveryWithoutRebuffering() = withPlaybackPriority(null) {
+        val controlled = controlled(Network())
+        try {
+            publish(controlled, media(0..29))
+            val resumed = publish(controlled, media(34..46))
+            val readyMs = (epoch + 91_000_000L - resumed.startTimeUs) / 1_000L
+            assertNull(controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, 58_000L, 2_000L, readyMs))
+            assertNull(controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, 58_000L, 2_000L))
+        } finally { controlled.close() }
+    }
+
     @Test fun expiredWindowDefaultsToLivePriorityWithoutDiscardingCurrentWindow() = withPlaybackPriority(null) {
         val controlled = controlled(Network())
         try {
@@ -634,10 +677,10 @@ class ControlledVaftPlaylistInstrumentedTest {
             assertEquals(before.mediaSequence, after.mediaSequence)
             assertEquals(before.discontinuitySequence, after.discontinuitySequence)
             assertEquals(epoch, after.startTimeUs)
-            assertNull(controlled.consumeRecovery(before.startTimeUs, before.startTimeUs + before.durationUs))
+            assertNull(controlled.consumeRecovery(before.startTimeUs, before.endTimeUs, 0L, 2_000L))
             assertEquals(ControlledVaftPlaylist.Recovery(prioritizeLive = true),
-                controlled.consumeRecovery(after.startTimeUs, after.startTimeUs + after.durationUs))
-            assertNull(controlled.consumeRecovery(after.startTimeUs, after.startTimeUs + after.durationUs))
+                controlled.consumeRecovery(after.startTimeUs, after.endTimeUs, after.durationUs / 1_000L - 2_000L, 2_000L))
+            assertNull(controlled.consumeRecovery(after.startTimeUs, after.endTimeUs, after.durationUs / 1_000L - 2_000L, 2_000L))
         } finally { controlled.close() }
     }
 }

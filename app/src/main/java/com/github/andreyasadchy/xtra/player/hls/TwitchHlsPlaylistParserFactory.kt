@@ -93,6 +93,7 @@ private data class ProgramDateTimeContinuityAdjustment(
 internal data class CachedMediaPlaylist(
     val playlist: HlsMediaPlaylist,
     val parsedAtElapsedRealtimeMs: Long,
+    val transformed: Boolean,
 )
 
 @androidx.media3.common.util.UnstableApi
@@ -102,10 +103,10 @@ class TwitchHlsPlaylistContinuityStore {
     @Volatile
     private var delegate: TwitchHlsPlaylistContinuityStore? = null
 
-    internal fun previous(cacheKey: String): CachedMediaPlaylist? {
-        delegate?.let { return it.previous(cacheKey) }
+    internal fun previous(cacheKey: String, allowOtherRendition: Boolean): CachedMediaPlaylist? {
+        delegate?.let { return it.previous(cacheKey, allowOtherRendition) }
         return recentMediaPlaylists[cacheKey]
-            ?: recentMediaPlaylists.values.maxByOrNull { it.parsedAtElapsedRealtimeMs }
+            ?: if (allowOtherRendition) recentMediaPlaylists.values.maxByOrNull { it.parsedAtElapsedRealtimeMs } else null
     }
 
     @Synchronized
@@ -213,8 +214,13 @@ class TwitchHlsPlaylistParserFactory(
                 )
             }
             val cacheKey = playlistCacheKey(uri)
-            val cachedPrevious = continuityStore.previous(cacheKey)
-            val continuityPrevious = previousMediaPlaylist ?: cachedPrevious?.playlist
+            val cachedPrevious = continuityStore.previous(cacheKey, allowOtherRendition = previousMediaPlaylist == null)
+            // VAFT keeps old segments during recovery and renumbers the clean suffix.
+            // Comparing the next source sequence to those published indices invents
+            // a clock jump on every refresh, triggering another recovery seek.
+            val continuityPrevious = if (cachedPrevious?.transformed == true) {
+                cachedPrevious.playlist
+            } else previousMediaPlaylist ?: cachedPrevious?.playlist
             val continuityPreviousParsedAtMs = cachedPrevious
                 ?.takeIf { cached ->
                     continuityPrevious?.mediaSequence == cached.playlist.mediaSequence &&
@@ -291,10 +297,12 @@ class TwitchHlsPlaylistParserFactory(
                     ?.takeIf { collectExpandedDiagnostics },
                 programDateTimeShiftSource = continuityAdjustment?.source,
             )
-            if (compatibleMediaPlaylist?.hasProgramDateTime == true) {
+            val sourcePlaylist = parsed as? HlsMediaPlaylist
+            if (sourcePlaylist?.hasProgramDateTime == true) {
                 continuityStore.record(cacheKey, CachedMediaPlaylist(
-                    compatibleMediaPlaylist,
+                    sourcePlaylist,
                     parsedAtElapsedRealtimeMs,
+                    transformed = compatibleMediaPlaylist !== sourcePlaylist,
                 ))
             }
             diagnostics?.onPlaylistParsed(finalDiagnostics, compatible)
