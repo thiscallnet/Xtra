@@ -1643,6 +1643,8 @@
     <string name="settings_invalid_value">有効な値を入力してください。</string>
     <string name="settings_number_range">%1$s から %2$s までの数値を入力してください。</string>
     <string name="settings_whole_number_range">%1$s から %2$s までの整数を入力してください。</string>
+    <string name="settings_move_left">左に移動</string>
+    <string name="settings_move_right">右に移動</string>
     <string name="settings_move_up">上に移動</string>
     <string name="settings_move_down">下に移動</string>
     <string name="settings_speed_reorder_help">ドラッグするか並べ替えボタンを使って項目を移動します。チェックを外すと非表示になります。</string>

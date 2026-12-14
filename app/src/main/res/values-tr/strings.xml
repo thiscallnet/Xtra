@@ -1644,6 +1644,8 @@
     <string name="settings_invalid_value">Geçerli bir değer girin.</string>
     <string name="settings_number_range">%1$s ile %2$s arasında bir sayı girin.</string>
     <string name="settings_whole_number_range">%1$s ile %2$s arasında bir tam sayı girin.</string>
+    <string name="settings_move_left">Sola taşı</string>
+    <string name="settings_move_right">Sağa taşı</string>
     <string name="settings_move_up">Yukarı taşı</string>
     <string name="settings_move_down">Aşağı taşı</string>
     <string name="settings_speed_reorder_help">Öğeleri taşımak için sürükleyin veya sıralama düğmesini kullanın. Gizlemek için işareti kaldırın.</string>

@@ -2754,6 +2754,8 @@ Tap to search everywhere</string>
     <string name="settings_invalid_value">Enter a valid value.</string>
     <string name="settings_number_range">Enter a number from %1$s to %2$s.</string>
     <string name="settings_whole_number_range">Enter a whole number from %1$s to %2$s.</string>
+    <string name="settings_move_left">Move left</string>
+    <string name="settings_move_right">Move right</string>
     <string name="settings_move_up">Move up</string>
     <string name="settings_move_down">Move down</string>
     <string name="settings_speed_reorder_help">Drag or use the reorder button to move items. Uncheck to hide.</string>

@@ -1643,6 +1643,8 @@
     <string name="settings_invalid_value">Introduce un valor válido.</string>
     <string name="settings_number_range">Introduce un número entre %1$s e %2$s.</string>
     <string name="settings_whole_number_range">Introduce un número enteiro entre %1$s e %2$s.</string>
+    <string name="settings_move_left">Mover á esquerda</string>
+    <string name="settings_move_right">Mover á dereita</string>
     <string name="settings_move_up">Mover cara arriba</string>
     <string name="settings_move_down">Mover cara abaixo</string>
     <string name="settings_speed_reorder_help">Arrastra os elementos ou usa o botón de reordenación para movelos. Desmarca a caixa para ocultalos.</string>

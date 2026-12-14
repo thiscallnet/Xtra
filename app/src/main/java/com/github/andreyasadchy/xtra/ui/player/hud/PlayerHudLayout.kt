@@ -856,6 +856,40 @@ class PlayerHudLayout @JvmOverloads constructor(
         }
     }
 
+    // A precise move may neither snap back to a guide nor push a neighbour aside.
+    internal fun nudgeEditorControl(id: HudElementId, dx: Int, dy: Int): HudProfile? {
+        if (!editing || editorDragging || !HudElementRegistry.get(id).isMovable) return null
+        val safe = safeHudRect()
+        if (safe.width <= 0f || safe.height <= 0f) return null
+        // A second press can arrive after setHudProfile but before onMeasure.
+        val before = if (isLayoutRequested && profile.mode == HudProfileMode.CUSTOM) {
+            editorElements(profile, packed = true).associateBy { it.id }
+        } else resolved
+        val current = before[id] ?: return null
+        val base = profile.placements[id] ?: HudPlacement(
+            true, 0f, 0f, 1f,
+            useDefaultMetadataWidth = id == HudElementId.STREAM_INFO,
+        )
+        val start = visiblePlacement(id, current, base)
+        val requested = start.copy(
+            x = start.x + dx * density / safe.width,
+            y = start.y + dy * density / safe.height,
+            autoArrange = false,
+        )
+        val candidate = profile.placeFirst(id, clampEditorPlacement(id, requested))
+        val moved = editorElements(candidate, packed = true).associateBy { it.id }
+        val target = moved[id] ?: return null
+        if (editorViolatesBottomChrome(target) || editorViolatesChatGesture(target)) return null
+        for ((key, element) in before) {
+            val rect = moved[key]?.visualRect ?: return null
+            val expected = if (key == id) element.visualRect.offsetBy(dx * density, dy * density) else element.visualRect
+            if (abs(rect.left - expected.left) > 0.1f || abs(rect.right - expected.right) > 0.1f ||
+                abs(rect.top - expected.top) > 0.1f || abs(rect.bottom - expected.bottom) > 0.1f
+            ) return null
+        }
+        return candidate
+    }
+
     /** Keep the selected pivot fixed. Other controls retain their saved
      * preferences and return to them when the obstruction goes away. */
     fun placeEditorControl(id: HudElementId, placement: HudPlacement): HudProfile? {

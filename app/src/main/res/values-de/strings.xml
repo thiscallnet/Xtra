@@ -1643,6 +1643,8 @@
     <string name="settings_invalid_value">Gib einen gültigen Wert ein.</string>
     <string name="settings_number_range">Gib eine Zahl von %1$s bis %2$s ein.</string>
     <string name="settings_whole_number_range">Gib eine ganze Zahl von %1$s bis %2$s ein.</string>
+    <string name="settings_move_left">Nach links verschieben</string>
+    <string name="settings_move_right">Nach rechts verschieben</string>
     <string name="settings_move_up">Nach oben verschieben</string>
     <string name="settings_move_down">Nach unten verschieben</string>
     <string name="settings_speed_reorder_help">Ziehe Elemente oder verwende die Schaltfläche zum Ändern der Reihenfolge. Entferne das Häkchen, um sie auszublenden.</string>

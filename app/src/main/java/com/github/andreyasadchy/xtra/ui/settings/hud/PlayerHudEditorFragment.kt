@@ -104,6 +104,7 @@ class PlayerHudEditorFragment : Fragment() {
     private lateinit var timeAlignButton: MaterialButton
     private lateinit var scaleSlider: Slider
     private lateinit var globalScaleSlider: Slider
+    private lateinit var movementRow: LinearLayout
     private lateinit var selectedControlsContainer: LinearLayout
     private lateinit var swapButton: MaterialButton
     private var playback = HudPlayback.LIVE
@@ -430,6 +431,15 @@ class PlayerHudEditorFragment : Fragment() {
             selectedControlsContainer,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
         )
+
+        movementRow = LinearLayout(editorContext).apply {
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+            addView(moveButton("←", R.string.settings_move_left, -1, 0), weightedButtonParams())
+            addView(moveButton("↑", R.string.settings_move_up, 0, -1), weightedButtonParams())
+            addView(moveButton("↓", R.string.settings_move_down, 0, 1), weightedButtonParams())
+            addView(moveButton("→", R.string.settings_move_right, 1, 0), weightedButtonParams(last = true))
+        }
+        selectedControlsContainer.addView(movementRow)
 
         val enabledRow = LinearLayout(editorContext).apply {
             gravity = Gravity.CENTER_VERTICAL
@@ -857,6 +867,39 @@ class PlayerHudEditorFragment : Fragment() {
         setOnClickListener { action() }
     }
 
+    private fun moveButton(label: String, description: Int, dx: Int, dy: Int): MaterialButton {
+        fun move(first: Boolean): Boolean {
+            val id = selected ?: return false
+            val before = snapshot()
+            val next = preview.nudgeEditorControl(id, dx, dy) ?: return false
+            guideOverlay.clearCollision()
+            setProfile(next)
+            if (first) commitAction(before)
+            return true
+        }
+
+        return alignmentButton(label) { move(first = true) }.apply {
+            contentDescription = getString(description)
+            textSize = 22f
+            setOnLongClickListener {
+                if (move(first = true) && isPressed) {
+                    // Only the first step adds an undo entry. Any other edit ends the hold.
+                    val repeat = object : Runnable {
+                        var expected = snapshot()
+                        override fun run() {
+                            if (!isPressed || !isShown || !hasWindowFocus() || expected != snapshot()) return
+                            if (!move(first = false)) return
+                            expected = snapshot()
+                            postDelayed(this, 65L)
+                        }
+                    }
+                    postDelayed(repeat, 65L)
+                }
+                true
+            }
+        }
+    }
+
     private fun alignmentButton(text: String, action: () -> Unit): MaterialButton = MaterialButton(editorContext).apply {
         this.text = text
         isAllCaps = false
@@ -1190,6 +1233,7 @@ class PlayerHudEditorFragment : Fragment() {
         // in onCreateView updates this hint once the preview has a size.
         placementHintText.isVisible = value.enabled && preview.isLaidOut &&
             !preview.editorDrawsElement(currentProfile(), id)
+        movementRow.isVisible = value.enabled && spec.isMovable && !placementHintText.isVisible
         bindSlider(
             scaleSlider,
             (spec.minimumScale * 100f).roundToInt(),
