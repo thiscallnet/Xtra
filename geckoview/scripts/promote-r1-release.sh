@@ -158,6 +158,11 @@ for abi in arm64-v8a armeabi-v7a x86 x86_64; do
   xtra_commit="$(jq -er '.xtraCommit' "$manifest")"
   recipe="$(jq -er '.compileRecipeVersion' "$manifest")"
   configuration_digest="$(jq -er '.configurationDigest' "$manifest")"
+  expected_digest="$(bash "$geckoview_root/scripts/r1-config-digest.sh" "$abi")"
+  [[ "$configuration_digest" == "$expected_digest" ]] || {
+    echo "Retained Gecko build differs from current R1 recipe for $abi" >&2
+    exit 1
+  }
   aar_name="$(jq -er '.aar.file' "$manifest")"
   aar_sha="$(jq -er '.aar.sha256' "$manifest")"
   maven_name="$(jq -er '.maven.file' "$manifest")"
@@ -228,6 +233,9 @@ universal_sha="$(jq -er '.universal.sha256' "$universal_manifest")"
   arm64-v8a armeabi-v7a x86 x86_64
 python3 "$geckoview_root/scripts/r1-universal.py" verify "$universal_aar" "$universal_manifest" \
   --apk "$qualified_debug_apk" --expected-commit "$source_sha"
+# Bind the universal payload to the four independently checked inputs.
+python3 "$geckoview_root/scripts/r1-universal.py" create "$input_root" "$universal_aar" \
+  "$RUNNER_TEMP/rechecked-universal.json" --expected-commit "$source_sha"
 cp "$universal_aar" "$release_assets/xtra-geckoview-twitch-auth-r1-universal.aar"
 cp "$universal_manifest" "$release_assets/xtra-geckoview-twitch-auth-r1-universal.json"
 cp "$qualified_debug_apk" "$release_assets/xtra-geckoview-twitch-auth-r1-universal-debug.apk"
@@ -237,18 +245,8 @@ bash .github/scripts/run-gradle-build.sh r1-promotion-release 25 \
   -Pkotlin.compiler.execution.strategy=in-process \
   "-PxtraGeckoViewAar=$universal_aar" -PxtraReleaseAbiSplits=true \
   "-PtwitchPublicClientId=$TWITCH_PUBLIC_CLIENT_ID"
-release_apk="$(find app/build/outputs/apk/release -type f -name 'app-arm64-v8a-release.apk' -print -quit)"
-[[ -f "$release_apk" ]] || { echo "R1 release APK was not produced" >&2; exit 1; }
-unzip -Z1 "$release_apk" | grep -qx 'lib/arm64-v8a/libxul.so' || {
-  echo "R1 release APK does not contain the qualified custom GeckoView" >&2
-  exit 1
-}
-universal_libxul_sha="$(unzip -p "$universal_aar" jni/arm64-v8a/libxul.so | sha256sum | awk '{print $1}')"
-release_libxul_sha="$(unzip -p "$release_apk" lib/arm64-v8a/libxul.so | sha256sum | awk '{print $1}')"
-[[ "$release_libxul_sha" == "$universal_libxul_sha" ]] || {
-  echo "R1 release APK libxul does not match the qualified universal AAR" >&2
-  exit 1
-}
+bash "$geckoview_root/scripts/verify-r1-release.sh" "$universal_aar"
+release_apk=app/build/outputs/apk/release/app-arm64-v8a-release.apk
 cp "$release_apk" "$release_assets/xtra-twitch-auth-r1-arm64-v8a-release.apk"
 
 python3 - "$release_assets" "$source_run_id" "$source_sha" "$GITHUB_SHA" "$expected_profile" "$expected_revision" "$expected_source_git_revision" "$expected_recipe" <<'PY'

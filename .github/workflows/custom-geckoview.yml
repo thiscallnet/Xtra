@@ -89,7 +89,7 @@ concurrency:
 
 env:
   CACHE_SCHEMA: v3
-  TOOLCHAIN_CACHE_SCHEMA: v4
+  TOOLCHAIN_CACHE_SCHEMA: v5
   GECKO_RUST_VERSION: '1.97.1'
 
 jobs:
@@ -435,7 +435,7 @@ jobs:
       - name: Install Gecko build tools
         run: |
           sudo apt-get update
-          sudo apt-get install --yes binutils ninja-build patch unzip
+          sudo apt-get install --yes binutils ninja-build patch sccache unzip
 
       - name: Configure R1 build swap
         if: ${{ needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true' }}
@@ -515,6 +515,16 @@ jobs:
             ~/.rustup
           key: ${{ steps.keys.outputs.toolchain_key }}
 
+      # The second pair of ABIs may start hours after preparation, after cache eviction.
+      - name: Bootstrap missing Mozilla toolchain on this runner
+        id: local-bootstrap
+        if: steps.mozbuild-cache.outputs.cache-hit != 'true'
+        env:
+          GECKO_BOOTSTRAP_ONLY: '1'
+          GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
+          GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
+        run: ./geckoview/scripts/build-aar.sh arm64-v8a safe
+
       - name: Use Mozilla sccache
         shell: bash
         run: |
@@ -560,6 +570,7 @@ jobs:
         id: build
         env:
           GECKO_SKIP_BOOTSTRAP: '1'
+          GECKO_REUSE_SOURCE: ${{ steps.local-bootstrap.outcome == 'success' && '1' || '0' }}
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
           GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
           GECKO_COMPILED_CACHE_DIR: ${{ runner.temp }}/gecko-built-cache
@@ -596,17 +607,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/gecko-source-snapshot
           key: ${{ steps.keys.outputs.source_cache_key }}
-
-      - name: Save shared Mozilla toolchain cache
-        if: always() && steps.mozbuild-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        continue-on-error: true
-        with:
-          path: |
-            ~/.mozbuild
-            ~/.cargo
-            ~/.rustup
-          key: ${{ steps.keys.outputs.toolchain_key }}
 
       - name: Save compiled Gecko output
         if: always() && steps.build.outcome == 'success' && steps.compiled-cache.outputs.cache-hit != 'true'
@@ -772,6 +772,7 @@ jobs:
             geckoview/COMPILE_RECIPE_VERSION \
             geckoview/RUST_TOOLCHAIN_VERSION \
             geckoview/mozconfigs/common.mozconfig \
+            geckoview/mozconfigs/twitch-auth-radical-r1.mozconfig \
             "geckoview/mozconfigs/x86_64-${GECKO_PROFILE}.mozconfig" \
             geckoview/patches/0001-disable-android-hls.patch \
             geckoview/patches/0002-exclude-webrtc-dependent-android-test.patch \
@@ -1587,6 +1588,10 @@ jobs:
           manifest_abi="$(jq -er '.abi' "$manifest")"
           source_revision="$(jq -er '.sourceRevision' "$manifest")"
           config_digest="$(jq -er '.configurationDigest' "$manifest")"
+          [[ "$config_digest" == "$(bash geckoview/scripts/r1-config-digest.sh "$ABI")" ]] || {
+            echo "R1 configuration digest mismatch for $ABI" >&2
+            exit 1
+          }
           [[ "$profile" == "$R1_PROFILE" && "$manifest_abi" == "$ABI" ]] || {
             echo "R1 identity mismatch: abi=$manifest_abi profile=$profile" >&2
             exit 1
@@ -1637,7 +1642,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-${{ matrix.abi }}-twitch-auth-radical-r1-integration
-          retention-days: 1
+          retention-days: 7
           path: |
             ${{ steps.artifact.outputs.aar }}
             ${{ steps.artifact.outputs.maven }}
@@ -1650,7 +1655,7 @@ jobs:
     needs: [validate-recipe, r1-integration]
     if: ${{ needs.validate-recipe.outputs.r1_release == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - name: Checkout Xtra configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -1708,7 +1713,19 @@ jobs:
             universal/*.aar
             universal/*.json
             app/build/outputs/apk/debug/app-debug.apk
-          retention-days: 1
+          retention-days: 7
+
+      - name: Verify release APKs with the same candidate before promotion
+        shell: bash
+        env:
+          TWITCH_PUBLIC_CLIENT_ID: ${{ vars.TWITCH_PUBLIC_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          aar="$PWD/universal/xtra-geckoview-twitch-auth-r1-universal.aar"
+          ./gradlew --no-daemon --max-workers=2 -Dorg.gradle.jvmargs=-Xmx6g \
+            -Pkotlin.compiler.execution.strategy=in-process "-PxtraGeckoViewAar=$aar" \
+            "-PtwitchPublicClientId=${TWITCH_PUBLIC_CLIENT_ID:?}" :app:assembleRelease -x :app:lintVitalRelease
+          bash geckoview/scripts/verify-r1-release.sh "$aar"
 
   publish-r1:
     name: Publish immutable R1 ABI set

@@ -413,6 +413,18 @@ cache_dir="${GECKO_COMPILED_CACHE_DIR:-}"
 cache_artifact="${cache_dir:+$cache_dir/$artifact_name.aar}"
 cache_maven="${cache_dir:+$cache_dir/$artifact_name.target.maven.zip}"
 
+bootstrap_android() (
+  cd "$source_dir"
+  # CI only compiles Gecko. Skip the emulator image and prebuilt AVD.
+  if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    sed -i -e '/avd_manifest_path=android.AVD_MANIFEST_X86_64,/d' \
+      -e '/self.install_toolchain_artifact(android.X86_64_ANDROID_AVD)/d' \
+      python/mozboot/mozboot/linux_common.py
+    export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:-} -Djava.net.preferIPv4Stack=true"
+  fi
+  ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
+)
+
 if [[ "${GECKO_BOOTSTRAP_ONLY:-0}" == "1" ]]; then
   prepare_gecko_source
   report_disk source-extraction
@@ -420,10 +432,7 @@ if [[ "${GECKO_BOOTSTRAP_ONLY:-0}" == "1" ]]; then
   assert_hls_patch_state
 
   started="$SECONDS"
-  (
-    cd "$source_dir"
-    ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
-  )
+  bootstrap_android
   install_gecko_rust_toolchain
   validate_restored_toolchain "$MOZBUILD_STATE_PATH"
   touch "$bootstrap_marker"
@@ -469,10 +478,7 @@ if [[ "${GECKO_SKIP_BOOTSTRAP:-0}" == "1" ]]; then
   echo "timing phase=bootstrap skipped marker=$bootstrap_marker"
 else
   started="$SECONDS"
-  (
-    cd "$source_dir"
-    ./mach --no-interactive bootstrap --application-choice="GeckoView/Firefox for Android"
-  )
+  bootstrap_android
   install_gecko_rust_toolchain
   validate_restored_toolchain "$MOZBUILD_STATE_PATH"
   touch "$bootstrap_marker"

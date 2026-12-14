@@ -319,6 +319,10 @@ jobs:
           exit 1
         fi
 
+        # Verify and hash the same compressed APKs that will be published.
+        python3 .github/scripts/test-compress-release-apks.py
+        python3 .github/scripts/compress-release-apks.py "$apksigner" "$(dirname "$apksigner")/zipalign" "${generated_apks[@]}"
+
         declare -A apk_sources=()
         declare -A apk_sha256s=()
         expected_signer=""
@@ -358,8 +362,15 @@ jobs:
             exit 1
           fi
 
+          if grep -Eiq '^sherpa-onnx/native/|\.(dll|dylib)$' <<< "$entries"; then
+            echo "$apk_name contains desktop native libraries" >&2
+            exit 1
+          fi
+
           local caption_asset
           local required_caption_assets=(
+            "lib/$actual_abis/libsherpa-onnx-jni.so"
+            "lib/$actual_abis/libonnxruntime.so"
             assets/live-captions/moonshine-v2-tiny-en/LICENSE-MOONSHINE
             assets/live-captions/moonshine-v2-tiny-en/LICENSE-SILERO
             assets/live-captions/moonshine-v2-tiny-en/NOTICE
@@ -372,6 +383,8 @@ jobs:
           done
 
           local forbidden_caption_assets=(
+            "lib/$actual_abis/libsherpa-onnx-c-api.so"
+            "lib/$actual_abis/libsherpa-onnx-cxx-api.so"
             assets/live-captions/moonshine-v2-tiny-en/encoder_model.ort
             assets/live-captions/moonshine-v2-tiny-en/decoder_model_merged.ort
             assets/live-captions/moonshine-v2-tiny-en/tokens.txt
@@ -379,7 +392,7 @@ jobs:
           )
           for caption_asset in "${forbidden_caption_assets[@]}"; do
             if grep -Fxq "$caption_asset" <<< "$entries"; then
-              echo "$apk_name unexpectedly bundles optional live-caption model: $caption_asset" >&2
+              echo "$apk_name unexpectedly bundles live-caption asset: $caption_asset" >&2
               exit 1
             fi
           done

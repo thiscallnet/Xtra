@@ -187,11 +187,16 @@ android {
         unitTests.isReturnDefaultValues = true
     }
     packaging {
+        // Commons Compress brings phonetic spelling dictionaries. We only read tar/bzip2 models.
+        resources.excludes += "org/apache/commons/codec/language/**"
         // Store aligned DEX so ART can map code directly from the APK on cold launch.
         dex.useLegacyPackaging = false
         jniLibs {
             useLegacyPackaging = true
             excludes.addAll(listOf(
+                // Captions use Sherpa's JNI binding, which links directly to libonnxruntime.
+                "lib/*/libsherpa-onnx-c-api.so",
+                "lib/*/libsherpa-onnx-cxx-api.so",
                 "lib/x86/libtranslate_jni.so",
                 "lib/x86/liblanguage_id_l2c_jni.so",
                 "lib/x86_64/libtranslate_jni.so",
@@ -331,10 +336,13 @@ dependencies {
     implementation(libs.media3.transformer)
     implementation(libs.media3.ui)
     implementation(libs.media3.session)
-    implementation("com.github.k2-fsa:sherpa-onnx:v1.13.6") {
-        // JitPack publishes the Android AAR together with a duplicate JVM API jar.
-        // Keep the official Android artifact and avoid duplicate Kotlin API classes.
-        exclude(group = "com.github.k2-fsa.sherpa-onnx", module = "sherpa-onnx-jvm")
+    // The JitPack root module also pulls in the JVM API and desktop native libraries.
+    val captionAar = providers.gradleProperty("xtraSherpaAar").orNull
+    if (captionAar == null) {
+        implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v1.13.6")
+    } else {
+        require(file(captionAar).isFile) { "Missing candidate Sherpa AAR" }
+        implementation(files(captionAar))
     }
 
     implementation(libs.coil)
