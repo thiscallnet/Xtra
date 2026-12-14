@@ -61,12 +61,16 @@ object FavoriteEmoteCatalog {
         favorites: List<FavoriteEmote>,
         emotes: List<Emote>,
     ): List<Emote> {
-        val availableByKey = deduplicate(emotes).mapNotNull { emote ->
-            emote.favoriteKey()?.let { it to emote }
-        }.toMap()
-        return favorites.mapNotNull { favorite ->
-            favorite.key()?.let(availableByKey::get)
+        if (favorites.isEmpty() || emotes.isEmpty()) return emptyList()
+        val keys = favorites.mapNotNull { it.key() }
+        val matches = keys.associateWithTo(HashMap<FavoriteEmoteKey, Emote?>()) { null }
+        for (emote in emotes) {
+            val key = emote.favoriteKey() ?: continue
+            if (key !in matches) continue
+            val previous = matches[key]
+            if (previous == null || scopePriority(emote) < scopePriority(previous)) matches[key] = emote
         }
+        return keys.mapNotNull(matches::get)
     }
 
     /**

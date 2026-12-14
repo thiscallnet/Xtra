@@ -185,6 +185,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         get() = (requireContext().applicationContext as XtraApp).xtraModule
     private var isPortrait = false
     var isMaximized = true
+        set(value) {
+            val expanding = value && !field
+            field = value
+            if (expanding) onPlayerExpanded()
+        }
+
+    protected open fun onPlayerExpanded() {}
     private var isChatOpen = true
     private var pipChatRequested = false
     private var pipAspectRatio: Rational? = null
@@ -2108,7 +2115,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             }
             applyChatOverlayBackgroundOpacity(isChatOpen)
             refreshPlayerControls()
-            binding.playerControls.root.refreshAvailability()
             updatePortraitShowChatButton()
             hideTvSecondaryActions()
             refreshHudLayout()
@@ -2968,7 +2974,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun setQualityText() {
-        val selectedLabel = qualityPickerSelectedLabel()
         val selectedQuality = viewModel.quality ?: qualityPickerSelectionCandidates().firstOrNull()?.quality
         val confirmedQuality = confirmedVideoQualityForCurrentSource()
         val activeQuality = selectedQuality?.takeIf {
@@ -3004,7 +3009,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (contentDescription?.toString() != nextDescription) contentDescription = nextDescription
             }
         }
-        (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog?)?.setQuality(selectedLabel)
+        (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog)?.setQuality(qualityPickerSelectedLabel())
     }
 
     protected open fun confirmedVideoQualityForCurrentSource(): VideoQuality? = viewModel.confirmedVideoQuality

@@ -1026,12 +1026,19 @@ class MainActivity : AppCompatActivity() {
         ).setAction(R.string.update_view) { openUpdateDetails() }.also { it.show() }
     }
 
+    private var updatePromptPending = false
+    private val checkUpdatePrompt = Runnable {
+        updatePromptPending = false
+        if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            maybePromptForUpdateNotifications()
+        }
+    }
+
     private fun scheduleUpdateNotificationPrompt() {
-        binding.root.postDelayed({
-            if (!isFinishing && !isDestroyed && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                maybePromptForUpdateNotifications()
-            }
-        }, 500L)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || updatePromptPending ||
+            prefs.getBoolean(C.UPDATE_NOTIFICATION_PERMISSION_PROMPT_SHOWN, false)
+        ) return
+        updatePromptPending = binding.root.postDelayed(checkUpdatePrompt, 500L)
     }
 
     private fun showPersistedUpdateIfNeeded() {
@@ -1198,6 +1205,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        if (updatePromptPending) binding.root.removeCallbacks(checkUpdatePrompt)
         if (!preserveBackgroundPlaybackOnDestroy) {
             PlaybackRuntimeDiagnostic.clear(playbackDiagnosticOwner)
         }
@@ -2146,9 +2154,16 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateTopNavigationItems(toolbar: Toolbar) {
-        ROOT_NAVIGATION_DESTINATIONS.forEach { toolbar.menu.removeItem(it.id) }
-        if (!::navController.isInitialized || useNavigationRail) return
-        topNavigationDestinations.forEachIndexed { index, destination ->
+        val destinations = if (::navController.isInitialized && !useNavigationRail) topNavigationDestinations else emptyList()
+        ROOT_NAVIGATION_DESTINATIONS.forEach { item ->
+            if (destinations.none { it.id == item.id }) toolbar.menu.removeItem(item.id)
+        }
+        destinations.forEachIndexed { index, destination ->
+            val existing = toolbar.menu.findItem(destination.id)
+            if (existing != null) {
+                if (existing.order == 50 + index && existing.title == getString(destination.label)) return@forEachIndexed
+                toolbar.menu.removeItem(destination.id)
+            }
             toolbar.menu.add(Menu.NONE, destination.id, 50 + index, destination.label).apply {
                 setIcon(destination.icon)
                 setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
@@ -2176,11 +2191,13 @@ class MainActivity : AppCompatActivity() {
         // selectedItemId dispatches a click. After a detail screen clears the check,
         // Material can still treat restoring the previous ID as a reselect.
         val menu = rootNavigationView().menu
+        // Check the destination first. Material clears the old exclusive item
+        // in the same update, avoiding a second pass with nothing selected.
+        destinationId?.let(menu::findItem)?.let { if (!it.isChecked) it.isChecked = true }
         for (index in 0 until menu.size()) {
             val item = menu.getItem(index)
             if (item.isChecked && item.itemId != destinationId) item.isChecked = false
         }
-        destinationId?.let(menu::findItem)?.let { if (!it.isChecked) it.isChecked = true }
     }
 
     private fun reselectNavigationDestination(destinationId: Int) {
@@ -2211,7 +2228,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun drainBottomNavigation() {
-        if (bottomNavigationDrainPosted) return
+        if (pendingBottomNavigationItemId == null || bottomNavigationDrainPosted) return
         bottomNavigationDrainPosted = true
         rootNavigationView().post {
             bottomNavigationDrainPosted = false

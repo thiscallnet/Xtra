@@ -6095,6 +6095,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         releaseV2ChatSession()
         savePosition()
         val controller = player
+        // The retiring fragment must not start quality and clip lookups in
+        // response to its own pause, stop and playlist removal.
+        playerListener?.let { controller?.removeListener(it) }
+        playerListener = null
         clipPreparationJob?.cancel()
         clipPreparationJob = null
         clipPreparationSnackbar?.dismiss()
@@ -6496,9 +6500,14 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    override fun onPlayerExpanded() {
+        refreshClipAvailability(resetAvailability = true)
+    }
+
     private fun refreshClipAvailability(resetAvailability: Boolean = false) {
         if (view == null) return
         configureClipControl(resetAvailability)
+        if (!isMaximized) return
         if ((videoType != STREAM && videoType != VIDEO) || isLiveRewindActiveOrSwitching()) return
         val controller = player ?: return
         if (clipStatusRequestInFlight) {

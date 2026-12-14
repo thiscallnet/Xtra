@@ -7544,7 +7544,29 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
+    // A single player command can synchronously publish a timeline, metadata and
+    // new button states. Media3 reads the current state when publishing. Share
+    // that work only while the same session is already running in foreground.
+    private val notificationUpdates = ForegroundNotificationUpdates { mainHandler.post(it) }
+
     override fun onUpdateNotificationAsync(
+        session: MediaSession,
+        startInForegroundRequired: Boolean,
+    ): ListenableFuture<Void?> {
+        if (session !== mediaSession || Looper.myLooper() != Looper.getMainLooper()) {
+            return publishNotification(session, startInForegroundRequired)
+        }
+        if (bootstrapForegroundActive || !startInForegroundRequired || !isPlaybackOngoing()) {
+            // Never delay promotion, demotion or the initial notification. This
+            // update also publishes any state queued earlier in the same turn.
+            return notificationUpdates.publishNow { publishNotification(session, startInForegroundRequired) }
+        }
+        return notificationUpdates.schedule {
+            if (session === mediaSession) publishNotification(session, true) else Futures.immediateVoidFuture()
+        }
+    }
+
+    private fun publishNotification(
         session: MediaSession,
         startInForegroundRequired: Boolean,
     ): ListenableFuture<Void?> {
@@ -7672,6 +7694,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        notificationUpdates.clear()
         cancelStreamStartupStallCheck()
         unregisterReceiver(screenVisibilityReceiver)
         getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioDeviceCallback)

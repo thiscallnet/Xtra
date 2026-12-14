@@ -8,8 +8,10 @@ import com.github.andreyasadchy.xtra.model.chat.ChatIdentityCampaignBadge
 import com.github.andreyasadchy.xtra.model.chat.ChatIdentityCampaignReward
 import com.github.andreyasadchy.xtra.model.chat.isSubscriptionSlotBadge
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
@@ -187,19 +189,33 @@ internal object ChatIdentityCampaignParser {
             .filterKeys(String::isNotBlank)
         if (grouped.isEmpty()) return emptyList()
 
-        val matchedGroups = catalog.associateWith { badge ->
-            grouped.keys.filter { key -> grouped.getValue(key).any { badge.matches(it) } }
+        // A logical key always has the same normalized name and brand. Prepare
+        // those terms once per group, and normalize each badge only once.
+        val matchers = grouped.mapValues { CampaignMatcher(it.value.first()) }
+        val matches = mutableMapOf<String, MutableList<CatalogBadge>>()
+        val ambiguousGroups = mutableSetOf<String>()
+        for (badge in catalog) {
+            val description = normalize(badge.description)
+            if (description.isBlank()) continue
+            var firstMatch: String? = null
+            for ((key, matcher) in matchers) {
+                if (!matcher.matches(description)) continue
+                if (firstMatch == null) {
+                    firstMatch = key
+                } else {
+                    ambiguousGroups.add(firstMatch)
+                    ambiguousGroups.add(key)
+                }
+            }
+            if (firstMatch != null && firstMatch !in ambiguousGroups) {
+                matches.getOrPut(firstMatch) { mutableListOf() }.add(badge)
+            }
         }
-        val ambiguousGroups = matchedGroups.values
-            .filter { it.size > 1 }
-            .flatten()
-            .toSet()
 
         return grouped.mapNotNull { (logicalKey, sourceCampaigns) ->
             if (logicalKey in ambiguousGroups) return@mapNotNull null
-            val badges = matchedGroups.asSequence()
-                .filter { (_, matches) -> matches.singleOrNull() == logicalKey }
-                .map { (badge, _) ->
+            val badges = matches[logicalKey].orEmpty().asSequence()
+                .map { badge ->
                     ChatIdentityCampaignBadge(
                         key = badge.key,
                         title = badge.title,
@@ -258,17 +274,14 @@ internal object ChatIdentityCampaignParser {
         return true
     }
 
-    private fun CatalogBadge.matches(campaign: RewardCampaign): Boolean {
-        val description = normalize(description)
-        if (description.isBlank()) return false
-        val name = normalize(campaign.name)
-        if (name.isBlank()) return false
-        if (description.contains(name)) return true
-        val nameTerms = meaningfulTerms(name)
-        if (nameTerms.size < 2) return false
-        if (!nameTerms.all(description::contains)) return false
-        val brandTerms = meaningfulTerms(normalize(campaign.brand))
-        return brandTerms.isEmpty() || brandTerms.all(description::contains)
+    private class CampaignMatcher(campaign: RewardCampaign) {
+        private val name = normalize(campaign.name)
+        private val nameTerms = meaningfulTerms(name)
+        private val brandTerms = meaningfulTerms(normalize(campaign.brand))
+
+        fun matches(description: String): Boolean =
+            description.contains(name) || (nameTerms.size >= 2 &&
+                nameTerms.all(description::contains) && brandTerms.all(description::contains))
     }
 
     private fun parseRewards(rewards: JSONArray?): List<ChatIdentityCampaignReward> =
@@ -303,17 +316,20 @@ internal object ChatIdentityCampaignParser {
         )
     }
 
-    private fun meaningfulTerms(value: String?): List<String> = value.orEmpty()
+    private val connectingWords = setOf("and", "for", "the", "with")
+    private val accents = "\\p{M}+".toRegex()
+    private val separators = "[^a-z0-9]+".toRegex()
+
+    private fun meaningfulTerms(value: String): List<String> = value
         .split(' ')
-        .filter { it.length >= 3 }
-        .filterNot { it in setOf("and", "for", "the", "with") }
+        .filter { it.length >= 3 && it !in connectingWords }
 
     private fun normalize(value: String?): String = Normalizer.normalize(
         value.orEmpty(),
         Normalizer.Form.NFD,
-    ).replace("\\p{M}+".toRegex(), "")
+    ).replace(accents, "")
         .lowercase(Locale.ROOT)
-        .replace("[^a-z0-9]+".toRegex(), " ")
+        .replace(separators, " ")
         .trim()
 
     private fun String.toInstantOrNull(): Instant? = runCatching { Instant.parse(this) }.getOrNull()
@@ -350,11 +366,13 @@ internal class ChatIdentityCampaignRepository private constructor(
 ) {
     constructor(graphQLRepository: GraphQLRepository) : this(
         networkLoader = { networkLibrary, headers, ownedBadges ->
-            graphQLRepository.loadChatIdentityCampaigns(
-                networkLibrary = networkLibrary,
-                headers = headers,
-                ownedBadges = ownedBadges,
-            )
+            withContext(Dispatchers.Default) {
+                graphQLRepository.loadChatIdentityCampaigns(
+                    networkLibrary = networkLibrary,
+                    headers = headers,
+                    ownedBadges = ownedBadges,
+                )
+            }
         },
         elapsedRealtime = SystemClock::elapsedRealtime,
     )
