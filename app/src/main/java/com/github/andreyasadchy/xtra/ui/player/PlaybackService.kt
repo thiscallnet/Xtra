@@ -2078,13 +2078,16 @@ class PlaybackService : MediaSessionService() {
                             }
                             GET_QUALITIES -> {
                                 if (vaftHandoffJob?.isActive == true) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_INVALID_STATE))
-                                val currentMediaItem = session.player.currentMediaItem
+                                // Read identity, manifest and position from the same unmodified live timeline.
+                                val qualityPlayer = if (isLocalLive() && !liveRewindActive) playbackPlayer ?: session.player else session.player
+                                val currentMediaItem = qualityPlayer.currentMediaItem
                                 val sourceMediaId = currentMediaItem?.mediaId
                                 val sourceUri = currentMediaItem?.localConfiguration?.uri?.toString()
-                                val playlist = (session.player.currentManifest as? HlsManifest)?.multivariantPlaylist
+                                val playlist = (qualityPlayer.currentManifest as? HlsManifest)?.multivariantPlaylist
                                 val list = playlist?.variants?.mapNotNull { variant ->
                                     val name = variant.format.label?.takeIf { it.isNotBlank() }
                                         ?: playlist.videos.find { it.groupId == variant.videoGroupId }?.name?.takeIf { it.isNotBlank() }
+                                        ?: videoRenditionName(variant.format.height, variant.format.frameRate)
                                     if (name != null) {
                                         VideoQuality(
                                             name,
@@ -2109,7 +2112,7 @@ class PlaybackService : MediaSessionService() {
                                     primaryQualityCatalogSessionGeneration = -1L
                                 }
                                 val controlledPlaylist = xtraModule.streamMedia3Runtime.controlledPlaylistFor(sourceMediaId)
-                                controlledPlaylist?.selectFormat(selectedControlledFormat(session.player))
+                                controlledPlaylist?.selectFormat(selectedControlledFormat(qualityPlayer))
                                 val controlledQualitySource = controlledPlaylist != null
                                 if ((controlledQualitySource || !vaftAlternateActive) && !vaftSourceSwitching &&
                                     sourceUri == liveStreamUri && currentCatalog != null
@@ -2135,9 +2138,9 @@ class PlaybackService : MediaSessionService() {
                                 } else {
                                     list
                                 }
-                                val epochUs = if (!session.player.currentTimeline.isEmpty) {
-                                    session.player.currentTimeline.getWindow(session.player.currentMediaItemIndex, Timeline.Window()).windowStartTimeMs * 1_000L +
-                                        session.player.currentPosition * 1_000L
+                                val epochUs = if (!qualityPlayer.currentTimeline.isEmpty) {
+                                    qualityPlayer.currentTimeline.getWindow(qualityPlayer.currentMediaItemIndex, Timeline.Window()).windowStartTimeMs * 1_000L +
+                                        qualityPlayer.currentPosition * 1_000L
                                 } else Media3C.TIME_UNSET
                                 val alternateFormats = controlledPlaylist?.availableFormatsAt(epochUs)
                                 // Keep the full primary ladder visible while a controlled VAFT feed

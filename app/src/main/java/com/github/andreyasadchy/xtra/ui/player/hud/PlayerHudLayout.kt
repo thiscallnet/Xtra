@@ -1655,71 +1655,14 @@ class PlayerHudLayout @JvmOverloads constructor(
     }
 
     private fun safeRect(rootWidth: Float, rootHeight: Float): HudRect {
-        val viewport = videoViewport(rootWidth, rootHeight)
+        // Fit and zoom resize the video surface, never the HUD or its touch targets.
         val insets = safeInsetsOverride ?: safeInsets
         return HudRect(
-        (viewport.left + insets.left).coerceAtMost(viewport.centerX),
-        (viewport.top + insets.top).coerceAtMost(viewport.centerY),
-        (viewport.right - insets.right).coerceAtLeast(viewport.centerX),
-        (viewport.bottom - insets.bottom).coerceAtLeast(viewport.centerY),
+            insets.left.toFloat().coerceAtMost(rootWidth / 2f),
+            insets.top.toFloat().coerceAtMost(rootHeight / 2f),
+            (rootWidth - insets.right).coerceAtLeast(rootWidth / 2f),
+            (rootHeight - insets.bottom).coerceAtLeast(rootHeight / 2f),
         )
-    }
-
-    /**
-     * The player HUD overlays the clipped video viewport. Use the rendered
-     * output bounds as its coordinate plane so letterbox space never becomes a
-     * place where controls can be positioned.
-     */
-    private fun videoViewport(rootWidth: Float, rootHeight: Float): HudRect {
-        val parentGroup = parent as? ViewGroup ?: return HudRect(0f, 0f, rootWidth, rootHeight)
-        val aspect = parentGroup.findViewById<View>(R.id.aspectRatioFrameLayout)
-            ?: return HudRect(0f, 0f, rootWidth, rootHeight)
-        val output = parentGroup.findViewById<View>(R.id.playerSurface)
-            ?.takeIf { it.isShown && it.measuredWidth > 0 && it.measuredHeight > 0 }
-
-        fun offsetToAncestor(view: View): Pair<Float, Float>? {
-            var current: View? = view
-            var x = 0f
-            var y = 0f
-            while (current != null && current !== parentGroup) {
-                x += current.left - current.scrollX
-                y += current.top - current.scrollY
-                current = current.parent as? View
-            }
-            return (x to y).takeIf { current === parentGroup }
-        }
-
-        val viewport = output?.let { rendered ->
-            val renderedOffset = offsetToAncestor(rendered)
-            val hudOffset = offsetToAncestor(this)
-            if (renderedOffset != null && hudOffset != null) {
-                val left = renderedOffset.first - hudOffset.first
-                val top = renderedOffset.second - hudOffset.second
-                HudRect(left, top, left + rendered.width, top + rendered.height)
-            } else {
-                null
-            }
-        } ?: run {
-            val videoWidth = aspect.measuredWidth.takeIf { it > 0 } ?: aspect.width
-            val videoHeight = aspect.measuredHeight.takeIf { it > 0 } ?: aspect.height
-            val aspectOffset = offsetToAncestor(aspect)
-            val hudOffset = offsetToAncestor(this)
-            if (videoWidth <= 0 || videoHeight <= 0 || aspectOffset == null || hudOffset == null) {
-                return HudRect(0f, 0f, rootWidth, rootHeight)
-            }
-            HudRect(
-                aspectOffset.first - hudOffset.first,
-                aspectOffset.second - hudOffset.second,
-                aspectOffset.first - hudOffset.first + videoWidth,
-                aspectOffset.second - hudOffset.second + videoHeight,
-            )
-        }
-
-        val boundedLeft = viewport.left.coerceIn(0f, rootWidth)
-        val boundedTop = viewport.top.coerceIn(0f, rootHeight)
-        val boundedRight = viewport.right.coerceIn(boundedLeft, rootWidth)
-        val boundedBottom = viewport.bottom.coerceIn(boundedTop, rootHeight)
-        return HudRect(boundedLeft, boundedTop, boundedRight, boundedBottom)
     }
 
     private fun runtimeAvailability(): Set<HudElementId> = HudElementRegistry.activeIds.filterTo(mutableSetOf()) { id ->

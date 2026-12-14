@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.math.floor
+import kotlin.math.roundToInt
 
 /** The requested quality, kept independent from the format currently being loaded. */
 data class DesiredHlsQuality(
@@ -348,3 +349,28 @@ private class SmoothHlsTrackSelection(
         const val QUALITY_SELECTION_TAG = "SmoothHlsQuality"
     }
 }
+
+internal fun videoRenditionName(height: Int, frameRate: Float): String? {
+    if (height <= 0) return null
+    val fps = frameRate.takeIf { it.isFinite() }?.roundToInt()?.takeIf { it > 30 }
+    return "${height}p${fps ?: ""}"
+}
+
+// A direct HLS media playlist may expose decoder tracks but no named variants.
+// Keep URLs absent so a selection uses a track override, never a source replacement.
+@OptIn(UnstableApi::class)
+internal fun liveTrackQualities(tracks: Tracks): List<VideoQuality> =
+    tracks.groups.asSequence()
+        .filter { it.type == C.TRACK_TYPE_VIDEO }
+        .flatMap { group ->
+            (0 until group.length).asSequence()
+                .filter { group.isTrackSupported(it) }
+                .map { group.getTrackFormat(it) }
+        }
+        .mapNotNull { format ->
+            val name = videoRenditionName(format.height, format.frameRate) ?: return@mapNotNull null
+            VideoQuality(name, format.codecs, format.bitrate.takeIf { it > 0 },
+                frameRate = format.frameRate.takeIf { it > 0f })
+        }
+        .distinctBy { Triple(it.name, it.codecs, it.bitrate) }
+        .toList()

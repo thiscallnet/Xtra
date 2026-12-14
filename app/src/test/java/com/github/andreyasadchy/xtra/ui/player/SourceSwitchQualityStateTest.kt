@@ -96,6 +96,8 @@ class SourceSwitchQualityStateTest {
         assertEquals(false, state.matchesPrimaryReturn("https://alternate.example/master.m3u8"))
         assertEquals(SourceSwitchQualityIdentity("720p60", null, 3_000_000), state.identityForPrimaryReturn)
         assertEquals(true, state.matchesPrimaryReturn("https://primary.example/master.m3u8"))
+        assertEquals(true, state.matchesPrimaryReturn("https://primary.example/refreshed.m3u8", confirmedPrimary = true))
+        assertEquals(false, state.matchesPrimaryReturn(null, confirmedPrimary = true))
 
         state.clear()
 

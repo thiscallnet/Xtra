@@ -1,12 +1,42 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.TrackGroup
+import androidx.media3.common.Tracks
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class SmoothHlsQualitySelectionTest {
+
+    @Test
+    fun missingLabelsUsePlayableDimensions() {
+        assertEquals("1080p60", videoRenditionName(1080, 59.94f))
+        assertEquals("720p", videoRenditionName(720, 29.97f))
+        assertEquals("360p", videoRenditionName(360, Format.NO_VALUE.toFloat()))
+        assertEquals(null, videoRenditionName(Format.NO_VALUE, 60f))
+    }
+
+    @Test
+    fun trackFallbackOnlyOffersDistinctSupportedVideoAndSelectsTheRightBitrate() {
+        fun video(rate: Int) = Format.Builder().setSampleMimeType("video/avc")
+            .setHeight(720).setWidth(1280).setFrameRate(59.94f).setAverageBitrate(rate).build()
+        val group = Tracks.Group(
+            TrackGroup(video(1000000), video(1000000), video(2000000), video(3000000)),
+            true,
+            intArrayOf(C.FORMAT_HANDLED, C.FORMAT_HANDLED, C.FORMAT_HANDLED, C.FORMAT_UNSUPPORTED_TYPE),
+            booleanArrayOf(true, false, false, false),
+        )
+        val tracks = Tracks(listOf(group))
+        val rows = liveTrackQualities(tracks)
+        assertEquals(listOf(1000000, 2000000), rows.map { it.bitrate })
+        assertEquals(listOf("720p60", "720p60"), rows.map { it.name })
+        assertEquals(listOf(null, null), rows.map { it.url })
+        assertEquals(listOf(2), videoQualityTrackOverride(tracks, rows.last())?.trackIndices)
+        assertEquals(emptyList<VideoQuality>(), liveTrackQualities(Tracks.EMPTY))
+    }
 
     @Test
     fun codecProfilesRemainDistinct() {

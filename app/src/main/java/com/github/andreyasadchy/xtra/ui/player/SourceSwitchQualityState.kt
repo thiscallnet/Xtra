@@ -121,8 +121,10 @@ internal class VaftQualityState {
         if (active) expectedPrimaryReturnUri = uri
     }
 
-    fun matchesPrimaryReturn(uri: String?): Boolean =
-        isAwaitingPrimaryReturn && expectedPrimaryReturnUri == uri
+    // Only called after the service response matches the requested and current item + URI.
+    // A refreshed primary can have a different signed URL from the handoff notification.
+    fun matchesPrimaryReturn(uri: String?, confirmedPrimary: Boolean = false): Boolean =
+        isAwaitingPrimaryReturn && uri != null && (expectedPrimaryReturnUri == uri || confirmedPrimary)
 
     fun clear() {
         active = false
