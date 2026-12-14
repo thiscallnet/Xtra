@@ -38,8 +38,11 @@ import com.github.andreyasadchy.xtra.ui.search.videoEntry
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 
 /**
@@ -85,18 +88,22 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
     override fun initialize() {
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(
-                    pagerViewModel.history,
-                    pagerViewModel.followed,
-                    pagerViewModel.live,
-                    viewModel.remote,
-                    viewModel.query,
-                ) { history, followed, live, remote, query ->
-                    Snapshot(history, followed, live, remote, query)
-                }.collectLatest(::render)
+                // Rank once per input change, independently of the four remote responses.
+                val preferences = requireContext().prefs()
+                val local = combine(pagerViewModel.history, pagerViewModel.followed, viewModel.query) { history, followed, query ->
+                    val recent = if (query.isNotBlank() && preferences.getBoolean(C.UI_STORE_RECENT_SEARCHES, true)) {
+                        history.ranked(query).sortedBy { it.isVideo }.take(MAX_LOCAL)
+                    } else emptyList()
+                    val following = if (query.isBlank()) emptyList() else followed.ranked(query)
+                        .asSequence().filter { f -> recent.none { it.sameAs(f) } }.take(MAX_LOCAL).toList()
+                    LocalMatches(query, recent, following)
+                }.flowOn(Dispatchers.Default).conflate()
+                combine(local, pagerViewModel.live, viewModel.remote, ::Snapshot).collectLatest(::render)
             }
         }
     }
+
+    override fun previewQuery(query: String) = viewModel.previewQuery(query)
 
     override fun search(query: String) {
         if (query.isNotBlank()) pagerViewModel.ensureFollowedLoaded()
@@ -107,33 +114,47 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
         if (viewModel.remote.value.failed) viewModel.retry()
     }
 
+    private class LocalMatches(
+        val query: String,
+        val recent: List<SearchHistoryItem>,
+        val following: List<SearchHistoryItem>,
+    )
+
     private class Snapshot(
-        val history: List<SearchHistoryItem>,
-        val followed: List<SearchHistoryItem>,
+        val local: LocalMatches,
         val live: Map<String, Int>,
         val remote: AllSearchViewModel.Remote,
-        val query: String,
     )
 
     private fun render(state: Snapshot) {
-        if (_binding == null) return
+        if (_binding == null || state.local.query != viewModel.query.value) return
         val context = requireContext()
-        val query = state.query
-        if (query.isBlank()) {
-            rowAdapter.submitList(emptyList())
-            binding.progressBar.isVisible = false
-            binding.errorContainer.isVisible = false
-            binding.retryButton.isVisible = false
+        val query = state.local.query
+        binding.progressBar.isVisible = false
+        binding.errorContainer.isVisible = false
+        binding.retryButton.isVisible = false
+
+        // Things you already know come first, whatever Twitch ranks them.
+        val recent = state.local.recent
+        val following = state.local.following
+        val rows = mutableListOf<SearchRow>()
+        if (recent.isNotEmpty()) {
+            rows += SearchRow.Header(getString(R.string.search_section_recent))
+            rows += recent.map { searchEntry(context, it, state.live, section = "recent") }
+        }
+        if (following.isNotEmpty()) {
+            rows += SearchRow.Header(getString(R.string.search_section_following))
+            rows += following.map { searchEntry(context, it, state.live, section = "following") }
+        }
+
+        // While the user types, show local matches without spinners for unsent requests.
+        val remote = state.remote
+        if (query.isBlank() || remote.query != query) {
+            rowAdapter.submitList(rows)
             binding.nothingHere.isVisible = false
             return
         }
-        val remote = state.remote.takeIf { it.query == query } ?: AllSearchViewModel.Remote(query)
-        val storeHistory = context.prefs().getBoolean(C.UI_STORE_RECENT_SEARCHES, true)
         val compact = context.prefs().getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true)
-
-        // Things you already know come first, whatever Twitch ranks them.
-        val recent = if (storeHistory) state.history.ranked(query).sortedBy { it.isVideo }.take(MAX_LOCAL) else emptyList()
-        val following = state.followed.ranked(query).filter { f -> recent.none { it.sameAs(f) } }.take(MAX_LOCAL)
         val known = recent + following
 
         val channelRows = remote.channels.mapNotNull { user ->
@@ -152,18 +173,9 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
             }
             searchEntry(context, item, section = "games", detail = detail)
         }.take(MAX_GAMES)
-        val streamRows = remote.streams.mapNotNull { streamEntry(context, it, "streams") }.take(MAX_MEDIA)
-        val videoRows = remote.videos.mapNotNull { videoEntry(it, "videos") }.take(MAX_MEDIA)
+        val streamRows = remote.streams.asSequence().mapNotNull { streamEntry(context, it, "streams") }.take(MAX_MEDIA).toList()
+        val videoRows = remote.videos.asSequence().mapNotNull { videoEntry(it, "videos") }.take(MAX_MEDIA).toList()
 
-        val rows = mutableListOf<SearchRow>()
-        if (recent.isNotEmpty()) {
-            rows += SearchRow.Header(getString(R.string.search_section_recent))
-            rows += recent.map { searchEntry(context, it, state.live, section = "recent") }
-        }
-        if (following.isNotEmpty()) {
-            rows += SearchRow.Header(getString(R.string.search_section_following))
-            rows += following.map { searchEntry(context, it, state.live, section = "following") }
-        }
         // The rest of the groups, most likely intent first.
         val order = sectionOrder(
             query,
@@ -193,9 +205,6 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
         rowAdapter.submitList(rows)
 
         // Each remote section owns its loading/error state even when local matches exist.
-        binding.progressBar.isVisible = false
-        binding.errorContainer.isVisible = false
-        binding.retryButton.isVisible = false
         binding.nothingHere.isVisible = !remote.loading && !remote.failed && !hasEntries
         binding.nothingHere.setText(R.string.search_all_empty)
     }

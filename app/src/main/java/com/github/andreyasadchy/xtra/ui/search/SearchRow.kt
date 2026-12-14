@@ -109,7 +109,7 @@ internal fun matchRows(
 ): List<SearchRow.Entry> {
     if (query.isBlank()) return emptyList()
     val recent = history.filter { it.kind in kinds }.ranked(query).take(limit)
-    val following = if (SearchHistoryItem.KIND_CHANNEL in kinds) {
+    val following = if (recent.size < limit && SearchHistoryItem.KIND_CHANNEL in kinds) {
         followed.ranked(query).filter { f -> recent.none { it.sameAs(f) } }.take((limit - recent.size).coerceAtLeast(0))
     } else {
         emptyList()

@@ -64,11 +64,12 @@ class AllSearchViewModel(
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
+    private val submittedQuery = MutableStateFlow("")
     private val retrySections = MutableSharedFlow<Set<SearchSection>>(extraBufferCapacity = 1)
     private var cachedRemote = Remote()
 
     @OptIn(ExperimentalCoroutinesApi::class)
-    val remote: StateFlow<Remote> = _query.flatMapLatest { query ->
+    val remote: StateFlow<Remote> = submittedQuery.flatMapLatest { query ->
             channelFlow {
                 if (query.isBlank()) {
                     cachedRemote = Remote()
@@ -88,7 +89,9 @@ class AllSearchViewModel(
                 fun refresh(section: SearchSection) {
                     if (jobs[section]?.isActive == true) return
                     jobs[section] = launch {
-                        publish(current.copy(stages = current.stages + (section to SectionLoadState.LOADING)))
+                        if (current.stage(section) != SectionLoadState.LOADING) {
+                            publish(current.copy(stages = current.stages + (section to SectionLoadState.LOADING)))
+                        }
                         fun stage(success: Boolean) = current.stages + (section to if (success) SectionLoadState.READY else SectionLoadState.FAILED)
                         val result = when (section) {
                             SearchSection.CHANNELS -> loadChannels(query).let { current.copy(channels = it ?: current.channels, stages = stage(it != null)) }
@@ -106,8 +109,13 @@ class AllSearchViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L), Remote())
 
-    fun setQuery(newQuery: String) {
+    fun previewQuery(newQuery: String) {
         _query.value = newQuery.trim()
+    }
+
+    fun setQuery(newQuery: String) {
+        previewQuery(newQuery)
+        submittedQuery.value = _query.value
     }
 
     fun retry(section: SearchSection? = null) {

@@ -340,6 +340,7 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
 
             override fun onQueryTextSubmit(query: String): Boolean {
                 if (suppressQuerySearch) return false
+                job?.cancel()
                 if (dropsFilters.isNotEmpty() && query.isNotBlank()) {
                     clearDropsFiltersForTextSearch()
                 }
@@ -357,10 +358,11 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
                 }
                 updateSearchLandingVisibility()
                 if (query.isNotEmpty()) {
+                    (currentFragment as? Searchable)?.previewQuery(query)
                     job = viewLifecycleOwner.lifecycleScope.launch {
                         delay(350L)
                         withResumed {
-                            searchCurrent(query)
+                            if (binding.searchView.query.toString().trim() == query) searchCurrent(query)
                         }
                     }
                 } else {
