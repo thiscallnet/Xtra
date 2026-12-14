@@ -2,6 +2,8 @@ package com.github.andreyasadchy.xtra.repository.datasource
 
 import com.github.andreyasadchy.xtra.graphql.type.Language
 import com.github.andreyasadchy.xtra.graphql.type.StreamSort
+import com.github.andreyasadchy.xtra.model.helix.stream.Stream as HelixStream
+import com.github.andreyasadchy.xtra.model.helix.user.User
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.gql.Error
 import com.github.andreyasadchy.xtra.repository.StreamCreatedAtHydrator
@@ -12,6 +14,8 @@ import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import com.github.andreyasadchy.xtra.util.C
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlin.time.Instant
 
 /**
@@ -90,26 +94,76 @@ private fun persistedStreamDataError(
     )
 }
 
+/** Only a successful account page can replace a signed-in feed. Local follows are additive. */
+internal suspend fun loadFollowedSources(
+    signedIn: Boolean,
+    local: suspend () -> List<Stream>,
+    remote: suspend () -> StreamFeedPage,
+): Pair<List<Stream>, StreamFeedPage?> {
+    if (!signedIn) return local() to null
+    return coroutineScope {
+        val account = async { remote() }
+        val channels = try {
+            local()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            emptyList()
+        }
+        channels to account.await()
+    }
+}
+
+private suspend fun HelixRepository.streamProfileImages(
+    items: List<HelixStream>,
+    networkLibrary: String?,
+    headers: () -> Map<String, String>,
+): Map<String, String?> {
+    val ids = items.mapNotNull { it.channelId }
+    if (ids.isEmpty()) return emptyMap()
+    return getUsers(networkLibrary, headers(), ids = ids).data.also(::rememberHelixBroadcasterTypes).profileImages()
+}
+
+private fun List<User>.profileImages(): Map<String, String?> {
+    val result = HashMap<String, String?>(size)
+    for (user in this) {
+        val id = user.id ?: continue
+        if (!result.containsKey(id)) result[id] = user.profileImageURL
+    }
+    return result
+}
+
+private fun HelixStream.toCard(images: Map<String, String?>) = Stream(
+    id = id,
+    channelId = channelId,
+    channelLogin = channelLogin,
+    channelName = channelName,
+    channelImageURL = channelId?.let(images::get),
+    gameId = gameId,
+    gameName = gameName,
+    title = title,
+    thumbnailURL = thumbnailURL,
+    createdAt = startedAt,
+    viewerCount = viewerCount,
+    tags = tags,
+)
+
 /** Select a compatible API only for the first page; subsequent cursors stay on it. */
 internal suspend fun <T> loadFollowedFirstPageWithFallback(
     sort: String,
-    onApiSelected: (String) -> Unit,
     gql: suspend () -> T,
     persistedGql: suspend () -> T,
     helix: suspend () -> T,
 ): T {
     return try {
-        onApiSelected(C.GQL)
         gql()
     } catch (error: Exception) {
         if (error is CancellationException) throw error
         if (!followedStreamsFallbackSupportsSort(sort)) throw error
         try {
-            onApiSelected(C.GQL_PERSISTED_QUERY)
             persistedGql()
         } catch (error2: Exception) {
             if (error2 is CancellationException) throw error2
-            onApiSelected(C.HELIX)
             helix()
         }
     }
@@ -283,25 +337,10 @@ class TopStreamsPageLoader(
             limit = pageSize,
             offset = cursor,
         )
-        val users = response.data.mapNotNull { it.channelId }.let {
-            helixRepository.getUsers(networkLibrary, helixHeaders(), ids = it).data.also(::rememberHelixBroadcasterTypes)
-        }
+        val images = helixRepository.streamProfileImages(response.data, networkLibrary, helixHeaders)
         return StreamFeedPage(
             items = response.data.mapNotNull { item ->
-                Stream(
-                    id = item.id,
-                    channelId = item.channelId,
-                    channelLogin = item.channelLogin,
-                    channelName = item.channelName,
-                    channelImageURL = item.channelId?.let { id -> users.find { user -> user.id == id }?.profileImageURL },
-                    gameId = item.gameId,
-                    gameName = item.gameName,
-                    title = item.title,
-                    thumbnailURL = item.thumbnailURL,
-                    createdAt = item.startedAt,
-                    viewerCount = item.viewerCount,
-                    tags = item.tags,
-                ).takeIf { it.channelId != null || it.channelLogin != null }
+                item.toCard(images).takeIf { it.channelId != null || it.channelLogin != null }
             },
             nextCursor = response.pagination?.cursor
                 ?.takeIf { it.isNotBlank() && it != cursor }
@@ -321,8 +360,6 @@ class FollowedStreamsPageLoader(
     private val helixRepository: HelixRepository,
     private val networkLibrary: String?,
 ) : StreamFeedPageLoader {
-    private var api: String? = null
-
     private fun requireSupportedFallbackSort() {
         if (!followedStreamsFallbackSupportsSort(sort)) {
             throw IOException("Followed-stream fallback cannot represent sort: $sort")
@@ -336,30 +373,14 @@ class FollowedStreamsPageLoader(
             return confirmCurrentLiveStreams(loadFromCursor(cursor))
                 .withHelixBroadcasterTypes(networkLibrary, helixHeaders(), helixRepository)
         }
-        api = null
-
         val hasRemoteCredentials = !gqlHeaders()[C.HEADER_TOKEN].isNullOrBlank() ||
                 !helixHeaders()[C.HEADER_TOKEN].isNullOrBlank()
         val localIds = localChannelFollowsRepository.getAll().mapNotNull { it.userId }.distinct()
-        val localItems = if (localIds.isEmpty()) {
-            emptyList()
-        } else {
-            try {
-                loadLocalWithFallback(localIds)
-            } catch (error: Exception) {
-                if (error is CancellationException) throw error
-                if (!hasRemoteCredentials) throw error
-                emptyList()
-            }
-        }
-        val remotePage = if (hasRemoteCredentials) {
-            // A followed-account request is required to be successful before
-            // it can replace a prior cache. Local follows are an additive
-            // fallback, not permission to destructively publish a partial feed.
-            loadFirstPageWithFallback()
-        } else {
-            null
-        }
+        val (localItems, remotePage) = loadFollowedSources(
+            hasRemoteCredentials,
+            local = { loadLocalWithFallback(localIds) },
+            remote = { loadFirstPageWithFallback() },
+        )
         val merged = merge(localItems, remotePage?.items.orEmpty())
         return confirmCurrentLiveStreams(StreamFeedPage(merged, remotePage?.nextCursor))
             .withHelixBroadcasterTypes(networkLibrary, helixHeaders(), helixRepository)
@@ -401,7 +422,6 @@ class FollowedStreamsPageLoader(
     private suspend fun loadFirstPageWithFallback(): StreamFeedPage {
         return loadFollowedFirstPageWithFallback(
             sort = sort,
-            onApiSelected = { api = it },
             gql = { gqlQueryLoad(null) },
             persistedGql = { persistedGqlFallback(null) },
             helix = { helixFallback(null) },
@@ -525,26 +545,9 @@ class FollowedStreamsPageLoader(
 
     private suspend fun helixLoad(cursor: String?): StreamFeedPage {
         val response = helixRepository.getFollowedStreams(networkLibrary, helixHeaders(), userId, 100, cursor)
-        val users = response.data.mapNotNull { it.channelId }.let {
-            helixRepository.getUsers(networkLibrary, helixHeaders(), ids = it).data.also(::rememberHelixBroadcasterTypes)
-        }
+        val images = helixRepository.streamProfileImages(response.data, networkLibrary, helixHeaders)
         return StreamFeedPage(
-            items = response.data.map { item ->
-                Stream(
-                    id = item.id,
-                    channelId = item.channelId,
-                    channelLogin = item.channelLogin,
-                    channelName = item.channelName,
-                    channelImageURL = item.channelId?.let { id -> users.find { user -> user.id == id }?.profileImageURL },
-                    gameId = item.gameId,
-                    gameName = item.gameName,
-                    title = item.title,
-                    thumbnailURL = item.thumbnailURL,
-                    createdAt = item.startedAt,
-                    viewerCount = item.viewerCount,
-                    tags = item.tags,
-                )
-            },
+            items = response.data.map { it.toCard(images) },
             nextCursor = response.pagination?.cursor
                 ?.takeIf { it.isNotBlank() && it != cursor }
                 ?.let { StreamFeedCursor(C.HELIX, it) },
@@ -581,27 +584,10 @@ class FollowedStreamsPageLoader(
         val items = ids.chunked(100).map {
             helixRepository.getStreams(networkLibrary, helixHeaders(), ids = it).data
         }.flatMap { it }
-        val users = items.mapNotNull { it.channelId }.chunked(100).map {
+        val images = items.mapNotNull { it.channelId }.chunked(100).flatMap {
             helixRepository.getUsers(networkLibrary, helixHeaders(), ids = it).data.also(::rememberHelixBroadcasterTypes)
-        }.flatMap { it }
-        return items.mapNotNull { item ->
-            item.takeIf { it.viewerCount != null }?.let {
-                Stream(
-                    id = it.id,
-                    channelId = it.channelId,
-                    channelLogin = it.channelLogin,
-                    channelName = it.channelName,
-                    channelImageURL = it.channelId?.let { id -> users.find { user -> user.id == id }?.profileImageURL },
-                    gameId = it.gameId,
-                    gameName = it.gameName,
-                    title = it.title,
-                    thumbnailURL = it.thumbnailURL,
-                    createdAt = it.startedAt,
-                    viewerCount = it.viewerCount,
-                    tags = it.tags,
-                )
-            }
-        }
+        }.profileImages()
+        return items.mapNotNull { item -> item.takeIf { it.viewerCount != null }?.toCard(images) }
     }
 
     private fun merge(local: List<Stream>, remote: List<Stream>): List<Stream> {
@@ -781,26 +767,14 @@ class GameStreamsPageLoader(
             limit = pageSize,
             offset = cursor,
         )
-        val users = response.data.mapNotNull { it.channelId }.let {
-            helixRepository.getUsers(networkLibrary, helixHeaders(), ids = it).data.also(::rememberHelixBroadcasterTypes)
-        }
+        val images = helixRepository.streamProfileImages(response.data, networkLibrary, helixHeaders)
         return StreamFeedPage(
             items = response.data.mapNotNull { item ->
-                Stream(
-                    id = item.id,
-                    channelId = item.channelId,
-                    channelLogin = item.channelLogin,
-                    channelName = item.channelName,
-                    channelImageURL = item.channelId?.let { id -> users.find { user -> user.id == id }?.profileImageURL },
-                    gameId = gameId,
-                    gameSlug = gameSlug,
-                    gameName = gameName,
-                    title = item.title,
-                    thumbnailURL = item.thumbnailURL,
-                    createdAt = item.startedAt,
-                    viewerCount = item.viewerCount,
-                    tags = item.tags,
-                ).takeIf { it.channelId != null || it.channelLogin != null }
+                item.toCard(images).also {
+                    it.gameId = gameId
+                    it.gameSlug = gameSlug
+                    it.gameName = gameName
+                }.takeIf { it.channelId != null || it.channelLogin != null }
             },
             nextCursor = response.pagination?.cursor
                 ?.takeIf { it.isNotBlank() && it != cursor }

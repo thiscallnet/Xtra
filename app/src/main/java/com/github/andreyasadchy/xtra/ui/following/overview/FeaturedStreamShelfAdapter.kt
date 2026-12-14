@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.core.view.MarginLayoutParamsCompat
 import androidx.navigation.fragment.findNavController
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
@@ -26,15 +25,15 @@ import com.github.andreyasadchy.xtra.ui.common.restoreWarmStreamProfileImage
 import com.github.andreyasadchy.xtra.ui.common.FeedImageRequestBag
 import com.github.andreyasadchy.xtra.ui.common.FeedImageRequestOwner
 import com.github.andreyasadchy.xtra.ui.common.FeedUiPreferencesStore
-import com.github.andreyasadchy.xtra.ui.common.StreamCardPresentationCache
+import com.github.andreyasadchy.xtra.ui.common.StreamViewerLabels
+import com.github.andreyasadchy.xtra.ui.common.displayName
 import com.github.andreyasadchy.xtra.ui.common.setVerifiedPartnerName
 import com.github.andreyasadchy.xtra.ui.common.StreamDropsBadgeBinder
 import com.github.andreyasadchy.xtra.ui.common.StreamThumbnailIdleScheduler
 import com.github.andreyasadchy.xtra.ui.common.thumbnailIdentity
-import com.github.andreyasadchy.xtra.ui.common.streamContentsSame
+import com.github.andreyasadchy.xtra.ui.common.StreamCardDiff
 import com.github.andreyasadchy.xtra.ui.common.streamIdentity
-import com.github.andreyasadchy.xtra.ui.common.streamThumbnailOnlyChanged
-import com.github.andreyasadchy.xtra.ui.common.StreamThumbnailChangedPayload
+import com.github.andreyasadchy.xtra.ui.common.StreamLiveStatsPayload
 import com.github.andreyasadchy.xtra.ui.common.ExpressiveShapeStyling
 import com.github.andreyasadchy.xtra.ui.common.usesExpressiveInterface
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
@@ -50,7 +49,7 @@ class FeaturedStreamShelfAdapter(
     private val fragment: Fragment,
     private val onStreamClick: (Stream) -> Unit,
     private val onTagClick: (String) -> Unit,
-) : ListAdapter<Stream, FeaturedStreamShelfAdapter.ViewHolder>(DIFF_CALLBACK) {
+) : ListAdapter<Stream, FeaturedStreamShelfAdapter.ViewHolder>(StreamCardDiff) {
 
     private val thumbnailLoadScheduler = StreamThumbnailIdleScheduler()
 
@@ -80,15 +79,14 @@ class FeaturedStreamShelfAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         (holder.itemView.parent as? RecyclerView)?.let(::updateShelfLayout)
-        holder.beginImageBind(getItem(position))
-        holder.bind(getItem(position))
+        val item = getItem(position)
+        holder.beginImageBind(item)
+        holder.bind(item)
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it === StreamThumbnailChangedPayload }) {
-            val stream = getItem(position)
-            holder.beginThumbnailRefresh(stream)
-            holder.bindThumbnail(stream)
+        if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
+            holder.updateLiveStats(getItem(position))
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -266,11 +264,19 @@ class FeaturedStreamShelfAdapter(
             boundThumbnailKey = null
         }
 
-        fun beginThumbnailRefresh(stream: Stream?) {
+        fun updateLiveStats(item: Stream?) {
+            val stream = item ?: return
+            val previous = boundStream
+            boundStream = stream
             boundImageStream = stream
-            boundImageIdentity = stream?.streamIdentity()
-            imageRequests.cancel(binding.thumbnail)
-            boundThumbnailKey = null
+            dropsBadgeBinder.updateStream(stream)
+            if (previous?.viewerCount != stream.viewerCount) {
+                StreamViewerLabels.update(binding.viewers, uptimeBinder, stream)
+            }
+            if (previous?.thumbnailGeneration != stream.thumbnailGeneration) {
+                imageRequests.cancel(binding.thumbnail)
+                bindThumbnail(stream)
+            }
         }
 
         override fun cancelImageRequests() {
@@ -346,14 +352,9 @@ class FeaturedStreamShelfAdapter(
             val context = binding.root.context
             dropsBadgeBinder.bind(stream)
             val uiPreferences = FeedUiPreferencesStore.current(context)
-            val presentation = StreamCardPresentationCache.get(stream, uiPreferences)
+
             boundStream = stream
             uptimeBinder.bind(stream.createdAt, uiPreferences.showUptime)
-            if (presentation == null) {
-                StreamCardPresentationCache.request(context, stream, uiPreferences) {
-                    if (boundStream === stream && binding.root.isAttachedToWindow) applyPresentation(it)
-                }
-            }
             val nextPreviewIdentity = stream.streamIdentity()
             if (boundPreviewIdentity != nextPreviewIdentity) {
                 (context.applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
@@ -365,44 +366,25 @@ class FeaturedStreamShelfAdapter(
                 thumbnail.contentDescription = stream.title?.takeIf { it.isNotBlank() }
                     ?: context.getString(R.string.live)
                 liveBadge.text = context.getString(R.string.live)
-                viewers.text = presentation?.viewerLabel ?: stream.viewerCount?.toString().orEmpty()
-                viewers.visibility = if (viewers.text.isNullOrBlank()) View.GONE else View.VISIBLE
+                StreamViewerLabels.bind(viewers, stream.viewerCount, uiPreferences)
 
-                title.text = presentation?.title ?: stream.title.orEmpty()
+                title.text = stream.title?.trim().orEmpty()
                 title.visibility = if (title.text.isNullOrBlank()) View.GONE else View.VISIBLE
                 channel.setVerifiedPartnerName(
-                    presentation?.username ?: stream.channelName.orEmpty(),
+                    stream.displayName(uiPreferences).orEmpty(),
                     stream.broadcasterType,
                 )
                 channel.visibility = if (channel.text.isNullOrBlank()) View.GONE else View.VISIBLE
-                category.text = presentation?.gameName ?: stream.gameName.orEmpty()
+                category.text = stream.gameName.orEmpty()
                 category.visibility = if (category.text.isNullOrBlank()) View.GONE else View.VISIBLE
 
-                val tags = presentation?.tags ?: if (uiPreferences.showTags) stream.tags.orEmpty() else emptyList()
-                val firstTag = tags.firstOrNull()?.trim()?.takeIf(String::isNotEmpty)
+                val tags = if (uiPreferences.showTags) stream.tags.orEmpty() else emptyList()
+                val firstTag = tags.firstNotNullOfOrNull { it.trim().takeIf(String::isNotEmpty) }
                 boundTags = listOfNotNull(firstTag)
                 tagOne.text = firstTag.orEmpty()
                 tagOne.visibility = if (firstTag != null) View.VISIBLE else View.GONE
             }
             bindProfileImage(stream)
-        }
-
-        private fun applyPresentation(presentation: com.github.andreyasadchy.xtra.ui.common.StreamCardPresentation) {
-            if (boundStream == null) return
-            with(binding) {
-                viewers.text = presentation.viewerLabel.orEmpty()
-                viewers.visibility = if (viewers.text.isNullOrBlank()) View.GONE else View.VISIBLE
-                title.text = presentation.title.orEmpty()
-                title.visibility = if (title.text.isNullOrBlank()) View.GONE else View.VISIBLE
-                channel.setVerifiedPartnerName(presentation.username, boundStream?.broadcasterType)
-                channel.visibility = if (channel.text.isNullOrBlank()) View.GONE else View.VISIBLE
-                category.text = presentation.gameName.orEmpty()
-                category.visibility = if (category.text.isNullOrBlank()) View.GONE else View.VISIBLE
-                val firstTag = presentation.tags.firstOrNull()?.trim()?.takeIf(String::isNotEmpty)
-                boundTags = listOfNotNull(firstTag)
-                tagOne.text = firstTag.orEmpty()
-                tagOne.visibility = if (firstTag != null) View.VISIBLE else View.GONE
-            }
         }
 
         private fun openChannel(stream: Stream) {
@@ -428,18 +410,5 @@ class FeaturedStreamShelfAdapter(
             )
         }
 
-    }
-
-    private companion object {
-        val DIFF_CALLBACK = object : DiffUtil.ItemCallback<Stream>() {
-            override fun areItemsTheSame(oldItem: Stream, newItem: Stream): Boolean =
-                oldItem.streamIdentity() == newItem.streamIdentity()
-
-            override fun areContentsTheSame(oldItem: Stream, newItem: Stream): Boolean =
-                streamContentsSame(oldItem, newItem)
-
-            override fun getChangePayload(oldItem: Stream, newItem: Stream): Any? =
-                if (streamThumbnailOnlyChanged(oldItem, newItem)) StreamThumbnailChangedPayload else null
-        }
     }
 }

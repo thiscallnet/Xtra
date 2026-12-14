@@ -179,6 +179,7 @@ class EmotesFragment : Fragment() {
                 if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS || key == C.CHAT_COMPACT_PICKER_ITEM_SIZE) {
                     val compactEnabled = preferences.getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false)
                     setTwitchLayout(compactEnabled)
+                    updateList(section, emotesAdapter, twitchAdapter)
                     if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS && compactEnabled) {
                         (parentFragment as? ChatFragment)?.reloadEmotes()
                     }
@@ -200,7 +201,7 @@ class EmotesFragment : Fragment() {
         }
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
+                if (section == EmotePickerSection.RECENTS) launch {
                     viewModel.recentEmotes.collectLatest {
                         recentEmotes = it
                         updateList(section, emotesAdapter, twitchAdapter)
@@ -212,15 +213,16 @@ class EmotesFragment : Fragment() {
                     }
                 }
                 launch {
-                    viewModel.thirdPartyPickerStateFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
-                        thirdPartyPickerState = it
-                        updateList(section, emotesAdapter, twitchAdapter)
-                    }
-                }
-                launch {
-                    viewModel.pickerCatalogFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
-                        pickerCatalog = it
-                        updateList(section, emotesAdapter, twitchAdapter)
+                    if (section == EmotePickerSection.THIRD_PARTY) {
+                        viewModel.thirdPartyPickerStateFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
+                            thirdPartyPickerState = it
+                            updateList(section, emotesAdapter)
+                        }
+                    } else {
+                        viewModel.pickerCatalogFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
+                            pickerCatalog = it
+                            updateList(section, emotesAdapter, twitchAdapter)
+                        }
                     }
                 }
                 launch {
@@ -549,8 +551,11 @@ class EmotesFragment : Fragment() {
             EmotePickerSection.EMOJI -> emptyList()
             EmotePickerSection.FAVORITES -> emptyList()
         }
-        adapter.submitList(list)
-        compactTwitchAdapter?.submitList(list)
+        if (compactTwitchAdapter != null && binding.emotesRecyclerView.adapter === compactTwitchAdapter) {
+            compactTwitchAdapter.submitList(list)
+        } else {
+            adapter.submitList(list)
+        }
         updateEmptyState(section, list)
     }
 

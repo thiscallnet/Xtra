@@ -646,10 +646,9 @@ class ChatRowCompiler(
     }
 
     private fun MutableList<ChatPiece>.addUserBadges(message: ChatMessage, catalog: ChatCatalogSnapshot) {
-        if (showBadges) message.badges
-            .filter { it.setId.isNotBlank() && it.versionId.isNotBlank() }
-            .mapNotNull { badge -> badgePiece(badge, catalog) }
-            .forEach(::add)
+        if (showBadges) for (badge in message.badges) {
+            if (badge.setId.isNotBlank() && badge.versionId.isNotBlank()) badgePiece(badge, catalog)?.let(::add)
+        }
         if (showThirdPartyBadges) {
             message.user?.id?.let(catalog.userDecorations::get)?.badgeId?.let { badgeId ->
                 catalog.sevenTvBadges[badgeId]?.let { badge ->
@@ -889,11 +888,13 @@ class ChatRowCompiler(
         resolveThirdParty: Boolean = true,
         personalEmoteSetId: String? = null,
     ): List<ChatSegment> {
-        val resolved = ArrayList<ChatSegment>()
+        if (!resolveThirdParty || (catalog.sevenTv.isEmpty() && catalog.bttv.isEmpty() && catalog.ffz.isEmpty())) {
+            return segments
+        }
+        val resolved = ArrayList<ChatSegment>(segments.size)
         segments.forEach { segment ->
             if (segment is ChatSegment.Text) {
-                if (resolveThirdParty) tokenizeThirdPartyText(segment.text, catalog, resolved, personalEmoteSetId)
-                else resolved += segment
+                tokenizeThirdPartyText(segment.text, catalog, resolved, personalEmoteSetId)
             } else {
                 resolved += segment
             }
@@ -907,18 +908,21 @@ class ChatRowCompiler(
         output: MutableList<ChatSegment>,
         personalEmoteSetId: String?,
     ) {
-        TEXT_TOKENS.findAll(text).forEach { match ->
-            val token = match.value
-            if (token.firstOrNull()?.isWhitespace() == true) {
-                output += ChatSegment.Text(token)
-                return@forEach
-            }
-            val definition = catalog.lookupThirdParty(token, showPersonalEmotes, personalEmoteSetId)
-            if (definition == null) {
-                output += ChatSegment.Text(token)
-                return@forEach
-            }
-            if (enableOverlayEmotes && definition.zeroWidth && composeOverlay(output, definition)) return@forEach
+        // Keep plain runs intact. Only emotes need their own segment and styled piece.
+        val words = TEXT_TOKENS.matcher(text)
+        var plainStart = 0
+        var previousWordEnd = 0
+        while (words.find()) {
+            val token = words.group()
+            val definition = if (token.first().isWhitespace()) null
+                else catalog.lookupThirdParty(token, showPersonalEmotes, personalEmoteSetId)
+            val overlay = definition != null && enableOverlayEmotes && definition.zeroWidth
+            val plainEnd = if (overlay) previousWordEnd else words.start()
+            previousWordEnd = words.end()
+            if (definition == null) continue
+            if (plainEnd > plainStart) output += ChatSegment.Text(text.substring(plainStart, plainEnd))
+            plainStart = words.end()
+            if (overlay && composeOverlay(output, definition)) continue
             output += ChatSegment.Emote(
                 asset = definition.asset,
                 fallbackText = token,
@@ -933,10 +937,11 @@ class ChatRowCompiler(
                 ),
             )
         }
+        if (plainStart < text.length) output += ChatSegment.Text(text.substring(plainStart))
     }
 
     private fun composeOverlay(output: MutableList<ChatSegment>, modifier: ChatCatalogEmote): Boolean {
-        while (output.lastOrNull() is ChatSegment.Text && output.last() is ChatSegment.Text && (output.last() as ChatSegment.Text).text.isBlank()) {
+        while ((output.lastOrNull() as? ChatSegment.Text)?.text?.isBlank() == true) {
             output.removeAt(output.lastIndex)
         }
         val previous = output.lastOrNull() as? ChatSegment.Emote ?: return false
@@ -969,11 +974,11 @@ class ChatRowCompiler(
                 is ChatSegment.Cheermote -> segment.text
             }
         }
-        return ChatClipPreviewLink.parse(body)
+        return if (body.contains("twitch.tv/", ignoreCase = true)) ChatClipPreviewLink.parse(body) else emptyList()
     }
 
     private companion object {
-        val TEXT_TOKENS = Regex("\\s+|\\S+")
+        val TEXT_TOKENS = java.util.regex.Pattern.compile("\\S+")
         val TWITCH_SMILIE_TOKEN = Regex("""(?i)(?:[:;=8b][\-^']?[)(/\\|DPoO3SZ>]|>[=:;]?[)(/\\|DPoO3SZ>]|D:|<3|T_T|O_o|o_O|O_O|o_o)""")
         const val TWITCH_EMOTE_CDN_PREFIX = "https://static-cdn.jtvnw.net/emoticons/"
         val LEGACY_SYSTEM_ACTOR_EXCLUSIONS = setOf("an", "a", "the", "someone")

@@ -117,7 +117,9 @@ class StreamFeedRemoteMediatorTest {
             page: StreamFeedPage,
             nowMs: Long,
         ) {
-            rows = refreshCachedItems(feedKey.value, page.items)
+            rows = page.items.distinctBy { it.cacheItemKey() }.mapIndexedNotNull { index, stream ->
+                stream.toCachedStreamFeedItem(feedKey.value, index)
+            }
             currentState = StreamFeedState(
                 feedKey.value,
                 page.nextCursor?.value,

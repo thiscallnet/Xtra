@@ -1388,8 +1388,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 return EmotesFragment.newInstance(pickerSections[position])
                             }
                         }
+                        // Let RecyclerView prefetch adjacent pages. Forcing two on each
+                        // side builds up to five image grids during the first layout.
                         viewPager.adapter = pickerAdapter
-                        viewPager.offscreenPageLimit = 2
                         viewPager.reduceDragSensitivity()
                         fun tabLabel(section: EmotePickerSection): String = when (section) {
                             EmotePickerSection.FAVORITES -> getString(R.string.favorite_emotes)

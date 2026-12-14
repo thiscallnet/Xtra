@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageButton
@@ -49,7 +50,7 @@ class EmotesPickerLayoutTest {
 
     @Test
     fun pickerCellsStayInsideTheRightEdge() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.DarkTheme)
         val pickerWidth = (640 * context.resources.displayMetrics.density).toInt()
         val pickerHeight = (150 * context.resources.displayMetrics.density).toInt()
         val pickerRoot = LayoutInflater.from(context)

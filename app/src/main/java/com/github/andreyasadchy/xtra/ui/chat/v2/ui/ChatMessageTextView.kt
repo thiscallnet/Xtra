@@ -89,6 +89,8 @@ private data class ChatRowBindAssets(
     val initialDirectAssetKeys: Set<ChatAssetKey>,
 )
 
+private val noRowAssets = ChatRowBindAssets(emptySet(), emptySet(), emptyList(), emptySet(), emptySet())
+
 open class ChatMessageTextView private constructor(
     context: Context,
     private val assets: ChatAssetRepository,
@@ -587,6 +589,9 @@ open class ChatMessageTextView private constructor(
         }
 
     private fun collectRowBindAssets(row: ChatRowUiModel): ChatRowBindAssets {
+        if (row.pieces.none { it.assetSpecOrNull() != null || (it is ChatPiece.Username && it.paint?.imageUrl != null) }) {
+            return noRowAssets
+        }
         val assetKeys = linkedSetOf<ChatAssetKey>()
         val animatedPieceAssetKeys = linkedSetOf<ChatAssetKey>()
         val initialAssetSpecs = ArrayList<ChatAssetSpec>()

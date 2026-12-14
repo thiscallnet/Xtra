@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.commitNow
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -16,7 +17,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamThumbnailRefreshSignal
-import com.github.andreyasadchy.xtra.ui.common.StreamThumbnailChangedPayload
+import com.github.andreyasadchy.xtra.ui.common.StreamLiveStatsPayload
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -25,6 +28,32 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StreamShelfLifecycleTest {
+
+    @Test
+    fun viewerRefreshKeepsTheImageRequestAndUsesTheCurrentClickModel() {
+        withShelf(StreamShelfType.NORMAL, "viewers") { shelf ->
+            val holder = awaitFirstHolder(shelf.recyclerView)
+            val thumbnail = holder.itemView.findViewById<ImageView>(R.id.thumbnail)
+            val viewers = holder.itemView.findViewById<TextView>(R.id.viewers)
+            awaitSuccessfulRequest(thumbnail, 0L)
+            val token = thumbnail.getTag(R.id.stream_image_bind_token)
+            assertNotNull(token)
+            val adapter = shelf.recyclerView.adapter as StreamShelfAdapter
+            val updated = testStream(shelf.context, "viewers").apply { viewerCount = 42 }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.runOnMainSync { adapter.submitList(listOf(updated)) }
+            awaitCondition { viewers.text.contains("42") }
+            instrumentation.runOnMainSync {
+                assertSame(holder, shelf.recyclerView.findViewHolderForAdapterPosition(0))
+                assertEquals(token, thumbnail.getTag(R.id.stream_image_bind_token))
+                holder.itemView.performClick()
+                assertSame(updated, shelf.clickedStream())
+                adapter.submitList(listOf(testStream(shelf.context, "viewers").apply { viewerCount = null }))
+            }
+            awaitCondition { viewers.visibility == View.GONE }
+            assertEquals(token, thumbnail.getTag(R.id.stream_image_bind_token))
+        }
+    }
 
     @Test
     fun normalShelfResumesImagesForAStillBoundHolderAfterSchedulerDetach() {
@@ -120,6 +149,7 @@ class StreamShelfLifecycleTest {
         )
         try {
             lateinit var recyclerView: RecyclerView
+            var clicked: Stream? = null
             lateinit var resumeImageWork: (RecyclerView.ViewHolder) -> Unit
             lateinit var recycle: (RecyclerView.ViewHolder) -> Unit
             lateinit var attach: (RecyclerView.ViewHolder) -> Unit
@@ -140,7 +170,7 @@ class StreamShelfLifecycleTest {
                 when (type) {
                     StreamShelfType.NORMAL -> StreamShelfAdapter(
                         host,
-                        {},
+                        { clicked = it },
                         {},
                         compactOverviewCards = false,
                     ).also { adapter ->
@@ -158,7 +188,7 @@ class StreamShelfLifecycleTest {
                                 adapter.onBindViewHolder(
                                     holder as StreamShelfAdapter.ViewHolder,
                                     0,
-                                    mutableListOf(StreamThumbnailChangedPayload),
+                                    mutableListOf(StreamLiveStatsPayload),
                                 )
                                 adapter.onDetachedFromRecyclerView(recyclerView)
                                 adapter.onAttachedToRecyclerView(recyclerView)
@@ -181,7 +211,7 @@ class StreamShelfLifecycleTest {
                                 adapter.onBindViewHolder(
                                     holder as FeaturedStreamShelfAdapter.ViewHolder,
                                     0,
-                                    mutableListOf(StreamThumbnailChangedPayload),
+                                    mutableListOf(StreamLiveStatsPayload),
                                 )
                                 adapter.onDetachedFromRecyclerView(recyclerView)
                                 adapter.onAttachedToRecyclerView(recyclerView)
@@ -194,6 +224,7 @@ class StreamShelfLifecycleTest {
             block(
                 ShelfHarness(
                     recyclerView = recyclerView,
+                    clickedStream = { clicked },
                     resumeImageWork = resumeImageWork,
                     recycle = recycle,
                     attach = attach,
@@ -258,6 +289,7 @@ class StreamShelfLifecycleTest {
     private enum class StreamShelfType { NORMAL, FEATURED }
 
     private data class ShelfHarness(
+        val clickedStream: () -> Stream?,
         val recyclerView: RecyclerView,
         val resumeImageWork: (RecyclerView.ViewHolder) -> Unit,
         val recycle: (RecyclerView.ViewHolder) -> Unit,

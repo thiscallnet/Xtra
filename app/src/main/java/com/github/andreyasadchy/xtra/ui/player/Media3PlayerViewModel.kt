@@ -34,7 +34,7 @@ import com.github.andreyasadchy.xtra.repository.NotificationsRepository
 import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.repository.PlayerRepository
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator
-import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator.SelectedUrl
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoordinator
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
@@ -51,8 +51,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -408,20 +406,19 @@ class Media3PlayerViewModel(
         )
     }
 
-    private class SelectedUrl(
-        val login: String,
-        val fingerprint: String,
-        val startedMs: Long,
-        val request: Deferred<Pair<String, Boolean>>,
-    )
-
     private var selectedUrl: SelectedUrl? = null
 
-    fun prepareStreamUrl(login: String) {
-        val config = streamPreloadCoordinator.playbackConfiguration
-        if (config.customStreamProxyEnabled || login.isBlank() || started || selectedUrl != null) return
-        selectedUrl = SelectedUrl(login, config.fingerprint, SystemClock.elapsedRealtime(),
-            viewModelScope.async { streamPreloadCoordinator.playbackUrl(login, config, selected = true) })
+    internal fun prepareStreamUrl(login: String, early: SelectedUrl?) {
+        if (started || selectedUrl != null) {
+            early?.request?.cancel()
+            return
+        }
+        selectedUrl = early ?: streamPreloadCoordinator.prepareSelectedUrl(login)
+    }
+
+    override fun onCleared() {
+        selectedUrl?.request?.cancel()
+        super.onCleared()
     }
 
     fun loadStreamResult(channelLogin: String) {
@@ -433,13 +430,13 @@ class Media3PlayerViewModel(
             try {
                 val config = streamPreloadCoordinator.playbackConfiguration
                 val pending = selectedUrl
-                val (url, warm) = if (pending != null && pending.login == channelLogin &&
-                    pending.fingerprint == config.fingerprint &&
-                    SystemClock.elapsedRealtime() - pending.startedMs < StreamPreloadPolicy.URL_TTL_MS
+                val (url, warm) = if (pending != null &&
+                    pending.matches(channelLogin, config.fingerprint, SystemClock.elapsedRealtime())
                 ) {
                     try {
                         pending.request.await()
                     } finally {
+                        pending.request.cancel()
                         if (selectedUrl === pending) selectedUrl = null
                     }
                 } else {

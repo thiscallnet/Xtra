@@ -888,7 +888,7 @@ class ChatViewModel(
         emptySet(),
     )
     val availableFavoriteEmotes: StateFlow<List<Emote>> = combine(favoriteEmotes, pickerCatalogUpdates.onStart { emit(Unit) }) { favorites, _ ->
-        FavoriteEmoteCatalog.availableFavorites(favorites, currentPickerEmotes())
+        if (favorites.isEmpty()) emptyList() else FavoriteEmoteCatalog.availableFavorites(favorites, currentPickerEmotes())
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -903,7 +903,8 @@ class ChatViewModel(
         hasAvailableFavoriteEmotes,
         favoriteEmotes,
     ) { hasEmotes, favorites ->
-        hasEmotes || EmojiFavoritesCatalog.availableFavorites(favorites, EmojiPickerCatalog.items).isNotEmpty()
+        hasEmotes || (favorites.any { it.provider == EmoteProvider.TWEMOJI.name } &&
+            EmojiFavoritesCatalog.availableFavorites(favorites, EmojiPickerCatalog.items).isNotEmpty())
     }.stateIn(
         viewModelScope,
         SharingStarted.Eagerly,
@@ -4010,11 +4011,11 @@ class ChatViewModel(
         userEmotes.toList()
     }.filter { !it.name.isNullOrBlank() }
 
-    fun availableFavoriteEmotesFor(catalog: PickerCatalog?): List<Emote> =
-        FavoriteEmoteCatalog.availableFavorites(
-            favoriteEmotes.value,
-            catalog?.all ?: currentPickerEmotes(),
-        )
+    fun availableFavoriteEmotesFor(catalog: PickerCatalog?): List<Emote> {
+        val favorites = favoriteEmotes.value
+        if (favorites.isEmpty()) return emptyList()
+        return FavoriteEmoteCatalog.availableFavorites(favorites, catalog?.all ?: currentPickerEmotes())
+    }
 
     fun refreshV2AutoCompleteList(catalog: PickerCatalog, includeEmojis: Boolean = true) {
         synchronized(autoCompleteList) {
@@ -4067,9 +4068,10 @@ class ChatViewModel(
         snapshot: com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot,
     ): PickerCatalog = synchronized(pickerCatalogCacheLock) {
         val prefs = applicationContext.prefs()
-        val providers = (if (prefs.getBoolean(C.CHAT_ENABLE_STV, true)) 1 else 0) or
-                (if (prefs.getBoolean(C.CHAT_ENABLE_BTTV, true)) 2 else 0) or
-                (if (prefs.getBoolean(C.CHAT_ENABLE_FFZ, true)) 4 else 0)
+        val sevenTv = prefs.getBoolean(C.CHAT_ENABLE_STV, true)
+        val bttv = prefs.getBoolean(C.CHAT_ENABLE_BTTV, true)
+        val ffz = prefs.getBoolean(C.CHAT_ENABLE_FFZ, true)
+        val providers = (if (sevenTv) 1 else 0) or (if (bttv) 2 else 0) or (if (ffz) 4 else 0)
         val cached = cachedPickerSnapshot
         if (cached != null && cachedPickerProviders == providers &&
             cached.twitch === snapshot.twitch &&
@@ -4078,13 +4080,22 @@ class ChatViewModel(
             cached.ffz.hasSameSendableValuesAs(snapshot.ffz)
         ) return@synchronized requireNotNull(cachedPickerCatalog)
         val sendable = snapshot.viewerSendableValues()
-        val thirdParty = sendable
-            .filter { it.provider != ChatAssetProvider.TWITCH }
+        val thirdParty = sendable.asSequence()
+            .filter {
+                when (it.provider) {
+                    ChatAssetProvider.TWITCH -> false
+                    ChatAssetProvider.SEVEN_TV -> sevenTv
+                    ChatAssetProvider.BTTV -> bttv
+                    ChatAssetProvider.FFZ -> ffz
+                    else -> true
+                }
+            }
             .map(::toPickerEmote)
-            .filter { it.name?.isNotBlank() == true && isPickerProviderEnabled(it) }
+            .filter { it.name?.isNotBlank() == true }
             .map { it.name.orEmpty().lowercase() to it }
             .sortedBy { it.first }
             .map { it.second }
+            .toList()
         PickerCatalog(
             twitch = sendable.filter { it.provider == ChatAssetProvider.TWITCH }.map(::toPickerEmote),
             thirdParty = thirdParty,

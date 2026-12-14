@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.paging.PagingDataAdapter
-import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentStreamsListItemCompactBinding
@@ -34,16 +33,8 @@ class StreamsCompactAdapter(
     private val onStreamClick: ((Stream) -> Unit)? = null,
     private val recordSearchHistory: Boolean = false,
 ) : PagingDataAdapter<Stream, StreamsCompactAdapter.PagingViewHolder>(
-    object : DiffUtil.ItemCallback<Stream>() {
-        override fun areItemsTheSame(oldItem: Stream, newItem: Stream): Boolean =
-            oldItem.streamIdentity() == newItem.streamIdentity()
-
-        override fun areContentsTheSame(oldItem: Stream, newItem: Stream): Boolean =
-            streamContentsSame(oldItem, newItem)
-
-        override fun getChangePayload(oldItem: Stream, newItem: Stream): Any? =
-            if (streamThumbnailOnlyChanged(oldItem, newItem)) StreamThumbnailChangedPayload else null
-    }) {
+    StreamCardDiff,
+) {
 
     private val thumbnailLoadScheduler = StreamThumbnailIdleScheduler()
     private val presentationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -66,7 +57,7 @@ class StreamsCompactAdapter(
             onPagesUpdatedFlow.collectLatest {
                 val context = fragment.context ?: return@collectLatest
                 val preferences = FeedUiPreferencesStore.current(context)
-                StreamCardPresentationCache.prewarm(
+                StreamViewerLabels.prewarm(
                     context = context,
                     itemCount = itemCount,
                     itemAt = { index -> peek(index) },
@@ -88,14 +79,14 @@ class StreamsCompactAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
-        holder.beginImageBind(getItem(position))
-        holder.bind(getItem(position))
+        val item = getItem(position)
+        holder.beginImageBind(item)
+        holder.bind(item)
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it === StreamThumbnailChangedPayload }) {
-            holder.beginThumbnailRefresh()
-            holder.bindThumbnail(getItem(position))
+        if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
+            holder.updateLiveStats(getItem(position))
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -152,9 +143,18 @@ class StreamsCompactAdapter(
             boundThumbnailKey = null
         }
 
-        fun beginThumbnailRefresh() {
-            imageRequests.cancel(binding.thumbnail)
-            boundThumbnailKey = null
+        fun updateLiveStats(item: Stream?) {
+            val stream = item ?: return
+            val previous = boundStream
+            boundStream = stream
+            dropsBadgeBinder.updateStream(stream)
+            if (previous?.viewerCount != stream.viewerCount) {
+                StreamViewerLabels.update(binding.viewers, uptimeBinder, stream)
+            }
+            if (previous?.thumbnailGeneration != stream.thumbnailGeneration && stream.thumbnailURL != null) {
+                imageRequests.cancel(binding.thumbnail)
+                bindThumbnail(stream)
+            }
         }
 
         override fun cancelImageRequests() {
@@ -210,17 +210,10 @@ class StreamsCompactAdapter(
                     dropsBadgeBinder.bind(item)
                     val uiPreferences = FeedUiPreferencesStore.current(context)
                     uptimeBinder.bind(item.createdAt, uiPreferences.showUptime)
-                    val presentation = StreamCardPresentationCache.get(item, uiPreferences)
-                    if (presentation == null) {
-                        StreamCardPresentationCache.request(context, item, uiPreferences) {
-                            if (boundStream === item && binding.root.isAttachedToWindow) {
-                                applyPresentation(it)
-                            }
-                        }
-                    }
+
                     val selectionMode = onStreamClick != null
                     multiview.visibility = if (selectionMode || item.channelLogin.isNullOrBlank() || context.isTelevision()) View.GONE else View.VISIBLE
-                    if (presentation?.channelImage != null || item.channelImage != null) {
+                    if (item.channelImageURL != null) {
                         userImage.visibility = View.VISIBLE
                         userImage.contentDescription = item.channelName?.let {
                             context.getString(R.string.player_open_channel, it)
@@ -240,17 +233,17 @@ class StreamsCompactAdapter(
                         userImage.setImageDrawable(null)
                         userImage.tag = null
                     }
-                    if (presentation?.username != null || item.channelName != null) {
+                    if (item.channelName != null) {
                         username.visibility = View.VISIBLE
                         username.setVerifiedPartnerName(
-                            presentation?.username ?: item.channelName,
+                            item.displayName(uiPreferences),
                             item.broadcasterType,
                         )
                     } else {
                         username.visibility = View.GONE
                         username.setVerifiedPartnerName(null, null)
                     }
-                    val streamTitle = presentation?.title ?: item.title?.takeIf { it.isNotBlank() }
+                    val streamTitle = item.title?.trim()
                     if (!streamTitle.isNullOrBlank()) {
                         title.visibility = View.VISIBLE
                         title.text = streamTitle
@@ -273,13 +266,8 @@ class StreamsCompactAdapter(
                         thumbnail.setImageDrawable(null)
                         thumbnail.tag = null
                     }
-                    if (presentation?.viewerLabel != null || item.viewerCount != null) {
-                        viewers.visibility = View.VISIBLE
-                        viewers.text = presentation?.viewerLabel ?: item.viewerCount?.toString()
-                    } else {
-                        viewers.visibility = View.GONE
-                    }
-                    val tags = presentation?.tags ?: if (uiPreferences.showTags) item.tags.orEmpty() else emptyList()
+                    StreamViewerLabels.bind(viewers, item.viewerCount, uiPreferences)
+                    val tags = if (uiPreferences.showTags) item.tags.orEmpty() else emptyList()
                     if (tags.isNotEmpty()) {
                         bindStreamTags(tagViews, tags)
                     } else {
@@ -304,36 +292,6 @@ class StreamsCompactAdapter(
                     clearStreamTags(tagViews)
                     tagsLayout.visibility = View.GONE
                     liveBadge.visibility = View.GONE
-                }
-            }
-        }
-
-        private fun applyPresentation(presentation: StreamCardPresentation) {
-            if (boundStream == null) return
-            with(binding) {
-                if (presentation.username != null) {
-                    username.visibility = View.VISIBLE
-                    username.setVerifiedPartnerName(presentation.username, boundStream?.broadcasterType)
-                } else {
-                    username.visibility = View.GONE
-                    username.setVerifiedPartnerName(null, null)
-                }
-                if (presentation.title != null) {
-                    title.visibility = View.VISIBLE
-                    title.text = presentation.title
-                } else {
-                    title.visibility = View.GONE
-                }
-                if (presentation.viewerLabel != null) {
-                    viewers.visibility = View.VISIBLE
-                    viewers.text = presentation.viewerLabel
-                } else {
-                    viewers.visibility = View.GONE
-                }
-                if (presentation.tags.isNotEmpty()) {
-                    bindStreamTags(tagViews, presentation.tags)
-                } else {
-                    clearStreamTags(tagViews)
                 }
             }
         }

@@ -11,6 +11,8 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatRewardCatalog
@@ -25,6 +27,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationSna
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationResolver
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationLabels
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.resolveChatEventPalette
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ActiveChatSession
@@ -580,6 +583,12 @@ class ChatV2RendererController(
                 uiChanged = uiChanged,
             )
             if (uiChanged) {
+                if (adapter.renderingActive && viewport.state.followMode == FollowMode.FOLLOWING_BOTTOM) {
+                    // Start decoding before RecyclerView measures the new rows. Never warm
+                    // the backlog while the reader is scrolled up, or fetch offscreen GIFs.
+                    val keys = recentEmoteKeys(rows)
+                    if (keys.isNotEmpty()) assets.prefetch(keys)
+                }
                 onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
                 // Apply incoming rows during drags and flings too. The viewport owns
                 // auto-follow; range notifications preserve the user's visible rows.
@@ -879,6 +888,22 @@ class ChatV2RendererController(
     private companion object {
         private const val EXTERNAL_SESSION_GENERATION = Long.MIN_VALUE
     }
+}
+
+internal fun recentEmoteKeys(rows: List<ChatRowUiModel>): Set<ChatAssetKey> {
+    val keys = linkedSetOf<ChatAssetKey>()
+    fun collect(spec: ChatAssetSpec) {
+        if (keys.size >= 8) return
+        keys += spec.key
+        for (overlay in spec.overlays) collect(overlay)
+    }
+    for (index in rows.lastIndex downTo (rows.size - 4).coerceAtLeast(0)) {
+        for (piece in rows[index].pieces) {
+            if (piece is ChatPiece.Emote) collect(piece.asset)
+            if (keys.size >= 8) return keys
+        }
+    }
+    return keys
 }
 
 internal fun isReadyForChatPublication(

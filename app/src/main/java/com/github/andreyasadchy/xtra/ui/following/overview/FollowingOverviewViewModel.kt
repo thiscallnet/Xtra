@@ -57,6 +57,22 @@ import java.time.ZoneId
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+private const val OVERVIEW_REQUEST_CONCURRENCY = 6
+
+// Acquire the schedule quota first, so even a hundred schedules cannot queue
+// ahead of a late Helix fallback or a local supplement for Continue.
+internal class UpcomingRequests(private val shared: Semaphore, recentVideos: Job?) {
+    private val reserved = if (recentVideos == null) 0 else OVERVIEW_REQUEST_CONCURRENCY / 2
+    private val quota = Semaphore(OVERVIEW_REQUEST_CONCURRENCY, acquiredPermits = reserved)
+
+    init {
+        recentVideos?.invokeOnCompletion { repeat(reserved) { quota.release() } }
+    }
+
+    suspend fun <T> withPermit(request: suspend () -> T): T =
+        quota.withPermit { shared.withPermit { request() } }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class FollowingOverviewViewModel(
     applicationContext: Context,
@@ -280,29 +296,35 @@ class FollowingOverviewViewModel(
                     val followedChannels = if (loadUpcomingStreams) {
                         async(Dispatchers.IO) { loadFollowedChannels() }
                     } else null
-                    val recentVideos = async(Dispatchers.IO) {
-                        if (loadRecentVideos) {
-                            loadRecentFollowedVideos {
+                    // Both shelves can finish independently, but their per-channel
+                    // requests still share the same six network slots.
+                    val requests = Semaphore(OVERVIEW_REQUEST_CONCURRENCY)
+                    val recentVideos = if (loadRecentVideos) async {
+                        val videos = withContext(Dispatchers.IO) {
+                            loadRecentFollowedVideos(requests = requests) {
                                 if (followedChannels != null) followedChannels.await()
                                 else loadFollowedChannels()
                             }
-                        } else null
-                    }
-                    val loadedRecentVideos = recentVideos.await()
-                    val loadedUpcomingStreams = if (loadUpcomingStreams) {
-                        followedChannels?.await()?.let { channels ->
-                            withContext(Dispatchers.IO) { loadUpcomingStreams(channels, _upcomingStreams.value) }
                         }
-                    } else null
-                    if (isCurrentOverviewRequest(generation, requestAccountId)) {
-                        loadedRecentVideos?.let {
-                            recentFollowedVideos.value = it
+                        if (isCurrentOverviewRequest(generation, requestAccountId)) {
+                            if (videos != null) recentFollowedVideos.value = videos
                             _recentVideosResolved.value = true
+                            _recentVideosLoading.value = false
                         }
-                        loadedUpcomingStreams?.let {
-                            _upcomingStreams.value = it
-                            _upcomingStreamsResolved.value = true
+                        videos
+                    } else null
+                    val loadedUpcomingStreams = followedChannels?.await()?.let { channels ->
+                        withContext(Dispatchers.IO) {
+                            loadUpcomingStreams(channels, _upcomingStreams.value, UpcomingRequests(requests, recentVideos))
                         }
+                    }
+                    if (loadUpcomingStreams && isCurrentOverviewRequest(generation, requestAccountId)) {
+                        if (loadedUpcomingStreams != null) _upcomingStreams.value = loadedUpcomingStreams
+                        _upcomingStreamsResolved.value = true
+                        _upcomingStreamsLoading.value = false
+                    }
+                    val loadedRecentVideos = recentVideos?.await()
+                    if (isCurrentOverviewRequest(generation, requestAccountId)) {
                         if (loadedRecentVideos != null || loadedUpcomingStreams != null) {
                             tryNetworkRequest {
                                 metadataCache.writeFollowingOverview(
@@ -444,6 +466,7 @@ class FollowingOverviewViewModel(
 
     private suspend fun loadRecentFollowedVideos(
         limit: Int = RECENT_VOD_LIMIT,
+        requests: Semaphore = Semaphore(OVERVIEW_REQUEST_CONCURRENCY),
         followedChannelsLoader: suspend () -> List<FollowedChannel>?,
     ): List<Video>? {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
@@ -465,7 +488,7 @@ class FollowingOverviewViewModel(
             }?.let { remoteVideos ->
                 return mergeRecentVideosWithSupplement(
                     remoteVideos,
-                    loadLocalFollowedVideos(remoteVideos, localChannels, networkLibrary),
+                    loadLocalFollowedVideos(remoteVideos, localChannels, networkLibrary, requests),
                     limit,
                 ) ?: return null
             }
@@ -483,7 +506,7 @@ class FollowingOverviewViewModel(
             }?.let { remoteVideos ->
                 return mergeRecentVideosWithSupplement(
                     remoteVideos,
-                    loadLocalFollowedVideos(remoteVideos, localChannels, networkLibrary),
+                    loadLocalFollowedVideos(remoteVideos, localChannels, networkLibrary, requests),
                     limit,
                 ) ?: return null
             }
@@ -492,6 +515,7 @@ class FollowingOverviewViewModel(
         val channels = followedChannelsLoader() ?: return null
         val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
         val videos = loadHelixVideos(
+            requestSemaphore = requests,
             channels = channels.take(RECENT_VOD_CHANNEL_LIMIT),
             networkLibrary = networkLibrary,
             headers = helixHeaders,
@@ -503,9 +527,11 @@ class FollowingOverviewViewModel(
         remoteVideos: List<Video>,
         localChannels: List<FollowedChannel>,
         networkLibrary: String?,
+        requests: Semaphore,
     ): List<Video>? {
         val remoteChannelIds = remoteVideos.mapNotNull { it.channelId }.toSet()
         return loadHelixVideos(
+            requestSemaphore = requests,
             channels = localChannels.filterNot { it.id in remoteChannelIds },
             networkLibrary = networkLibrary,
             headers = TwitchApiHelper.getHelixHeaders(applicationContext),
@@ -513,12 +539,12 @@ class FollowingOverviewViewModel(
     }
 
     private suspend fun loadHelixVideos(
+        requestSemaphore: Semaphore,
         channels: List<FollowedChannel>,
         networkLibrary: String?,
         headers: Map<String, String>,
     ): List<Video>? = coroutineScope {
         if (channels.isEmpty()) return@coroutineScope emptyList()
-        val requestSemaphore = Semaphore(RECENT_VOD_REQUEST_CONCURRENCY)
         val results = channels.map { channel ->
             async {
                 requestSemaphore.withPermit {
@@ -558,13 +584,13 @@ class FollowingOverviewViewModel(
     private suspend fun loadUpcomingStreams(
         channels: List<FollowedChannel>,
         cachedStreams: List<UpcomingStream>,
+        requestSemaphore: UpcomingRequests,
     ): List<UpcomingStream>? {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
         val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
         val nowMs = Clock.System.now().toEpochMilliseconds()
         return coroutineScope {
-            val requestSemaphore = Semaphore(UPCOMING_REQUEST_CONCURRENCY)
             if (channels.isEmpty()) return@coroutineScope emptyList()
             val results = channels.map { channel ->
                 async {
@@ -897,12 +923,10 @@ class FollowingOverviewViewModel(
         private const val RECENT_VOD_LIMIT = 20
         private const val RECENT_VOD_CHANNEL_LIMIT = 30
         private const val RECENT_VODS_PER_CHANNEL = 3
-        private const val RECENT_VOD_REQUEST_CONCURRENCY = 6
         private const val RECOMMENDATIONS_TTL_MS = 5 * 60_000L
         private const val RECOMMENDATIONS_RETRY_MS = 45_000L
         private const val RECENT_VIDEOS_TTL_MS = 5 * 60_000L
         private const val FOLLOWED_CHANNEL_LIMIT = 100
-        private const val UPCOMING_REQUEST_CONCURRENCY = 6
         private const val UPCOMING_SEGMENTS_PER_CHANNEL = 3
         private const val UPCOMING_STREAM_LIMIT = 20
         private const val UPCOMING_STREAMS_TTL_MS = 15 * 60_000L

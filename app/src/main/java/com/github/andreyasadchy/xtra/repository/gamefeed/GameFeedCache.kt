@@ -8,6 +8,7 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Tag
 import com.github.andreyasadchy.xtra.repository.datasource.GameFeedPage
 import com.github.andreyasadchy.xtra.repository.ProcessLocalFeedSnapshot
+import com.github.andreyasadchy.xtra.repository.mergeFeedPage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -85,9 +86,10 @@ internal fun CachedGameFeedItem.toGame(): Game = Game(
     tags = tags?.let(::decodeTags),
 )
 
-private fun refreshCachedGames(feedKey: String, games: List<Game>, generation: Long): List<CachedGameFeedItem> = games
-    .distinctBy { it.cacheItemKey() }
-    .mapIndexedNotNull { index, game -> game.toCachedGameFeedItem(feedKey, index, generation) }
+private fun refreshCachedGames(feedKey: String, games: List<Game>, generation: Long): List<CachedGameFeedItem> =
+    mergeFeedPage(emptyList(), games, CachedGameFeedItem::itemKey, Game::cacheItemKey) { game, position ->
+        requireNotNull(game.toCachedGameFeedItem(feedKey, position, generation))
+    }
 
 private fun refreshCachedGamesPreservingTail(
     feedKey: String,
@@ -104,29 +106,6 @@ private fun refreshCachedGamesPreservingTail(
         .sortedBy { it.position }
         .mapIndexed { index, item -> item.copy(position = refreshed.size + index) }
     return refreshed + staleTail
-}
-
-private fun appendCachedGames(
-    feedKey: String,
-    existing: List<CachedGameFeedItem>,
-    games: List<Game>,
-    generation: Long,
-): List<CachedGameFeedItem> {
-    val activeRows = existing.filter { it.generation == generation }.sortedBy { it.position }
-    val staleRows = existing.filter { it.generation != generation }.sortedBy { it.position }
-    val pageGames = games.mapNotNull { game -> game.cacheItemKey()?.let { it to game } }.distinctBy { it.first }
-    val pageByKey = pageGames.toMap()
-    val activeKeys = activeRows.map { it.itemKey }.toSet()
-    val updatedActive = activeRows.map { item ->
-        pageByKey[item.itemKey]?.toCachedGameFeedItem(feedKey, item.position, generation) ?: item
-    }
-    val newActive = pageGames.filterNot { it.first in activeKeys }
-        .mapNotNull { it.second.toCachedGameFeedItem(feedKey, 0, generation) }
-    val activePrefix = (updatedActive + newActive).mapIndexed { index, item -> item.copy(position = index, generation = generation) }
-    val pageKeys = pageGames.map { it.first }.toSet()
-    val staleTail = staleRows.filterNot { it.itemKey in pageKeys }
-        .mapIndexed { index, item -> item.copy(position = activePrefix.size + index) }
-    return activePrefix + staleTail
 }
 
 class GameFeedCache(
@@ -215,13 +194,35 @@ class GameFeedCache(
         var activeItems: List<CachedGameFeedItem> = emptyList()
         database.runInTransaction {
             val current = dao.state(feedKey.value) ?: GameFeedState(feedKey.value)
+            val key = feedKey.value
+            val generation = current.activeGeneration
+            val last = dao.lastPosition(key, generation) ?: -1
+            val existing = activeSnapshot.current(key)?.takeIf {
+                it.lastIndex == last && (it.isEmpty() || it.first().generation == generation)
+            } ?: dao.activeItems(key)
+            val changes = ArrayList<CachedGameFeedItem>(page.items.size)
+            val active = if (existing.lastIndex == last) existing else existing.mapIndexed { index, row ->
+                row.copy(position = index).also(changes::add)
+            }
+            activeItems = mergeFeedPage(active, page.items, CachedGameFeedItem::itemKey, Game::cacheItemKey) { game, position ->
+                requireNotNull(game.toCachedGameFeedItem(key, position, generation)).also(changes::add)
+            }
+            if (changes.isNotEmpty()) dao.insertItems(changes)
+
             val expired = staleTailExpired(current, nowMs)
-            if (expired) dao.deleteItemsExceptGeneration(feedKey.value, current.activeGeneration)
-            val items = appendCachedGames(feedKey.value, dao.itemsForFeed(feedKey.value), page.items, current.activeGeneration)
-            if (items.isNotEmpty()) dao.insertItems(items)
-            if (page.nextCursor == null && pruneStaleOnEnd) dao.deleteItemsExceptGeneration(feedKey.value, current.activeGeneration)
-            activeItems = items.filter { it.generation == current.activeGeneration }
-            val retainsTail = !(page.nextCursor == null && pruneStaleOnEnd) && items.any { it.generation != current.activeGeneration }
+            val retainsTail = if (expired || (page.nextCursor == null && pruneStaleOnEnd)) {
+                dao.deleteItemsExceptGeneration(key, generation)
+                false
+            } else {
+                // A promoted row has already replaced its stale copy by primary key.
+                val tail = dao.staleItems(key, generation)
+                val moved = tail.mapIndexedNotNull { index, row ->
+                    val position = activeItems.size + index
+                    if (row.position == position) null else row.copy(position = position)
+                }
+                if (moved.isNotEmpty()) dao.insertItems(moved)
+                tail.isNotEmpty()
+            }
             dao.insertState(current.copy(
                 nextCursor = page.nextCursor?.value,
                 lastSuccessAt = current.lastSuccessAt ?: nowMs,

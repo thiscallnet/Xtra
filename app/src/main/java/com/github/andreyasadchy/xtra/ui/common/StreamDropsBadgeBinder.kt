@@ -34,6 +34,11 @@ class StreamDropsBadgeBinder(
         renderHint(stream, StreamDropsPreviewPolicy.hasVerifiedDrops(stream))
     }
 
+    // A stats payload has identical badge metadata. Only the click model changes.
+    internal fun updateStream(stream: Stream) {
+        boundStream = stream
+    }
+
     fun clear() {
         boundStream = null
         badge.visibility = View.GONE

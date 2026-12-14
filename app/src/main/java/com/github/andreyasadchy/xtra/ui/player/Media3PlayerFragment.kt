@@ -113,6 +113,7 @@ import com.github.andreyasadchy.xtra.ui.tv.TvRemoteKeyHandler
 import com.github.andreyasadchy.xtra.ui.tv.tvPlayerCommand
 import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.isTelevision
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator
 import com.github.andreyasadchy.xtra.ui.player.Media3PlayerViewModel.Companion.Media3PlayerViewModelFactory
 import com.github.andreyasadchy.xtra.ui.settings.EXTRA_SETTINGS_SCREEN
 import com.github.andreyasadchy.xtra.ui.settings.EXTRA_SETTINGS_HIGHLIGHT_PREFERENCE
@@ -173,6 +174,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private var pendingNetworkDefaultQualityProfile: PlayerQualityNetworkProfile? = null
     protected val binding get() = _binding!!
     protected val viewModel: Media3PlayerViewModel by viewModels { Media3PlayerViewModelFactory }
+    internal var pendingStreamUrl: StreamPreloadCoordinator.SelectedUrl? = null
     protected var chatFragment: ChatFragment? = null
 
     protected var videoType: String? = null
@@ -183,6 +185,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         get() = (requireContext().applicationContext as XtraApp).xtraModule
     private var isPortrait = false
     var isMaximized = true
+        set(value) {
+            val expanding = value && !field
+            field = value
+            if (expanding) onPlayerExpanded()
+        }
+
+    protected open fun onPlayerExpanded() {}
     private var isChatOpen = true
     private var pipChatRequested = false
     private var pipAspectRatio: Rational? = null
@@ -699,11 +708,15 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             enableNetworkCheck = false
         }
         super.onCreate(savedInstanceState)
-        // Overlap the selected stream's token request with view inflation and MediaController setup.
-        if (videoType == STREAM && savedInstanceState == null &&
+        val early = pendingStreamUrl
+        pendingStreamUrl = null
+        val login = requireArguments().getString(KEY_CHANNEL_LOGIN)
+        if (videoType == STREAM && savedInstanceState == null && login != null &&
             requireArguments().containsKey(KEY_TAP_ELAPSED_MS) && !requireArguments().getBoolean(KEY_RESTORED_PLAYBACK)
         ) {
-            requireArguments().getString(KEY_CHANNEL_LOGIN)?.let(viewModel::prepareStreamUrl)
+            viewModel.prepareStreamUrl(login, early)
+        } else {
+            early?.request?.cancel()
         }
         xtraModule.liveCaptionManager.setEnabled(
             videoType == STREAM &&
@@ -2102,7 +2115,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             }
             applyChatOverlayBackgroundOpacity(isChatOpen)
             refreshPlayerControls()
-            binding.playerControls.root.refreshAvailability()
             updatePortraitShowChatButton()
             hideTvSecondaryActions()
             refreshHudLayout()
@@ -2962,7 +2974,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun setQualityText() {
-        val selectedLabel = qualityPickerSelectedLabel()
         val selectedQuality = viewModel.quality ?: qualityPickerSelectionCandidates().firstOrNull()?.quality
         val confirmedQuality = confirmedVideoQualityForCurrentSource()
         val activeQuality = selectedQuality?.takeIf {
@@ -2998,7 +3009,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (contentDescription?.toString() != nextDescription) contentDescription = nextDescription
             }
         }
-        (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog?)?.setQuality(selectedLabel)
+        (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog)?.setQuality(qualityPickerSelectedLabel())
     }
 
     protected open fun confirmedVideoQualityForCurrentSource(): VideoQuality? = viewModel.confirmedVideoQuality
@@ -5523,7 +5534,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             isMaximized = false
             dismissPlayer.visibility = View.VISIBLE
             if (wasMaximized) {
-                (activity as? com.github.andreyasadchy.xtra.ui.main.MainActivity)?.onPlayerReturnedToBrowsing(playerStillOpen = true)
+                (activity as? MainActivity)?.onPlayerReturnedToBrowsing(
+                    playerStillOpen = true,
+                    minimizedChannel = if (videoType == STREAM) arguments?.getString(KEY_CHANNEL_LOGIN) else null,
+                )
             }
             if (videoType == STREAM && chatFragment?.emoteMenuIsVisible() == true) {
                 chatFragment?.toggleBackPressedCallback(false)
