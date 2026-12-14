@@ -116,7 +116,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          bash -n geckoview/scripts/*.sh
+          for script in geckoview/scripts/*.sh; do bash -n "$script"; done
+          bash geckoview/scripts/test-ci-reuse.sh
           python3 -m py_compile geckoview/scripts/*.py
           python3 geckoview/scripts/test-combine-r1-aar.py
           python3 geckoview/scripts/test-collect-r1-aars.py
@@ -319,7 +320,7 @@ jobs:
   prepare-toolchain:
     name: Prepare Gecko toolchain
     needs: validate-recipe
-    if: ${{ needs.validate-recipe.outputs.run_heavy == 'true' }}
+    if: needs.validate-recipe.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -328,28 +329,79 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compute cache keys
+        id: keys
+        shell: bash
+        env:
+          PROFILE: ${{ needs.validate-recipe.outputs.profile }}
+        run: |
+          set -euo pipefail
+          bash geckoview/scripts/ci-cache-keys.sh arm64-v8a "$PROFILE" >> "$GITHUB_OUTPUT"
+          if [[ "$PROFILE" == twitch-auth-radical-r1 ]]; then
+            for abi in armeabi-v7a x86 x86_64; do
+              bash geckoview/scripts/ci-cache-keys.sh "$abi" "$PROFILE" |
+                sed -n "s/^built_key=/$abi=/p" >> "$GITHUB_OUTPUT"
+            done
+          fi
+
+      - name: Check compiled R1 x86
+        id: x86
+        if: needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.x86 }}
+
+      - name: Check compiled R1 arm64
+        id: arm64
+        if: needs.validate-recipe.outputs.r1_release == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.built_key }}
+
+      - name: Check compiled R1 armv7
+        id: armv7
+        if: needs.validate-recipe.outputs.r1_release == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.armeabi-v7a }}
+
+      - name: Check compiled R1 x86_64
+        id: x86_64
+        if: needs.validate-recipe.outputs.r1_release == 'true'
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          lookup-only: true
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.x86_64 }}
+
+      - name: Decide whether to prepare shared tools
+        id: plan
+        if: >-
+          inputs.experimental_nowebrtc || steps.x86.outputs.cache-hit != 'true' ||
+          (needs.validate-recipe.outputs.r1_release == 'true' &&
+           (steps.arm64.outputs.cache-hit != 'true' || steps.armv7.outputs.cache-hit != 'true' ||
+            steps.x86_64.outputs.cache-hit != 'true'))
+        run: echo "prepare=true" >> "$GITHUB_OUTPUT"
+
       - name: Setup Java
+        if: steps.plan.outputs.prepare == 'true'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: '17'
           distribution: temurin
 
       - name: Install Gecko build tools
+        if: steps.plan.outputs.prepare == 'true'
         run: sudo apt-get update && sudo apt-get install --yes ninja-build patch sccache unzip
 
-      - name: Compute cache keys
-        id: keys
-        shell: bash
-        run: |
-          set -euo pipefail
-          source_identity="$(python3 -c 'import json; l=json.load(open("geckoview/SOURCE_LOCK.json")); print(l["sourceGitRevision"]); print(l["archiveSha256"]); print(open("geckoview/SOURCE_REVISION").read().strip())')"
-          source_key="$(printf '%s\n' "$source_identity" | sha256sum | awk '{print $1}')"
-          {
-            echo "toolchain_key=gecko-toolchains-${source_key}-${RUNNER_OS}-${RUNNER_ARCH}-rust-${GECKO_RUST_VERSION}-${TOOLCHAIN_CACHE_SCHEMA}"
-            echo "source_cache_key=gecko-source-${source_key}-${CACHE_SCHEMA}"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Restore Gecko source snapshot
+        if: steps.plan.outputs.prepare == 'true'
         id: source-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -357,6 +409,7 @@ jobs:
           key: ${{ steps.keys.outputs.source_cache_key }}
 
       - name: Restore shared Mozilla toolchain state
+        if: steps.plan.outputs.prepare == 'true'
         id: mozbuild-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -368,7 +421,7 @@ jobs:
 
       - name: Bootstrap Mozilla toolchain
         id: bootstrap
-        if: steps.source-cache.outputs.cache-hit != 'true' || steps.mozbuild-cache.outputs.cache-hit != 'true'
+        if: steps.plan.outputs.prepare == 'true' && (steps.source-cache.outputs.cache-hit != 'true' || steps.mozbuild-cache.outputs.cache-hit != 'true')
         env:
           GECKO_BOOTSTRAP_ONLY: '1'
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
@@ -408,7 +461,7 @@ jobs:
   build-skinny:
     name: ${{ matrix.label }} / ${{ needs.validate-recipe.outputs.profile }}
     needs: [validate-recipe, prepare-toolchain]
-    if: ${{ needs.validate-recipe.outputs.run_heavy == 'true' }}
+    if: needs.validate-recipe.outputs.run_heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 360
     env:
@@ -418,7 +471,7 @@ jobs:
       SCCACHE_GHA_VERSION: xtra-geckoview-v1-${{ matrix.abi }}-${{ needs.validate-recipe.outputs.profile }}
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix: ${{ fromJSON(needs.validate-recipe.outputs.matrix) }}
     steps:
       - name: Checkout Xtra configuration
@@ -426,19 +479,44 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Compute cache keys
+        id: keys
+        shell: bash
+        env:
+          ABI: ${{ matrix.abi }}
+        run: |
+          bash geckoview/scripts/ci-cache-keys.sh "$ABI" "$BUILD_PROFILE" >> "$GITHUB_OUTPUT"
+
+      - name: Restore compiled Gecko output
+        id: compiled-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.built_key }}
+
+      - name: Verify and reuse exact R1 archive
+        id: cached
+        if: env.BUILD_PROFILE == 'twitch-auth-radical-r1' && steps.compiled-cache.outputs.cache-hit == 'true'
+        env:
+          ABI: ${{ matrix.abi }}
+        run: bash geckoview/scripts/reuse-r1.sh "$ABI" "$RUNNER_TEMP/gecko-built-cache" geckoview/artifacts
+
       - name: Setup Java
+        if: steps.cached.outcome != 'success'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: '17'
           distribution: temurin
 
       - name: Install Gecko build tools
+        if: steps.cached.outcome != 'success'
         run: |
           sudo apt-get update
           sudo apt-get install --yes binutils ninja-build patch sccache unzip
 
       - name: Configure R1 build swap
-        if: ${{ needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true' }}
+        id: swap
+        if: steps.cached.outcome != 'success' && env.BUILD_PROFILE == 'twitch-auth-radical-r1'
         shell: bash
         env:
           GECKO_SWAP_FILE: ${{ runner.temp }}/xtra-gecko-r1.swap
@@ -454,51 +532,10 @@ jobs:
             sudo swapon "$GECKO_SWAP_FILE"
           fi
           free -h
-
-      - name: Compute cache keys
-        id: keys
-        shell: bash
-        env:
-          ABI: ${{ matrix.abi }}
-        run: |
-          set -euo pipefail
-          profile="$BUILD_PROFILE"
-          profile_file="geckoview/mozconfigs/${ABI}-${profile}.mozconfig"
-          test -f "$profile_file"
-          recipe_files=(
-            geckoview/SOURCE_LOCK.json
-            geckoview/COMPILE_RECIPE_VERSION
-            geckoview/RUST_TOOLCHAIN_VERSION
-            geckoview/mozconfigs/common.mozconfig
-            "$profile_file"
-            geckoview/patches/0001-disable-android-hls.patch
-          )
-          if [[ "$profile" == twitch-auth-radical-r1 ]]; then
-            recipe_files+=(
-              geckoview/mozconfigs/twitch-auth-radical-r1.mozconfig
-              geckoview/patches/0002-exclude-webrtc-dependent-android-test.patch
-              geckoview/patches/0003-twitch-auth-lite-build-cuts.patch
-            )
-          fi
-          if [[ "$ABI" == x86 ]]; then
-            recipe_files+=(
-              geckoview/scripts/build-aar.sh
-              geckoview/scripts/toolchain-cache.sh
-              geckoview/scripts/verify-x86-config.py
-            )
-          fi
-          source_identity="$(python3 -c 'import json; l=json.load(open("geckoview/SOURCE_LOCK.json")); print(l["sourceGitRevision"]); print(l["archiveSha256"]); print(open("geckoview/SOURCE_REVISION").read().strip())')"
-          source_key="$(printf '%s\n' "$source_identity" | sha256sum | awk '{print $1}')"
-          recipe_key="$(sha256sum "${recipe_files[@]}" | sha256sum | awk '{print $1}')"
-          {
-            echo "source_key=$source_key"
-            echo "recipe_key=$recipe_key"
-            echo "built_key=gecko-built-${source_key}-${ABI}-${profile}-${recipe_key}-${CACHE_SCHEMA}"
-            echo "toolchain_key=gecko-toolchains-${source_key}-${RUNNER_OS}-${RUNNER_ARCH}-rust-${GECKO_RUST_VERSION}-${TOOLCHAIN_CACHE_SCHEMA}"
-            echo "source_cache_key=gecko-source-${source_key}-${CACHE_SCHEMA}"
-          } >> "$GITHUB_OUTPUT"
+          bash geckoview/scripts/ci-build-jobs.sh >> "$GITHUB_ENV"
 
       - name: Restore Gecko source snapshot
+        if: steps.cached.outcome != 'success'
         id: source-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -506,6 +543,7 @@ jobs:
           key: ${{ steps.keys.outputs.source_cache_key }}
 
       - name: Restore shared Mozilla toolchain state
+        if: steps.cached.outcome != 'success'
         id: mozbuild-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -515,10 +553,10 @@ jobs:
             ~/.rustup
           key: ${{ steps.keys.outputs.toolchain_key }}
 
-      # The second pair of ABIs may start hours after preparation, after cache eviction.
+      # A cache can be evicted between the preparation job and the actual restore.
       - name: Bootstrap missing Mozilla toolchain on this runner
         id: local-bootstrap
-        if: steps.mozbuild-cache.outputs.cache-hit != 'true'
+        if: steps.cached.outcome != 'success' && steps.mozbuild-cache.outputs.cache-hit != 'true'
         env:
           GECKO_BOOTSTRAP_ONLY: '1'
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
@@ -526,6 +564,7 @@ jobs:
         run: ./geckoview/scripts/build-aar.sh arm64-v8a safe
 
       - name: Use Mozilla sccache
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           sccache_dir="$HOME/.mozbuild/sccache"
@@ -553,20 +592,15 @@ jobs:
           sccache --version
 
       - name: Configure sccache GitHub Actions cache
+        if: steps.cached.outcome != 'success' && (env.BUILD_PROFILE != 'twitch-auth-radical-r1' || github.ref == 'refs/heads/master')
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
             core.exportVariable('ACTIONS_RESULTS_URL', process.env.ACTIONS_RESULTS_URL || '');
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
-      - name: Restore compiled Gecko output
-        id: compiled-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/gecko-built-cache
-          key: ${{ steps.keys.outputs.built_key }}
-
       - name: Build and verify skinny GeckoView archive
+        if: steps.cached.outcome != 'success'
         id: build
         env:
           GECKO_SKIP_BOOTSTRAP: '1'
@@ -574,7 +608,6 @@ jobs:
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
           GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
           GECKO_COMPILED_CACHE_DIR: ${{ runner.temp }}/gecko-built-cache
-          GECKO_BUILD_JOBS: ${{ (needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true') && '1' || '2' }}
           GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: |
           set -o pipefail
@@ -582,7 +615,7 @@ jobs:
             tee "$RUNNER_TEMP/gecko-build.log"
 
       - name: Record sccache statistics
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -591,7 +624,7 @@ jobs:
 
       - name: Check Gecko source snapshot
         id: source-ready
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         shell: bash
         run: |
           if [[ -f "$RUNNER_TEMP/gecko-source-snapshot/.xtra-source-snapshot.json" ]]; then
@@ -621,6 +654,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-${{ matrix.abi }}-${{ needs.validate-recipe.outputs.profile }}
+          compression-level: 0
           path: |
             geckoview/artifacts/*.aar
             geckoview/artifacts/*.target.maven.zip
@@ -646,7 +680,7 @@ jobs:
           retention-days: 7
 
       - name: Remove R1 build swap
-        if: ${{ always() && (needs.validate-recipe.outputs.r1_release == 'true' || needs.validate-recipe.outputs.r1_x86 == 'true') }}
+        if: always() && steps.swap.outcome != 'skipped'
         shell: bash
         env:
           GECKO_SWAP_FILE: ${{ runner.temp }}/xtra-gecko-r1.swap
@@ -665,7 +699,8 @@ jobs:
     timeout-minutes: 360
     env:
       GECKO_EXPERIMENT: ${{ inputs.experiment }}
-      GECKO_BUILD_JOBS: '1'
+      GECKO_SKIP_BOOTSTRAP: '1'
+      GECKO_REUSE_SOURCE: '1'
       # GitHub's cache service rejects sccache writes from PR/feature-branch
       # jobs. Disable that backend there; it otherwise turns every compile
       # into a doomed remote write attempt. The default branch may write.
@@ -678,7 +713,48 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Select Gecko profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash geckoview/scripts/ci-build-jobs.sh >> "$GITHUB_ENV"
+          case "$GECKO_EXPERIMENT" in
+            x86_64-auth|x86_64-nowebrtc|x86_64-nowebspeech|x86_64-minimal|x86_64-twitch-auth-radical-r1)
+              echo "GECKO_PROFILE=${GECKO_EXPERIMENT#x86_64-}" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "Unsupported x86_64 experiment: $GECKO_EXPERIMENT" >&2
+              exit 2
+              ;;
+          esac
+
+      - name: Compute x86_64 cache keys
+        id: keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash geckoview/scripts/ci-cache-keys.sh x86_64 "$GECKO_PROFILE" >> "$GITHUB_OUTPUT"
+          legacy_source_key=519aba0bfb421d93da6c236260d20707fb0ea04470c5178edf006b8820343269
+          {
+            echo "legacy_toolchain_key=gecko-toolchains-${legacy_source_key}-${RUNNER_OS}-${RUNNER_ARCH}-rust-${GECKO_RUST_VERSION}-${TOOLCHAIN_CACHE_SCHEMA}"
+            echo "legacy_source_cache_key=gecko-source-${legacy_source_key}-${CACHE_SCHEMA}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore compiled x86_64 GeckoView artifacts
+        if: inputs.diagnostic_symbols != true && inputs.preflight_only != true
+        id: compiled-cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ runner.temp }}/gecko-built-cache
+          key: ${{ steps.keys.outputs.built_key }}
+
+      - name: Verify and reuse exact x86_64 R1 archive
+        id: cached
+        if: inputs.experiment == 'x86_64-twitch-auth-radical-r1' && steps.compiled-cache.outputs.cache-hit == 'true'
+        run: bash geckoview/scripts/reuse-r1.sh x86_64 "$RUNNER_TEMP/gecko-built-cache" geckoview/artifacts
+
       - name: Reclaim runner disk and report baseline
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -706,6 +782,7 @@ jobs:
           distribution: temurin
 
       - name: Configure Gecko build swap
+        if: steps.cached.outcome != 'success'
         shell: bash
         env:
           GECKO_SWAP_FILE: ${{ runner.temp }}/xtra-gecko.swap
@@ -738,57 +815,15 @@ jobs:
           cache-provider: basic
 
       - name: Install Gecko build tools
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install --yes binutils ninja-build patch unzip
-
-      - name: Select Gecko profile
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$GECKO_EXPERIMENT" in
-            x86_64-auth|x86_64-nowebrtc|x86_64-nowebspeech|x86_64-minimal|x86_64-twitch-auth-radical-r1)
-              echo "GECKO_PROFILE=${GECKO_EXPERIMENT#x86_64-}" >> "$GITHUB_ENV"
-              ;;
-            *)
-              echo "Unsupported x86_64 experiment: $GECKO_EXPERIMENT" >&2
-              exit 2
-              ;;
-          esac
-
-      - name: Compute x86_64 cache keys
-        id: keys
-        shell: bash
-        run: |
-          set -euo pipefail
-          source_git_revision="$(python3 -c 'import json; print(json.load(open("geckoview/SOURCE_LOCK.json"))["sourceGitRevision"])')"
-          source_archive_sha256="$(python3 -c 'import json; print(json.load(open("geckoview/SOURCE_LOCK.json"))["archiveSha256"])')"
-          source_key="${source_git_revision}-${source_archive_sha256:0:16}"
-          legacy_source_key=519aba0bfb421d93da6c236260d20707fb0ea04470c5178edf006b8820343269
-          recipe_key="$(sha256sum \
-            geckoview/SOURCE_LOCK.json \
-            geckoview/COMPILE_RECIPE_VERSION \
-            geckoview/RUST_TOOLCHAIN_VERSION \
-            geckoview/mozconfigs/common.mozconfig \
-            geckoview/mozconfigs/twitch-auth-radical-r1.mozconfig \
-            "geckoview/mozconfigs/x86_64-${GECKO_PROFILE}.mozconfig" \
-            geckoview/patches/0001-disable-android-hls.patch \
-            geckoview/patches/0002-exclude-webrtc-dependent-android-test.patch \
-            geckoview/patches/0003-twitch-auth-lite-build-cuts.patch | \
-            sha256sum | awk '{print $1}')"
-          {
-            echo "source_key=$source_key"
-            echo "recipe_key=$recipe_key"
-            echo "built_key=gecko-built-${source_key}-x86_64-${GECKO_PROFILE}-${recipe_key}-${CACHE_SCHEMA}"
-            echo "toolchain_key=gecko-toolchains-${source_key}-${RUNNER_OS}-${RUNNER_ARCH}-rust-${GECKO_RUST_VERSION}-${TOOLCHAIN_CACHE_SCHEMA}"
-            echo "source_cache_key=gecko-source-${source_key}-${CACHE_SCHEMA}"
-            echo "legacy_toolchain_key=gecko-toolchains-${legacy_source_key}-${RUNNER_OS}-${RUNNER_ARCH}-rust-${GECKO_RUST_VERSION}-${TOOLCHAIN_CACHE_SCHEMA}"
-            echo "legacy_source_cache_key=gecko-source-${legacy_source_key}-${CACHE_SCHEMA}"
-          } >> "$GITHUB_OUTPUT"
+          sudo apt-get install --yes binutils ninja-build patch sccache unzip
 
       - name: Restore pinned source archive cache
+        if: steps.cached.outcome != 'success'
         id: source-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -799,13 +834,14 @@ jobs:
 
       - name: Restore legacy source archive cache
         id: source-cache-legacy
-        if: steps.source-cache.outputs.cache-hit != 'true'
+        if: steps.cached.outcome != 'success' && steps.source-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ${{ runner.temp }}/gecko-source-snapshot
           key: ${{ steps.keys.outputs.legacy_source_cache_key }}
 
       - name: Restore Mozilla toolchain cache
+        if: steps.cached.outcome != 'success'
         id: mozbuild-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
@@ -817,7 +853,7 @@ jobs:
 
       - name: Restore legacy Mozilla toolchain cache
         id: mozbuild-cache-legacy
-        if: steps.mozbuild-cache.outputs.cache-hit != 'true'
+        if: steps.cached.outcome != 'success' && steps.mozbuild-cache.outputs.cache-hit != 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -827,6 +863,7 @@ jobs:
           key: ${{ steps.keys.outputs.legacy_toolchain_key }}
 
       - name: Report restored cache sizes
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -838,19 +875,17 @@ jobs:
           du -sh "$RUNNER_TEMP"/* 2>/dev/null | sort -h || true
           du -sh "$HOME/.mozbuild" "$HOME/.cargo" "$HOME/.rustup" 2>/dev/null | sort -h || true
 
-      - name: Select bootstrap mode
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${{ steps.mozbuild-cache.outputs.cache-hit }}" == true || "${{ steps.mozbuild-cache-legacy.outputs.cache-hit }}" == true ]]; then
-            echo 'GECKO_SKIP_BOOTSTRAP=1' >> "$GITHUB_ENV"
-            echo 'Using restored Mozilla toolchain; build-aar.sh will skip bootstrap only when its completion marker is present.'
-          else
-            echo 'GECKO_SKIP_BOOTSTRAP=0' >> "$GITHUB_ENV"
-            echo 'Mozilla toolchain cache missed; build-aar.sh will bootstrap once.'
-          fi
+      - name: Bootstrap missing experiment toolchain before using Mozilla sccache
+        id: local-bootstrap
+        if: steps.cached.outcome != 'success' && steps.mozbuild-cache.outputs.cache-hit != 'true' && steps.mozbuild-cache-legacy.outputs.cache-hit != 'true'
+        env:
+          GECKO_BOOTSTRAP_ONLY: '1'
+          GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
+          GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
+        run: ./geckoview/scripts/build-aar.sh arm64-v8a safe
 
       - name: Select diagnostic symbol mode
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -863,6 +898,7 @@ jobs:
           fi
 
       - name: Use Mozilla sccache
+        if: steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -898,7 +934,7 @@ jobs:
           echo "SCCACHE_GHA_RW_MODE=${SCCACHE_GHA_RW_MODE:-disabled}"
 
       - name: Configure sccache GitHub Actions cache
-        if: github.ref == 'refs/heads/master'
+        if: steps.cached.outcome != 'success' && github.ref == 'refs/heads/master'
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
         with:
           script: |
@@ -909,7 +945,7 @@ jobs:
             core.exportVariable('ACTIONS_RUNTIME_TOKEN', process.env.ACTIONS_RUNTIME_TOKEN || '');
 
       - name: Probe sccache backend
-        if: inputs.experiment == 'x86_64-twitch-auth-radical-r1'
+        if: steps.cached.outcome != 'success' && inputs.experiment == 'x86_64-twitch-auth-radical-r1'
         shell: bash
         env:
           SCCACHE_LOG: debug
@@ -950,15 +986,8 @@ jobs:
           fi
           exit "$probe_status"
 
-      - name: Restore compiled x86_64 GeckoView artifacts
-        id: compiled-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ${{ runner.temp }}/gecko-built-cache
-          key: ${{ steps.keys.outputs.built_key }}
-
       - name: Preflight radical configure and patch application
-        if: inputs.experiment == 'x86_64-twitch-auth-radical-r1' && (inputs.preflight_only == true || steps.compiled-cache.outputs.cache-hit != 'true')
+        if: steps.cached.outcome != 'success' && inputs.experiment == 'x86_64-twitch-auth-radical-r1'
         shell: bash
         env:
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
@@ -971,12 +1000,12 @@ jobs:
 
       - name: Build and verify x86_64 GeckoView AAR
         id: build
-        if: inputs.preflight_only != true
+        if: steps.cached.outcome != 'success' && inputs.preflight_only != true
         shell: bash
         env:
           GECKO_SOURCE_DIR: ${{ runner.temp }}/gecko-source
           GECKO_SOURCE_CACHE_DIR: ${{ runner.temp }}/gecko-source-snapshot
-          GECKO_REUSE_SOURCE: 1
+          GECKO_COMPILED_CACHE_DIR: ${{ runner.temp }}/gecko-built-cache
           GRADLE_OPTS: -Dorg.gradle.daemon=false
         run: |
           set -euo pipefail
@@ -1012,7 +1041,7 @@ jobs:
           ./geckoview/scripts/build-aar.sh x86_64 "$GECKO_PROFILE" 2>&1 | tee "$RUNNER_TEMP/gecko-build.log"
 
       - name: Save compiled x86_64 GeckoView artifacts
-        if: always() && steps.build.outcome == 'success' && steps.compiled-cache.outputs.cache-hit != 'true'
+        if: always() && inputs.diagnostic_symbols != true && steps.build.outcome == 'success' && steps.compiled-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
@@ -1051,6 +1080,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-${{ inputs.experiment }}-gecko-inputs
+          compression-level: 0
           retention-days: 1
           path: |
             ${{ steps.artifact.outputs.aar_path }}
@@ -1076,7 +1106,7 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew --no-daemon :app:assembleDebug \
-            --max-workers=1 \
+            --max-workers=2 \
             "-PxtraGeckoViewAar=${{ steps.artifact.outputs.aar_path }}" 2>&1 | tee "$RUNNER_TEMP/xtra-debug-build.log"
           apk='app/build/outputs/apk/debug/app-debug.apk'
           test -f "$apk"
@@ -1111,7 +1141,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Record sccache statistics
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         continue-on-error: true
         shell: bash
         run: |
@@ -1119,7 +1149,7 @@ jobs:
           sccache --show-stats | tee "$RUNNER_TEMP/sccache-stats.txt"
 
       - name: Report final disk usage
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         shell: bash
         run: |
           echo 'Final disk usage:'
@@ -1129,7 +1159,7 @@ jobs:
 
       - name: Check source archive cache
         id: source-ready
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         shell: bash
         run: |
           if [[ -f "$RUNNER_TEMP/gecko-source-snapshot/.xtra-source-snapshot.json" ]]; then
@@ -1140,7 +1170,7 @@ jobs:
 
       - name: Check Mozilla bootstrap marker
         id: bootstrap_marker
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -1168,7 +1198,7 @@ jobs:
           key: ${{ steps.keys.outputs.source_cache_key }}
 
       - name: Save Mozilla toolchain cache
-        if: always() && steps.bootstrap_marker.outputs.ready == 'true' && steps.mozbuild-cache.outputs.cache-hit != 'true'
+        if: always() && steps.local-bootstrap.outcome == 'success' && steps.bootstrap_marker.outputs.ready == 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         continue-on-error: true
         with:
@@ -1208,7 +1238,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Remove temporary Gecko build swap
-        if: always()
+        if: always() && steps.cached.outcome != 'success'
         shell: bash
         env:
           GECKO_SWAP_FILE: ${{ runner.temp }}/xtra-gecko.swap
@@ -1342,17 +1372,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/gecko-source-snapshot
           key: ${{ steps.keys.outputs.source_cache_key }}
-
-      - name: Persist toolchain state
-        if: always() && steps.mozbuild-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        continue-on-error: true
-        with:
-          path: |
-            ~/.mozbuild
-            ~/.cargo
-            ~/.rustup
-          key: ${{ steps.keys.outputs.toolchain_key }}
 
       - name: Persist compiled Gecko output
         if: always() && steps.build.outcome == 'success' && steps.compiled-cache.outputs.cache-hit != 'true'
@@ -1505,17 +1524,6 @@ jobs:
           path: ${{ runner.temp }}/gecko-source-snapshot
           key: ${{ steps.keys.outputs.source_cache_key }}
 
-      - name: Persist toolchain state
-        if: always() && steps.mozbuild-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        continue-on-error: true
-        with:
-          path: |
-            ~/.mozbuild
-            ~/.cargo
-            ~/.rustup
-          key: ${{ steps.keys.outputs.toolchain_key }}
-
       - name: Save fat AAR output
         if: always() && steps.build.outcome == 'success' && steps.fat-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -1614,11 +1622,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :app:assembleDebug --max-workers=1 \
+          ./gradlew --no-daemon :app:assembleDebug --max-workers=2 \
             "-PxtraGeckoViewAar=${{ steps.artifact.outputs.aar }}"
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -f "$apk"
-          unzip -Z1 "$apk" | grep -qx "lib/${{ matrix.abi }}/libxul.so" || {
+          unzip -Z1 "$apk" | grep -Fx "lib/${{ matrix.abi }}/libxul.so" || {
             echo "APK does not contain R1 libxul for ${{ matrix.abi }}" >&2
             exit 1
           }
@@ -1642,6 +1650,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-${{ matrix.abi }}-twitch-auth-radical-r1-integration
+          compression-level: 0
           retention-days: 7
           path: |
             ${{ steps.artifact.outputs.aar }}
@@ -1696,11 +1705,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon :app:assembleDebug --max-workers=1 -PxtraGeckoViewAar="$PWD/universal/xtra-geckoview-twitch-auth-r1-universal.aar"
+          ./gradlew --no-daemon :app:assembleDebug --max-workers=2 -PxtraGeckoViewAar="$PWD/universal/xtra-geckoview-twitch-auth-r1-universal.aar"
           apk=app/build/outputs/apk/debug/app-debug.apk
           test -f "$apk"
+          entries="$(unzip -Z1 "$apk")"
           for abi in arm64-v8a armeabi-v7a x86 x86_64; do
-            unzip -Z1 "$apk" | grep -qx "lib/$abi/libxul.so" || exit 1
+            grep -Fx "lib/$abi/libxul.so" <<< "$entries" || exit 1
           done
           python3 geckoview/scripts/r1-universal.py verify \
             universal/xtra-geckoview-twitch-auth-r1-universal.aar \
@@ -1709,6 +1719,7 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
         with:
           name: xtra-geckoview-twitch-auth-r1-universal
+          compression-level: 0
           path: |
             universal/*.aar
             universal/*.json
