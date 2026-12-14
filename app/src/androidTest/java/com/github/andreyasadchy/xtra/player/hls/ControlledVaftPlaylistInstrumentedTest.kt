@@ -13,6 +13,9 @@ import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsEntry
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFormatter
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import com.github.andreyasadchy.xtra.ui.player.TwitchVaftController
 import com.github.andreyasadchy.xtra.util.C as XtraC
 import com.github.andreyasadchy.xtra.util.rawPrefs
@@ -141,13 +144,17 @@ class ControlledVaftPlaylistInstrumentedTest {
         }
     }
 
-    private fun controlled(network: Network, includeRequestedRung: Boolean = false): ControlledVaftPlaylist {
+    private fun controlled(
+        network: Network,
+        includeRequestedRung: Boolean = false,
+        resolutionTimeoutMs: Long = 8_000L,
+    ): ControlledVaftPlaylist {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
         val formats = ConcurrentHashMap<String, Format>().apply {
             put(uri.toString(), Format.Builder().setHeight(1080).setWidth(1920).setFrameRate(60f)
                 .setCodecs("avc1.640028").setAverageBitrate(6_000_000).build())
         }
-        return ControlledVaftPlaylist(app, app.xtraModule, network, "fixture", formats, true).also { controlled ->
+        return ControlledVaftPlaylist(app, app.xtraModule, network, "fixture", formats, true, resolutionTimeoutMs).also { controlled ->
             val requestedRung = if (includeRequestedRung) "#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS=\"avc1.640028\"\nrequested.m3u8\n" else ""
             val master = parse("""
                 #EXTM3U
@@ -431,6 +438,102 @@ class ControlledVaftPlaylistInstrumentedTest {
                 assertEquals(720, controlled.formatAt(after.startTimeUs)?.height)
             } finally { controlled.close() }
         }
+
+    private fun withDiagnostics(block: (DiagnosticsLogger) -> Unit) =
+        withPlaybackPriority(null) {
+            val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+            val logger = app.xtraModule.diagnosticsLogger
+            val wasEnabled = logger.isEnabled
+            val hadSetting = app.rawPrefs().contains(XtraC.DIAGNOSTICS_ENABLED)
+            try {
+                logger.setEnabled(true)
+                block(logger)
+            } finally {
+                logger.setEnabled(wasEnabled)
+                if (!hadSetting) app.rawPrefs().edit { remove(XtraC.DIAGNOSTICS_ENABLED) }
+            }
+        }
+
+    @Test fun exportedDiagnosticsDistinguishEmptyAndPartialPlaylists() = withDiagnostics { logger ->
+        val ids = mutableSetOf<String?>()
+        for ((part, expected) in listOf(false to "empty", true to "parts_only")) {
+            val controlled = controlled(Network())
+            try {
+                try { publish(controlled, media(0..-1, part = part)); fail("Expected a wait") }
+                catch (_: ControlledVaftPlaylist.WaitingForVerifiedMediaException) { }
+                val entry = logger.snapshot().first { it.event == "resolution_wait_started" }
+                assertNotNull(entry.parentCorrelationId)
+                assertTrue(ids.add(entry.correlationId))
+                val text = DiagnosticsFormatter.formatEntry(entry)
+                assertTrue(text, text.contains("primary_playlist=$expected"))
+                assertTrue(text, text.contains("segment_count=0"))
+                assertFalse(text.contains("tail_title="))
+            } finally { controlled.close() }
+        }
+    }
+
+    private fun DiagnosticsLogger.awaitExport(
+        start: DiagnosticsEntry,
+        ready: (List<DiagnosticsEntry>) -> Boolean,
+    ): String {
+        requireNotNull(start.correlationId)
+        val deadline = SystemClock.elapsedRealtime() + 6_000
+        while (true) {
+            val entries = snapshot().filter { it.correlationId == start.correlationId }
+            if (ready(entries)) return DiagnosticsFormatter.formatAll(entries)
+            if (SystemClock.elapsedRealtime() >= deadline) {
+                error("Missing VAFT diagnostics: " + DiagnosticsFormatter.formatAll(entries))
+            }
+            Thread.sleep(25)
+        }
+    }
+
+    @Test fun outerTimeoutReportsPartialCandidateSearch() = withDiagnostics { logger ->
+        val network = Network().apply { delayMs = 3_000 }
+        val controlled = controlled(network, resolutionTimeoutMs = 1_000L)
+        try {
+            try { publish(controlled, media(0..2, (0..2).toSet())); fail("Expected a wait") }
+            catch (_: ControlledVaftPlaylist.WaitingForVerifiedMediaException) { }
+            val start = logger.snapshot().first { it.event == "resolution_wait_started" }
+            val report = logger.awaitExport(start) { entries -> entries.any { it.code == "timed_out" } }
+            assertTrue(report, report.contains("candidate_outcome=resolution_timeout"))
+            assertTrue(report, Regex("candidate_rendition_count=[1-9]").containsMatchIn(report))
+            assertTrue(report, report.contains("candidate_completed_type_count=0"))
+            assertTrue(report, report.contains("search_deadline_reached=false"))
+        } finally {
+            controlled.close()
+        }
+    }
+
+    @Test fun exportedDiagnosticsExplainRejectedAlternatesAndRecovery() = withDiagnostics { logger ->
+        val network = Network().apply {
+            response = media(0..2, (0..2).toSet()).replace("Amazon", "private-title")
+        }
+        val controlled = controlled(network)
+        try {
+            val raw = media(0..2, (0..2).toSet())
+            try { publish(controlled, raw); fail("Expected a wait") }
+            catch (_: ControlledVaftPlaylist.WaitingForVerifiedMediaException) { }
+            val start = logger.snapshot().first { it.event == "resolution_wait_started" }
+            val failure = logger.awaitExport(start) { entries -> entries.any { it.code == "no_media" } }
+            assertTrue(failure, failure.contains("primary_playlist=all_blocked"))
+            assertTrue(failure, failure.contains("tail_title=known_marker"))
+            assertTrue(failure, failure.contains("candidate_outcome=all_candidate_tails_blocked"))
+            assertTrue(failure, failure.contains("candidate_tail_signals=other_non_live:"))
+            assertFalse(failure.contains("private-title"))
+            assertFalse(failure.contains("fixture.invalid"))
+            network.response = media(0..4)
+            awaitPublication(controlled, raw) { it.segments.isNotEmpty() }
+            val recovered = logger.awaitExport(start) { entries ->
+                entries.any { it.event == "resolution_wait_ready" } &&
+                    entries.any { it.event == "resolution_completed" && it.code == "replacement_media" }
+            }
+            assertTrue(recovered, recovered.contains("resolution_wait_ready"))
+            assertTrue(recovered, recovered.contains("selected_height=720"))
+        } finally {
+            controlled.close()
+        }
+    }
 
     @Test fun coldMarkedEntryRetriesWithoutBlockingParser() {
         val network = Network().apply { response = media(0..4); delayMs = 1_000 }

@@ -35,7 +35,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : ViewGroup(context, attrs) {
     private companion object {
-        const val EDITOR_BOTTOM_CHROME_CLEARANCE_DP = 14f
+        const val EDITOR_BOTTOM_CHROME_CLEARANCE_DP = HudDefaultLayout.TIMELINE_TOUCH_TARGET_HEIGHT
         const val EDITOR_AUTONUDGE_GAP_DP = 2f
         const val EDITOR_SNAP_DISTANCE_DP = 12f
         const val EDITOR_MAX_AUTONUDGE_DP = 48f
@@ -991,6 +991,10 @@ class PlayerHudLayout @JvmOverloads constructor(
         element: ResolvedHudElement,
         candidateProfile: HudProfile,
     ): HudPlacement {
+        return candidateProfile.placements[id] ?: visiblePlacement(id, element, HudPlacement(true, 0f, 0f, 1f))
+    }
+
+    private fun visiblePlacement(id: HudElementId, element: ResolvedHudElement, base: HudPlacement): HudPlacement {
         val safe = safeRect(width.toFloat(), height.toFloat())
         val spec = HudElementRegistry.get(id)
         val x = when (spec.pivot) {
@@ -1002,11 +1006,10 @@ class PlayerHudLayout @JvmOverloads constructor(
             HudPivot.BOTTOM_CENTER -> element.visualRect.bottom
             HudPivot.CENTER -> element.visualRect.centerY
         }
-        return candidateProfile.placements[id] ?: HudPlacement(
-            enabled = true,
+        return base.copy(
             x = ((x - safe.left) / safe.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
             y = ((y - safe.top) / safe.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
-            scale = 1f,
+            anchorToEnd = element.anchorToEnd,
         )
     }
 
@@ -1529,8 +1532,8 @@ class PlayerHudLayout @JvmOverloads constructor(
                     editorStartX = event.x
                     editorStartY = event.y
                     editorStartProfile = profile
-                    editorStartPlacement = profile.placements[id]
-                        ?: defaultPlacement(id)
+                    val base = profile.placements[id] ?: defaultPlacement(id)
+                    editorStartPlacement = resolved[id]?.let { visiblePlacement(id, it, base) } ?: base
                     editorDragging = false
                     editorOnSelected?.invoke(id)
                     return true

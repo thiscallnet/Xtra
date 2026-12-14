@@ -1067,7 +1067,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         refreshAnonymousModePresentation()
                         viewLifecycleOwner.lifecycleScope.launch {
                             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                viewModel.channelPoints.collectLatest { points ->
+                                viewModel.channelPointsButton.collectLatest { points ->
                                     if (points != null) {
                                         val balance = TwitchApiHelper.formatCount(points.balance, compact = true)
                                         val accessibleBalance = TwitchApiHelper.formatCount(points.balance, compact = false)

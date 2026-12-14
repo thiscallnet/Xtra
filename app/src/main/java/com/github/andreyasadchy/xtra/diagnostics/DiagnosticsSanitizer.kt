@@ -33,6 +33,11 @@ internal object DiagnosticsSanitizer {
         DiagnosticsFieldKey.RESOLUTION_REASON,
         DiagnosticsFieldKey.SOURCE_REASON,
         DiagnosticsFieldKey.CANDIDATE_OUTCOME,
+        DiagnosticsFieldKey.PRIMARY_PLAYLIST,
+        DiagnosticsFieldKey.TAIL_TITLE,
+        DiagnosticsFieldKey.TAIL_RANGE,
+        DiagnosticsFieldKey.PRIMARY_PLAYER_TYPE,
+        DiagnosticsFieldKey.SELECTED_PLAYER_TYPE,
     )
     private val playbackFormatKeys = setOf(
         DiagnosticsFieldKey.VIDEO_CODEC,
@@ -56,6 +61,10 @@ internal object DiagnosticsSanitizer {
         DiagnosticsFieldKey.URL_WARM,
         DiagnosticsFieldKey.PREVIEW_ALREADY_PLAYING,
         DiagnosticsFieldKey.TAIL_BLOCKED,
+        DiagnosticsFieldKey.HAS_PROGRAM_DATE_TIME,
+        DiagnosticsFieldKey.HAS_END_TAG,
+        DiagnosticsFieldKey.TAIL_GAP,
+        DiagnosticsFieldKey.SEARCH_DEADLINE_REACHED,
         DiagnosticsFieldKey.VIDEO_DECODER_HARDWARE,
         DiagnosticsFieldKey.LOW_LATENCY,
         DiagnosticsFieldKey.BACKGROUND_PLAYBACK,
@@ -67,6 +76,16 @@ internal object DiagnosticsSanitizer {
         DiagnosticsFieldKey.RESULT_COUNT,
         DiagnosticsFieldKey.SEGMENT_COUNT,
         DiagnosticsFieldKey.TRAILING_PART_COUNT,
+        DiagnosticsFieldKey.PLAYLIST_DURATION_MS,
+        DiagnosticsFieldKey.TAIL_BLOCKED_RUN,
+        DiagnosticsFieldKey.TAIL_RANGE_REMAINING_MS,
+        DiagnosticsFieldKey.PUBLISHED_SEGMENT_COUNT,
+        DiagnosticsFieldKey.SELECTED_HEIGHT,
+        DiagnosticsFieldKey.CANDIDATE_INCOMPATIBLE_MASTER_COUNT,
+        DiagnosticsFieldKey.CANDIDATE_CACHED_MASTER_COUNT,
+        DiagnosticsFieldKey.CANDIDATE_STALE_MASTER_COUNT,
+        DiagnosticsFieldKey.CANDIDATE_COMPLETED_TYPE_COUNT,
+        DiagnosticsFieldKey.CANDIDATE_EMPTY_MASTER_COUNT,
         DiagnosticsFieldKey.MEDIA_SEQUENCE,
         DiagnosticsFieldKey.CLEAN_SEGMENT_COUNT,
         DiagnosticsFieldKey.BLOCKED_SEGMENT_COUNT,
@@ -130,6 +149,7 @@ internal object DiagnosticsSanitizer {
     private val numberPattern = Regex("-?[0-9]+(?:\\.[0-9]+)?")
     private val playbackFormatPattern = Regex("[A-Za-z0-9][A-Za-z0-9_.:,/+ -]{0,63}")
     private val progressPattern = Regex("[0-9]+(?:\\.[0-9]+)?/(?:[0-9]+(?:\\.[0-9]+)?|\\?)")
+    private val countsPattern = Regex("[a-z][a-z0-9_]{0,39}:[0-9]{1,9}(,[a-z][a-z0-9_]{0,39}:[0-9]{1,9})*")
     private val statePattern = Regex("[A-Za-z][A-Za-z0-9_.:_-]{0,63}")
 
     fun entry(entry: DiagnosticsEntry): DiagnosticsEntry {
@@ -178,6 +198,8 @@ internal object DiagnosticsSanitizer {
         key in labelKeys -> statePattern.matches(value)
         key in playbackFormatKeys -> playbackFormatPattern.matches(value)
         key in booleanKeys -> value == "true" || value == "false"
+        key == DiagnosticsFieldKey.CANDIDATE_TAIL_SIGNALS || key == DiagnosticsFieldKey.CANDIDATE_FAILURES ->
+            countsPattern.matches(value)
         key in numberKeys -> numberPattern.matches(value)
         key == DiagnosticsFieldKey.PROGRESS -> progressPattern.matches(value)
         key == DiagnosticsFieldKey.TARGET -> numberPattern.matches(value)

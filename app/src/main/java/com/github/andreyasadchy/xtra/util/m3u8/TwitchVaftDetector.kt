@@ -280,6 +280,15 @@ object TwitchVaftDetector {
 
     // Twitch labels real live segments "live". Any other non-blank title is a
     // replaced segment, whichever vendor name it carries (matches upstream VAFT).
+    // Export only categories, never server-supplied titles.
+    internal fun titleEvidence(title: String): String = when {
+        title.isBlank() -> "blank"
+        title.trim().equals("live", ignoreCase = true) -> "live"
+        title.contains("stitched", ignoreCase = true) -> "stitched"
+        vaftTitleMarkers.any { title.contains(it, ignoreCase = true) } -> "known_marker"
+        else -> "other_non_live"
+    }
+
     internal fun isVaftTitle(title: String): Boolean {
         val trimmed = title.trim()
         return trimmed.isNotEmpty() && (!trimmed.equals("live", ignoreCase = true) ||

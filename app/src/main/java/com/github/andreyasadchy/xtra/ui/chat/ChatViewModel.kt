@@ -911,6 +911,9 @@ class ChatViewModel(
     )
     val translateAllMessages = MutableStateFlow<Boolean?>(null)
     val channelPoints = MutableStateFlow<ChannelPoints?>(null)
+    private val channelPointsEnabled = MutableStateFlow<Boolean?>(null)
+    val channelPointsButton = combine(channelPoints, channelPointsEnabled, ::channelPointsForButton)
+        .distinctUntilChanged()
     /** The first channel-point metadata request has completed for the active channel. */
     val channelPointCatalogSettled = MutableStateFlow(false)
     private var highlightedMessageReward: ChannelPointRewardInfo? = null
@@ -2969,6 +2972,7 @@ class ChatViewModel(
         synchronized(channelPointsBalanceLock) {
             channelPointsBalanceState = channelPointsBalanceReducer.reset()
             channelPoints.value = null
+            channelPointsEnabled.value = null
         }
         channelPointCatalogSettled.value = false
     }
@@ -3040,6 +3044,7 @@ class ChatViewModel(
     ) {
         val channel = response.data?.community?.channel ?: return
         val settings = channel.communityPointsSettings
+        settings?.isEnabled?.let { channelPointsEnabled.value = it }
         updateChannelPointEmotes(settings)
         val hasModifiedEmotes = synchronized(channelPointModifiedEmotes) {
             channelPointModifiedEmotes.isNotEmpty()
@@ -8559,3 +8564,6 @@ class ChatViewModel(
         }
     }
 }
+
+internal fun channelPointsForButton(points: ChannelPoints?, enabled: Boolean?): ChannelPoints? =
+    points.takeUnless { enabled == false }

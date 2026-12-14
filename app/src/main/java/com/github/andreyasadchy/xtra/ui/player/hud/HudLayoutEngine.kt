@@ -195,21 +195,27 @@ class HudLayoutEngine(
         // A custom profile is a sparse override layer over the same responsive
         // default. An element is only independent after its placement is
         // explicitly written by the editor.
-        val resolvedPlacements = if (profile.mode == HudProfileMode.DEFAULT) {
-            defaultPlacements
+        val overrides = if (profile.mode == HudProfileMode.DEFAULT) {
+            emptyMap()
         } else {
-            defaultPlacements + profile.placements.filter { (id, placement) ->
+            profile.placements.filter { (id, placement) ->
                 !HudElementRegistry.isSystemChrome(id) && HudElementRegistry.get(id).isMovable &&
                     !(placement.autoArrange && HudDefaultLayout.isAutoArrangeBottomAction(id))
             }
         }
+        // Keep saved coordinates relative to the full viewport. Only constrain
+        // the final bounds so older profiles and editor drags respect the scrub lane.
+        val controlBounds = safe.copy(
+            bottom = (safe.bottom - HudDefaultLayout.TIMELINE_TOUCH_TARGET_HEIGHT * density)
+                .coerceAtLeast(safe.top),
+        )
         val ordered = HudElementRegistry.all.map(HudElementSpec::id)
-        return ordered.mapNotNull { id ->
+        val elements = ordered.mapNotNull { id ->
             // Fixed player chrome is laid out by PlayerHudLayout rather than
             // by HUD profile semantics.
             if (HudElementRegistry.isSystemChrome(id)) return@mapNotNull null
             val spec = HudElementRegistry.get(id)
-            val placement = resolvedPlacements[id] ?: return@mapNotNull null
+            val placement = overrides[id] ?: defaultPlacements[id] ?: return@mapNotNull null
             if (!placement.enabled || id !in availability) return@mapNotNull null
             val elementScale = if (spec.isMovable) spec.clampScale(placement.scale) else 1f
             val usesDefaultBottomSize = id in defaultBottomRowIds && id !in profile.placements
@@ -262,6 +268,60 @@ class HudLayoutEngine(
             val visual = rawVisualRect.clampInside(safe)
             ResolvedHudElement(id, visual, visual, resolvedScale, anchorToEnd)
         }
+        if (overrides.isEmpty()) return elements
+        // A wider player can put actions such as More in the bottom row even
+        // when they were at the top in the compact editor preview.
+        val displaced = elements.filter { element ->
+            element.id in overrides && (element.visualRect.bottom > controlBounds.bottom ||
+                elements.any { other ->
+                    other.id in defaultBottomRowIds && other.id !in overrides &&
+                        element.visualRect.overlaps(other.visualRect)
+                })
+        }
+        if (displaced.isEmpty()) return elements
+
+        // Place the lowest controls first. Reserve unaffected neighbors and keep
+        // draw order unchanged, even when two saved rows need the same space.
+        val occupied = elements.filterNot { it in displaced }.mapTo(mutableListOf()) { it.visualRect }
+        val moved = displaced.sortedByDescending { it.visualRect.bottom }.associate { element ->
+            val rect = nearestFreeRect(element.visualRect, controlBounds, occupied)
+            // As with compact default rows, omit only for this viewport if
+            // there is no free slot. Keep the saved placement for larger sizes.
+            element.id to rect?.let {
+                occupied.add(it)
+                element.copy(visualRect = it, hitRect = it)
+            }
+        }
+        return elements.mapNotNull { if (it.id in moved) moved[it.id] else it }
+    }
+
+    private fun nearestFreeRect(original: HudRect, bounds: HudRect, occupied: List<HudRect>): HudRect? {
+        if (original.height > bounds.height) return null
+        val target = original.clampInside(bounds)
+        if (occupied.none { target.overlaps(it) }) return target
+        // A nearest free position touches a neighbor on each displaced axis.
+        val xs = mutableListOf(target.left)
+        val ys = mutableListOf(target.top)
+        for (rect in occupied) {
+            xs.add(rect.left - target.width)
+            xs.add(rect.right)
+            ys.add(rect.top - target.height)
+            ys.add(rect.bottom)
+        }
+        var best: HudRect? = null
+        var distance = Float.POSITIVE_INFINITY
+        for (x in xs) for (y in ys) {
+            val dx = x - target.left
+            val dy = y - target.top
+            val squared = dx * dx + dy * dy
+            if (squared >= distance) continue
+            val candidate = HudRect(x, y, x + target.width, y + target.height)
+            if (candidate.isInside(bounds) && occupied.none { candidate.overlaps(it) }) {
+                best = candidate
+                distance = squared
+            }
+        }
+        return best
     }
 
     private fun Map<HudElementId, HudSize>.withMetadataFit(
