@@ -14,7 +14,7 @@ import androidx.core.view.updatePadding
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.flowWithLifecycle
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -54,13 +54,14 @@ private data class RecommendationState(
     val hasFailed: Boolean,
 )
 
-private data class LoadingState(
+private data class RecentVideosState(
+    val videos: List<VideoHistory>,
     val isLoading: Boolean,
     val hasResolved: Boolean,
 )
 
 private data class UpcomingState(
-    val streams: List<com.github.andreyasadchy.xtra.model.ui.UpcomingStream>,
+    val streams: List<UpcomingStream>,
     val isLoading: Boolean,
     val hasResolved: Boolean,
 )
@@ -213,136 +214,111 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
     override fun initialize() {
         viewModel.syncCurrentAccount()
         viewModel.refreshOverviewSections()
-        streamFeedScreenController.onSpecChanged(force = false, reason = RefreshReason.SCREEN_VISIBLE)
         viewLifecycleOwner.lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                val recommendationState = combine(
-                    viewModel.recommendedStreams,
-                    viewModel.recommendationsLoading,
-                    viewModel.recommendationsResolved,
-                    viewModel.recommendationSource,
-                    viewModel.recommendationsFailed,
-                ) { recommended, recommendationsLoading, recommendationsResolved, recommendationSource, recommendationsFailed ->
-                    RecommendationState(recommended, recommendationsLoading, recommendationsResolved, recommendationSource, recommendationsFailed)
-                }
-                val sections = combine(
-                    viewModel.liveStreams,
-                    recommendationState,
-                    viewModel.continueWatching,
-                    viewModel.overviewSectionKeys,
-                ) { live, recommendation, continueWatching, sectionKeys ->
-                    val recommended = recommendation.streams
-                    val recommendationTitle = if (recommendation.source == RecommendationSource.FALLBACK) {
-                        R.string.following_popular_live_channels
-                    } else {
-                        R.string.following_recommended_channels
-                    }
-                    val availableSections = mapOf(
-                        FollowingOverviewSections.LIVE to FollowingOverviewSection(
-                            key = FollowingOverviewSections.LIVE,
-                            titleRes = R.string.following_live_channels,
-                            emptyRes = R.string.following_no_live_channels,
-                            streams = live,
-                        ),
-                        FollowingOverviewSections.RECOMMENDED to FollowingOverviewSection(
-                            key = FollowingOverviewSections.RECOMMENDED,
-                            titleRes = recommendationTitle,
-                            title = if (recommendation.hasFailed && recommended.isNotEmpty()) {
-                                getString(R.string.following_cached_recommendations, getString(recommendationTitle))
-                            } else null,
-                            emptyRes = R.string.following_no_recommended_channels,
-                            streams = recommended,
-                            isLoading = recommendation.isLoading && recommended.isEmpty() && !recommendation.hasResolved,
-                            hasResolved = recommendation.hasResolved,
-                            showSeeAll = false,
-                        ),
-                        FollowingOverviewSections.CONTINUE to FollowingOverviewSection(
-                            key = FollowingOverviewSections.CONTINUE,
-                            titleRes = R.string.following_continue_watching,
-                            emptyRes = R.string.following_no_continue_watching,
-                            videos = continueWatching,
-                            loadingType = FollowingOverviewLoadingType.VIDEO,
-                        ),
-                        FollowingOverviewSections.UPCOMING to FollowingOverviewSection(
-                            key = FollowingOverviewSections.UPCOMING,
-                            titleRes = R.string.following_upcoming_streams,
-                            emptyRes = R.string.following_no_upcoming_streams,
-                            showSeeAll = false,
-                            loadingType = FollowingOverviewLoadingType.UPCOMING,
-                        ),
-                        FollowingOverviewSections.RECENTLY_OFFLINE to FollowingOverviewSection(
-                            key = FollowingOverviewSections.RECENTLY_OFFLINE,
-                            titleRes = R.string.following_recently_offline,
-                            emptyRes = R.string.following_no_recently_offline,
-                            showSeeAll = false,
-                            loadingType = FollowingOverviewLoadingType.VIDEO,
-                        ),
-                        FollowingOverviewSections.EXPECTED_SOON to FollowingOverviewSection(
-                            key = FollowingOverviewSections.EXPECTED_SOON,
-                            titleRes = R.string.following_expected_soon,
-                            emptyRes = R.string.following_no_expected_soon,
-                            showSeeAll = false,
-                            loadingType = FollowingOverviewLoadingType.UPCOMING,
-                        ),
-                    )
-                    sectionKeys.mapNotNull(availableSections::get)
-                }
-                val recentVideosState = combine(
-                    viewModel.recentVideosLoading,
-                    viewModel.recentVideosResolved,
-                ) { isLoading, hasResolved -> LoadingState(isLoading, hasResolved) }
-                val channelVodsState = combine(
-                    viewModel.recentlyOfflineVideos,
-                    viewModel.expectedStreams,
-                    viewModel.channelVodsLoading,
-                    viewModel.channelVodsResolved,
-                ) { videos, expected, isLoading, hasResolved ->
-                    ChannelVodsState(videos, expected, isLoading, hasResolved)
-                }
-                val upcomingStreamsState = combine(
-                    viewModel.upcomingStreams,
-                    viewModel.upcomingStreamsLoading,
-                    viewModel.upcomingStreamsResolved,
-                ) { streams, isLoading, hasResolved -> UpcomingState(streams, isLoading, hasResolved) }
-                combine(
-                    sections,
-                    recentVideosState,
-                    upcomingStreamsState,
-                    channelVodsState,
-                ) { currentSections, recentVideos, upcoming, channelVods ->
-                    currentSections.map { section ->
-                        when (section.key) {
-                            FollowingOverviewSections.CONTINUE -> section.copy(
-                                isLoading = recentVideos.isLoading && section.videos.isEmpty() && !recentVideos.hasResolved,
-                                hasResolved = recentVideos.hasResolved,
-                            )
-                            FollowingOverviewSections.UPCOMING -> section.copy(
-                                scheduledStreams = upcoming.streams,
-                                isLoading = upcoming.isLoading && upcoming.streams.isEmpty() && !upcoming.hasResolved,
-                                hasResolved = upcoming.hasResolved,
-                            )
-                            FollowingOverviewSections.RECENTLY_OFFLINE -> section.copy(
-                                videos = channelVods.videos.mapNotNull { video ->
-                                    video.toRecentlyOfflineCard(requireContext(), System.currentTimeMillis())
-                                },
-                                isLoading = channelVods.isLoading && channelVods.videos.isEmpty() && !channelVods.hasResolved,
-                                hasResolved = channelVods.hasResolved,
-                            )
-                            FollowingOverviewSections.EXPECTED_SOON -> section.copy(
-                                scheduledStreams = channelVods.expected,
-                                isLoading = channelVods.isLoading && channelVods.expected.isEmpty() && !channelVods.hasResolved,
-                                hasResolved = channelVods.hasResolved,
-                            )
-                            else -> section
-                        }
-                    }
-                }
-                    .distinctUntilChanged(::followingOverviewSectionsSame)
-                    .collectLatest { sections ->
+            val recommendation = combine(
+                viewModel.recommendedStreams,
+                viewModel.recommendationsLoading,
+                viewModel.recommendationsResolved,
+                viewModel.recommendationSource,
+                viewModel.recommendationsFailed,
+                ::RecommendationState,
+            )
+            val recent = combine(
+                viewModel.continueWatching,
+                viewModel.recentVideosLoading,
+                viewModel.recentVideosResolved,
+                ::RecentVideosState,
+            )
+            val vods = combine(
+                viewModel.recentlyOfflineVideos,
+                viewModel.expectedStreams,
+                viewModel.channelVodsLoading,
+                viewModel.channelVodsResolved,
+                ::ChannelVodsState,
+            )
+            val upcoming = combine(
+                viewModel.upcomingStreams,
+                viewModel.upcomingStreamsLoading,
+                viewModel.upcomingStreamsResolved,
+                ::UpcomingState,
+            )
+            combine(viewModel.overviewFeed, recommendation, recent, upcoming, vods, ::buildSections)
+                .flowWithLifecycle(viewLifecycleOwner.lifecycle, Lifecycle.State.RESUMED)
+                .distinctUntilChanged(::followingOverviewSectionsSame)
+                .collectLatest { sections ->
                     binding.emptyState.isVisible = sections.isEmpty()
                     overviewAdapter.submitList(sections)
                 }
+        }
+    }
+
+    private fun buildSections(
+        feed: OverviewFeed,
+        recommendation: RecommendationState,
+        recent: RecentVideosState,
+        upcoming: UpcomingState,
+        vods: ChannelVodsState,
+    ): List<FollowingOverviewSection> = feed.keys.mapNotNull { key ->
+        when (key) {
+            FollowingOverviewSections.LIVE -> FollowingOverviewSection(
+                key, R.string.following_live_channels, R.string.following_no_live_channels,
+                streams = feed.live,
+            )
+            FollowingOverviewSections.RECOMMENDED -> {
+                val streams = recommendation.streams.filterNot { it.channelId in feed.liveIds }
+                val title = if (recommendation.source == RecommendationSource.FALLBACK) {
+                    R.string.following_popular_live_channels
+                } else R.string.following_recommended_channels
+                FollowingOverviewSection(
+                    key, title, R.string.following_no_recommended_channels,
+                    title = if (recommendation.hasFailed && streams.isNotEmpty()) {
+                        getString(R.string.following_cached_recommendations, getString(title))
+                    } else null,
+                    streams = streams,
+                    isLoading = recommendation.isLoading && streams.isEmpty() && !recommendation.hasResolved,
+                    hasResolved = recommendation.hasResolved,
+                    showSeeAll = false,
+                )
             }
+            FollowingOverviewSections.CONTINUE -> FollowingOverviewSection(
+                key, R.string.following_continue_watching, R.string.following_no_continue_watching,
+                videos = recent.videos,
+                isLoading = recent.isLoading && recent.videos.isEmpty() && !recent.hasResolved,
+                hasResolved = recent.hasResolved,
+                loadingType = FollowingOverviewLoadingType.VIDEO,
+            )
+            FollowingOverviewSections.UPCOMING -> FollowingOverviewSection(
+                key, R.string.following_upcoming_streams, R.string.following_no_upcoming_streams,
+                scheduledStreams = upcoming.streams,
+                isLoading = upcoming.isLoading && upcoming.streams.isEmpty() && !upcoming.hasResolved,
+                hasResolved = upcoming.hasResolved,
+                showSeeAll = false,
+                loadingType = FollowingOverviewLoadingType.UPCOMING,
+            )
+            FollowingOverviewSections.RECENTLY_OFFLINE -> {
+                val now = System.currentTimeMillis()
+                val videos = vods.videos.filterNot { it.channelId in feed.liveIds }
+                FollowingOverviewSection(
+                    key, R.string.following_recently_offline, R.string.following_no_recently_offline,
+                    videos = videos.mapNotNull { it.toRecentlyOfflineCard(requireContext(), now) },
+                    isLoading = vods.isLoading && videos.isEmpty() && !vods.hasResolved,
+                    hasResolved = vods.hasResolved,
+                    showSeeAll = false,
+                    loadingType = FollowingOverviewLoadingType.VIDEO,
+                )
+            }
+            FollowingOverviewSections.EXPECTED_SOON -> {
+                val expected = vods.expected.filterNot { it.channelId in feed.liveIds }
+                FollowingOverviewSection(
+                    key, R.string.following_expected_soon, R.string.following_no_expected_soon,
+                    scheduledStreams = expected,
+                    isLoading = vods.isLoading && expected.isEmpty() && !vods.hasResolved,
+                    hasResolved = vods.hasResolved,
+                    showSeeAll = false,
+                    loadingType = FollowingOverviewLoadingType.UPCOMING,
+                )
+            }
+            else -> null
         }
     }
 

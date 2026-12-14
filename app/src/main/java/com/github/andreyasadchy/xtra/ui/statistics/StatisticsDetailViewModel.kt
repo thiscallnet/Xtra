@@ -56,17 +56,7 @@ class StatisticsDetailViewModel(
             repository.loadBucketDetail(bucketFrom!!, bucketTo!!)
         }
         currentCoroutineContext().ensureActive()
-        val resolvedSnapshot = snapshot.copy(topCategories = withContext(Dispatchers.IO) {
-            categoryImageResolver?.resolve(snapshot.topCategories) ?: snapshot.topCategories
-        })
-        currentCoroutineContext().ensureActive()
-        _uiState.value = StatisticsDetailUiState(
-            isLoading = false,
-            range = ViewingStatsRange.LAST_7_DAYS,
-            snapshot = resolvedSnapshot,
-            title = title,
-            selectedBucketIndex = -1,
-        )
+        publish(ViewingStatsRange.LAST_7_DAYS, snapshot)
     }
 
     private suspend fun load(range: ViewingStatsRange) {
@@ -79,19 +69,26 @@ class StatisticsDetailViewModel(
             }
         }
         currentCoroutineContext().ensureActive()
-        val resolvedSnapshot = snapshot?.let { detail ->
-            detail.copy(topCategories = withContext(Dispatchers.IO) {
-                categoryImageResolver?.resolve(detail.topCategories) ?: detail.topCategories
-            })
-        }
-        currentCoroutineContext().ensureActive()
+        publish(range, snapshot)
+    }
+
+    private suspend fun publish(range: ViewingStatsRange, snapshot: ViewingStatsDetailSnapshot?) {
+        val resolver = categoryImageResolver?.takeUnless { type == TYPE_CATEGORY }
+        val local = if (snapshot != null && resolver != null) {
+            snapshot.copy(topCategories = resolver.cached(snapshot.topCategories))
+        } else snapshot
         _uiState.value = StatisticsDetailUiState(
             isLoading = false,
             range = range,
-            snapshot = resolvedSnapshot,
+            snapshot = local,
             title = title,
             selectedBucketIndex = -1,
         )
+        if (resolver == null || local == null || local.topCategories.isEmpty()) return
+        val categories = withContext(Dispatchers.IO) { resolver.resolve(local.topCategories) }
+        if (categories != local.topCategories) {
+            _uiState.value = _uiState.value.copy(snapshot = local.copy(topCategories = categories))
+        }
     }
 
     companion object {

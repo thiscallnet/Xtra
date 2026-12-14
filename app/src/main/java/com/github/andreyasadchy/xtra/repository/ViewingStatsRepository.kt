@@ -18,6 +18,7 @@ import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRangeBounds
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRanges
 import com.github.andreyasadchy.xtra.util.viewingstats.StatsTimelineBucketBounds
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.util.TimeZone
 import kotlin.math.roundToLong
 
@@ -75,7 +76,7 @@ class ViewingStatsRepository(
         dao.deleteAll()
     }
 
-    fun observeChanges(): Flow<Long?> = dao.observeLastCheckpointAt()
+    fun observeChanges(): Flow<Unit> = dao.observeIntervals().map { Unit }
 
     suspend fun loadStatistics(
         range: ViewingStatsRange,
@@ -316,16 +317,23 @@ class ViewingStatsRepository(
         } else {
             dao.getTimeline(buildTimelineQuery(filter, timelineBounds)).map { it.toTimelineTotal() }
         }
-        // Daily metrics use the same overlap-aware SQL aggregation as the chart,
-        // but in bounded chunks. All Time can span years, so putting every day
-        // into one VALUES clause would eventually exceed SQLite's bind limit.
-        val dailyBounds = ViewingStatsRanges.dailyBuckets(bounds, timeZone)
-        val dailyTimeline = loadBucketTotals(
-            filter = filter,
-            buckets = dailyBounds,
-            chunkSize = DAILY_QUERY_CHUNK_SIZE,
-        )
-        val patterns = loadPatternTotals(filter, timeZone)
+        // Short-range chart points already contain exactly the daily SQL totals.
+        // Weekly and monthly charts still need bounded daily queries for streaks.
+        val dailyTimeline = when (range) {
+            ViewingStatsRange.LAST_7_DAYS, ViewingStatsRange.LAST_30_DAYS, ViewingStatsRange.LAST_90_DAYS -> timeline
+            ViewingStatsRange.LAST_YEAR, ViewingStatsRange.ALL_TIME -> loadBucketTotals(
+                filter, ViewingStatsRanges.dailyBuckets(bounds, timeZone), DAILY_QUERY_CHUNK_SIZE,
+            )
+        }
+        // Skip empty stretches. Keep neighbors because a timezone change at midnight
+        // can shift a daily boundary relative to the local-clock pattern buckets.
+        val patternDays = dailyTimeline.mapIndexedNotNull { index, day ->
+            day.startAt.takeIf {
+                day.watchedMs > 0L || (dailyTimeline.getOrNull(index - 1)?.watchedMs ?: 0L) > 0L ||
+                    (dailyTimeline.getOrNull(index + 1)?.watchedMs ?: 0L) > 0L
+            }
+        }
+        val patterns = loadPatternTotals(filter, timeZone, patternDays)
         val topChannels = dao.getChannelTotals(
             fromInclusive = filter.fromInclusive,
             toExclusive = filter.toExclusive,
@@ -447,15 +455,16 @@ class ViewingStatsRepository(
     private suspend fun loadPatternTotals(
         filter: StatsFilter,
         timeZone: TimeZone,
+        dayStarts: List<Long> = ViewingStatsRanges.dailyBuckets(
+            ViewingStatsRangeBounds(filter.fromInclusive, filter.toExclusive), timeZone,
+        ).map { it.startAt },
     ): List<PatternWatchTotal> {
-        val bounds = ViewingStatsRangeBounds(filter.fromInclusive, filter.toExclusive)
-        val days = ViewingStatsRanges.dailyBuckets(bounds, timeZone)
-        if (days.isEmpty()) return emptyList()
+        if (dayStarts.isEmpty()) return emptyList()
 
         val totals = LongArray(PATTERN_WEEKDAY_COUNT * PATTERN_TIME_BUCKET_COUNT)
-        days.chunked(PATTERN_DAYS_PER_QUERY).forEach { dayChunk ->
+        dayStarts.chunked(PATTERN_DAYS_PER_QUERY).forEach { dayChunk ->
             val buckets = dayChunk.flatMap { day ->
-                ViewingStatsRanges.timeBucketsForLocalDay(day.startAt, timeZone)
+                ViewingStatsRanges.timeBucketsForLocalDay(day, timeZone)
             }
             dao.getTimeline(buildTimelineQuery(filter, buckets)).forEach { row ->
                 val weekday = ViewingStatsMath.weekday(row.bucketStart, timeZone)

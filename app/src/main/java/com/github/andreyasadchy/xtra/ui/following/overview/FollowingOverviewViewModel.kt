@@ -49,6 +49,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -58,6 +60,21 @@ import kotlin.time.Clock
 import kotlin.time.Instant
 
 private const val OVERVIEW_REQUEST_CONCURRENCY = 6
+private const val LIVE_SHELF_LIMIT = 12
+
+internal class OverviewFeed(val keys: List<String>, streams: List<Stream>) {
+    val live = streams.take(LIVE_SHELF_LIMIT)
+    val liveIds: Set<String> = if (overviewFeedLimit(keys) == Int.MAX_VALUE) {
+        streams.mapNotNullTo(hashSetOf()) { it.channelId }
+    } else emptySet()
+}
+
+internal fun overviewFeedLimit(keys: List<String>): Int = when {
+    FollowingOverviewSections.RECOMMENDED in keys || FollowingOverviewSections.RECENTLY_OFFLINE in keys ||
+        FollowingOverviewSections.EXPECTED_SOON in keys -> Int.MAX_VALUE
+    FollowingOverviewSections.LIVE in keys -> LIVE_SHELF_LIMIT
+    else -> 0
+}
 
 // Acquire the schedule quota first, so even a hundred schedules cannot queue
 // ahead of a late Helix fallback or a local supplement for Continue.
@@ -102,25 +119,29 @@ class FollowingOverviewViewModel(
     private var channelVodsJob: Job? = null
     private var channelVodsGeneration = 0L
 
-    val liveStreams: Flow<List<Stream>> = combine(accountId, streamSort) { userId, sort -> userId to sort }.flatMapLatest { (userId, sort) ->
-        streamFeedCache.activeItemsFlow(
-            feedKey = StreamFeedKey.followed(userId, sort),
-            limit = LIVE_SHELF_LIMIT,
-        )
+    private val _overviewSectionKeys = MutableStateFlow(readOverviewSectionKeys())
+    private val feedKey = combine(accountId, streamSort) { userId, sort -> StreamFeedKey.followed(userId, sort) }
+    private val allLiveChannelIds = feedKey.flatMapLatest { key ->
+        streamFeedCache.allActiveItemsFlow(key).map { streams -> streams.mapNotNullTo(hashSetOf()) { it.channelId } }
     }
 
-    private val allLiveChannelIds: Flow<Set<String>> = combine(accountId, streamSort) { userId, sort -> userId to sort }.flatMapLatest { (userId, sort) ->
-        streamFeedCache.allActiveItemsFlow(StreamFeedKey.followed(userId, sort))
-            .map { items -> items.mapNotNull { it.channelId }.toSet() }
+    // One feed read supplies the visible strip and the exclusions for all other shelves.
+    internal val overviewFeed = combine(feedKey, _overviewSectionKeys, ::Pair).flatMapLatest { (key, keys) ->
+        val limit = overviewFeedLimit(keys)
+        if (limit == 0) flowOf(OverviewFeed(keys, emptyList()))
+        else streamFeedCache.activeItemsFlow(key, limit).map { streams -> OverviewFeed(keys, streams) }
     }
 
     private val recentFollowedVideos = MutableStateFlow<List<Video>>(emptyList())
-    val continueWatching: Flow<List<VideoHistory>> = combine(
-        playerRepository.loadContinueWatching(CONTINUE_WATCHING_LIMIT),
-        recentFollowedVideos,
-    ) { localHistory, recentVideos ->
-        mergeContinueWatching(localHistory, recentVideos, CONTINUE_WATCHING_LIMIT)
-    }
+    val continueWatching: Flow<List<VideoHistory>> = _overviewSectionKeys
+        .map { FollowingOverviewSections.CONTINUE in it }
+        .distinctUntilChanged()
+        .flatMapLatest { visible ->
+            if (!visible) flowOf(emptyList())
+            else combine(playerRepository.loadContinueWatching(CONTINUE_WATCHING_LIMIT), recentFollowedVideos) { history, videos ->
+                mergeContinueWatching(history, videos, CONTINUE_WATCHING_LIMIT)
+            }
+        }
 
     private val _recentVideosLoading = MutableStateFlow(false)
     val recentVideosLoading: StateFlow<Boolean> = _recentVideosLoading
@@ -138,14 +159,10 @@ class FollowingOverviewViewModel(
     val upcomingStreamsResolved: StateFlow<Boolean> = _upcomingStreamsResolved
 
     private val _recentlyOfflineVideos = MutableStateFlow<List<Video>>(emptyList())
-    val recentlyOfflineVideos: Flow<List<Video>> = combine(_recentlyOfflineVideos, allLiveChannelIds) { videos, liveChannelIds ->
-        videos.filterNot { it.channelId in liveChannelIds }
-    }
+    val recentlyOfflineVideos: StateFlow<List<Video>> = _recentlyOfflineVideos
 
     private val _expectedStreams = MutableStateFlow<List<UpcomingStream>>(emptyList())
-    val expectedStreams: Flow<List<UpcomingStream>> = combine(_expectedStreams, allLiveChannelIds) { expected, liveChannelIds ->
-        expected.filterNot { it.channelId in liveChannelIds }
-    }
+    val expectedStreams: StateFlow<List<UpcomingStream>> = _expectedStreams
 
     private val _channelVodsLoading = MutableStateFlow(false)
     val channelVodsLoading: StateFlow<Boolean> = _channelVodsLoading
@@ -153,13 +170,8 @@ class FollowingOverviewViewModel(
     private val _channelVodsResolved = MutableStateFlow(false)
     val channelVodsResolved: StateFlow<Boolean> = _channelVodsResolved
 
-    private val _overviewSectionKeys = MutableStateFlow(readOverviewSectionKeys())
-    val overviewSectionKeys: StateFlow<List<String>> = _overviewSectionKeys
-
     private val _recommendedStreams = MutableStateFlow<List<Stream>>(emptyList())
-    val recommendedStreams: Flow<List<Stream>> = combine(_recommendedStreams, allLiveChannelIds) { recommended, liveChannelIds ->
-        recommended.filterNot { it.channelId in liveChannelIds }
-    }
+    val recommendedStreams: StateFlow<List<Stream>> = _recommendedStreams
 
     private val _recommendationsLoading = MutableStateFlow(false)
     val recommendationsLoading: StateFlow<Boolean> = _recommendationsLoading
@@ -917,7 +929,6 @@ class FollowingOverviewViewModel(
     }
 
     companion object {
-        private const val LIVE_SHELF_LIMIT = 12
         private const val RECOMMENDED_LIMIT = 12
         private const val CONTINUE_WATCHING_LIMIT = 20
         private const val RECENT_VOD_LIMIT = 20
