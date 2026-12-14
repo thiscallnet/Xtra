@@ -25,7 +25,7 @@ class ChatTimelineAdapter(
     private val useGesturePreferences: Boolean = false,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
     private var edgePaddingDp: Int? = null
-    private val rows = ArrayList<ChatRowUiModel>()
+    private val rows = ArrayDeque<ChatRowUiModel>()
     var renderingActive = true
 
     val currentList: List<ChatRowUiModel>
@@ -67,14 +67,13 @@ class ChatTimelineAdapter(
     /** Replaces the complete snapshot for reconciliation and presentation-wide updates. */
     fun replaceAll(newRows: List<ChatRowUiModel>, commitCallback: (() -> Unit)? = null) {
         val nextRows = newRows.toList()
-        val previous = rows.toList()
         val changes = DiffUtil.calculateDiff(object : DiffUtil.Callback() {
-            override fun getOldListSize() = previous.size
+            override fun getOldListSize() = rows.size
             override fun getNewListSize() = nextRows.size
             override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int) =
-                previous[oldItemPosition].id == nextRows[newItemPosition].id
+                rows[oldItemPosition].id == nextRows[newItemPosition].id
             override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int) =
-                previous[oldItemPosition] == nextRows[newItemPosition]
+                rows[oldItemPosition] == nextRows[newItemPosition]
         }, false)
         rows.clear()
         rows.addAll(nextRows)
@@ -98,16 +97,7 @@ class ChatTimelineAdapter(
             if (rows[index + evictedHeadCount] != newRows[index]) return false
         }
 
-        if (evictedHeadCount > 0) {
-            rows.subList(0, evictedHeadCount).clear()
-            notifyItemRangeRemoved(0, evictedHeadCount)
-        }
-        if (appendedCount > 0) {
-            val insertionPosition = rows.size
-            rows.addAll(newRows.subList(retainedCount, newRows.size))
-            notifyItemRangeInserted(insertionPosition, appendedCount)
-        }
-        return true
+        return appendDelta(newRows.subList(retainedCount, newRows.size), evictedHeadCount, newRows.size)
     }
 
     /** Applies a known tail append without validating or traversing the retained rows. */
@@ -120,7 +110,7 @@ class ChatTimelineAdapter(
         if (rows.size - evictedHeadCount + appendedRows.size != expectedSize) return false
 
         if (evictedHeadCount > 0) {
-            rows.subList(0, evictedHeadCount).clear()
+            repeat(evictedHeadCount) { rows.removeFirst() }
             notifyItemRangeRemoved(0, evictedHeadCount)
         }
         if (appendedRows.isNotEmpty()) {

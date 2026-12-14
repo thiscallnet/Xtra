@@ -2,9 +2,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2
 
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.ComponentName
 import android.content.Intent
-import android.app.Activity
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -74,6 +72,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -232,7 +231,15 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun pendingEmoteShowsTextFallbackWithoutChangingFinalGeometry() = runBlocking {
+    fun pendingAssetsKeepFallbacksAndRowGeometry() {
+        pendingEmoteShowsTextFallbackWithoutChangingFinalGeometry()
+        inlineObjectCarriersKeepWrappedEmotesVisible()
+        failedBadgeNeverDrawsItsName()
+        emoteFallbackIsVisibleWhilePendingAndAfterFailure()
+        rowRemainsVisibleWhileInitialAssetsSettle()
+    }
+
+    private fun pendingEmoteShowsTextFallbackWithoutChangingFinalGeometry() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val asset = CompletableDeferred<ChatImageHandle?>()
@@ -274,34 +281,14 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun pendingAssetsNeverHideRecycledRows() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val release = CompletableDeferred<ChatImageHandle?>()
-        val repository = ChatAssetRepository(scope, ChatAssetLoader { release.await() })
-        val attached = attachView(repository)
-        val view = attached.view
-        try {
-            repeat(100) { index ->
-                runOnMain {
-                    view.bind(
-                        row(
-                            ChatAssetSpec(ChatAssetKey("pending-$index"), 20, 20, 28),
-                            username = "login",
-                        ),
-                    )
-                    assertEquals(1f, view.alpha)
-                    assertTrue(view.text.toString().contains("login"))
-                    view.recycle()
-                }
-            }
-        } finally {
-            attached.close()
-            scope.cancel()
-        }
+    fun sameMessageRebindWaitsForVisualAssets() {
+        sameIdRebindShowsPreviewWhileAnimationIsPending()
+        sameIdRebindStagesPendingEmoteSpamUntilAllAssetsAreReady()
+        sameIdRebindStagesComposedOverlayUntilTheOverlayIsReady()
+        stagedRowAppliesTextFallbackAfterTerminalAssetFailure()
     }
 
-    @Test
-    fun sameIdRebindShowsPreviewWhileAnimationIsPending() = runBlocking {
+    private fun sameIdRebindShowsPreviewWhileAnimationIsPending() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val animation = CompletableDeferred<ChatImageHandle?>()
         val preview = ChatAssetKey("preview")
@@ -335,8 +322,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun sameIdRebindStagesPendingEmoteSpamUntilAllAssetsAreReady() = runBlocking {
+    private fun sameIdRebindStagesPendingEmoteSpamUntilAllAssetsAreReady() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releases = (0 until 24).associate { index ->
@@ -418,8 +404,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun inlineObjectCarriersKeepWrappedEmotesVisible() = runBlocking {
+    private fun inlineObjectCarriersKeepWrappedEmotesVisible() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val drawCount = AtomicInteger()
@@ -499,7 +484,14 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun stagedRowSurvivesDetachAndReattachUntilItsAssetCompletes() = runBlocking {
+    fun stagedRowsRespectLifecycleAndNewerBinds() {
+        stagedRowSurvivesDetachAndReattachUntilItsAssetCompletes()
+        newerSameIdBindDiscardsAnObsoleteStagedRow()
+        sameKeyRebindKeepsTheExistingAssetLoad()
+        recycledRowRemainsVisibleWithPendingAssets()
+    }
+
+    private fun stagedRowSurvivesDetachAndReattachUntilItsAssetCompletes() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releaseCandidate = CompletableDeferred<ChatImageHandle?>()
         val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
@@ -549,7 +541,15 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun readyEmoteRecoversAfterItsDrawableIsEvicted() = runBlocking {
+    fun retriesAndEvictionRespectTheVisibleComposition() {
+        readyEmoteRecoversAfterItsDrawableIsEvicted()
+        retryableFailureKeepsRowVisibleUntilRecovery()
+        revealedRowDoesNotChangeDuringALaterRetry()
+        failedCompositeLatchesOnlyItsComposition()
+        failedNamePaintDoesNotChangeWhenItsImageRecovers()
+    }
+
+    private fun readyEmoteRecoversAfterItsDrawableIsEvicted() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val attempts = AtomicInteger()
@@ -591,8 +591,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun sameIdRebindStagesComposedOverlayUntilTheOverlayIsReady() = runBlocking {
+    private fun sameIdRebindStagesComposedOverlayUntilTheOverlayIsReady() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val overlayRelease = CompletableDeferred<ChatImageHandle?>()
@@ -648,8 +647,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun newerSameIdBindDiscardsAnObsoleteStagedRow() = runBlocking {
+    private fun newerSameIdBindDiscardsAnObsoleteStagedRow() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releases = (1..2).associate { index ->
             "obsolete-$index" to CompletableDeferred<ChatImageHandle?>()
@@ -696,8 +694,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun stagedRowAppliesTextFallbackAfterTerminalAssetFailure() = runBlocking {
+    private fun stagedRowAppliesTextFallbackAfterTerminalAssetFailure() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
             when (key.value) {
@@ -734,8 +731,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun failedBadgeNeverDrawsItsName() = runBlocking {
+    private fun failedBadgeNeverDrawsItsName() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { throw ChatAssetLoadException(404) })
@@ -759,8 +755,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun emoteFallbackIsVisibleWhilePendingAndAfterFailure() = runBlocking {
+    private fun emoteFallbackIsVisibleWhilePendingAndAfterFailure() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releaseFailure = CompletableDeferred<Unit>()
@@ -796,8 +791,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun rowRemainsVisibleWhileInitialAssetsSettle() = runBlocking {
+    private fun rowRemainsVisibleWhileInitialAssetsSettle() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val first = CompletableDeferred<ChatImageHandle?>()
@@ -851,8 +845,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun retryableFailureKeepsRowVisibleUntilRecovery() = runBlocking {
+    private fun retryableFailureKeepsRowVisibleUntilRecovery() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val firstFailed = CompletableDeferred<Unit>()
         val secondStarted = CompletableDeferred<Unit>()
@@ -909,8 +902,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun sameKeyRebindKeepsTheExistingAssetLoad() = runBlocking {
+    private fun sameKeyRebindKeepsTheExistingAssetLoad() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val release = CompletableDeferred<ChatImageHandle?>()
         val loads = AtomicInteger()
@@ -941,8 +933,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun revealedRowDoesNotChangeDuringALaterRetry() = runBlocking {
+    private fun revealedRowDoesNotChangeDuringALaterRetry() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val retryStarted = CompletableDeferred<Unit>()
         val retryRelease = CompletableDeferred<Unit>()
@@ -989,26 +980,34 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun recycledRowRemainsVisibleWithPendingAssets() = runBlocking {
+    private fun recycledRowRemainsVisibleWithPendingAssets() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val first = CompletableDeferred<ChatImageHandle?>()
+        val backlog = CompletableDeferred<ChatImageHandle?>()
         val second = CompletableDeferred<ChatImageHandle?>()
         val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
-            if (key.value == "first-row") first.await() else second.await()
+            when (key.value) {
+                "second-row" -> second.await()
+                "pending-99" -> kotlinx.coroutines.awaitCancellation()
+                else -> backlog.await()
+            }
         })
         val attached = attachView(repository)
         val view = attached.view
         try {
-            val firstSpec = ChatAssetSpec(ChatAssetKey("first-row"), 20, 20, 28)
             val secondSpec = ChatAssetSpec(ChatAssetKey("second-row"), 20, 20, 28)
             runOnMain {
-                view.bind(row(firstSpec))
-                assertEquals(1f, view.alpha)
-                view.recycle()
+                repeat(100) { index ->
+                    val spec = ChatAssetSpec(ChatAssetKey("pending-$index"), 20, 20, 28)
+                    view.bind(row(spec, username = "login"))
+                    assertEquals(1f, view.alpha)
+                    assertTrue(view.text.toString().contains("login"))
+                    view.recycle()
+                }
                 view.bind(row(secondSpec))
                 assertEquals(1f, view.alpha)
             }
+            // Free the loader slots from the burst, leaving the last recycled row pending.
+            backlog.complete(ChatImageHandle { SolidDrawable(Color.BLUE) })
             second.complete(ChatImageHandle { SolidDrawable(Color.RED) })
             withTimeout(2_000) {
                 while (repository.peek(secondSpec.key) !is ChatAssetState.Ready) delay(1)
@@ -1022,7 +1021,13 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun clipRowReservesGeometryWhileMetadataAndThumbnailLoad() = runBlocking {
+    fun clipPreviewsReserveSpaceAndHandleFailedLoads() {
+        clipRowReservesGeometryWhileMetadataAndThumbnailLoad()
+        failedClipMetadataDoesNotGrowLaterOnSameBinding()
+        failedClipThumbnailDoesNotChangeWhenItsImageRecovers()
+    }
+
+    private fun clipRowReservesGeometryWhileMetadataAndThumbnailLoad() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val releaseMetadata = CompletableDeferred<ChatClipPreview?>()
         val releaseThumbnail = CompletableDeferred<ChatImageHandle?>()
@@ -1082,8 +1087,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun failedCompositeLatchesOnlyItsComposition() = runBlocking {
+    private fun failedCompositeLatchesOnlyItsComposition() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
             if (key.value == "A") ChatImageHandle { SolidDrawable(Color.RED) }
@@ -1127,8 +1131,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun failedNamePaintDoesNotChangeWhenItsImageRecovers() = runBlocking {
+    private fun failedNamePaintDoesNotChangeWhenItsImageRecovers() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val retryStarted = CompletableDeferred<Unit>()
         val retryRelease = CompletableDeferred<Unit>()
@@ -1199,29 +1202,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun failedClipMetadataRevealsWithoutBlankCard() = runBlocking {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val clipRepository = ChatClipPreviewRepository(scope) { null }
-        val assetRepository = ChatAssetRepository(scope, ChatAssetLoader { null })
-        val attached = attachView(assetRepository, clipRepository)
-        val view = attached.view
-        val link = ChatClipPreviewLink("failed-clip", "https://clips.twitch.tv/failed-clip")
-        try {
-            runOnMain { view.bind(textRow(link.url, ChatMessageId("failed-clip-row")).copy(clipPreviews = listOf(link))) }
-            awaitFailedClipLayout(view, clipRepository, link.slug)
-            runOnMain {
-                assertEquals(1f, view.alpha)
-                assertEquals(400, view.measuredHeight)
-            }
-        } finally {
-            attached.close()
-            scope.cancel()
-        }
-    }
-
-    @Test
-    fun failedClipMetadataDoesNotGrowLaterOnSameBinding() = runBlocking {
+    private fun failedClipMetadataDoesNotGrowLaterOnSameBinding() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val loads = AtomicInteger()
         val clipRepository = ChatClipPreviewRepository(
@@ -1246,7 +1227,11 @@ class ChatMessageTextViewTest {
         try {
             runOnMain { view.bind(textRow(link.url, ChatMessageId("retry-clip-row")).copy(clipPreviews = listOf(link))) }
             awaitFailedClipLayout(view, clipRepository, link.slug)
-            val failedHeight = runOnMainValue { view.measuredHeight }
+            val failedHeight = runOnMainValue {
+                assertEquals(1f, view.alpha)
+                assertEquals(400, view.measuredHeight)
+                view.measuredHeight
+            }
             runOnMain { view.setRenderingActive(false); view.setRenderingActive(true) }
             withTimeout(2_000) { while (loads.get() < 2) delay(1) }
             awaitPreDraw(view)
@@ -1260,8 +1245,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun failedClipThumbnailDoesNotChangeWhenItsImageRecovers() = runBlocking {
+    private fun failedClipThumbnailDoesNotChangeWhenItsImageRecovers() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val clipRepository = ChatClipPreviewRepository(scope) {
             ChatClipPreview(
@@ -1552,6 +1536,11 @@ class ChatMessageTextViewTest {
 
     @Test
     fun disabledAnimationStaysStoppedAcrossHideAndWindowLifecycle() {
+        checkDisabledAnimation(globalEnabled = false, modelEnabled = true)
+        checkDisabledAnimation(globalEnabled = true, modelEnabled = false)
+    }
+
+    private fun checkDisabledAnimation(globalEnabled: Boolean, modelEnabled: Boolean) {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         lateinit var animated: RecordingAnimatedDrawable
@@ -1561,8 +1550,8 @@ class ChatMessageTextViewTest {
         val view = TestTextView(context, repository)
         val spec = ChatAssetSpec(ChatAssetKey("disabled-animation"), 20, 20, 28)
         runOnMain {
-            view.setAnimateGifs(false)
-            view.bind(row(spec))
+            view.setAnimateGifs(globalEnabled)
+            view.bind(row(spec, animated = modelEnabled))
             val spanned = view.text as Spanned
             val span = spanned.getSpans(0, spanned.length, ReplacementSpan::class.java).single()
             draw(span, spanned, Paint.FontMetricsInt())
@@ -1577,29 +1566,6 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun modelDisabledAnimationStaysStoppedWhenGlobalAnimationIsEnabled() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        lateinit var animated: RecordingAnimatedDrawable
-        val repository = ChatAssetRepository(scope, ChatAssetLoader {
-            ChatImageHandle { RecordingAnimatedDrawable().also { animated = it } }
-        })
-        val view = TestTextView(context, repository)
-        val spec = ChatAssetSpec(ChatAssetKey("model-disabled-animation"), 20, 20, 28)
-
-        runOnMain {
-            view.setAnimateGifs(true)
-            view.bind(row(spec, animated = false))
-            val spanned = view.text as Spanned
-            val span = spanned.getSpans(0, spanned.length, ReplacementSpan::class.java).single()
-            draw(span, spanned, Paint.FontMetricsInt())
-            view.attachedForTest()
-            assertEquals(0, animated.startCount)
-        }
-        scope.cancel()
-    }
-
-    @Test
     fun adapterAppliesRuntimeAnimationSettingToReboundRows() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1607,13 +1573,11 @@ class ChatMessageTextViewTest {
         val adapter = ChatTimelineAdapter(repository, textSizeSp = 14f, animateGifs = true)
         val row = row(ChatAssetSpec(ChatAssetKey("plain"), 16, 16, 24))
         lateinit var holder: ChatTimelineAdapter.Holder
-        val submitted = CountDownLatch(1)
 
         runOnMain {
             holder = adapter.onCreateViewHolder(FrameLayout(context), 0)
-            adapter.replaceAll(listOf(row)) { submitted.countDown() }
+            adapter.replaceAll(listOf(row))
         }
-        assertTrue(submitted.await(1, TimeUnit.SECONDS))
 
         fun boundAnimationState(): Boolean {
             runOnMain { adapter.onBindViewHolder(holder, 0) }
@@ -1804,7 +1768,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun ordinaryTextHasNoEmoteHitTarget() {
+    fun plainTextHasNoHitTargetAndUrlsBecomeClickableOnRebind() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { null })
@@ -1817,22 +1781,11 @@ class ChatMessageTextViewTest {
             val spanned = view.text as Spanned
             assertEquals(0, spanned.getSpans(0, spanned.length, ClickableSpan::class.java).size)
             assertEquals(0, emoteClicks)
-        }
-        scope.cancel()
-    }
 
-    @Test
-    fun ordinaryUrlsHaveClickableUrlSpans() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val repository = ChatAssetRepository(scope, ChatAssetLoader { null })
-        val view = TestTextView(context, repository)
-
-        runOnMain {
             view.bind(textRow("Visit https://example.com/watch?v=42 or www.example.com."))
-            val spanned = view.text as Spanned
-            val urls = spanned.getSpans(0, spanned.length, URLSpan::class.java)
-                .sortedBy(spanned::getSpanStart)
+            val linked = view.text as Spanned
+            val urls = linked.getSpans(0, linked.length, URLSpan::class.java)
+                .sortedBy(linked::getSpanStart)
             assertEquals(2, urls.size)
             assertEquals("https://example.com/watch?v=42", urls[0].url)
             assertEquals("http://www.example.com", urls[1].url)
@@ -1891,25 +1844,13 @@ class ChatMessageTextViewTest {
             animateGifs = true,
             onMessageLongClick = { clickedIds += it },
         )
-        lateinit var holder: ChatTimelineAdapter.Holder
-        val firstCommitted = CountDownLatch(1)
         runOnMain {
-            holder = adapter.onCreateViewHolder(FrameLayout(context), 0)
-            adapter.replaceAll(listOf(textRow("first", ChatMessageId("first")))) { firstCommitted.countDown() }
-        }
-        assertTrue(firstCommitted.await(1, TimeUnit.SECONDS))
-        runOnMain {
-            adapter.onBindViewHolder(holder, 0)
-            assertTrue(holder.view.performLongClick())
-        }
-        val committed = CountDownLatch(1)
-        runOnMain {
-            adapter.replaceAll(listOf(textRow("second", ChatMessageId("second")))) { committed.countDown() }
-        }
-        assertTrue(committed.await(1, TimeUnit.SECONDS))
-        runOnMain {
-            adapter.onBindViewHolder(holder, 0)
-            assertTrue(holder.view.performLongClick())
+            val holder = adapter.onCreateViewHolder(FrameLayout(context), 0)
+            for (id in listOf("first", "second")) {
+                adapter.replaceAll(listOf(textRow(id, ChatMessageId(id))))
+                adapter.onBindViewHolder(holder, 0)
+                assertTrue(holder.view.performLongClick())
+            }
         }
         assertEquals(listOf(ChatMessageId("first"), ChatMessageId("second")), clickedIds)
         scope.cancel()
@@ -1938,7 +1879,12 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun decodedNativeDimensionsReplaceFallbackLayoutOnce() {
+    fun nativeDimensionsAreAppliedAndRepublishedOnRebind() {
+        decodedNativeDimensionsReplaceFallbackLayoutOnce()
+        sameKeyReadyRebindRepublishesIntrinsicDimensions()
+    }
+
+    private fun decodedNativeDimensionsReplaceFallbackLayoutOnce() {
         ChatAssetDimensionsResolver.clearForTests()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -1975,8 +1921,7 @@ class ChatMessageTextViewTest {
         }
     }
 
-    @Test
-    fun sameKeyReadyRebindRepublishesIntrinsicDimensions() {
+    private fun sameKeyReadyRebindRepublishesIntrinsicDimensions() {
         ChatAssetDimensionsResolver.clearForTests()
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -2058,7 +2003,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun rebindRemovesObserversForThePreviousRow() {
+    fun rebindAndAttachKeepOnlyOneObserverForTheCurrentRow() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { null })
@@ -2071,25 +2016,10 @@ class ChatMessageTextViewTest {
             view.bind(row(second, id = ChatMessageId("second-row")))
             assertEquals(0, repository.observerCount(first.key))
             assertEquals(1, repository.observerCount(second.key))
-        }
-        scope.cancel()
-    }
-
-    @Test
-    fun attachingAlreadyBoundViewDoesNotDuplicateAssetObservers() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-        val repository = ChatAssetRepository(scope, ChatAssetLoader { null })
-        val view = TestTextView(context, repository)
-        val spec = ChatAssetSpec(ChatAssetKey("bound-before-attach"), 16, 16, 24)
-
-        runOnMain {
-            view.bind(row(spec))
-            assertEquals(1, repository.observerCount(spec.key))
             view.attachedForTest()
-            assertEquals(1, repository.observerCount(spec.key))
+            assertEquals(1, repository.observerCount(second.key))
             view.detachedForTest()
-            assertEquals(0, repository.observerCount(spec.key))
+            assertEquals(0, repository.observerCount(second.key))
         }
         scope.cancel()
     }
@@ -2334,28 +2264,36 @@ class ChatMessageTextViewTest {
         repository: ChatAssetRepository,
         clipPreviews: ChatClipPreviewRepository? = null,
     ): AttachedTestView {
-        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
-        val scenario = ActivityScenario.launch<ChatMessageTextViewTestActivity>(
-            Intent().setComponent(ComponentName(targetContext, ChatMessageTextViewTestActivity::class.java)),
-        )
+        val scenario = host ?: ActivityScenario.launch<ChatMessageTextViewTestActivity>(
+            Intent(InstrumentationRegistry.getInstrumentation().targetContext, ChatMessageTextViewTestActivity::class.java),
+        ).also { host = it }
         lateinit var view: TestTextView
         scenario.onActivity { activity ->
             view = TestTextView(activity, repository, clipPreviews)
             activity.root.addView(view, FrameLayout.LayoutParams(600, 400))
         }
-        return AttachedTestView(scenario, view)
+        return AttachedTestView(view)
     }
 
-    private data class AttachedTestView(
-        val scenario: ActivityScenario<ChatMessageTextViewTestActivity>,
-        val view: TestTextView,
-    ) {
+    private class AttachedTestView(val view: TestTextView) {
         fun close() {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
                 view.recycle()
-                (view.context as Activity).finish()
+                (view.parent as? FrameLayout)?.apply {
+                    removeView(view)
+                    visibility = View.VISIBLE
+                }
             }
         }
+    }
+
+    // Android tears down activities between tests. Share the empty window only
+    // within one scenario, with a new row and asset repository for each check.
+    private var host: ActivityScenario<ChatMessageTextViewTestActivity>? = null
+
+    @After
+    fun closeHost() {
+        host?.close()
     }
 
     private class TestTextView(

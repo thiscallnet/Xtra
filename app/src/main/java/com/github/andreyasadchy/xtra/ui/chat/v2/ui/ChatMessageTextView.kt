@@ -84,12 +84,12 @@ private const val INLINE_OBJECT_CHAR = '\uFFFC'
 private data class ChatRowBindAssets(
     val assetKeys: Set<ChatAssetKey>,
     val animatedPieceAssetKeys: Set<ChatAssetKey>,
-    val initialAssetSpecs: List<ChatAssetSpec>,
+    val initialAssetSpecs: Set<ChatAssetSpec>,
     val geometryChangingCompositionKeys: Set<String>,
     val initialDirectAssetKeys: Set<ChatAssetKey>,
 )
 
-private val noRowAssets = ChatRowBindAssets(emptySet(), emptySet(), emptyList(), emptySet(), emptySet())
+private val noRowAssets = ChatRowBindAssets(emptySet(), emptySet(), emptySet(), emptySet(), emptySet())
 
 open class ChatMessageTextView private constructor(
     context: Context,
@@ -198,12 +198,13 @@ open class ChatMessageTextView private constructor(
     private var stagedObservedAssetKeys = emptySet<ChatAssetKey>()
     private var externalBindGeneration = 0L
     private val reboundDimensionKeys = HashSet<ChatAssetKey>()
-    private var initialAssetSpecs = emptyList<ChatAssetSpec>()
+    private var initialAssetSpecs = emptySet<ChatAssetSpec>()
     private var geometryChangingCompositionKeys = emptySet<String>()
     private var initialDirectAssetKeys = emptySet<ChatAssetKey>()
     private val latchedFailedCompositionKeys = HashSet<String>()
     private val latchedFailedDirectKeys = HashSet<ChatAssetKey>()
     private val latchedFailedClipMetadataSlugs = HashSet<String>()
+    private val assetFallbackPaint = TextPaint()
     private val clipFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clipAccentPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val clipTitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -284,10 +285,8 @@ open class ChatMessageTextView private constructor(
         }
         try {
             val bindAssets = collectRowBindAssets(row)
-            if (stagePendingCandidate && shouldStageRow(row, bindAssets)) stageRow(row, bindAssets) else {
-                if (stagePendingCandidate && boundRow != row) clearStagedRow()
-                bindRow(row, bindAssets)
-            }
+            if (stagePendingCandidate && shouldStageRow(row, bindAssets)) stageRow(row, bindAssets)
+            else bindRow(row, bindAssets)
         } finally {
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
             bindingRow = false
@@ -362,33 +361,29 @@ open class ChatMessageTextView private constructor(
         drawables.clear()
         drawableHandles.clear()
         val newKeys = bindAssets.observedKeys()
-        oldKeys.filterNot(newKeys::contains).forEach(::removeAssetObserver)
+        oldKeys.forEach { if (it !in newKeys) removeAssetObserver(it) }
         keys = newKeys
-        newKeys
-            .filter(oldKeys::contains)
-            .forEach {
+        newKeys.forEach {
+            if (it in oldKeys) {
                 republishCachedAssetDimensions(it)
                 assetObservers[it]?.rebind(externalBindGeneration)
-            }
-        newKeys.filterNot(oldKeys::contains).forEach(::observeAsset)
+            } else observeAsset(it)
+        }
         animatedPieceAssetKeys = bindAssets.animatedPieceAssetKeys
-        animatedAssetKeys = animatedPieceAssetKeys + clipPreviewAssetKeys
+        animatedAssetKeys = animatedPieceAssetKeys
         initialAssetSpecs = bindAssets.initialAssetSpecs
         geometryChangingCompositionKeys = bindAssets.geometryChangingCompositionKeys
         initialDirectAssetKeys = bindAssets.initialDirectAssetKeys
-        val newClipPreviewSlugs = row.clipPreviews.map { it.slug }.toSet()
-        clipPreviewSlugs = newClipPreviewSlugs
-        oldClipPreviewSlugs.filterNot(newClipPreviewSlugs::contains).forEach { slug ->
-            removeClipMetadataObserver(slug)
+        if (row.clipPreviews.isNotEmpty() || oldClipPreviewSlugs.isNotEmpty()) {
+            val next = row.clipPreviews.mapTo(linkedSetOf()) { it.slug }
+            clipPreviewSlugs = next
+            oldClipPreviewSlugs.forEach { if (it !in next) removeClipMetadataObserver(it) }
+            next.forEach {
+                if (it in oldClipPreviewSlugs) clipMetadataObservers[it]?.rebind(externalBindGeneration)
+                else observeClipMetadata(it)
+            }
+            refreshClipPreviewAssets()
         }
-        newClipPreviewSlugs
-            .filter(oldClipPreviewSlugs::contains)
-            .forEach { clipMetadataObservers[it]?.rebind(externalBindGeneration) }
-        newClipPreviewSlugs.filterNot(oldClipPreviewSlugs::contains).forEach { slug ->
-            observeClipMetadata(slug)
-        }
-        refreshClipPreviewAssets()
-        invalidateClipDrawCache()
         latchTerminalAssetFailures()
         val density = resources.displayMetrics.density
         val edgePadding = edgePaddingPx()
@@ -456,6 +451,15 @@ open class ChatMessageTextView private constructor(
         linksClickable = true
         highlightColor = Color.TRANSPARENT
         val output = SpannableStringBuilder()
+        row.timestampText?.let { timestamp ->
+            output.append(timestamp).append(' ')
+            output.setSpan(
+                ForegroundColorSpan(row.timestampColor),
+                0,
+                timestamp.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
         var moderationStart: Int? = null
         var moderationEnd: Int? = null
         row.pieces.forEachIndexed { index, piece ->
@@ -522,23 +526,16 @@ open class ChatMessageTextView private constructor(
                 moderationEnd = output.length
             }
         }
-        row.timestampText?.let { timestamp ->
-            output.insert(0, "$timestamp ")
-            output.setSpan(
-                ForegroundColorSpan(row.timestampColor),
-                0,
-                timestamp.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-        }
         // URL spans must be added after all pieces are assembled so offsets remain correct
         // around badges, emotes, GIFs, and timestamp text.
-        Linkify.addLinks(output, Linkify.WEB_URLS)
-        redirectClipUrlSpans(output)
+        // Ordinary ASCII chat and inline emote carriers cannot form a web address
+        // without a domain separator or a scheme. Leave Unicode handling to Android.
+        if (output.any { it == '.' || it == ':' || it == '/' || (it.code > 127 && it != INLINE_OBJECT_CHAR) } &&
+            Linkify.addLinks(output, Linkify.WEB_URLS)
+        ) redirectClipUrlSpans(output)
         row.moderation?.let {
-            val timestampOffset = row.timestampText?.let { it.length + 1 } ?: 0
-            val start = moderationStart?.plus(timestampOffset)
-            val end = moderationEnd?.plus(timestampOffset)
+            val start = moderationStart
+            val end = moderationEnd
             if (start != null && end != null && end > start) {
                 output.setSpan(StrikethroughSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 row.moderationColor?.let { color ->
@@ -569,8 +566,11 @@ open class ChatMessageTextView private constructor(
         hasInteractionBaseBackground = false
     }
 
-    private fun ChatRowBindAssets.observedKeys() = assetKeys.toMutableSet().also { observed ->
-        initialAssetSpecs.forEach { it.addPendingPreviews(observed) }
+    private fun ChatRowBindAssets.observedKeys(): Set<ChatAssetKey> {
+        if (initialAssetSpecs.isEmpty()) return assetKeys
+        return assetKeys.toMutableSet().also { observed ->
+            initialAssetSpecs.forEach { it.addPendingPreviews(observed) }
+        }
     }
 
     private fun hasPendingAssets(candidate: ChatRowBindAssets): Boolean =
@@ -594,14 +594,13 @@ open class ChatMessageTextView private constructor(
         }
         val assetKeys = linkedSetOf<ChatAssetKey>()
         val animatedPieceAssetKeys = linkedSetOf<ChatAssetKey>()
-        val initialAssetSpecs = ArrayList<ChatAssetSpec>()
+        val initialAssetSpecs = linkedSetOf<ChatAssetSpec>()
         val geometryChangingCompositionKeys = linkedSetOf<String>()
         val initialDirectAssetKeys = linkedSetOf<ChatAssetKey>()
 
         row.pieces.forEach { piece ->
             piece.assetSpecOrNull()?.let { spec ->
-                initialAssetSpecs += spec
-                spec.addKeysTo(assetKeys)
+                if (initialAssetSpecs.add(spec)) spec.addKeysTo(assetKeys)
             }
             val animatedSpec = when (piece) {
                 is ChatPiece.Emote -> piece.asset.takeIf { piece.animated }
@@ -637,32 +636,32 @@ open class ChatMessageTextView private constructor(
 
     private fun latchTerminalAssetFailures(): Boolean {
         var geometryChanged = false
-        initialAssetSpecs
-            .filter { assetRenderState(it) == ChatAssetRenderState.FAILED }
-            .forEach { spec ->
-                if (latchedFailedCompositionKeys.add(spec.compositionKey) &&
-                    spec.compositionKey in geometryChangingCompositionKeys
-                ) {
-                    geometryChanged = true
-                }
-            }
-        (initialDirectAssetKeys + clipPreviewAssetKeys).forEach { key ->
+        initialAssetSpecs.forEach { spec ->
+            if (assetRenderState(spec) != ChatAssetRenderState.FAILED) return@forEach
+            val key = spec.compositionKey
+            if (latchedFailedCompositionKeys.add(key) && key in geometryChangingCompositionKeys) geometryChanged = true
+        }
+        fun latchDirectFailure(key: ChatAssetKey) {
             val state = assets.peek(key)
             if (state is ChatAssetState.Failed && state.isPresentationTerminal) {
                 latchedFailedDirectKeys += key
             }
         }
+        initialDirectAssetKeys.forEach(::latchDirectFailure)
+        clipPreviewAssetKeys.forEach(::latchDirectFailure)
         return geometryChanged
     }
 
     private fun latchFailedClipMetadata(): Boolean {
-        val failed = clipPreviewSlugs.filter { slug ->
+        val before = latchedFailedClipMetadataSlugs.size
+        clipPreviewSlugs.filterTo(latchedFailedClipMetadataSlugs) { slug ->
             clipPreviews?.peekState(slug) == ChatClipPreviewState.Ready(null)
         }
-        return latchedFailedClipMetadataSlugs.addAll(failed)
+        return latchedFailedClipMetadataSlugs.size != before
     }
 
     private fun refreshClipPreviewAssets() {
+        if (clipPreviewSlugs.isEmpty() && clipPreviewAssetKeys.isEmpty()) return
         val nextKeys = boundRow?.clipPreviews.orEmpty().mapNotNull { link ->
             clipPreviews?.peek(link.slug)?.thumbnailUrl?.takeIf { it.isNotBlank() }?.let(::ChatAssetKey)
         }.toSet()
@@ -1401,6 +1400,7 @@ open class ChatMessageTextView private constructor(
                 { layer -> drawableFor(layer.key) ?: layer.previewKey?.let(::drawableFor) },
                 { assetRenderState(compositionKey, layerSpecs) },
                 fallbackMode,
+                assetFallbackPaint,
             ),
             start,
             end,
@@ -1433,27 +1433,21 @@ open class ChatMessageTextView private constructor(
 
     private fun rebindResolvedAssetDimensions(): Boolean {
         val row = boundRow ?: return false
-        val changedKeys = row.pieces
-            .mapNotNull { it.assetSpecOrNull() }
-            .flatMap { it.resolvedDimensionChanges() }
-            .toSet() - reboundDimensionKeys
-        if (changedKeys.isEmpty()) {
-            return false
-        }
-        reboundDimensionKeys += changedKeys
+        val previousSize = reboundDimensionKeys.size
+        initialAssetSpecs.forEach { it.recordDimensionChanges() }
+        if (previousSize == reboundDimensionKeys.size) return false
         bindInternal(row, stagePendingCandidate = false)
         return true
     }
 
     private fun boundRowNeedsLayoutForAssetChange(key: ChatAssetKey): Boolean =
-        boundRow?.pieces?.any { piece ->
-            val spec = piece.assetSpecOrNull() ?: return@any false
+        initialAssetSpecs.any { spec ->
             if (spec.containsResolvedDimensionChange(key)) return@any true
-            if (spec.compositionKey !in latchedFailedCompositionKeys) return@any false
+            if (latchedFailedCompositionKeys.isEmpty() || spec.compositionKey !in latchedFailedCompositionKeys) return@any false
             val layers = spec.flatten()
             layers.any { it.key == key || it.previewKey == key } &&
                 layers.all { assets.peek(it.key) is ChatAssetState.Ready || it.hasPreview() }
-        } == true
+        }
 
     private fun republishCachedAssetDimensions(key: ChatAssetKey) {
         (assets.peek(key) as? ChatAssetState.Ready)?.image?.intrinsicDimensions()?.let { dimensions ->
@@ -1474,21 +1468,24 @@ open class ChatMessageTextView private constructor(
                 dimensionsAreAuthoritative = true,
             )
         } ?: spec
+        if (resolved.overlays.isEmpty()) return resolved
         val resolvedOverlays = resolved.overlays.map(::resolveAssetSpec)
         return if (resolvedOverlays == resolved.overlays) resolved else resolved.copy(overlays = resolvedOverlays)
     }
 
-    private fun ChatAssetSpec.resolvedDimensionChanges(): List<ChatAssetKey> = buildList {
-        val dimensions = if (dimensionsAreAuthoritative) null else ChatAssetDimensionsResolver.peek(key)
-        if (dimensions != null &&
-            (dimensions.width != sourceWidth || dimensions.height != sourceHeight)
-        ) add(key)
-        overlays.forEach { addAll(it.resolvedDimensionChanges()) }
+    private fun ChatAssetSpec.dimensionsChanged(): Boolean {
+        if (dimensionsAreAuthoritative) return false
+        val dimensions = ChatAssetDimensionsResolver.peek(key) ?: return false
+        return dimensions.width != sourceWidth || dimensions.height != sourceHeight
     }
 
-    private fun ChatAssetSpec.containsResolvedDimensionChange(key: ChatAssetKey): Boolean {
-        return key in resolvedDimensionChanges()
+    private fun ChatAssetSpec.recordDimensionChanges() {
+        if (dimensionsChanged()) reboundDimensionKeys.add(key)
+        overlays.forEach { it.recordDimensionChanges() }
     }
+
+    private fun ChatAssetSpec.containsResolvedDimensionChange(changed: ChatAssetKey): Boolean =
+        (key == changed && dimensionsChanged()) || overlays.any { it.containsResolvedDimensionChange(changed) }
 
     private fun ChatAssetSpec.addPendingPreviews(keys: MutableSet<ChatAssetKey>) {
         if (previewKey != null && assets.peek(key) !is ChatAssetState.Ready) keys += previewKey
@@ -1543,7 +1540,7 @@ open class ChatMessageTextView private constructor(
         stagedBindGeneration = 0L
         stagedObservedAssetKeys = emptySet()
         externalBindGeneration++
-        initialAssetSpecs = emptyList()
+        initialAssetSpecs = emptySet()
         geometryChangingCompositionKeys = emptySet()
         initialDirectAssetKeys = emptySet()
         latchedFailedCompositionKeys.clear()
@@ -1567,26 +1564,16 @@ open class ChatMessageTextView private constructor(
         compositionKey: String,
         flattened: List<ChatAssetSpec>,
     ): ChatAssetRenderState {
-        if (flattened.all { assets.peek(it.key) is ChatAssetState.Ready || it.hasPreview() }) {
-            // A retry can recover after a terminal failure. Keep the compact fallback through
-            // the retry, then restore the full GIF as soon as every layer is ready.
-            latchedFailedCompositionKeys.remove(compositionKey)
-            return ChatAssetRenderState.READY
+        for (layer in flattened) {
+            val state = assets.peek(layer.key)
+            if (state is ChatAssetState.Ready || layer.hasPreview()) continue
+            if (compositionKey in latchedFailedCompositionKeys ||
+                (state is ChatAssetState.Failed && state.isPresentationTerminal)
+            ) return ChatAssetRenderState.FAILED
+            return ChatAssetRenderState.PENDING
         }
-        if (compositionKey in latchedFailedCompositionKeys) return ChatAssetRenderState.FAILED
-        for (layerSpec in flattened) {
-            if (layerSpec.hasPreview()) continue
-            when (val state = assets.peek(layerSpec.key)) {
-                is ChatAssetState.Ready -> Unit
-                ChatAssetState.Missing,
-                ChatAssetState.Loading,
-                -> return ChatAssetRenderState.PENDING
-                is ChatAssetState.Failed -> {
-                    if (!state.isPresentationTerminal) return ChatAssetRenderState.PENDING
-                    return ChatAssetRenderState.FAILED
-                }
-            }
-        }
+        // Keep the compact fallback during retries until every layer has recovered.
+        latchedFailedCompositionKeys.remove(compositionKey)
         return ChatAssetRenderState.READY
     }
 
@@ -1784,7 +1771,7 @@ private fun ChatPiece.assetSpecOrNull(): ChatAssetSpec? = when (this) {
     else -> null
 }
 
-private fun ChatAssetSpec.flatten(): List<ChatAssetSpec> = buildList {
+private fun ChatAssetSpec.flatten(): List<ChatAssetSpec> = if (overlays.isEmpty()) listOf(this) else buildList {
     add(this@flatten)
     overlays.forEach { addAll(it.flatten()) }
 }
@@ -1885,14 +1872,15 @@ private class ChatAssetSpan(
     private val drawableFor: (ChatAssetSpec) -> Drawable?,
     private val renderState: () -> ChatAssetRenderState,
     private val fallbackMode: ChatAssetFallbackMode,
+    private val scratch: TextPaint,
 ) : ReplacementSpan() {
     private val compositionWidth = spec.compositionWidth
     private val compositionHeight = spec.compositionHeight
     private val resolvedDrawables = arrayOfNulls<Drawable>(layerSpecs.size)
 
     override fun getSize(paint: Paint, text: CharSequence, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
-        val failedWithFallback = renderState() == ChatAssetRenderState.FAILED &&
-            fallbackMode != ChatAssetFallbackMode.NONE
+        val failedWithFallback = fallbackMode != ChatAssetFallbackMode.NONE &&
+            renderState() == ChatAssetRenderState.FAILED
         if (fm != null && !failedWithFallback) {
             val height = compositionHeight
             val currentHeight = fm.descent - fm.ascent
@@ -1928,7 +1916,7 @@ private class ChatAssetSpan(
 
     /** Keeps a pending image readable without changing its final reserved width. */
     private fun drawPendingFallback(canvas: Canvas, x: Float, top: Int, bottom: Int, paint: Paint) {
-        val pendingPaint = TextPaint(fallbackPaint(paint)).apply {
+        val pendingPaint = fallbackPaint(paint).apply {
             alpha = (paint.alpha * PENDING_FALLBACK_ALPHA).roundToInt()
             textAlign = Paint.Align.CENTER
         }
@@ -1966,31 +1954,22 @@ private class ChatAssetSpan(
     }
 
     private fun drawFallback(canvas: Canvas, x: Float, top: Int, bottom: Int, paint: Paint) {
-        val oldColor = paint.color
-        val oldStyle = paint.style
-        val oldTextSize = paint.textSize
-        val oldTextAlign = paint.textAlign
         val centerY = (top + bottom) / 2f
         val label = fallback.trim().ifEmpty { "?" }
         val fallbackPaint = fallbackPaint(paint)
         val reservedWidth = fallbackPaint.measureText(label).roundToInt()
-        paint.color = oldColor
-        paint.style = Paint.Style.FILL
-        paint.textAlign = Paint.Align.CENTER
-        paint.textSize = fallbackPaint.textSize
-        val baseline = centerY - (paint.ascent() + paint.descent()) / 2f
-        canvas.drawText(label, x + reservedWidth / 2f, baseline, paint)
-        paint.color = oldColor
-        paint.style = oldStyle
-        paint.textSize = oldTextSize
-        paint.textAlign = oldTextAlign
+        fallbackPaint.style = Paint.Style.FILL
+        fallbackPaint.textAlign = Paint.Align.CENTER
+        val baseline = centerY - (fallbackPaint.ascent() + fallbackPaint.descent()) / 2f
+        canvas.drawText(label, x + reservedWidth / 2f, baseline, fallbackPaint)
     }
 
     private fun fallbackWidth(paint: Paint): Int = fallbackPaint(paint)
         .measureText(fallback.trim().ifEmpty { "?" })
         .roundToInt()
 
-    private fun fallbackPaint(paint: Paint): Paint = Paint(paint).apply {
+    private fun fallbackPaint(paint: Paint): TextPaint = scratch.apply {
+        set(paint)
         textSize = min(
             paint.textSize.takeIf { it > 0f } ?: Float.MAX_VALUE,
             (compositionHeight * 0.5f).coerceAtLeast(8f),
