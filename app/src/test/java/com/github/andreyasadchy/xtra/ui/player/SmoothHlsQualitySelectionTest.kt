@@ -68,6 +68,8 @@ class SmoothHlsQualitySelectionTest {
         val both = Tracks(listOf(video, audio))
         val prior = liveTrackQualities(both).trackRows()
         assertEquals(1, prior.size)
+        val unknownSize = selected(Format.Builder().setSampleMimeType("video/avc").build())
+        assertEquals(null, changedLiveTrackQualities(Tracks(listOf(unknownSize, audio)), prior, true, false))
         val audioOnly = Tracks(listOf(audio))
         assertEquals(null, changedLiveTrackQualities(Tracks.EMPTY, prior, true, false))
         assertEquals(null, changedLiveTrackQualities(audioOnly, prior, false, false))

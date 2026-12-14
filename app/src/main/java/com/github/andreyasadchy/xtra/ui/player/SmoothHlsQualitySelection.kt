@@ -390,5 +390,7 @@ internal fun changedLiveTrackQualities(
     if (rows.trackRows() == previous) return null
     if (rows.isNotEmpty()) return rows
     if (previous == null || !ready || videoDisabled) return null
-    return rows.takeIf { tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } }
+    // Selected video can still be waiting for its dimensions.
+    if (tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) return null
+    return rows.takeIf { tracks.isTypeSelected(C.TRACK_TYPE_AUDIO) }
 }
