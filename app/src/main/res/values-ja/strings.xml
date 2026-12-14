@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">残り約 %1$d 秒</string>
     <string name="vaft_playback_delay">ライブから %1$d 秒遅れ</string>
     <string name="following_cached_recommendations">%1$s。以前の結果を表示しています。</string>
+    <string name="settings_av_sync">音声と映像の同期</string>
+    <string name="settings_delays_linked">遅延を連動</string>
+    <string name="settings_delays_linked_summary">両方のスライダーを差を保ったまま一緒に動かします。</string>
+    <string name="settings_audio_delay">音声の遅延（ミリ秒）</string>
+    <string name="settings_audio_delay_summary">音声が早い場合は値を上げます。設定中はライブ配信に追いつくための自動加速が一時停止します。</string>
+    <string name="settings_video_delay">映像の遅延（ミリ秒）</string>
+    <string name="settings_video_delay_summary">音声が遅い場合は値を上げます。</string>
+    <string name="settings_video_delay_bluetooth">Bluetooth のみ</string>
+    <string name="settings_video_delay_bluetooth_summary">Bluetooth で音声を再生するときだけ両方の遅延を適用します。</string>
 </resources>

@@ -1708,4 +1708,13 @@
     <string name="vaft_ad_remaining">Zostáva asi %1$d s</string>
     <string name="vaft_playback_delay">Oneskorenie oproti živému vysielaniu %1$d s</string>
     <string name="following_cached_recommendations">%1$s. Zobrazené sú predchádzajúce výsledky.</string>
+    <string name="settings_av_sync">Synchronizácia zvuku a obrazu</string>
+    <string name="settings_delays_linked">Prepojiť oneskorenia</string>
+    <string name="settings_delays_linked_summary">Posúvajte oba posuvníky spolu so zachovaním rozdielu medzi nimi.</string>
+    <string name="settings_audio_delay">Oneskorenie zvuku (ms)</string>
+    <string name="settings_audio_delay_summary">Zvýšte, ak zvuk predbieha obraz. Pri oneskorení zvuku sa pozastaví automatické dobiehanie živého vysielania.</string>
+    <string name="settings_video_delay">Oneskorenie obrazu (ms)</string>
+    <string name="settings_video_delay_summary">Zvýšte, ak zvuk zaostáva za obrazom.</string>
+    <string name="settings_video_delay_bluetooth">Iba Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Použiť obe oneskorenia iba pri prehrávaní zvuku cez Bluetooth.</string>
 </resources>

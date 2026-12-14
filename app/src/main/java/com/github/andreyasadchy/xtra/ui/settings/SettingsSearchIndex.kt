@@ -105,7 +105,7 @@ internal fun Context.settingsSearchItems(
                         }
                         if (checked) enabled else disabled
                     }
-                    "SeekBarPreference" -> {
+                    "SeekBarPreference", "PlaybackDelayPreference" -> {
                         val default = xml.getAttributeIntValue(ANDROID, "defaultValue", 0)
                         (key?.let { values.getInt(it, default) } ?: default).toString()
                     }

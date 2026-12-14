@@ -311,6 +311,15 @@
     <string name="settings_player_quality">Quality &amp; latency</string>
     <string name="settings_low_latency">Low latency</string>
     <string name="settings_low_latency_summary">Stay closer to live with a smaller buffer. Restart live playback after changing it.</string>
+    <string name="settings_av_sync">Audio and video sync</string>
+    <string name="settings_delays_linked">Link delays</string>
+    <string name="settings_delays_linked_summary">Move both sliders together and keep the gap between them.</string>
+    <string name="settings_audio_delay">Audio delay (ms)</string>
+    <string name="settings_audio_delay_summary">Increase if you hear sound too early. Pauses automatic live catch-up while active.</string>
+    <string name="settings_video_delay">Video delay (ms)</string>
+    <string name="settings_video_delay_summary">Increase if you hear sound too late.</string>
+    <string name="settings_video_delay_bluetooth">Bluetooth only</string>
+    <string name="settings_video_delay_bluetooth_summary">Apply both delays only while using Bluetooth audio.</string>
     <string name="settings_live_playback_category">Live playback</string>
     <string name="settings_live_mode">Live playback mode</string>
     <string name="settings_live_mode_summary">%1$s — %2$s</string>

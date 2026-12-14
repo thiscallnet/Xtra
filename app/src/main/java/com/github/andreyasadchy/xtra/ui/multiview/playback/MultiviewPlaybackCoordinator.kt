@@ -21,6 +21,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import com.github.andreyasadchy.xtra.ui.player.PlaybackRenderersFactory
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -308,6 +309,7 @@ class MultiviewPlaybackCoordinator(
         )
         val liveSpeedControl = AdaptiveLivePlaybackSpeedControl(
             DefaultLivePlaybackSpeedControl.Builder().build(),
+            audioDelayActive = { liveController.audioDelayActive },
         ).apply {
             setAdaptiveTargetLiveOffsetUs(initialLivePolicy.targetOffsetMs * 1_000L)
             setRebufferTargetAdaptationEnabled(false)
@@ -315,7 +317,11 @@ class MultiviewPlaybackCoordinator(
         val applyLivePolicy = {
             liveSpeedControl.setAdaptiveTargetLiveOffsetUs(liveController.currentPolicy().targetOffsetMs * 1_000L)
         }
-        val player = ExoPlayer.Builder(applicationContext).apply {
+        val renderers = PlaybackRenderersFactory(
+            applicationContext,
+            onAudioDelayChanged = { liveController.audioDelayActive = it },
+        )
+        val player = ExoPlayer.Builder(applicationContext, renderers).apply {
             setLoadControl(
                 AdaptiveLiveLoadControl(
                     controller = liveController,

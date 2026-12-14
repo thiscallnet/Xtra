@@ -18,6 +18,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.github.andreyasadchy.xtra.ui.player.PlaybackRenderersFactory
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentClipsBinding
@@ -225,7 +226,7 @@ class ClipsFragment : Fragment(), SavedSelectablePage {
     }
 
     private fun loadPreview(clip: LocalClip, muted: Boolean, play: Boolean) {
-        val previewPlayer = player ?: ExoPlayer.Builder(requireContext()).build().also { created ->
+        val previewPlayer = player ?: ExoPlayer.Builder(requireContext(), PlaybackRenderersFactory(requireContext())).build().also { created ->
             created.repeatMode = Player.REPEAT_MODE_ONE
             player = created
             binding.preview.player = created

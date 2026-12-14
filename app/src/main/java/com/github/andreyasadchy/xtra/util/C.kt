@@ -244,6 +244,10 @@ object C {
     const val PLAYER_DEFAULT_METERED_WIFI_QUALITY = "player_default_metered_wifi_quality"
     const val PLAYER_LOW_LATENCY = "player_low_latency"
     const val DEFAULT_PLAYER_LOW_LATENCY = true
+    const val PLAYER_AUDIO_DELAY_MS = "player_audio_delay_ms"
+    const val PLAYER_DELAYS_LINKED = "player_delays_linked"
+    const val PLAYER_VIDEO_DELAY_MS = "player_video_delay_ms"
+    const val PLAYER_VIDEO_DELAY_BLUETOOTH_ONLY = "player_video_delay_bluetooth_only"
     const val PLAYER_LIVE_MODE = "player_live_mode"
     const val PLAYER_LIVE_MODE_MINIMUM_DELAY = "minimum_delay"
     // Kept so existing Adaptive selections migrate to Custom without losing preference state.

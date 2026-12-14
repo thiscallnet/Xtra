@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">Ancora circa %1$d s</string>
     <string name="vaft_playback_delay">%1$d s di ritardo sulla diretta</string>
     <string name="following_cached_recommendations">%1$s. Sono mostrati i risultati precedenti.</string>
+    <string name="settings_av_sync">Sincronizzazione audio e video</string>
+    <string name="settings_delays_linked">Collega i ritardi</string>
+    <string name="settings_delays_linked_summary">Sposta entrambi i cursori insieme mantenendo la differenza tra i due.</string>
+    <string name="settings_audio_delay">Ritardo audio (ms)</string>
+    <string name="settings_audio_delay_summary">Aumenta se il suono è in anticipo. Quando è attivo, il recupero automatico della diretta è sospeso.</string>
+    <string name="settings_video_delay">Ritardo video (ms)</string>
+    <string name="settings_video_delay_summary">Aumenta se il suono è in ritardo.</string>
+    <string name="settings_video_delay_bluetooth">Solo Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Applica entrambi i ritardi solo quando ascolti tramite Bluetooth.</string>
 </resources>

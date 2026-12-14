@@ -3,6 +3,41 @@
     <ListPreference android:defaultValue="saved" android:entries="@array/playerQualityEntries" android:entryValues="@array/playerQualityValues" android:key="player_defaultquality" android:summary="%s" android:title="@string/player_defaultquality" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="saved" android:entries="@array/playerQualityEntries" android:entryValues="@array/playerQualityValues" android:key="player_default_cellular_quality" android:summary="%s" android:title="@string/settings_mobile_data_quality" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="mobile_data" android:entries="@array/playerMeteredWifiQualityEntries" android:entryValues="@array/playerMeteredWifiQualityValues" android:key="player_default_metered_wifi_quality" android:summary="%s" android:title="@string/settings_metered_wifi_quality" app:iconSpaceReserved="false" />
+    <PreferenceCategory android:title="@string/settings_av_sync" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="player_delays_linked"
+        android:summary="@string/settings_delays_linked_summary"
+        android:title="@string/settings_delays_linked"
+        app:singleLineTitle="false"
+        app:iconSpaceReserved="false" />
+    <com.github.andreyasadchy.xtra.ui.settings.PlaybackDelayPreference
+        android:defaultValue="0"
+        android:key="player_video_delay_ms"
+        android:max="1000"
+        android:summary="@string/settings_video_delay_summary"
+        android:title="@string/settings_video_delay"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false"
+        app:seekBarIncrement="10"
+        app:showSeekBarValue="true" />
+    <com.github.andreyasadchy.xtra.ui.settings.PlaybackDelayPreference
+        android:defaultValue="0"
+        android:key="player_audio_delay_ms"
+        android:max="1000"
+        android:summary="@string/settings_audio_delay_summary"
+        android:title="@string/settings_audio_delay"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false"
+        app:seekBarIncrement="10"
+        app:showSeekBarValue="true" />
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="player_video_delay_bluetooth_only"
+        android:summary="@string/settings_video_delay_bluetooth_summary"
+        android:title="@string/settings_video_delay_bluetooth"
+        app:singleLineTitle="false"
+        app:iconSpaceReserved="false" />
     <PreferenceCategory android:title="@string/settings_live_playback_category" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="minimum_delay" android:entries="@array/playerLiveModeEntries" android:entryValues="@array/playerLiveModeValues" android:key="player_live_mode" android:title="@string/settings_live_mode" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="live" android:entries="@array/vaftPlaybackPriorityEntries" android:entryValues="@array/vaftPlaybackPriorityValues" android:key="player_vaft_playback_priority" android:title="@string/settings_live_playback_priority" app:iconSpaceReserved="false" />
