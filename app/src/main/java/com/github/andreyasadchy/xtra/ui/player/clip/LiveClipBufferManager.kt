@@ -2,7 +2,7 @@ package com.github.andreyasadchy.xtra.ui.player.clip
 
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import com.github.andreyasadchy.xtra.ui.player.clip.HlsClipSnapshotMapper.toClipSegmentRef
 
 /**
@@ -46,8 +46,7 @@ class LiveClipBufferManager(
     fun currentGeneration(): Long = synchronized(lock) { generation }
 
     /** Captures all complete segments present in the latest parsed Media3 manifest. */
-    fun capture(manifest: HlsManifest, expectedGeneration: Long = currentGeneration()): Boolean {
-        val playlist = manifest.mediaPlaylist
+    fun capture(playlist: HlsMediaPlaylist, expectedGeneration: Long = currentGeneration()): Boolean {
         // The signed query string can change while the underlying rendition stays the same.
         // Treat only the playlist path as rendition identity; source changes still advance the
         // generation in PlaybackService.
@@ -63,12 +62,23 @@ class LiveClipBufferManager(
                 renditionId = currentRenditionId
             }
 
+            // Walk the older prefix backwards. Once a segment cannot fit alongside
+            // the retained suffix, trimHistory would discard it and everything before it.
+            var start = history.firstOrNull()?.let {
+                (it.mediaSequence - playlist.mediaSequence).coerceIn(0L, playlist.segments.size.toLong()).toInt()
+            } ?: 0
+            var remainingUs = retentionUs - retainedDurationUs
+            while (start > 0) {
+                val durationUs = playlist.segments[start - 1].durationUs.coerceAtLeast(0L)
+                if (durationUs > remainingUs) break
+                remainingUs -= durationUs
+                start--
+            }
             var needsSort = false
-            playlist.segments.forEachIndexed { index, segment ->
+            for (index in start until playlist.segments.size) {
+                val segment = playlist.segments[index]
                 val mediaSequence = playlist.mediaSequence + index
-                if (mediaSequence in retainedSequences || segment.durationUs <= 0L) {
-                    return@forEachIndexed
-                }
+                if (mediaSequence in retainedSequences || segment.durationUs <= 0L) continue
                 if (history.lastOrNull()?.mediaSequence?.let { it > mediaSequence } == true) {
                     needsSort = true
                 }
@@ -89,39 +99,16 @@ class LiveClipBufferManager(
      */
     fun snapshot(maxDurationUs: Long = DEFAULT_CLIP_DURATION_US): ClipSnapshot? = synchronized(lock) {
         val currentRenditionId = renditionId ?: return@synchronized null
-        val candidates = history.filter {
-            it.generation == generation && it.renditionId == currentRenditionId
-        }
-        if (candidates.isEmpty()) return@synchronized null
-
-        var latestIndex = candidates.lastIndex
-        while (latestIndex >= 0 && candidates[latestIndex].hasGap) {
-            latestIndex -= 1
-        }
-        if (latestIndex < 0) return@synchronized null
-
-        val selected = selectContiguousLatest(candidates.subList(0, latestIndex + 1), maxDurationUs)
-            ?: return@synchronized null
-        if (selected.isEmpty()) return@synchronized null
+        // A rendition or generation change clears history. Only snapshots escape the lock.
+        val selected = selectContiguousLatest(history, maxDurationUs) ?: return@synchronized null
         ClipSnapshot(generation, currentRenditionId, selected.toList())
     }
 
     fun status(maxDurationUs: Long = DEFAULT_CLIP_DURATION_US): Status = synchronized(lock) {
-        val currentRenditionId = renditionId
-        val segments = history.filter {
-            it.generation == generation && it.renditionId == currentRenditionId
-        }
-        statusFor(segments, maxDurationUs)
-    }
-
-    internal fun statusFor(
-        segments: List<ClipSegmentRef>,
-        maxDurationUs: Long = DEFAULT_CLIP_DURATION_US,
-    ): Status {
-        val readySegments = selectContiguousLatest(segments, maxDurationUs).orEmpty()
+        val readySegments = selectContiguousLatest(history, maxDurationUs).orEmpty()
         val readyDurationUs = readySegments.sumOf { it.durationUs }
         val drm = readySegments.any { it.drmInitDataPresent }
-        return Status(
+        Status(
             durationUs = readyDurationUs,
             segmentCount = readySegments.size,
             drmProtected = drm,
@@ -145,35 +132,27 @@ class LiveClipBufferManager(
         const val RETENTION_MARGIN_US = 15_000_000L
         const val DEFAULT_RETENTION_US = MAX_CLIP_DURATION_SECONDS * 1_000_000L + RETENTION_MARGIN_US
 
-        /** Selects complete, contiguous segments ending at the latest usable segment. */
+        /** Returns a view of the latest contiguous run. Copy before releasing the journal lock. */
         internal fun selectContiguousLatest(
             candidates: List<ClipSegmentRef>,
             maxDurationUs: Long,
         ): List<ClipSegmentRef>? {
-            if (candidates.isEmpty()) return null
-            val latest = candidates.lastOrNull { !it.hasGap } ?: return null
-            val latestIndex = candidates.indexOf(latest)
-            val selected = mutableListOf<ClipSegmentRef>()
-            var durationUs = 0L
-            var expectedSequence = latest.mediaSequence
-            val continuity = latest.discontinuitySequence
-            for (index in latestIndex downTo 0) {
-                val segment = candidates[index]
+            val latestIndex = candidates.indexOfLast { !it.hasGap }
+            if (latestIndex < 0) return null
+            val latest = candidates[latestIndex]
+            var firstIndex = latestIndex
+            var durationUs = latest.durationUs
+            while (firstIndex > 0 && durationUs < maxDurationUs) {
+                val segment = candidates[firstIndex - 1]
                 if (segment.hasGap ||
-                    segment.discontinuitySequence != continuity ||
-                    segment.mediaSequence != expectedSequence
-                ) {
-                    break
-                }
-                if (selected.isNotEmpty() && durationUs + segment.durationUs > maxDurationUs) {
-                    break
-                }
-                selected.add(0, segment)
+                    segment.discontinuitySequence != latest.discontinuitySequence ||
+                    segment.mediaSequence != candidates[firstIndex].mediaSequence - 1 ||
+                    durationUs + segment.durationUs > maxDurationUs
+                ) break
+                firstIndex--
                 durationUs += segment.durationUs
-                expectedSequence--
-                if (durationUs >= maxDurationUs) break
             }
-            return selected.takeIf { it.isNotEmpty() }
+            return candidates.subList(firstIndex, latestIndex + 1)
         }
     }
 

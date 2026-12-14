@@ -4,6 +4,8 @@ import androidx.media3.common.C
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.TransferListener
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
@@ -16,6 +18,30 @@ import java.nio.file.Files
 
 @RunWith(AndroidJUnit4::class)
 class ClipPreparationRepositoryInstrumentationTest {
+    @Test
+    fun rollingWindowBackfillsOnlyWhenTheWholeSuffixFits() {
+        fun window(firstDuration: Int) = HlsPlaylistParser().parse(
+            android.net.Uri.parse("https://example.invalid/live.m3u8"),
+            buildString {
+                append("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n")
+                listOf(firstDuration, 3, 4, 4).forEachIndexed { index, seconds ->
+                    append("#EXTINF:$seconds,\n$index.ts\n")
+                }
+            }.byteInputStream(),
+        ) as HlsMediaPlaylist
+        val journal = LiveClipBufferManager(10_000_000L)
+        val original = window(1)
+        journal.capture(original)
+        journal.capture(original)
+        val frozen = requireNotNull(journal.snapshot())
+        assertEquals(8_000_000L, journal.status().durationUs)
+        // The one-second prefix must have been discarded with the three-second segment.
+        journal.setRetentionUs(13_000_000L)
+        journal.capture(window(2))
+        assertEquals(13_000_000L, journal.status().durationUs)
+        assertEquals(listOf(102L, 103L), frozen.segments.map { it.mediaSequence })
+    }
+
     @Test
     fun downloadsEveryPreparedResourceThroughTheProvidedFactoryAndByteRanges() = runBlocking {
         val root = Files.createTempDirectory("clip-preparation-test").toFile()

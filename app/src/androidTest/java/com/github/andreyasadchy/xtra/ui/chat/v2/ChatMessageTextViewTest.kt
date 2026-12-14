@@ -1777,10 +1777,17 @@ class ChatMessageTextViewTest {
 
         runOnMain {
             view.setInteractionCallbacks(null, { emoteClicks++ })
-            view.bind(textRow("ordinary text"))
+            view.bind(textRow("user: ordinary text \uD83D\uDE03").copy(timestampText = "09:39"))
             val spanned = view.text as Spanned
             assertEquals(0, spanned.getSpans(0, spanned.length, ClickableSpan::class.java).size)
             assertEquals(0, emoteClicks)
+
+            for (url in listOf("https://localhost", "example.com", "https://b\u00fccher.de")) {
+                view.bind(textRow(url).copy(timestampText = "09:39"))
+                val text = view.text as Spanned
+                val span = text.getSpans(0, text.length, URLSpan::class.java).single()
+                assertEquals(url, text.subSequence(text.getSpanStart(span), text.getSpanEnd(span)).toString())
+            }
 
             view.bind(textRow("Visit https://example.com/watch?v=42 or www.example.com."))
             val linked = view.text as Spanned

@@ -1005,7 +1005,11 @@ class PlaybackService : MediaSessionService() {
             }
 
             override fun onAudioUnderrun(eventTime: AnalyticsListener.EventTime, bufferSize: Int, bufferSizeMs: Long, elapsedSinceLastFeedMs: Long) {
-                if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=audio_underrun bufferMs=$bufferSizeMs elapsedSinceFeedMs=$elapsedSinceLastFeedMs")
+                if (BuildConfig.DEBUG) Log.d(
+                    "HiddenStreamAudio",
+                    "event=audio_underrun bufferMs=$bufferSizeMs elapsedSinceFeedMs=$elapsedSinceLastFeedMs " +
+                        "bufferAheadMs=${eventTime.totalBufferedDurationMs}",
+                )
                 if (viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) return
                 if (!xtraModule.diagnosticsLogger.isEnabled) {
                     audioUnderrunsSinceDiagnostic = 0L
@@ -1138,7 +1142,11 @@ class PlaybackService : MediaSessionService() {
             ) {
                 diagnostics.recordDroppedVideoFrames(droppedFrames)
                 if (BuildConfig.PERF_DIAGNOSTICS) {
-                    Log.i(PERF_TAG, "primary droppedFrames=$droppedFrames elapsedMs=$elapsedMs")
+                    Log.i(
+                        PERF_TAG,
+                        "primary droppedFrames=$droppedFrames elapsedMs=$elapsedMs " +
+                            "bufferAheadMs=${eventTime.totalBufferedDurationMs} videoSize=${player.videoSize.width}x${player.videoSize.height}",
+                    )
                 }
             }
 
@@ -3139,7 +3147,7 @@ class PlaybackService : MediaSessionService() {
         ) return
         (player.currentManifest as? HlsManifest)?.let { manifest ->
             configureLiveClipBuffer()
-            liveClipBufferManager.capture(manifest)
+            liveClipBufferManager.capture(manifest.mediaPlaylist)
         }
     }
 

@@ -36,6 +36,7 @@ internal class PinnedChatMentionsController(
     fun attach(context: Context, binding: ViewPinnedMentionsBinding) {
         this.context = context
         this.binding = binding
+        binding.pinnedMentionsMarkAllSeen.setOnClickListener { markAllSeen() }
         enabled = context.prefs().getBoolean(C.CHAT_PIN_MENTIONS, true)
         if (!enabled) mentions.clear()
         render()
@@ -137,13 +138,18 @@ internal class PinnedChatMentionsController(
         val orderedMentions = if (enabled) mentions.values.sortedBy { it.timestampMs } else emptyList()
         if (orderedMentions.size <= MAX_VISIBLE_MENTIONS) expanded = false
         currentBinding.pinnedMentionsOverlay.isVisible = orderedMentions.isNotEmpty()
-        currentBinding.pinnedMentionsMarkAllSeen.setOnClickListener { markAllSeen() }
+        currentBinding.pinnedMentionsList.removeAllViews()
+        // Avoid initializing ICU plural rules on first playback for an empty overlay.
+        if (orderedMentions.isEmpty()) {
+            currentBinding.pinnedMentionsMore.isVisible = false
+            currentBinding.pinnedMentionsMore.setOnClickListener(null)
+            return
+        }
         currentBinding.pinnedMentionsCount.text = currentContext.resources.getQuantityString(
             R.plurals.chat_pinned_mentions_count,
             orderedMentions.size,
             orderedMentions.size,
         )
-        currentBinding.pinnedMentionsList.removeAllViews()
         val visibleMentions = orderedMentions.take(
             if (expanded) MAX_MENTIONS else MAX_VISIBLE_MENTIONS,
         )
