@@ -44,12 +44,18 @@ class StatisticsListViewModel(
                 val categories = repository.loadAllCategories(range)
                 StatisticsListResult.Categories(
                     total,
-                    categoryImageResolver?.resolve(categories) ?: categories,
+                    categoryImageResolver?.cached(categories) ?: categories,
                 )
             }
         }
         currentCoroutineContext().ensureActive()
         _uiState.value = StatisticsListUiState(isLoading = false, range = range, result = result)
+        if (result is StatisticsListResult.Categories && categoryImageResolver != null) {
+            val items = withContext(Dispatchers.IO) { categoryImageResolver.resolve(result.items) }
+            if (items != result.items) {
+                _uiState.value = _uiState.value.copy(result = result.copy(items = items))
+            }
+        }
     }
 
     companion object {

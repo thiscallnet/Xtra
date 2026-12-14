@@ -50,12 +50,15 @@ class StatisticsCategoryImageResolver(
             }
         }
 
+        cached(categories)
+    }
+
+    fun cached(categories: List<CategoryWatchTotal>): List<CategoryWatchTotal> =
         categories.map { category ->
             if (!category.categoryImage.isNullOrBlank()) return@map category
             val image = category.categoryId?.let(imageByCategoryId::get) ?: return@map category
             category.copy(categoryImage = image)
         }
-    }
 
     private companion object {
         const val MAX_IDS_PER_REQUEST = 100

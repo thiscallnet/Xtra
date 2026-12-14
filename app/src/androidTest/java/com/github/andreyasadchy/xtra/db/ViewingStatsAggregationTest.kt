@@ -18,7 +18,9 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCache
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedKey
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -355,6 +357,50 @@ class ViewingStatsAggregationTest {
         )
 
         assertEquals("New name", channels.single().channelName)
+    }
+
+    @Test
+    fun observesNewCheckpointsEvenWhenTheTableStaysNonempty() = runBlocking {
+        val changes = repository.observeChanges().produceIn(this)
+        try {
+            withTimeout(10_000) {
+                changes.receive()
+                val id = insertSession("channel-a", 1, 200, 199)
+                val interval = interval(id, 1, 100, "Test")
+                val row = database.viewingStats().insertInterval(interval)
+                changes.receive()
+                database.viewingStats().updateInterval(interval.copy(id = row, endAt = 200, watchedMs = 199))
+                changes.receive()
+                repository.resetAll()
+                changes.receive()
+            }
+        } finally {
+            changes.cancel()
+        }
+    }
+
+    @Test
+    fun sparseDaysKeepDailyChartAndLocalClockPatternAcrossDst() = runBlocking {
+        val zone = TimeZone.getTimeZone("America/New_York")
+        val now = timestamp(2024, Calendar.NOVEMBER, 6, 12, 0, zone)
+        for (daysAgo in listOf(0, 3, 14, 63)) {
+            val start = ViewingStatsRanges.addDays(now, -daysAgo, zone) - 12 * HOUR
+            val duration = if (daysAgo == 3) 4 * HOUR else HOUR
+            val id = insertSession("channel-a", start, start + duration, duration)
+            database.viewingStats().insertInterval(interval(id, start, start + duration, "Test", duration))
+        }
+        for (range in ViewingStatsRange.entries) {
+            val result = repository.loadStatistics(range, now, zone)
+            val bounds = requireNotNull(result.bounds)
+            val reference = repository.loadPatternTotals(bounds.fromInclusive, bounds.toExclusive, zone)
+                .maxByOrNull { it.watchedMs }
+            assertEquals(reference?.weekday, result.mostActiveWeekday)
+            assertEquals(reference?.timeBucket, result.mostActiveTimeBucket)
+            assertEquals(result.totalWatchMs, result.dailyTotals.sumOf { it.watchedMs })
+            if (range in listOf(ViewingStatsRange.LAST_7_DAYS, ViewingStatsRange.LAST_30_DAYS, ViewingStatsRange.LAST_90_DAYS)) {
+                assertEquals(result.timeline.map { it.watchedMs }, result.dailyTotals.map { it.watchedMs })
+            }
+        }
     }
 
     @Test

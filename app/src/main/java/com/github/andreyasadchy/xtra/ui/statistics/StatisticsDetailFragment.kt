@@ -128,7 +128,12 @@ class StatisticsDetailFragment : Fragment() {
         binding.progress.visibility = if (state.isLoading) View.VISIBLE else View.GONE
         if (state.isLoading) return
         val snapshot = state.snapshot ?: return
-        if (snapshot === renderedSnapshot) {
+        val previous = renderedSnapshot
+        if (snapshot === previous || previous?.copy(topCategories = snapshot.topCategories) == snapshot) {
+            if (previous !== snapshot) {
+                categoryAdapter.submitCategories(snapshot.topCategories, snapshot.totalWatchMs)
+                renderedSnapshot = snapshot
+            }
             binding.activityChart.setSelectedIndex(state.selectedBucketIndex)
             return
         }

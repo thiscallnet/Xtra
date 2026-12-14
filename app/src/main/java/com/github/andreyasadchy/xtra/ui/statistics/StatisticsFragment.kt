@@ -144,10 +144,9 @@ class StatisticsFragment : Fragment() {
         binding.resetStatistics.setOnClickListener { showResetConfirmation() }
 
         viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    viewModel.uiState.collectLatest(::render)
-                }
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                launch { viewModel.observeStatistics() }
+                viewModel.uiState.collectLatest(::render)
             }
         }
         ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
@@ -172,11 +171,6 @@ class StatisticsFragment : Fragment() {
             )
             windowInsets
         }
-    }
-
-    override fun onStart() {
-        super.onStart()
-        viewModel.refresh()
     }
 
     private fun render(state: StatisticsUiState) {
@@ -219,7 +213,12 @@ class StatisticsFragment : Fragment() {
             statisticsContent.visibility = if (snapshot.hasActivity) View.VISIBLE else View.GONE
             resetStatistics.visibility = if (hasRecordedStats) View.VISIBLE else View.GONE
             if (!snapshot.hasActivity) return@with
-            if (snapshot === renderedSnapshot) {
+            val previous = renderedSnapshot
+            if (snapshot === previous || previous?.copy(topCategories = snapshot.topCategories) == snapshot) {
+                if (previous !== snapshot) {
+                    categoryAdapter.submitCategories(snapshot.topCategories, snapshot.totalWatchMs)
+                    renderedSnapshot = snapshot
+                }
                 activityChart.setSelectedIndex(state.selectedBucketIndex)
                 renderSelectedBucketSummary(snapshot, state)
                 return@with

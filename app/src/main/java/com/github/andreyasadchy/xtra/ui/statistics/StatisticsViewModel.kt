@@ -18,10 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.TimeZone
 
@@ -39,26 +37,21 @@ class StatisticsViewModel(
             snapshot = ViewingStatsSnapshot.empty(ViewingStatsRange.LAST_7_DAYS, null),
         )
     )
-    private val loadMutex = Mutex()
-    private val _uiStateReadOnly: StateFlow<StatisticsUiState> = _uiState.asStateFlow()
-    private var refreshJob: Job? = null
+    val uiState: StateFlow<StatisticsUiState> = _uiState.asStateFlow()
+    private val resetting = MutableStateFlow(false)
     private var bucketDetailJob: Job? = null
 
-    val uiState: StateFlow<StatisticsUiState> = _uiStateReadOnly
-
-    init {
-        viewModelScope.launch {
-            selectedRange.collectLatest { range ->
-                load(range, flushRecorder = true)
-            }
-        }
-        viewModelScope.launch {
-            repository.observeChanges()
-                .drop(1)
-                .collectLatest {
-                    load(selectedRange.value, showLoading = false, flushRecorder = false)
+    /** One collector per visible tab. The first Room emission includes our own checkpoint. */
+    suspend fun observeStatistics() {
+        combine(selectedRange, resetting) { range, reset -> if (reset) null else range }
+            .collectLatest { range ->
+                if (range == null) return@collectLatest
+                if (_uiState.value.range != range) {
+                    _uiState.value = _uiState.value.copy(range = range, isLoading = true)
                 }
-        }
+                withContext(Dispatchers.IO) { recorder.flush() }
+                repository.observeChanges().collectLatest { load(range) }
+            }
     }
 
     fun selectRange(range: ViewingStatsRange) {
@@ -86,53 +79,34 @@ class StatisticsViewModel(
         }
     }
 
-    fun refresh() {
-        if (refreshJob?.isActive != true) {
-            refreshJob = viewModelScope.launch {
-                load(selectedRange.value, flushRecorder = true)
-            }
-        }
-    }
-
-    /** Runs from the visible Fragment's lifecycle for periodic silent updates. */
-    suspend fun refreshSilently() {
-        load(selectedRange.value, showLoading = false, flushRecorder = false)
-    }
-
     fun resetStatistics() {
+        if (resetting.value) return
+        resetting.value = true
+        bucketDetailJob?.cancel()
+        _uiState.value = _uiState.value.copy(isLoading = true)
         viewModelScope.launch {
-            loadMutex.withLock {
-                _uiState.value = _uiState.value.copy(isLoading = true)
+            try {
                 withContext(Dispatchers.IO) {
                     recorder.reset()
                     recorder.awaitIdle()
                 }
-                loadLocked(selectedRange.value, flushRecorder = false)
+            } finally {
+                resetting.value = false
             }
         }
     }
 
-    private suspend fun load(
-        range: ViewingStatsRange,
-        showLoading: Boolean = true,
-        flushRecorder: Boolean,
-    ) {
-        loadMutex.withLock {
-            if (showLoading) {
-                _uiState.value = _uiState.value.copy(range = range, isLoading = true)
-            }
-            loadLocked(range, flushRecorder)
-        }
-    }
-
-    private suspend fun loadLocked(range: ViewingStatsRange, flushRecorder: Boolean) {
+    private suspend fun load(range: ViewingStatsRange) {
         val snapshot = withContext(Dispatchers.IO) {
-            if (flushRecorder) recorder.flush()
             repository.loadStatistics(
                 range = range,
                 timeZone = TimeZone.getDefault(),
-            )
+            ).let { data ->
+                if (categoryImageResolver == null) data
+                else data.copy(topCategories = categoryImageResolver.cached(data.topCategories))
+            }
         }
+        if (resetting.value || selectedRange.value != range) return
         val previousState = _uiState.value
         val previousBucket = previousState.snapshot.timeline.getOrNull(previousState.selectedBucketIndex)
         val selectedBucketIndex = previousBucket?.let { bucket ->
@@ -145,14 +119,12 @@ class StatisticsViewModel(
             selectedBucketIndex = selectedBucketIndex,
             selectedBucketDetail = if (selectedBucketIndex >= 0) previousState.selectedBucketDetail else null,
         )
-        viewModelScope.launch {
-            val resolvedCategories = withContext(Dispatchers.IO) {
-                categoryImageResolver?.resolve(snapshot.topCategories) ?: snapshot.topCategories
-            }
-            currentCoroutineContext().ensureActive()
-            if (selectedRange.value == range && _uiState.value.snapshot === snapshot && resolvedCategories != snapshot.topCategories) {
-                _uiState.value = _uiState.value.copy(snapshot = snapshot.copy(topCategories = resolvedCategories))
-            }
+        if (categoryImageResolver == null || snapshot.topCategories.isEmpty()) return
+        val resolvedCategories = withContext(Dispatchers.IO) {
+            categoryImageResolver.resolve(snapshot.topCategories)
+        }
+        if (!resetting.value && selectedRange.value == range && resolvedCategories != snapshot.topCategories) {
+            _uiState.value = _uiState.value.copy(snapshot = snapshot.copy(topCategories = resolvedCategories))
         }
     }
 

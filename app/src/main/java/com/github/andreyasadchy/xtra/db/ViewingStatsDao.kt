@@ -58,8 +58,10 @@ interface ViewingStatsDao {
     @Query("SELECT MIN(started_at) FROM viewing_sessions WHERE watched_ms > 0")
     suspend fun getEarliestRecordedAt(): Long?
 
-    @Query("SELECT MAX(last_checkpoint_at) FROM viewing_intervals")
-    fun observeLastCheckpointAt(): Flow<Long?>
+    // Room emits on every interval invalidation, even when the table remains nonempty.
+    // The observer only needs a signal, so avoid scanning every checkpoint.
+    @Query("SELECT EXISTS(SELECT 1 FROM viewing_intervals)")
+    fun observeIntervals(): Flow<Boolean>
 
     @Query(
         """
