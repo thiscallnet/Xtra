@@ -1695,4 +1695,7 @@
     <string name="settings_video_delay_summary">Tambah jika suara terdengar terlambat.</string>
     <string name="settings_video_delay_bluetooth">Hanya Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Terapkan kedua jeda hanya saat memutar audio melalui Bluetooth.</string>
+    <string name="chat_viewer_timeout">Anda dibisukan sementara di saluran ini. Anda dapat mengobrol lagi dalam %1$s.</string>
+    <string name="chat_viewer_banned">Anda dilarang mengobrol di saluran ini.</string>
+    <string name="chat_viewer_countdown">Obrolan tersedia dalam %1$s · Periksa lagi</string>
 </resources>

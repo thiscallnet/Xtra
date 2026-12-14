@@ -1699,4 +1699,7 @@
     <string name="settings_video_delay_summary">Auméntalo si el sonido se retrasa.</string>
     <string name="settings_video_delay_bluetooth">Solo Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Aplica ambos retardos solo al reproducir audio por Bluetooth.</string>
+    <string name="chat_viewer_timeout">Se te ha silenciado temporalmente en este canal. Podrás volver a escribir en %1$s.</string>
+    <string name="chat_viewer_banned">Se te ha bloqueado el acceso al chat de este canal.</string>
+    <string name="chat_viewer_countdown">Podrás escribir en %1$s · Volver a comprobar</string>
 </resources>

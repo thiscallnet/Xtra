@@ -413,6 +413,14 @@ class ChatViewModel(
         .flatMapLatest { source -> source ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    suspend fun recheckViewerTimeout() {
+        v2ActiveSession.value?.session?.recheckViewerTimeout()
+    }
+
+    val viewerTimeoutSeconds = v2ActiveSession.flatMapLatest { active ->
+        active?.session?.viewerTimeoutSeconds ?: flowOf(0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(), 0)
+
     private fun currentEmoteUsageViewerId(): String =
         EmoteUsageKeys.normalizeViewerId(applicationContext.tokenPrefs().getString(C.USER_ID, null))
 

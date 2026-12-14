@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">若聲音太晚出現，請調高此值。</string>
     <string name="settings_video_delay_bluetooth">僅限藍牙</string>
     <string name="settings_video_delay_bluetooth_summary">僅在透過藍牙播放音訊時套用這兩項延遲。</string>
+    <string name="chat_viewer_timeout">你在此頻道遭到暫時禁言。%1$s 後可再次發言。</string>
+    <string name="chat_viewer_banned">你已被禁止在此頻道的聊天室發言。</string>
+    <string name="chat_viewer_countdown">%1$s 後可發言 · 重新檢查</string>
 </resources>

@@ -189,7 +189,9 @@ internal fun parseSendChatMessageResult(
     if (statusCode !in 200..299) {
         return SendChatMessageResult(
             isSent = false,
-            errorMessage = body,
+            errorMessage = runCatching {
+                json.parseToJsonElement(body).jsonObject["message"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()?.takeIf { it.isNotBlank() },
         )
     }
     val message = runCatching {

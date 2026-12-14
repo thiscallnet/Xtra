@@ -718,6 +718,25 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             }
         }
         with(binding) {
+            viewerTimeout.setOnClickListener {
+                viewLifecycleOwner.lifecycleScope.launch {
+                    viewerTimeout.isEnabled = false
+                    try {
+                        viewModel.recheckViewerTimeout()
+                    } finally {
+                        viewerTimeout.isEnabled = true
+                    }
+                }
+            }
+            viewLifecycleOwner.lifecycleScope.launch {
+                repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    viewModel.viewerTimeoutSeconds.collectLatest { seconds ->
+                        val wasBlocked = viewerTimeout.isVisible
+                        renderViewerTimeout(seconds)
+                        if (wasBlocked != (seconds > 0) || seconds == 0) updateComposerButtons()
+                    }
+                }
+            }
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
                     viewModel.slowModeState.collectLatest { state ->
@@ -2919,7 +2938,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             } else if (!isChatSendOnEnterEnabled()) {
                 true
             } else if (event.action == KeyEvent.ACTION_DOWN) {
-                sendMessage() || viewModel.isSlowModeBlocked()
+                sendMessage() || isChatSendBlocked()
             } else {
                 false
             }
@@ -2935,18 +2954,20 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             } else if (!sendOnEnter) {
                 true
             } else {
-                sendMessage() || viewModel.isSlowModeBlocked()
+                sendMessage() || isChatSendBlocked()
             }
         }
     }
+
+    private fun isChatSendBlocked() = viewModel.isSlowModeBlocked() || viewModel.viewerTimeoutSeconds.value > 0
 
     private fun updateComposerButtons() {
         if (_binding == null) return
         val hasText = binding.editText.text.isNotBlank()
         val canShareWithoutMessage = composerOverlayState is ComposerOverlayState.StreakShare
-        val blockedBySlowMode = composerOverlayState == null && viewModel.isSlowModeBlocked()
+        val blockedByChat = composerOverlayState == null && isChatSendBlocked()
         binding.send.isVisible = !anonymousModeActive && !composerSubmissionInProgress && (hasText || canShareWithoutMessage)
-        binding.send.isEnabled = messagingEnabled && !anonymousModeActive && !blockedBySlowMode
+        binding.send.isEnabled = messagingEnabled && !anonymousModeActive && !blockedByChat
         binding.clear.isVisible = !anonymousModeActive && !composerSubmissionInProgress && hasText
         binding.editText.isEnabled = canEditChatDraft()
         updateRecommendationVisibility()
@@ -3853,7 +3874,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 showModeratorCommandConfirmation(text)
                 return true
             }
-            if (viewModel.isSlowModeBlocked()) {
+            if (isChatSendBlocked()) {
                 return false
             }
             (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(editText.windowToken, 0)
@@ -4812,4 +4833,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 internal fun shouldCaptureReplayComposerState(mode: ChatViewModel.ActiveChatMode): Boolean =
     mode !is ChatViewModel.ActiveChatMode.VideoReplay
 
-
+internal fun FragmentChatBinding.renderViewerTimeout(seconds: Int) {
+    viewerTimeout.isVisible = seconds > 0
+    if (seconds > 0) viewerTimeout.text = root.context.getString(
+        R.string.chat_viewer_countdown,
+        android.text.format.DateUtils.formatElapsedTime(seconds.toLong()),
+    )
+}

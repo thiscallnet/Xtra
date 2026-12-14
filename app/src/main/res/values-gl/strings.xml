@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">Auméntao se o son chega tarde.</string>
     <string name="settings_video_delay_bluetooth">Só Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Aplica os dous atrasos só ao reproducir son por Bluetooth.</string>
+    <string name="chat_viewer_timeout">Silenciáronte temporalmente nesta canle. Poderás volver escribir en %1$s.</string>
+    <string name="chat_viewer_banned">Bloqueáronte no chat desta canle.</string>
+    <string name="chat_viewer_countdown">Poderás escribir en %1$s · Comprobar de novo</string>
 </resources>

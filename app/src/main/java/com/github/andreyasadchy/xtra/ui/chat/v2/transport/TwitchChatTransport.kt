@@ -37,6 +37,7 @@ import com.github.andreyasadchy.xtra.repository.EventSubSubscriptionSpec
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
@@ -119,6 +120,7 @@ data class TwitchChatTransportConfig(
     /** Shared display policy for single deletions and user-level moderation clears. */
     val moderationDisplayMode: () -> ChatModerationDisplayMode = { ChatModerationDisplayMode.NOTICE },
     val joinedMessage: String? = null,
+    val viewerNotices: ViewerChatNotices? = null,
     val messageDeletedMessage: String? = null,
     val chatClearedMessage: String? = null,
     val chatTimeoutMessage: ((String, Int) -> String)? = null,
@@ -141,6 +143,13 @@ class TwitchChatTransport(
     private val createSubscription: suspend (Map<String, String>, EventSubSubscriptionSpec, String?) -> EventSubSubscriptionResult? = { _, _, _ -> null },
 ) : com.github.andreyasadchy.xtra.ui.chat.v2.transport.ChatTransport {
     private val parseDropCount = AtomicLong()
+    private val viewerJoinSequence = AtomicLong()
+    override suspend fun recheckViewerTimeout() {
+        config.viewerNotices?.recheckTimeout()
+    }
+
+    override val viewerTimeoutSeconds: Flow<Int>
+        get() = config.viewerNotices?.timeoutSeconds ?: super.viewerTimeoutSeconds
 
     override fun events(session: ChatSessionKey): Flow<ChatEvent> = flow {
         var source = if (config.useEventSub) "eventsub" else "irc"
@@ -202,6 +211,7 @@ class TwitchChatTransport(
 
     private fun ircEvents(session: ChatSessionKey): Flow<ChatEvent> = callbackFlow {
         val flowScope = this
+        var viewerLookup: Job? = null
         val socket = ChatReadWebSocket(
             channelLogin = config.channelLogin,
             trustManager = trustManager,
@@ -213,6 +223,8 @@ class TwitchChatTransport(
                         config.joinedMessage,
                         noticeType = "chat_join",
                     )?.let { flowScope.send(it) }
+                    viewerLookup?.cancel()
+                    viewerLookup = flowScope.launchViewerNotice(session)
                 }
 
                 override suspend fun onChatMessage(message: ChatUtils.IRCMessage, userNotice: Boolean) {
@@ -248,7 +260,12 @@ class TwitchChatTransport(
                     TwitchChatEventParser.fromIrc(message, config.channelId)?.let { parsedEvent ->
                         val event = applyModerationDisplay(parsedEvent)
                         send(event)
-                        moderationSystemMessage(session, event)?.let { flowScope.send(it) }
+                        if (event is ChatEvent.ClearUser && config.viewerNotices?.targetsViewer(event) == true) {
+                            viewerLookup?.cancel()
+                            viewerLookup = flowScope.launchViewerNotice(session, event)
+                        } else {
+                            moderationSystemMessage(session, event)?.let { flowScope.send(it) }
+                        }
                     }
                 }
 
@@ -281,6 +298,7 @@ class TwitchChatTransport(
 
     private fun eventSubEvents(session: ChatSessionKey): Flow<ChatEvent> = callbackFlow {
         val flowScope = this
+        var viewerLookup: Job? = null
         val moderationNotices = ModerationNoticeCoalescer(flowScope)
         val socket = EventSubWebSocket(
             trustManager = trustManager,
@@ -292,6 +310,8 @@ class TwitchChatTransport(
                         config.joinedMessage,
                         noticeType = "chat_join",
                     )?.let { flowScope.send(it) }
+                    viewerLookup?.cancel()
+                    viewerLookup = flowScope.launchViewerNotice(session)
                 }
 
                 override suspend fun onWelcomeMessage(sessionId: String) {
@@ -392,7 +412,11 @@ class TwitchChatTransport(
                     val clearEvent = applyModerationDisplay(
                         TwitchChatEventParser.fromEventSubClear(event, timestamp, notificationId),
                     )
-                    if (config.enableModerationActionNotices && clearEvent is ChatEvent.ClearUser) {
+                    if (clearEvent is ChatEvent.ClearUser && config.viewerNotices?.targetsViewer(clearEvent) == true) {
+                        flowScope.send(clearEvent)
+                        viewerLookup?.cancel()
+                        viewerLookup = flowScope.launchViewerNotice(session, clearEvent)
+                    } else if (config.enableModerationActionNotices && clearEvent is ChatEvent.ClearUser) {
                         moderationNotices.clear(
                             event = clearEvent,
                             emitClear = { flowScope.send(clearEvent) },
@@ -432,6 +456,11 @@ class TwitchChatTransport(
                     timestamp: String?,
                     notificationId: String?,
                 ) {
+                    val targetId = event.optString("user_id")
+                    if (config.viewerNotices?.isViewer(targetId) == true) {
+                        viewerLookup?.cancel()
+                        config.viewerNotices.onUnban(targetId)
+                    }
                     if (!config.enableModerationActionNotices) return
                     val action = TwitchChatEventParser.fromEventSubUnban(event, timestamp, notificationId) ?: return
                     moderatorActionSystemMessage(session, action)?.let { message ->
@@ -674,6 +703,26 @@ class TwitchChatTransport(
             versionId = "default",
             info = name,
         )
+    }
+
+    private fun ProducerScope<ChatEvent>.launchViewerNotice(
+        session: ChatSessionKey,
+        event: ChatEvent.ClearUser? = null,
+    ): Job? {
+        if (config.viewerNotices == null) return null
+        return launch { viewerSystemMessage(session, event)?.let { send(it) } }
+    }
+
+    internal suspend fun viewerSystemMessage(
+        session: ChatSessionKey,
+        event: ChatEvent.ClearUser?,
+    ): ChatEvent.Message? {
+        val text = config.viewerNotices?.notice(event)
+            ?: return event?.let { moderationSystemMessage(session, it) }
+        // A socket reconnect keeps the session generation. Never deduplicate a new lookup
+        // against the old notice, which may have described a different restriction.
+        val id = event?.eventId ?: "join-${viewerJoinSequence.incrementAndGet()}"
+        return systemMessage(session, "viewer-restriction-$id", text)
     }
 
     internal fun moderationSystemMessage(session: ChatSessionKey, event: ChatEvent): ChatEvent.Message? {

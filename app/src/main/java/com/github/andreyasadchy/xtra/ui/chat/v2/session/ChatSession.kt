@@ -35,6 +35,8 @@ class ChatSession(
 ) {
     private val job = SupervisorJob(parentScope.coroutineContext[Job])
     private val scope = CoroutineScope(parentScope.coroutineContext + job)
+    suspend fun recheckViewerTimeout() = transport.recheckViewerTimeout()
+    val viewerTimeoutSeconds get() = transport.viewerTimeoutSeconds
     val timeline = ChatTimelineStore(scope, maxTimelineSize)
     private val processor = ChatEventProcessor(
         scope = scope,

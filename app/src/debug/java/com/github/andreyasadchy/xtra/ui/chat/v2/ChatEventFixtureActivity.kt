@@ -45,6 +45,11 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatEventParser
 import com.github.andreyasadchy.xtra.util.chat.ChatUtils
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransport
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransportConfig
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.ViewerChatNotices
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.ViewerChatRestriction
+import com.github.andreyasadchy.xtra.ui.chat.renderViewerTimeout
+import com.github.andreyasadchy.xtra.databinding.FragmentChatBinding
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.noticeText
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatEventProcessor
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatTimelineStore
@@ -118,6 +123,29 @@ class ChatEventFixtureActivity : AppCompatActivity() {
                     ChatReward("Highlight My Message", 2_000),
             ),
         )
+        if (intent.getBooleanExtra("viewer_restrictions", false)) {
+            val composer = FragmentChatBinding.inflate(layoutInflater)
+            composer.messageView.visibility = android.view.View.VISIBLE
+            composer.editText.setText("Draft")
+            composer.send.visibility = android.view.View.VISIBLE
+            composer.chatViewportFrame.visibility = android.view.View.GONE
+            screen.addView(composer.root, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+            lifecycleScope.launch {
+                renderRows(viewerRestrictionMessages(), catalog)
+                var status: ViewerChatRestriction = ViewerChatRestriction.Timeout(10)
+                val notices = ViewerChatNotices("42", { status }, { it.noticeText(this@ChatEventFixtureActivity) })
+                notices.notice()
+                status = ViewerChatRestriction.Unrestricted
+                composer.viewerTimeout.setOnClickListener { lifecycleScope.launch { notices.recheckTimeout() } }
+                notices.timeoutSeconds.collect { seconds ->
+                    composer.renderViewerTimeout(seconds)
+                    composer.send.isEnabled = seconds == 0
+                }
+            }
+            return
+        }
         val happeningNow = HappeningNowView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -502,6 +530,25 @@ class ChatEventFixtureActivity : AppCompatActivity() {
     }
 
     /** Debug-only Twitch-format fixture; it exercises the production EventSub parser and row factory. */
+    private suspend fun viewerRestrictionMessages(): List<ChatMessage> {
+        val session = ChatSessionKey("fixture-channel", generation = 1L)
+        val transport = TwitchChatTransport(
+            config = TwitchChatTransportConfig(
+                channelId = "fixture-channel", channelLogin = "fixture", useEventSub = false,
+                showClearChat = false,
+                viewerNotices = ViewerChatNotices("42", { null }, { it.noticeText(this) }),
+            ),
+            trustManager = (application as XtraApp).xtraModule.trustManager,
+        )
+        return listOf("ban-duration=1800;", "").mapIndexed { index, duration ->
+            val irc = ChatUtils.parseIRCMessage(
+                "@${duration}target-user-id=42;tmi-sent-ts=${1000 + index} :tmi.twitch.tv CLEARCHAT #fixture :viewer",
+            )
+            val event = TwitchChatEventParser.fromIrc(irc, "fixture-channel") as ChatEvent.ClearUser
+            requireNotNull(transport.viewerSystemMessage(session, event)).message
+        }
+    }
+
     private suspend fun moderationActionFixtureMessages(): List<ChatMessage> {
         val transport = TwitchChatTransport(
             config = TwitchChatTransportConfig(
