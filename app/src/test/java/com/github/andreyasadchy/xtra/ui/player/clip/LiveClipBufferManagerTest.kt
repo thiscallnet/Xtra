@@ -29,6 +29,15 @@ class LiveClipBufferManagerTest {
 
         assertEquals(listOf(102L), gapSelected?.map { it.mediaSequence })
         assertEquals(listOf(101L), discontinuitySelected?.map { it.mediaSequence })
+        val trailingGap = listOf(segment(96), segment(98), segment(99), segment(100, hasGap = true))
+        assertEquals(
+            listOf(98L, 99L),
+            LiveClipBufferManager.selectContiguousLatest(trailingGap, 30_000_000L)?.map { it.mediaSequence },
+        )
+        assertEquals(
+            listOf(99L),
+            LiveClipBufferManager.selectContiguousLatest(trailingGap, 3_000_000L)?.map { it.mediaSequence },
+        )
         assertNull(LiveClipBufferManager.selectContiguousLatest(emptyList(), 30_000_000L))
     }
 

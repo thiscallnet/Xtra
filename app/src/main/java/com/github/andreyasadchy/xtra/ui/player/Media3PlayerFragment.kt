@@ -242,6 +242,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private var backgroundColor: Int? = null
     private var backgroundVisible = false
     private var pipPlaying = false
+    private var pipActions: List<RemoteAction>? = null
     private var loadedChannelAvatarUrl: String? = null
     private var streamRestartAttempt = 0
     private var liveRewindVod: LiveRewindVod? = null
@@ -3856,7 +3857,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         }
     }
 
-    private fun onHudVisibilityChanged(visible: Boolean) {
+    protected open fun onHudVisibilityChanged(visible: Boolean) {
         if (!visible) {
             stopLiveRewindTicker()
             stopStreamUptimeTicker()
@@ -4064,7 +4065,33 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         }
     }
 
+    private fun buildPipActions(playing: Boolean): List<RemoteAction> {
+        val context = requireContext()
+        fun action(icon: Int, label: Int, requestCode: Int, intentAction: String): RemoteAction {
+            val text = context.getString(label)
+            return RemoteAction(
+                Icon.createWithResource(context, icon), text, text,
+                PendingIntent.getBroadcast(
+                    context, requestCode, Intent(intentAction).setPackage(context.packageName),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+        }
+        return listOf(
+            action(
+                R.drawable.baseline_audiotrack_black_24, R.string.audio_only,
+                REQUEST_CODE_AUDIO_ONLY, MainActivity.INTENT_START_AUDIO_ONLY,
+            ),
+            action(
+                if (playing) R.drawable.baseline_pause_black_48 else R.drawable.baseline_play_arrow_black_48,
+                if (playing) R.string.pause else R.string.resume,
+                REQUEST_CODE_PLAY_PAUSE, MainActivity.INTENT_PLAY_PAUSE_PLAYER,
+            ),
+        )
+    }
+
     protected fun setPipActions(playing: Boolean, autoEnterEnabled: Boolean? = null) {
+        if (playing != pipPlaying) pipActions = null
         pipPlaying = playing
         // The window keeps the shape it was entered with; only a fresh request may change it.
         val isInPip = isInPictureInPicture()
@@ -4074,44 +4101,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
         ) {
             val builder = PictureInPictureParams.Builder().apply {
-                setActions(listOf(
-                    RemoteAction(
-                        Icon.createWithResource(requireContext(), R.drawable.baseline_audiotrack_black_24),
-                        getString(R.string.audio_only),
-                        getString(R.string.audio_only),
-                        PendingIntent.getBroadcast(
-                            requireContext(),
-                            REQUEST_CODE_AUDIO_ONLY,
-                            Intent(MainActivity.INTENT_START_AUDIO_ONLY).setPackage(requireContext().packageName),
-                            PendingIntent.FLAG_IMMUTABLE
-                        )
-                    ),
-                    if (playing) {
-                        RemoteAction(
-                            Icon.createWithResource(requireContext(), R.drawable.baseline_pause_black_48),
-                            getString(R.string.pause),
-                            getString(R.string.pause),
-                            PendingIntent.getBroadcast(
-                                requireContext(),
-                                REQUEST_CODE_PLAY_PAUSE,
-                                Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(requireContext().packageName),
-                                PendingIntent.FLAG_IMMUTABLE
-                            )
-                        )
-                    } else {
-                        RemoteAction(
-                            Icon.createWithResource(requireContext(), R.drawable.baseline_play_arrow_black_48),
-                            getString(R.string.resume),
-                            getString(R.string.resume),
-                            PendingIntent.getBroadcast(
-                                requireContext(),
-                                REQUEST_CODE_PLAY_PAUSE,
-                                Intent(MainActivity.INTENT_PLAY_PAUSE_PLAYER).setPackage(requireContext().packageName),
-                                PendingIntent.FLAG_IMMUTABLE
-                            )
-                        )
-                    }
-                ))
+                // Buffering, layout and chat changes only need fresh PiP geometry and auto-entry.
+                setActions(pipActions ?: buildPipActions(playing).also { pipActions = it })
                 if (!isInPip || pipAspectRatio == null || pipSourceRectHint == null) {
                     if (binding.playerLayout.width > 0 && binding.playerLayout.height > 0) {
                         val aspectRatio = binding.playerLayout.width.toFloat() / binding.playerLayout.height
@@ -5420,6 +5411,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        pipActions = null
         with(binding) {
             isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
             isChatOpen = shouldChatBeOpenForCurrentOrientation()
@@ -5872,6 +5864,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     override fun onDestroyView() {
+        pipActions = null
         pipChatPreferenceListener?.let { context?.prefs()?.unregisterOnSharedPreferenceChangeListener(it) }
         pipChatPreferenceListener = null
         swipeGestureController?.release(restoreBrightness = activity?.isChangingConfigurations != true)

@@ -6545,6 +6545,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    override fun onHudVisibilityChanged(visible: Boolean) {
+        super.onHudVisibilityChanged(visible)
+        if (visible && clipStatusQueued && !clipStatusRequestInFlight) refreshClipAvailability()
+    }
+
     override fun onPlayerExpanded() {
         refreshClipAvailability(resetAvailability = true)
     }
@@ -6555,10 +6560,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         if (!isMaximized) return
         if ((videoType != STREAM && videoType != VIDEO) || isLiveRewindActiveOrSwitching()) return
         val controller = player ?: return
-        if (clipStatusRequestInFlight) {
+        // The journal keeps recording in the service. Collapse hidden timeline updates
+        // into one request when the controls return.
+        if (clipStatusRequestInFlight || !binding.playerControls.root.isVisible) {
             clipStatusQueued = true
             return
         }
+        clipStatusQueued = false
         clipStatusRequestInFlight = true
         val generation = ++clipStatusGeneration
         val result = controller.sendCustomCommand(
@@ -6576,10 +6584,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             if (binding.playerControls.clip.isEnabled != available) {
                 binding.playerControls.clip.isEnabled = available
             }
-            if (clipStatusQueued) {
-                clipStatusQueued = false
-                refreshClipAvailability()
-            }
+            if (clipStatusQueued) refreshClipAvailability()
         }, ContextCompat.getMainExecutor(requireContext()))
     }
 

@@ -528,11 +528,11 @@ open class ChatMessageTextView private constructor(
         }
         // URL spans must be added after all pieces are assembled so offsets remain correct
         // around badges, emotes, GIFs, and timestamp text.
-        // Ordinary ASCII chat and inline emote carriers cannot form a web address
-        // without a domain separator or a scheme. Leave Unicode handling to Android.
-        if (output.any { it == '.' || it == ':' || it == '/' || (it.code > 127 && it != INLINE_OBJECT_CHAR) } &&
-            Linkify.addLinks(output, Linkify.WEB_URLS)
-        ) redirectClipUrlSpans(output)
+        // Android WEB_URLS requires a dotted host or a scheme with //. Timestamps,
+        // name separators and emoji alone should not run the URL regex on every rebind.
+        if (output.any { it == '.' || it == '/' } && Linkify.addLinks(output, Linkify.WEB_URLS)) {
+            redirectClipUrlSpans(output)
+        }
         row.moderation?.let {
             val start = moderationStart
             val end = moderationEnd
