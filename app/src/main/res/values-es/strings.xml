@@ -1573,7 +1573,7 @@
     <string name="chat_highlight_redeemed">Canjeado: %s</string>
     <string name="chat_highlight_title">Destacar mi mensaje</string>
     <string name="chat_watch_streak_reached">Racha de visualización alcanzada</string>
-    <string name="chat_watch_streak_status">¡%1$s lleva una racha de %2$s streams!</string>
+    <string name="chat_watch_streak_status">%1$s lleva %2$s streams seguidos</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

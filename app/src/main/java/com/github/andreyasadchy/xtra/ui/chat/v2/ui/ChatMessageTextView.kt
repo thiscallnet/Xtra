@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
-import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Animatable
@@ -62,8 +61,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowBackground
-import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatEventVisualTokens
-import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.resolveChatEventPalette
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.chatEventSurface
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewLink
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreview
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewRepository
@@ -137,8 +135,6 @@ open class ChatMessageTextView private constructor(
     private val initialPaddingTop = paddingTop
     private var initialPaddingEnd = layoutPaddingEnd + edgePaddingPx()
     private val initialPaddingBottom = paddingBottom
-    private val initialLineSpacingExtra = lineSpacingExtra
-    private val initialLineSpacingMultiplier = lineSpacingMultiplier
     private var keys = emptySet<ChatAssetKey>()
     private val drawables = HashMap<ChatAssetKey, Drawable>()
     private val drawableHandles = HashMap<ChatAssetKey, ChatImageHandle>()
@@ -385,7 +381,6 @@ open class ChatMessageTextView private constructor(
             refreshClipPreviewAssets()
         }
         latchTerminalAssetFailures()
-        val density = resources.displayMetrics.density
         val edgePadding = edgePaddingPx()
         boundEdgePaddingPx = edgePadding
         initialPaddingStart = layoutPaddingStart + edgePadding
@@ -395,29 +390,15 @@ open class ChatMessageTextView private constructor(
             val usesCustomBackground = row.background == Color.TRANSPARENT
             val baseColor = row.background.takeIf { it != 0 } ?:
                 com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-            val palette = resolveChatEventPalette(event.kind, baseColor) { attribute ->
-                com.google.android.material.color.MaterialColors.getColor(this, attribute)
-            }
-            setBackground(
-                ChatEventBackgroundDrawable(
-                    surfaceColor = if (usesCustomBackground) {
-                        ColorUtils.setAlphaComponent(palette.surfaceColor, CUSTOM_BACKGROUND_ROW_ALPHA)
-                    } else {
-                        palette.surfaceColor
-                    },
-                    railColor = palette.railColor,
-                    railWidthPx = (ChatEventVisualTokens.accentRailWidthDp * density).roundToInt(),
-                ),
+            val surface = chatEventSurface(
+                baseColor,
+                com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface),
             )
-            // Event text lines up with normal rows when the edge padding is wide enough
-            // to clear the accent rail; otherwise it keeps the minimum rail/end insets.
-            setPaddingRelative(
-                layoutPaddingStart + maxOf(edgePadding, (ChatEventVisualTokens.contentStartInsetDp * density).roundToInt()),
-                initialPaddingTop + (ChatEventVisualTokens.verticalPaddingDp * density).roundToInt(),
-                layoutPaddingEnd + maxOf(edgePadding, (ChatEventVisualTokens.endPaddingDp * density).roundToInt()),
-                initialPaddingBottom + (ChatEventVisualTokens.verticalPaddingDp * density).roundToInt(),
-            )
-            setLineSpacing(ChatEventVisualTokens.lineSpacingExtraDp * density, 1f)
+            setBackgroundColor(if (usesCustomBackground) {
+                ColorUtils.setAlphaComponent(surface, CUSTOM_BACKGROUND_ROW_ALPHA)
+            } else {
+                surface
+            })
         } else {
             when (row.backgroundStyle) {
                 ChatRowBackground.NORMAL,
@@ -443,9 +424,8 @@ open class ChatMessageTextView private constructor(
                     ),
                 )
             }
-            setPaddingRelative(initialPaddingStart, initialPaddingTop, initialPaddingEnd, initialPaddingBottom)
-            setLineSpacing(initialLineSpacingExtra, initialLineSpacingMultiplier)
         }
+        setPaddingRelative(initialPaddingStart, initialPaddingTop, initialPaddingEnd, initialPaddingBottom)
         gravity = Gravity.TOP or Gravity.START
         movementMethod = LinkMovementMethod.getInstance()
         linksClickable = true
@@ -1686,56 +1666,6 @@ open class ChatMessageTextView private constructor(
         }
         super.invalidateDrawable(drawable)
     }
-}
-
-private class ChatEventBackgroundDrawable(
-    private val surfaceColor: Int,
-    private val railColor: Int,
-    private val railWidthPx: Int,
-) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun draw(canvas: Canvas) {
-        val bounds = bounds
-        paint.color = surfaceColor
-        canvas.drawRect(
-            bounds.left.toFloat(),
-            bounds.top.toFloat(),
-            bounds.right.toFloat(),
-            bounds.bottom.toFloat(),
-            paint,
-        )
-        paint.color = railColor
-        val railLeft = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
-            (bounds.right - railWidthPx).coerceAtLeast(bounds.left)
-        } else {
-            bounds.left
-        }
-        val railRight = if (layoutDirection == View.LAYOUT_DIRECTION_RTL) {
-            bounds.right
-        } else {
-            (bounds.left + railWidthPx).coerceAtMost(bounds.right)
-        }
-        canvas.drawRect(
-            railLeft.toFloat(),
-            bounds.top.toFloat(),
-            railRight.toFloat(),
-            bounds.bottom.toFloat(),
-            paint,
-        )
-    }
-
-    override fun onLayoutDirectionChanged(layoutDirection: Int): Boolean {
-        invalidateSelf()
-        return true
-    }
-
-    override fun setAlpha(alpha: Int) = Unit
-
-    override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) = Unit
-
-    @Deprecated("Drawable opacity is not used by the chat row")
-    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
 private fun chatRowBackgroundColor(color: Int, row: ChatRowUiModel): Int =

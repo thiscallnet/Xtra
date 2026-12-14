@@ -110,6 +110,12 @@ class ChatEventFixtureActivity : AppCompatActivity() {
                     ChatReward("Highlight My Message", 2_000),
             ),
         )
+        if (intent.getBooleanExtra("mixed_chat", false)) {
+            val width = intent.getIntExtra("width_dp", 0)
+            if (width > 0) root.layoutParams = root.layoutParams.apply { this.width = dp(width) }
+            renderRows(mixedChat(), catalog)
+            return
+        }
         val happeningNow = HappeningNowView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -185,6 +191,9 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         val badgesFixture = intent.getBooleanExtra("badges_fixture", false)
         val showBadges = intent.getBooleanExtra("show_badges", true)
         val compiler = ChatRowCompiler(
+            labels = com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationLabels(
+                watchStreakStatus = { user, count -> getString(R.string.chat_watch_streak_status, user, count) },
+            ),
             showBadges = showBadges,
             showThirdPartyBadges = intent.getBooleanExtra("show_third_party_badges", true),
             showNamePaints = intent.getBooleanExtra("show_name_paints", true),
@@ -242,6 +251,43 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         rows.clear()
         fixtureScope.cancel()
         super.onDestroy()
+    }
+
+    /** A repeatable mix of normal chat, short notices and multi-part events. */
+    private fun mixedChat(): List<ChatMessage> {
+        val events = fixtureMessages().associateBy { it.id.value }
+        fun line(name: String, text: String, color: Int): ChatMessage {
+            val row = message(text, name, text)
+            return row.copy(user = row.user?.copy(color = color))
+        }
+        val mint = Color.rgb(38, 190, 155)
+        val coral = Color.rgb(246, 122, 91)
+        val blue = Color.rgb(89, 160, 247)
+        return listOf(
+            line("Niko", "that save was wild", mint),
+            line("Mira", "one more run?", coral),
+            events.getValue("paid"),
+            line("Fox", "welcome back!", blue),
+            events.getValue("streak"),
+            line("Niko", "seven already?", mint),
+            events.getValue("reward"),
+            line("Mira", "water break everyone", coral),
+            events.getValue("prime"),
+            events.getValue("gift"),
+            line("Fox", "thank you for the gift!", blue),
+            events.getValue("first"),
+            line("Niko", "hey welcome in", mint),
+            events.getValue("highlight"),
+            events.getValue("announcement"),
+            communityGiftFixtureMessage(),
+            events.getValue("raid"),
+            line("Mira", "hi raiders!", coral),
+            events.getValue("notice").copy(user = null),
+            message("moderation", "System", "", ChatMessageKind.SYSTEM, noticeType = "moderator_action",
+                systemText = "A moderator timed out River for 10 minutes.").copy(user = null),
+            message("timeout", "System", "", ChatMessageKind.SYSTEM,
+                systemText = "You are timed out in this channel. You can chat again in 30m.").copy(user = null),
+        )
     }
 
     private fun fixtureMessages(): List<ChatMessage> = listOf(
