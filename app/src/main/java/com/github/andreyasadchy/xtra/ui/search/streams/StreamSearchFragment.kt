@@ -93,7 +93,7 @@ class StreamSearchFragment : PagedListFragment(), Searchable {
         with(binding) {
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.cachedSuggestions.collectLatest(suggestionsHeaderAdapter::submitStreams)
+                    searchPager?.cachedSuggestions?.collectLatest(suggestionsHeaderAdapter::submitStreams)
                 }
             }
             setupPagingControls(binding, pagingAdapter)
@@ -116,7 +116,6 @@ class StreamSearchFragment : PagedListFragment(), Searchable {
                 }
             }
         }
-        viewModel.refreshCachedSuggestions()
     }
 
     override fun search(query: String) {

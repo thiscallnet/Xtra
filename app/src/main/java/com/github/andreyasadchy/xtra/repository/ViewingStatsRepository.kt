@@ -145,6 +145,9 @@ class ViewingStatsRepository(
         )
     }
 
+    suspend fun loadBucketTopChannel(fromInclusive: Long, toExclusive: Long): ChannelWatchTotal? =
+        dao.getChannelTotals(fromInclusive, toExclusive, limit = 1).firstOrNull()?.toChannelTotal()
+
     suspend fun loadBucketDetail(
         fromInclusive: Long,
         toExclusive: Long,

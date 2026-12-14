@@ -60,11 +60,12 @@ class RecommendationsRepository(
     suspend fun getLiveRecommendations(
         limit: Int,
         excludedChannelIds: Set<String> = emptySet(),
+        onCacheMiss: () -> Unit = {},
     ): RecommendationResult {
         val now = System.currentTimeMillis()
         val webSessionManager = (context.applicationContext as? XtraApp)
             ?.xtraModule?.twitchWebSessionManager
-        val requestContext = recommendationRequestContext(now)
+        val requestContext = recommendationRequestContext()
         val accountKey = requestContext.accountKey
         val cachedResult = cacheMutex.withLock {
             cache
@@ -86,6 +87,7 @@ class RecommendationsRepository(
                 debug("source=${it.source} auth=${it.authMode} cache-hit count=${it.streams.size}")
             }
         }
+        onCacheMiss()
         if (cachedResult != null) {
             val fallbackStreams = loadFallbackRecommendations(
                 requestContext = requestContext,
@@ -117,6 +119,14 @@ class RecommendationsRepository(
             null
         } else {
             try {
+                val headers = withContext(Dispatchers.IO) {
+                    TwitchApiHelper.getPersonalizedRecommendationGQLHeaders(
+                        context = context,
+                        clientId = auth.clientId,
+                        accessToken = auth.accessToken,
+                        clientSessionId = recommendationClientSessionId,
+                    )
+                }
                 if (webSessionManager?.isWebSessionActive() == true) {
                     // Do not delay a cache hit. Acquire only when the personalized
                     // authenticated request is actually about to be attempted.
@@ -124,7 +134,7 @@ class RecommendationsRepository(
                 }
                 val response = graphQLRepository.loadPersonalSections(
                     requestContext.networkLibrary,
-                    requestContext.personalizedHeaders,
+                    headers,
                 )
                 val graphqlErrorCount = (response["errors"] as? JsonArray)?.size ?: 0
                 if (graphqlErrorCount > 0) {
@@ -227,23 +237,9 @@ class RecommendationsRepository(
         }
     }
 
-    private suspend fun currentAccountKey(): RecommendationAccountKey = withContext(Dispatchers.IO) {
-        val officialSession = authSessionStore.read()
-        val auth = recommendationAuthFor(
-            officialUserId = officialSession?.userId,
-            credential = officialSession?.let {
-                authSessionStore.readPrivateGqlCredential(it.accessToken)
-            },
-        )
-        RecommendationAccountKey(
-            userId = officialSession?.userId ?: context.tokenPrefs().getString(C.USER_ID, null),
-            username = officialSession?.login ?: context.tokenPrefs().getString(C.USERNAME, null),
-            authMode = auth.mode,
-            credentialIdentity = auth.accessToken?.hashCode(),
-        )
-    }
+    private suspend fun currentAccountKey(): RecommendationAccountKey = recommendationRequestContext().accountKey
 
-    private suspend fun recommendationRequestContext(nowMillis: Long): RecommendationRequestContext = withContext(Dispatchers.IO) {
+    private suspend fun recommendationRequestContext(): RecommendationRequestContext = withContext(Dispatchers.IO) {
         val officialSession = authSessionStore.read()
         val auth = recommendationAuthFor(
             officialUserId = officialSession?.userId,
@@ -258,12 +254,6 @@ class RecommendationsRepository(
                 username = officialSession?.login ?: context.tokenPrefs().getString(C.USERNAME, null),
                 authMode = auth.mode,
                 credentialIdentity = auth.accessToken?.hashCode(),
-            ),
-            personalizedHeaders = TwitchApiHelper.getPersonalizedRecommendationGQLHeaders(
-                context = context,
-                clientId = auth.clientId,
-                accessToken = auth.accessToken,
-                clientSessionId = recommendationClientSessionId,
             ),
             networkLibrary = context.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
         )
@@ -383,7 +373,6 @@ internal sealed interface RecommendationAuth {
 private data class RecommendationRequestContext(
     val auth: RecommendationAuth,
     val accountKey: RecommendationAccountKey,
-    val personalizedHeaders: Map<String, String>,
     val networkLibrary: String?,
 )
 

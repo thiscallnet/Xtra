@@ -84,7 +84,7 @@ class SearchPagerViewModel(
             return
         }
         val keys = channels.map { it.refId }.toSet()
-        if (!force && keys == liveKeys) return
+        if (keys == liveKeys && (!force || liveJob?.isActive == true)) return
         liveKeys = keys
         liveJob?.cancel()
         liveJob = viewModelScope.launch {
@@ -161,14 +161,11 @@ class SearchPagerViewModel(
                 recommendationsRepository.peekCachedRecommendations(limit = 8)
             }.getOrDefault(emptyList())
             if (request != cachedSuggestionRequest) return@launch
-            // Draw cached suggestions immediately; Helix is optional decoration.
-            cachedSuggestions.value = suggestions
-            if (suggestions.isEmpty()) return@launch
-
             val enriched = suggestions.withHelixBroadcasterTypes(
                 networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
                 headers = TwitchApiHelper.getHelixHeaders(applicationContext),
                 helixRepository = helixRepository,
+                onLookupPending = { cachedSuggestions.value = it },
             )
             if (request == cachedSuggestionRequest) cachedSuggestions.value = enriched
         }

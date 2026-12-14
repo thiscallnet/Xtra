@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.repository.ViewingStatsRepository
 import com.github.andreyasadchy.xtra.repository.ViewingStatsSnapshot
+import com.github.andreyasadchy.xtra.util.viewingstats.ChannelWatchTotal
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRange
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRecorder
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +40,7 @@ class StatisticsViewModel(
     )
     val uiState: StateFlow<StatisticsUiState> = _uiState.asStateFlow()
     private val resetting = MutableStateFlow(false)
-    private var bucketDetailJob: Job? = null
+    private var bucketChannelJob: Job? = null
 
     /** One collector per visible tab. The first Room emission includes our own checkpoint. */
     suspend fun observeStatistics() {
@@ -55,9 +56,9 @@ class StatisticsViewModel(
     }
 
     fun selectRange(range: ViewingStatsRange) {
-        bucketDetailJob?.cancel()
+        bucketChannelJob?.cancel()
         selectedRange.value = range
-        _uiState.value = _uiState.value.copy(selectedBucketIndex = -1, selectedBucketDetail = null)
+        _uiState.value = _uiState.value.copy(selectedBucketIndex = -1, selectedBucketTopChannel = null)
     }
 
     fun selectBucket(index: Int) {
@@ -65,16 +66,16 @@ class StatisticsViewModel(
         val bucket = snapshot.timeline.getOrNull(index) ?: return
         val bucketStart = bucket.startAt
         val bucketEnd = bucket.endAt
-        bucketDetailJob?.cancel()
-        _uiState.value = _uiState.value.copy(selectedBucketIndex = index, selectedBucketDetail = null)
-        bucketDetailJob = viewModelScope.launch {
-            val detail = withContext(Dispatchers.IO) {
-                repository.loadBucketDetail(bucketStart, bucketEnd, TimeZone.getDefault())
+        bucketChannelJob?.cancel()
+        _uiState.value = _uiState.value.copy(selectedBucketIndex = index, selectedBucketTopChannel = null)
+        bucketChannelJob = viewModelScope.launch {
+            val channel = withContext(Dispatchers.IO) {
+                repository.loadBucketTopChannel(bucketStart, bucketEnd)
             }
             currentCoroutineContext().ensureActive()
             val currentBucket = _uiState.value.snapshot.timeline.getOrNull(_uiState.value.selectedBucketIndex)
             if (currentBucket?.startAt == bucketStart && currentBucket.endAt == bucketEnd) {
-                _uiState.value = _uiState.value.copy(selectedBucketDetail = detail)
+                _uiState.value = _uiState.value.copy(selectedBucketTopChannel = channel)
             }
         }
     }
@@ -82,7 +83,7 @@ class StatisticsViewModel(
     fun resetStatistics() {
         if (resetting.value) return
         resetting.value = true
-        bucketDetailJob?.cancel()
+        bucketChannelJob?.cancel()
         _uiState.value = _uiState.value.copy(isLoading = true)
         viewModelScope.launch {
             try {
@@ -117,7 +118,7 @@ class StatisticsViewModel(
             isLoading = false,
             snapshot = snapshot,
             selectedBucketIndex = selectedBucketIndex,
-            selectedBucketDetail = if (selectedBucketIndex >= 0) previousState.selectedBucketDetail else null,
+            selectedBucketTopChannel = if (selectedBucketIndex >= 0) previousState.selectedBucketTopChannel else null,
         )
         if (categoryImageResolver == null || snapshot.topCategories.isEmpty()) return
         val resolvedCategories = withContext(Dispatchers.IO) {
@@ -148,5 +149,5 @@ data class StatisticsUiState(
     val isLoading: Boolean,
     val snapshot: ViewingStatsSnapshot,
     val selectedBucketIndex: Int = -1,
-    val selectedBucketDetail: com.github.andreyasadchy.xtra.repository.ViewingStatsDetailSnapshot? = null,
+    val selectedBucketTopChannel: ChannelWatchTotal? = null,
 )

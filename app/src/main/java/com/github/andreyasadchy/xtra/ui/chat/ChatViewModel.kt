@@ -707,7 +707,7 @@ class ChatViewModel(
     private var stvEventApiJob: Job? = null
     private var stvUserId: String? = null
     private var stvLastPresenceUpdate: Long? = null
-    private val allEmotes = mutableListOf<String>()
+    private val allEmotes = HashSet<String>()
     private var usedRaidId: String? = null
     private var latestPoll: Poll? = null
     private var pollTimerJob: Job? = null
@@ -1371,6 +1371,17 @@ class ChatViewModel(
         stopReplayChat()
     }
 
+    private fun addThirdPartySuggestions(emotes: List<Emote>) {
+        synchronized(autoCompleteList) {
+            // Compare against earlier providers only, retaining the incoming order and variants.
+            val existing = autoCompleteList.filterIsInstanceTo(HashSet<Emote>())
+            emotes.filterNotTo(autoCompleteList) { it in existing }
+        }
+        synchronized(allEmotes) {
+            emotes.mapNotNullTo(allEmotes) { it.name }
+        }
+    }
+
     private fun loadEmotes(channelId: String?, channelLogin: String?) {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
@@ -1429,12 +1440,7 @@ class ChatViewModel(
                 viewModelScope.launch {
                     emitThirdPartyEmotesUpdated()
                 }
-                synchronized(autoCompleteList) {
-                    autoCompleteList.addAll(saved.filter { it !in autoCompleteList })
-                }
-                synchronized(allEmotes) {
-                    allEmotes.addAll(saved.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                }
+                addThirdPartySuggestions(saved)
             } else {
                 viewModelScope.launch {
                     val pair = diskCache.loadCachedOrFetchEmoteResponse("global.stv", {
@@ -1457,12 +1463,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1559,12 +1560,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1609,12 +1605,7 @@ class ChatViewModel(
                 viewModelScope.launch {
                     emitThirdPartyEmotesUpdated()
                 }
-                synchronized(autoCompleteList) {
-                    autoCompleteList.addAll(saved.filter { it !in autoCompleteList })
-                }
-                synchronized(allEmotes) {
-                    allEmotes.addAll(saved.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                }
+                addThirdPartySuggestions(saved)
             } else {
                 viewModelScope.launch {
                     val pair = diskCache.loadCachedOrFetchEmoteResponse("global.bttv", {
@@ -1637,12 +1628,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1686,12 +1672,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1736,12 +1717,7 @@ class ChatViewModel(
                 viewModelScope.launch {
                     emitThirdPartyEmotesUpdated()
                 }
-                synchronized(autoCompleteList) {
-                    autoCompleteList.addAll(saved.filter { it !in autoCompleteList })
-                }
-                synchronized(allEmotes) {
-                    allEmotes.addAll(saved.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                }
+                addThirdPartySuggestions(saved)
             } else {
                 viewModelScope.launch {
                     val pair = diskCache.loadCachedOrFetchEmoteResponse("global.ffz", {
@@ -1764,12 +1740,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1811,12 +1782,7 @@ class ChatViewModel(
                                     reloadMessages.value = true
                                 }
                                 emitThirdPartyEmotesUpdated()
-                                synchronized(autoCompleteList) {
-                                    autoCompleteList.addAll(emotes.filter { it !in autoCompleteList })
-                                }
-                                synchronized(allEmotes) {
-                                    allEmotes.addAll(emotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
-                                }
+                                addThirdPartySuggestions(emotes)
                                 if (online) {
                                     val directory = File(applicationContext.cacheDir, "emote_responses")
                                     directory.mkdir()
@@ -1904,7 +1870,7 @@ class ChatViewModel(
                 emitUserEmotesUpdated()
             }
             synchronized(allEmotes) {
-                allEmotes.addAll(saved.filter { it.name !in allEmotes }.mapNotNull { it.name })
+                saved.mapNotNullTo(allEmotes) { it.name }
             }
         } else {
             val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
@@ -1931,7 +1897,7 @@ class ChatViewModel(
                             }
                             emitUserEmotesUpdated()
                             synchronized(allEmotes) {
-                                allEmotes.addAll(sorted.filter { it.name !in allEmotes }.mapNotNull { it.name })
+                                sorted.mapNotNullTo(allEmotes) { it.name }
                             }
                             loadedUserEmotes = true
                         }
@@ -6816,7 +6782,7 @@ class ChatViewModel(
                         }
                         synchronized(allEmotes) {
                             allEmotes.removeAll { it in removedEmoteNames }
-                            allEmotes.addAll(newEmotes.filter { it.name !in allEmotes }.mapNotNull { it.name })
+                            newEmotes.mapNotNullTo(allEmotes) { it.name }
                         }
                     }
                 } else {
@@ -7142,7 +7108,7 @@ class ChatViewModel(
                         }
                         emitUserEmotesUpdated()
                         synchronized(allEmotes) {
-                            allEmotes.addAll(sorted.filter { it.name !in allEmotes }.mapNotNull { it.name })
+                            sorted.mapNotNullTo(allEmotes) { it.name }
                         }
                     }
                 } catch (e: Exception) {
@@ -7723,7 +7689,7 @@ class ChatViewModel(
         val pickerEmoteNames = currentPickerEmotes().mapNotNull { it.name }.toSet()
         synchronized(allEmotes) {
             message.split(' ').forEach { word ->
-                if (word in pickerEmoteNames || allEmotes.any { it == word }) {
+                if (word in pickerEmoteNames || word in allEmotes) {
                     usedEmotes.add(RecentEmote(word, currentTime))
                 }
             }
