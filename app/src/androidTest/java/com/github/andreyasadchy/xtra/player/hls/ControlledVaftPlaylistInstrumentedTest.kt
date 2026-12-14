@@ -646,7 +646,7 @@ class ControlledVaftPlaylistInstrumentedTest {
             val staleDefaultMs = 58_000L
             assertNull(controlled.consumeRecovery(resumed.startTimeUs, epoch + 88_000_000L, staleDefaultMs, 2_000L))
             assertNull(controlled.consumeRecovery(epoch + 32_000_000L, resumed.endTimeUs, staleDefaultMs, 2_000L))
-            val recovery = controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, staleDefaultMs, 2_000L)
+            val recovery = controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, staleDefaultMs, 2_000L, readyPositionMs = 58_000L)
             assertEquals(ControlledVaftPlaylist.Recovery(true, (epoch + 92_000_000L - resumed.startTimeUs) / 1_000L),
                 recovery)
             for (step in 1..5) {
@@ -654,6 +654,17 @@ class ControlledVaftPlaylistInstrumentedTest {
                 assertEquals(resumed.endTimeUs + step * 2_000_000L, next.endTimeUs)
                 assertNull(controlled.consumeRecovery(next.startTimeUs, next.endTimeUs, staleDefaultMs, 2_000L))
             }
+        } finally { controlled.close() }
+    }
+
+    @Test fun alreadyPlayingFreshSegmentsConsumesRecoveryWithoutRebuffering() = withPlaybackPriority(null) {
+        val controlled = controlled(Network())
+        try {
+            publish(controlled, media(0..29))
+            val resumed = publish(controlled, media(34..46))
+            val readyMs = (epoch + 91_000_000L - resumed.startTimeUs) / 1_000L
+            assertNull(controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, 58_000L, 2_000L, readyMs))
+            assertNull(controlled.consumeRecovery(resumed.startTimeUs, resumed.endTimeUs, 58_000L, 2_000L))
         } finally { controlled.close() }
     }
 

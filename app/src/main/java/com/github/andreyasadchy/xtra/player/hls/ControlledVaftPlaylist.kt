@@ -189,6 +189,7 @@ class ControlledVaftPlaylist(
         windowEndUs: Long,
         defaultPositionMs: Long,
         targetOffsetMs: Long,
+        readyPositionMs: Long? = null,
     ): Recovery? = currentFeed?.let { feed -> synchronized(feed) {
         val recovery = feed.recoveryEpochUs ?: return@synchronized null
         val prioritizeLive = feed.recoveryAtWindowEnd
@@ -203,6 +204,14 @@ class ControlledVaftPlaylist(
             if (start / 1_000L != windowStartUs / 1_000L) return@synchronized null
             val first = feed.visible.firstOrNull { it.epochUs >= recovery } ?: return@synchronized null
             if (first.epochUs + first.segment.durationUs > windowEndUs + 999L) return@synchronized null
+            // Media3 may have resumed on the fresh suffix before the timeline
+            // callback. Seeking again discards that buffer and reports a false stall.
+            if (readyPositionMs != null &&
+                windowStartUs + readyPositionMs * 1_000L in (first.epochUs - 999L)..windowEndUs
+            ) {
+                feed.recoveryEpochUs = null
+                return@synchronized null
+            }
             if (defaultPositionMs < 0L || windowStartUs + defaultPositionMs * 1_000L < first.epochUs) {
                 val targetUs = windowEndUs - targetOffsetMs * 1_000L
                 val destination = feed.visible.lastOrNull {

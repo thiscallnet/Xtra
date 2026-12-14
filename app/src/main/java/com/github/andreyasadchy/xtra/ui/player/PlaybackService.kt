@@ -4331,6 +4331,7 @@ class PlaybackService : MediaSessionService() {
                 var recoveredToLive = false
                 if (player.playWhenReady) controlled.consumeRecovery(
                     windowStartUs, windowEndUs, window.defaultPositionMs, targetOffsetMs,
+                    readyPositionMs = if (player.playbackState == Player.STATE_READY) player.currentPosition else null,
                 )?.let { recovery ->
                     if (recovery.prioritizeLive) {
                         val recoveryOffsetMs = player.currentLiveOffset.takeIf { it != Media3C.TIME_UNSET && it >= 0L }
