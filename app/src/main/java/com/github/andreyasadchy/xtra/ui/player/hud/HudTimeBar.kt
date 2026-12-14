@@ -50,6 +50,9 @@ class HudTimeBar @JvmOverloads constructor(
     private var deferredScrubActive = false
     private var defaultTouchHandling = false
 
+    internal val hasPendingScrub get() = deferredScrubDown != null
+    internal val isTouchScrubbing get() = deferredScrubActive
+
     private val scrubStateListener = object : TimeBar.OnScrubListener {
         override fun onScrubStart(timeBar: TimeBar, position: Long) {
             edgePositionMs = position

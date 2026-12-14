@@ -13,6 +13,30 @@ data class HudMeasuredPresentation(
     val visualSize: HudSize,
 )
 
+/** Both arrangements come from the same measured text rows. */
+internal data class HudTimePresentations(
+    val stacked: HudMeasuredPresentation,
+    val inline: HudMeasuredPresentation?,
+) {
+    companion object {
+        // Ignore the parent size when both rows are visible. It reflects the
+        // previous orientation and must never drive the next scale decision.
+        fun fromRows(scale: Float, parent: HudSize, time: HudSize?, buffer: HudSize?): HudTimePresentations {
+            if (time == null || buffer == null) return HudTimePresentations(HudMeasuredPresentation(scale, parent), null)
+            val stacked = HudSize(maxOf(time.width, buffer.width), time.height + buffer.height)
+            val inline = HudSize(time.width + buffer.width, maxOf(time.height, buffer.height))
+            return HudTimePresentations(HudMeasuredPresentation(scale, stacked), HudMeasuredPresentation(scale, inline))
+        }
+    }
+
+    fun choose(status: HudRect, play: HudRect?, bounds: HudRect): HudMeasuredPresentation {
+        if (play == null || inline == null || status.centerY <= play.centerY) return stacked
+        return if (stacked.visualSize.height > bounds.bottom - play.bottom &&
+            inline.visualSize.width <= bounds.width
+        ) inline else stacked
+    }
+}
+
 enum class HudEditorGuideAxis {
     VERTICAL,
     HORIZONTAL,
@@ -24,6 +48,7 @@ enum class HudEditorGuideKind {
     SAFE_DIVISION,
     SIBLING_CENTER,
     SIBLING_EDGE,
+    SIBLING_GAP,
     CONTROL_BASELINE,
 }
 
@@ -82,6 +107,7 @@ class HudLayoutEngine(
         orientation: HudOrientation,
         profile: HudProfile,
         availability: Set<HudElementId>,
+        live: Boolean = false,
     ): Float {
         val maxWidth = (if (orientation == HudOrientation.PORTRAIT) 280f else 420f) * density
         // A sparse CUSTOM profile still inherits the current responsive
@@ -107,6 +133,7 @@ class HudLayoutEngine(
             safeRect.width / density.coerceAtLeast(0.001f),
             profile.defaultPolicyVersion,
             compact,
+            live,
         ).filter { id ->
             id in availability && HudDefaultLayout.enabledByDefault(
                 id,
@@ -133,7 +160,9 @@ class HudLayoutEngine(
         // nearest visible top-end control.
         val widthBudget = (safeRect.width - 2f * edge - topEndWidth - gap)
             .coerceAtLeast(0f)
-        return maxWidth.coerceAtMost(widthBudget).coerceAtMost(safeRect.width)
+        // The measured composition is scaled again when the frame is placed.
+        val scale = HudScale.effective(profile.globalScale, 1f).coerceAtLeast(1f)
+        return maxWidth.coerceAtMost(widthBudget / scale).coerceAtMost(safeRect.width)
     }
 
     fun resolve(
@@ -145,6 +174,8 @@ class HudLayoutEngine(
         availability: Set<HudElementId> = HudElementRegistry.activeIds,
         liveTimePosition: HudTimelineTimePosition = HudTimelineTimePosition.LEFT,
         measuredPresentations: Map<HudElementId, HudMeasuredPresentation> = emptyMap(),
+        previewDrop: Boolean = false,
+        live: Boolean = false,
     ): List<ResolvedHudElement> {
         val safe = safeRect
         val compact = safe.height < 260f * density
@@ -154,6 +185,7 @@ class HudLayoutEngine(
             profile = profile,
             availability = availability,
             density = density,
+            live = live,
         )
         val compactTransportVisualHeight = if (compact) {
             listOf(
@@ -177,6 +209,7 @@ class HudLayoutEngine(
             orientation = orientation,
             profile = profile,
             availability = availability,
+            live = live,
         )
         val defaultPlacements = HudDefaultLayout.resolve(
             safeRect = safe,
@@ -191,6 +224,7 @@ class HudLayoutEngine(
             televisionEdgePadding = televisionEdgePadding,
             liveTimePosition = liveTimePosition,
             measuredPresentations = measuredPresentations,
+            live = live,
         )
         // A custom profile is a sparse override layer over the same responsive
         // default. An element is only independent after its placement is
@@ -206,7 +240,7 @@ class HudLayoutEngine(
         // Keep saved coordinates relative to the full viewport. Only constrain
         // the final bounds so older profiles and editor drags respect the scrub lane.
         val controlBounds = safe.copy(
-            bottom = (safe.bottom - HudDefaultLayout.TIMELINE_TOUCH_TARGET_HEIGHT * density)
+            bottom = (safe.bottom - HudDefaultLayout.bottomClearance(live) * density)
                 .coerceAtLeast(safe.top),
         )
         val ordered = HudElementRegistry.all.map(HudElementSpec::id)
@@ -218,7 +252,7 @@ class HudLayoutEngine(
             val placement = overrides[id] ?: defaultPlacements[id] ?: return@mapNotNull null
             if (!placement.enabled || id !in availability) return@mapNotNull null
             val elementScale = if (spec.isMovable) spec.clampScale(placement.scale) else 1f
-            val usesDefaultBottomSize = id in defaultBottomRowIds && id !in profile.placements
+            val usesDefaultBottomSize = !compact && id in defaultBottomRowIds && id !in profile.placements
             val measuredSize = if (id == HudElementId.STREAM_INFO || id == HudElementId.TIME_STATUS) {
                 measuredSizes[id] ?: spec.visualSize(compact).let { HudSize(it.width * density, it.height * density) }
             } else {
@@ -265,24 +299,59 @@ class HudLayoutEngine(
             // The visible bounds are also the interaction bounds. A previous
             // 48/56/72dp minimum made a small icon own invisible space and
             // caused neighboring controls to activate or appear misaligned.
-            val visual = rawVisualRect.clampInside(safe)
+            val dock = placement.timeDock.takeIf { id == HudElementId.TIME_STATUS }
+            val visual = when {
+                dock != null && visualSize.height <= controlBounds.height -> {
+                    val margin = HudDefaultLayout.edgeInset(safe, density)
+                        .coerceAtMost(((safe.width - visualSize.width) / 2f).coerceAtLeast(0f))
+                    val bottom = (controlBounds.bottom - placement.timeLiftDp * density)
+                        .coerceAtLeast(controlBounds.top + visualSize.height)
+                    val left = when (dock) {
+                        HudEditorHorizontalAlignment.LEFT -> controlBounds.left + margin
+                        HudEditorHorizontalAlignment.CENTER -> controlBounds.centerX - visualSize.width / 2f
+                        HudEditorHorizontalAlignment.RIGHT -> controlBounds.right - margin - visualSize.width
+                    }
+                    HudRect(left, bottom - visualSize.height, left + visualSize.width, bottom)
+                }
+                id in profile.placementOrder && visualSize.height <= controlBounds.height ->
+                    rawVisualRect.clampInside(controlBounds)
+                else -> rawVisualRect.clampInside(safe)
+            }
             ResolvedHudElement(id, visual, visual, resolvedScale, anchorToEnd)
         }
-        if (overrides.isEmpty()) return elements
-        // A wider player can put actions such as More in the bottom row even
-        // when they were at the top in the compact editor preview.
-        val displaced = elements.filter { element ->
-            element.id in overrides && (element.visualRect.bottom > controlBounds.bottom ||
-                elements.any { other ->
-                    other.id in defaultBottomRowIds && other.id !in overrides &&
-                        element.visualRect.overlaps(other.visualRect)
-                })
+        // A drop candidate must expose its blockers to the editor's bounded
+        // nudge/undo logic. Clamp to the scrub lane without teleporting it.
+        if (previewDrop) return elements.map { element ->
+            if (element.id !in overrides || element.visualRect.height > controlBounds.height) element
+            else {
+                val rect = element.visualRect.clampInside(controlBounds)
+                element.copy(visualRect = rect, hitRect = rect)
+            }
+        }
+
+        // Reserve stable controls first. A saved position can collide with any
+        // neighbor after a resize, including another override. Defer the variable
+        // width status until the buttons are placed, retaining registry draw order.
+        val occupied = mutableListOf<HudRect>()
+        val displaced = mutableListOf<ResolvedHudElement>()
+        val priority = elements.sortedBy {
+            val rank = profile.placementOrder.indexOf(it.id)
+            when {
+                rank >= 0 -> rank - profile.placementOrder.size
+                it.id == HudElementId.TIME_STATUS -> 2
+                it.id in overrides -> 1
+                else -> 0
+            }
+        }
+        for (element in priority) {
+            val rect = element.visualRect
+            if (rect.bottom > controlBounds.bottom || occupied.any { rect.overlaps(it) }) {
+                displaced.add(element)
+            } else {
+                occupied.add(rect)
+            }
         }
         if (displaced.isEmpty()) return elements
-
-        // Place the lowest controls first. Reserve unaffected neighbors and keep
-        // draw order unchanged, even when two saved rows need the same space.
-        val occupied = elements.filterNot { it in displaced }.mapTo(mutableListOf()) { it.visualRect }
         val moved = displaced.sortedByDescending { it.visualRect.bottom }.associate { element ->
             val rect = nearestFreeRect(element.visualRect, controlBounds, occupied)
             // As with compact default rows, omit only for this viewport if
@@ -292,7 +361,45 @@ class HudLayoutEngine(
                 element.copy(visualRect = it, hitRect = it)
             }
         }
-        return elements.mapNotNull { if (it.id in moved) moved[it.id] else it }
+        val result = elements.mapNotNull { if (it.id in moved) moved[it.id] else it }
+        if (result.size == elements.size || profile.placementOrder.isEmpty()) return result
+
+        // A stationary neighbor can split a usable row into two gaps that
+        // are both too small. Try packing in edit order before giving up.
+        // Only accept the second pass if it retains every control.
+        occupied.clear()
+        val packed = priority.associate { element ->
+            val rect = nearestFreeRect(element.visualRect, controlBounds, occupied) ?: return result
+            occupied.add(rect)
+            element.id to element.copy(visualRect = rect, hitRect = rect)
+        }
+        return elements.map { packed.getValue(it.id) }
+    }
+
+    /** Grow the visible Go Live backing and its target together. Never
+     * displace another control or borrow space from the scrub lane. */
+    internal fun fitGoLive(
+        elements: List<ResolvedHudElement>,
+        safe: HudRect,
+        live: Boolean = false,
+    ): List<ResolvedHudElement> {
+        val status = elements.firstOrNull { it.id == HudElementId.TIME_STATUS } ?: return elements
+        val rect = status.visualRect
+        val desired = 48f * density
+        if (rect.height >= desired) return elements
+        var top = safe.top
+        var bottom = safe.bottom - HudDefaultLayout.bottomClearance(live) * density
+        for (element in elements) {
+            val other = element.visualRect
+            if (other.right <= rect.left || other.left >= rect.right) continue
+            if (other.bottom <= rect.top) top = maxOf(top, other.bottom)
+            if (other.top >= rect.bottom) bottom = minOf(bottom, other.top)
+        }
+        val height = minOf(desired, bottom - top)
+        if (height <= rect.height) return elements
+        val y = (rect.centerY - height / 2f).coerceIn(top, maxOf(top, bottom - height))
+        val expanded = rect.copy(top = y, bottom = minOf(bottom, y + height))
+        return elements.map { if (it == status) it.copy(visualRect = expanded, hitRect = expanded) else it }
     }
 
     private fun nearestFreeRect(original: HudRect, bounds: HudRect, occupied: List<HudRect>): HudRect? {
@@ -329,11 +436,12 @@ class HudLayoutEngine(
         orientation: HudOrientation,
         profile: HudProfile,
         availability: Set<HudElementId>,
+        live: Boolean,
     ): Map<HudElementId, HudSize> {
         if (HudElementId.STREAM_INFO !in availability) return this
         val metadata = this[HudElementId.STREAM_INFO] ?: return this
         val width = metadata.width.coerceAtMost(
-            metadataWidthBudget(safeRect, orientation, profile, availability),
+            metadataWidthBudget(safeRect, orientation, profile, availability, live),
         )
         // A two-line title plus the details row is taller than the compact
         // avatar. Never force the composition into a smaller frame: doing so

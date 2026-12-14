@@ -209,53 +209,50 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:tag="TIME_STATUS">
-        <FrameLayout
+        <LinearLayout
             android:id="@+id/timeStatusLayout"
+            android:baselineAligned="false"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:minHeight="40dp">
-        <TextView
-            android:id="@+id/liveTimeGroup"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="bottom|start"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center_vertical|start"
-            android:includeFontPadding="false"
-            android:minWidth="0dp"
-            android:minHeight="48dp"
-            android:paddingStart="4dp"
-            android:paddingTop="2dp"
-            android:paddingEnd="4dp"
-            android:paddingBottom="2dp"
-            android:shadowColor="#66000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:textColor="@android:color/white"
-            android:textSize="12sp"
-            android:visibility="gone"
-            tools:text="32:23 · LIVE" />
-        <TextView
-            android:id="@+id/bufferHealthGroup"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="top|start"
-            android:fontFeatureSettings="tnum"
-            android:gravity="center_vertical|start"
-            android:includeFontPadding="false"
-            android:maxLines="1"
-            android:paddingStart="4dp"
-            android:paddingEnd="4dp"
-            android:shadowColor="#66000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="3"
-            android:textColor="#D9FFFFFF"
-            android:textSize="11sp"
-            android:visibility="gone"
-            tools:text="5s↓ / 8s" />
-        </FrameLayout>
+            android:orientation="vertical"
+            android:gravity="center_vertical">
+            <TextView
+                android:id="@+id/bufferHealthGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center_vertical|start"
+                android:includeFontPadding="false"
+                android:maxLines="1"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:shadowColor="#66000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:textColor="#D9FFFFFF"
+                android:textSize="11sp"
+                android:visibility="gone"
+                tools:text="5s↓ / 8s" />
+            <TextView
+                android:id="@+id/liveTimeGroup"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:gravity="center_vertical|start"
+                android:includeFontPadding="false"
+                android:minWidth="0dp"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp"
+                android:shadowColor="#66000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="3"
+                android:textColor="@android:color/white"
+                android:textSize="12sp"
+                android:visibility="gone"
+                tools:text="32:23 · LIVE" />
+        </LinearLayout>
     </com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
 
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="SEEK_BACK">

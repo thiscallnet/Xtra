@@ -92,6 +92,13 @@ class PlayerHudEditorFragment : Fragment() {
     private lateinit var globalScaleValueText: TextView
     private lateinit var enabledSwitch: MaterialSwitch
     private lateinit var placementHintText: TextView
+    private lateinit var alignmentTitle: TextView
+    private lateinit var alignmentRow: LinearLayout
+    private lateinit var liftSlider: Slider
+    private lateinit var liftLabel: TextView
+    private lateinit var timeDockRow: LinearLayout
+    private lateinit var timeDockButtons: Map<HudEditorHorizontalAlignment, MaterialButton>
+    private lateinit var timeAlignButton: MaterialButton
     private lateinit var scaleSlider: Slider
     private lateinit var globalScaleSlider: Slider
     private lateinit var selectedControlsContainer: LinearLayout
@@ -451,20 +458,54 @@ class PlayerHudEditorFragment : Fragment() {
         }
         selectedControlsContainer.addView(scaleSlider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
 
-        selectedControlsContainer.addView(TextView(editorContext).apply {
-            text = "Align selected control"
+        alignmentTitle = TextView(editorContext).apply {
             textSize = 14f
             setTextColor(Color.WHITE)
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
-        val alignment = LinearLayout(editorContext).apply { orientation = LinearLayout.HORIZONTAL }
-        alignment.addView(alignmentButton("Center X") {
+        }
+        selectedControlsContainer.addView(alignmentTitle, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+        alignmentRow = LinearLayout(editorContext).apply { orientation = LinearLayout.HORIZONTAL }
+        alignmentRow.addView(alignmentButton("Center X") {
             alignSelected(horizontal = HudEditorHorizontalAlignment.CENTER)
         }, weightedButtonParams())
-        alignment.addView(alignmentButton("Center Y") {
+        alignmentRow.addView(alignmentButton("Center Y") {
             alignSelected(vertical = HudEditorVerticalAlignment.CENTER)
         }, weightedButtonParams())
-        alignment.addView(alignmentButton("Align...") { showAlignmentDialog() }, weightedButtonParams(last = true))
-        selectedControlsContainer.addView(alignment, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        alignmentRow.addView(alignmentButton("Align...") { showAlignmentDialog() }, weightedButtonParams(last = true))
+        selectedControlsContainer.addView(alignmentRow)
+        timeDockRow = LinearLayout(editorContext).apply { orientation = LinearLayout.HORIZONTAL }
+        timeDockButtons = mapOf(
+            HudEditorHorizontalAlignment.LEFT to "Left",
+            HudEditorHorizontalAlignment.CENTER to "Center",
+            HudEditorHorizontalAlignment.RIGHT to "Right",
+        ).mapValues { (dock, label) ->
+            alignmentButton(label) {
+                updateSelected(HudElementId.TIME_STATUS, transform = { it.copy(enabled = true, timeDock = dock) })
+            }.also { timeDockRow.addView(it, weightedButtonParams(last = dock == HudEditorHorizontalAlignment.RIGHT)) }
+        }
+        selectedControlsContainer.addView(timeDockRow)
+        liftLabel = TextView(editorContext).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER_VERTICAL
+            setTextColor(Color.WHITE)
+        }
+        selectedControlsContainer.addView(liftLabel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32)))
+        liftSlider = Slider(editorContext).apply {
+            contentDescription = "Raise timer above timeline"
+            valueTo = HudDefaultLayout.MAX_TIME_LIFT.toFloat()
+            stepSize = 1f
+            setLabelFormatter { "+${it.roundToInt()} dp" }
+            addOnSliderTouchListener(sliderHistoryListener)
+            addOnChangeListener { _, value, fromUser ->
+                if (fromUser && !suppressPanelCallbacks) {
+                    updateSelected(
+                        HudElementId.TIME_STATUS,
+                        transform = { it.copy(timeLiftDp = value.roundToInt()) },
+                        recordHistory = sliderStartSnapshot == null,
+                    )
+                }
+            }
+        }
+        selectedControlsContainer.addView(liftSlider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
         val resetRow = LinearLayout(editorContext).apply { orientation = LinearLayout.HORIZONTAL }
         resetRow.addView(alignmentButton("Reset control") { selected?.let(::resetElement) }, LinearLayout.LayoutParams(0, dp(48), 1f))
         selectedControlsContainer.addView(resetRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
@@ -483,6 +524,10 @@ class PlayerHudEditorFragment : Fragment() {
             configureSecondaryButton()
             setOnClickListener { showSwapDialog() }
         }
+        timeAlignButton = alignmentButton("Align...") { showAlignmentDialog() }
+        resetRow.addView(timeAlignButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+            marginStart = dp(8)
+        })
         resetRow.addView(swapButton, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             marginStart = dp(8)
         })
@@ -558,7 +603,7 @@ class PlayerHudEditorFragment : Fragment() {
                 guideOverlay.selected = id
                 val snap = preview.editorSnapPreview(id, value)
                 guideOverlay.setDragging(true)
-                guideOverlay.setCollision(id, preview.editorCollisionIds(id, value))
+                guideOverlay.clearCollision()
                 guideOverlay.setProspectiveGuides(snap.guides)
                 guideOverlay.invalidate()
             },
@@ -1029,6 +1074,24 @@ class PlayerHudEditorFragment : Fragment() {
         }
         val value = placement(id)
         selectedText.text = displayName(id)
+        val isTime = id == HudElementId.TIME_STATUS
+        alignmentTitle.text = if (isTime) "Place above timeline" else "Align selected control"
+        timeAlignButton.isVisible = isTime
+        alignmentRow.isVisible = !isTime
+        timeDockRow.isVisible = isTime
+        liftSlider.isVisible = isTime && value.timeDock != null && value.enabled
+        liftLabel.isVisible = liftSlider.isVisible
+        if (liftSlider.isVisible) {
+            liftLabel.text = "Raise timer  +${value.timeLiftDp} dp"
+            bindSlider(liftSlider, 0, HudDefaultLayout.MAX_TIME_LIFT, value.timeLiftDp)
+        }
+        timeDockButtons.forEach { (dock, button) ->
+            button.isSelected = value.timeDock == dock
+            button.backgroundTintList = ColorStateList.valueOf(
+                if (button.isSelected) 0xFFD0C2FF.toInt() else 0xFF3A3345.toInt(),
+            )
+            button.setTextColor(if (button.isSelected) 0xFF241A3A.toInt() else 0xFFE9DDFF.toInt())
+        }
         setSelectedControlsVisible(true)
         val spec = HudElementRegistry.get(id)
         setSwapButtonVisible(value.enabled && spec.isInteractive && spec.pivot == HudPivot.CENTER)
@@ -1087,27 +1150,24 @@ class PlayerHudEditorFragment : Fragment() {
         if (currentProfile().mode == HudProfileMode.DEFAULT) materializeDefault()
         val current = placement(id)
         val requested = preview.clampEditorPlacement(id, transform(current))
-        val next = if (!requested.enabled) {
-            requested
+        val next = if (!requested.enabled || requested.autoArrange) {
+            currentProfile().copy(placements = currentProfile().placements + (id to requested))
         } else {
-            preview.repairEditorPlacement(id, requested)
-                ?: if (!current.enabled) preview.collisionFreeEditorPlacement(id, requested) else null
-        }
-        if (next != null && next.enabled && preview.editorDropHasCollision(id, next)) {
-            if (originalProfile.mode == HudProfileMode.DEFAULT) setProfile(originalProfile)
-            guideOverlay.setCollision(id, preview.editorCollisionIds(id, next))
-            updateSelectedPanel()
-            updateElementList()
-            return
+            preview.placeEditorControl(id, preview.dockAtBaseline(id, requested))
+                ?: preview.repairEditorPlacement(id, requested)?.let { preview.placeEditorControl(id, it) }
+                ?: if (!current.enabled) {
+                    preview.collisionFreeEditorPlacement(id, requested)?.let { preview.placeEditorControl(id, it) }
+                } else null
         }
         if (next == null) {
             if (originalProfile.mode == HudProfileMode.DEFAULT) setProfile(originalProfile)
             guideOverlay.setCollision(id, preview.editorCollisionIds(id, requested))
+            guideOverlay.showDropFeedback("No room at this size")
             updateSelectedPanel()
             updateElementList()
             return
         }
-        setProfile(currentProfile().copy(mode = HudProfileMode.CUSTOM, placements = currentProfile().placements + (id to next)))
+        setProfile(next)
         guideOverlay.clearCollision()
         if (recordHistory) commitAction(before)
         updateSelectedPanel()
@@ -1219,7 +1279,10 @@ class PlayerHudEditorFragment : Fragment() {
     private fun resetElement(id: HudElementId) {
         val before = snapshot()
         if (currentProfile().mode == HudProfileMode.DEFAULT) materializeDefault()
-        setProfile(currentProfile().copy(placements = currentProfile().placements - id))
+        setProfile(currentProfile().copy(
+            placements = currentProfile().placements - id,
+            placementOrder = currentProfile().placementOrder - id,
+        ))
         commitAction(before)
         selectElement(id)
     }

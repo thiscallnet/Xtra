@@ -35,7 +35,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : ViewGroup(context, attrs) {
     private companion object {
-        const val EDITOR_BOTTOM_CHROME_CLEARANCE_DP = HudDefaultLayout.TIMELINE_TOUCH_TARGET_HEIGHT
+        const val EDITOR_BOTTOM_CHROME_CLEARANCE_DP = HudDefaultLayout.LIVE_LINE_CLEARANCE
         const val EDITOR_AUTONUDGE_GAP_DP = 2f
         const val EDITOR_SNAP_DISTANCE_DP = 12f
         const val EDITOR_MAX_AUTONUDGE_DP = 48f
@@ -53,10 +53,12 @@ class PlayerHudLayout @JvmOverloads constructor(
     private var measuredSafeRect: HudRect? = null
     private val refreshViewportLayout = Runnable { requestLayout() }
     private var canonicalMeasuredSizes = emptyMap<HudElementId, HudSize>()
-    private var measuredPresentations = emptyMap<HudElementId, HudMeasuredPresentation>()
+    private val timeMeasurements = mutableMapOf<Float, HudTimePresentations>()
     private val frames = linkedMapOf<HudElementId, HudElementFrame>()
     private var edgeMarker: EdgeMarkerView? = null
     private var edgeMarkerBar: HudTimeBar? = null
+    private val scrubBounds = Rect()
+    private var sharingScrub = false
     private var editing = false
     private var editorSelected: HudElementId? = null
     private var editorStartX = 0f
@@ -64,6 +66,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     private var editorStartPlacement: HudPlacement? = null
     private var editorStartProfile: HudProfile? = null
     private var editorDragging = false
+    private var dragStartIds = emptySet<HudElementId>()
     private var compactMetricsApplied: Boolean? = null
     private var editorOnSelected: ((HudElementId) -> Unit)? = null
     private var editorOnDragStarted: ((HudElementId) -> Unit)? = null
@@ -111,6 +114,9 @@ class PlayerHudLayout @JvmOverloads constructor(
         // stay readable over a bright webcam or scene.
         findViewById<View>(R.id.timeStatusLayout)?.apply {
             background = HudMetadataBackgroundDrawable(density)
+            // The text rows already provide horizontal padding. Do not inherit
+            // the larger stream card's insets in the compact status group.
+            setPadding(0, 0, 0, 0)
         }
         findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.hudCastButton)?.setAlwaysVisible(true)
         frames.clear()
@@ -222,6 +228,14 @@ class PlayerHudLayout @JvmOverloads constructor(
         return true
     }
 
+    private var liveHud = false
+
+    fun setLiveHud(live: Boolean) {
+        if (liveHud == live) return
+        liveHud = live
+        requestLayout()
+    }
+
     fun setLiveRewindEnabled(enabled: Boolean) {
         val timelineChanged = findViewById<HudTimelineContent>(R.id.timelineContent)
             ?.setLiveRewindEnabled(enabled) == true
@@ -262,10 +276,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         } else {
             profile
         }
-        profile = base.copy(
-            mode = HudProfileMode.CUSTOM,
-            placements = base.placements + (id to placement.copy(autoArrange = false)),
-        )
+        profile = base.placeFirst(id, placement.copy(autoArrange = false))
         requestLayout()
     }
 
@@ -356,14 +367,17 @@ class PlayerHudLayout @JvmOverloads constructor(
         val elements = editorElements(editorProfileWith(id, raw))
         val selected = elements.firstOrNull { it.id == id } ?: return HudEditorSnapPreview(raw, raw, emptyList())
         val (currentX, currentY) = editorPlacementAnchor(id, selected)
-        val siblingElements = elements.filter { it.id != id }
+        val siblingElements = resolved.values.filter { it.id != id }
+        val margin = HudDefaultLayout.edgeInset(safe, density)
+        val inner = safe.inset(margin)
+        val gap = HudDefaultLayout.SPACING * density
         val xGuides = buildList {
             add(
                 HudEditorGuide(
                     HudEditorGuideAxis.VERTICAL,
-                    safe.left,
+                    inner.left,
                     HudEditorGuideKind.SAFE_EDGE,
-                    snapCoordinate = editorAnchorForVerticalEdge(id, selected, safe.left, leftEdge = true),
+                    snapCoordinate = editorAnchorForVerticalEdge(id, selected, inner.left, leftEdge = true),
                 ),
             )
             add(
@@ -377,9 +391,9 @@ class PlayerHudLayout @JvmOverloads constructor(
             add(
                 HudEditorGuide(
                     HudEditorGuideAxis.VERTICAL,
-                    safe.right,
+                    inner.right,
                     HudEditorGuideKind.SAFE_EDGE,
-                    snapCoordinate = editorAnchorForVerticalEdge(id, selected, safe.right, leftEdge = false),
+                    snapCoordinate = editorAnchorForVerticalEdge(id, selected, inner.right, leftEdge = false),
                 ),
             )
             listOf(1f / 3f, 2f / 3f).forEach { fraction ->
@@ -394,6 +408,15 @@ class PlayerHudLayout @JvmOverloads constructor(
                 )
             }
             siblingElements.forEach { sibling ->
+                val row = sibling.visualRect
+                if (abs(row.centerY - selected.visualRect.centerY) <= (row.height + selected.visualRect.height) / 2f) {
+                    val after = selected.visualRect.centerX > row.centerX
+                    val edge = if (after) row.right + gap else row.left - gap
+                    add(HudEditorGuide(
+                        HudEditorGuideAxis.VERTICAL, edge, HudEditorGuideKind.SIBLING_GAP, sibling.id,
+                        editorAnchorForVerticalEdge(id, selected, edge, leftEdge = after),
+                    ))
+                }
                 add(
                     HudEditorGuide(
                         HudEditorGuideAxis.VERTICAL,
@@ -427,9 +450,9 @@ class PlayerHudLayout @JvmOverloads constructor(
             add(
                 HudEditorGuide(
                     HudEditorGuideAxis.HORIZONTAL,
-                    safe.top,
+                    inner.top,
                     HudEditorGuideKind.SAFE_EDGE,
-                    snapCoordinate = editorAnchorForHorizontalEdge(id, selected, safe.top, topEdge = true),
+                    snapCoordinate = editorAnchorForHorizontalEdge(id, selected, inner.top, topEdge = true),
                 ),
             )
             add(
@@ -461,6 +484,15 @@ class PlayerHudLayout @JvmOverloads constructor(
                 )
             }
             siblingElements.forEach { sibling ->
+                val column = sibling.visualRect
+                if (abs(column.centerX - selected.visualRect.centerX) <= (column.width + selected.visualRect.width) / 2f) {
+                    val below = selected.visualRect.centerY > column.centerY
+                    val edge = if (below) column.bottom + gap else column.top - gap
+                    add(HudEditorGuide(
+                        HudEditorGuideAxis.HORIZONTAL, edge, HudEditorGuideKind.SIBLING_GAP, sibling.id,
+                        editorAnchorForHorizontalEdge(id, selected, edge, topEdge = below),
+                    ))
+                }
                 add(
                     HudEditorGuide(
                         HudEditorGuideAxis.HORIZONTAL,
@@ -596,6 +628,9 @@ class PlayerHudLayout @JvmOverloads constructor(
         val safe = safeRect(width.toFloat(), height.toFloat())
         return current.copy(
             enabled = true,
+            timeDock = null,
+            timeLiftDp = 0,
+            autoArrange = false,
             x = ((x - safe.left) / safe.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
             y = ((y - safe.top) / safe.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
         ).let { clampEditorPlacement(id, it) }
@@ -611,30 +646,35 @@ class PlayerHudLayout @JvmOverloads constructor(
         val current = profile.placements[id] ?: defaultPlacement(id)
         val selected = editorElements(editorProfileWith(id, current)).firstOrNull { it.id == id } ?: return null
         val safe = safeRect(width.toFloat(), height.toFloat())
+        val inner = safe.inset(HudDefaultLayout.edgeInset(safe, density))
+            .copy(bottom = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density)
         val desiredCenterX = when (horizontal) {
-            HudEditorHorizontalAlignment.LEFT -> safe.left + selected.visualRect.width / 2f
+            HudEditorHorizontalAlignment.LEFT -> inner.left + selected.visualRect.width / 2f
             HudEditorHorizontalAlignment.CENTER -> safe.centerX
-            HudEditorHorizontalAlignment.RIGHT -> safe.right - selected.visualRect.width / 2f
+            HudEditorHorizontalAlignment.RIGHT -> inner.right - selected.visualRect.width / 2f
             null -> selected.visualRect.centerX
         }
         val desiredCenterY = when (vertical) {
-            HudEditorVerticalAlignment.TOP -> safe.top + selected.visualRect.height / 2f
+            HudEditorVerticalAlignment.TOP -> inner.top + selected.visualRect.height / 2f
             HudEditorVerticalAlignment.CENTER -> safe.centerY
-            HudEditorVerticalAlignment.BOTTOM -> safe.bottom - selected.visualRect.height / 2f
+            HudEditorVerticalAlignment.BOTTOM -> inner.bottom - selected.visualRect.height / 2f
             null -> selected.visualRect.centerY
         }
         val x = when (horizontal) {
-            HudEditorHorizontalAlignment.LEFT -> editorAnchorForVerticalEdge(id, selected, safe.left, leftEdge = true)
-            HudEditorHorizontalAlignment.RIGHT -> editorAnchorForVerticalEdge(id, selected, safe.right, leftEdge = false)
+            HudEditorHorizontalAlignment.LEFT -> editorAnchorForVerticalEdge(id, selected, inner.left, leftEdge = true)
+            HudEditorHorizontalAlignment.RIGHT -> editorAnchorForVerticalEdge(id, selected, inner.right, leftEdge = false)
             else -> editorAnchorForVisualCenter(id, selected, desiredCenterX, desiredCenterY).first
         }
         val y = when (vertical) {
-            HudEditorVerticalAlignment.TOP -> editorAnchorForHorizontalEdge(id, selected, safe.top, topEdge = true)
-            HudEditorVerticalAlignment.BOTTOM -> editorAnchorForHorizontalEdge(id, selected, safe.bottom, topEdge = false)
+            HudEditorVerticalAlignment.TOP -> editorAnchorForHorizontalEdge(id, selected, inner.top, topEdge = true)
+            HudEditorVerticalAlignment.BOTTOM -> editorAnchorForHorizontalEdge(id, selected, inner.bottom, topEdge = false)
             else -> editorAnchorForVisualCenter(id, selected, desiredCenterX, desiredCenterY).second
         }
         return current.copy(
             enabled = true,
+            timeDock = null,
+            timeLiftDp = 0,
+            autoArrange = false,
             x = ((x - safe.left) / safe.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
             y = ((y - safe.top) / safe.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
         ).let { clampEditorPlacement(id, it) }
@@ -783,11 +823,36 @@ class PlayerHudLayout @JvmOverloads constructor(
         return best.takeIf(::isLegal)?.placement
     }
 
-    /**
-     * Resolves a release while preserving the user's intended pivot. The
-     * selected element is authoritative; only implicit default controls in
-     * the collided row may be repacked around it.
-     */
+    /** Keep the selected pivot fixed. Other controls retain their saved
+     * preferences and return to them when the obstruction goes away. */
+    fun placeEditorControl(id: HudElementId, placement: HudPlacement): HudProfile? {
+        val candidate = profile.placeFirst(id, placement)
+        val elements = editorElements(candidate, packed = true)
+        val selected = elements.firstOrNull { it.id == id } ?: return null
+        val required = if (editorDragging) dragStartIds else resolved.keys
+        if (!elements.map { it.id }.containsAll(required)) return null
+        if (elements.any(::editorViolatesChatGesture)) return null
+        val target = editorElements(candidate).firstOrNull { it.id == id } ?: return null
+        if (target.visualRect != selected.visualRect || editorViolatesBottomChrome(selected)) return null
+        return candidate
+    }
+
+    fun dockAtBaseline(id: HudElementId, value: HudPlacement): HudPlacement {
+        if (id != HudElementId.TIME_STATUS || value.timeDock != null) return value
+        val safe = safeHudRect()
+        val rect = editorElements(editorProfileWith(id, value)).firstOrNull { it.id == id }?.visualRect ?: return value
+        val baseline = safe.bottom - EDITOR_BOTTOM_CHROME_CLEARANCE_DP * density
+        if (abs(rect.bottom - baseline) > 1f) return value
+        val inset = HudDefaultLayout.edgeInset(safe, density)
+        val dock = when {
+            abs(rect.left - safe.left - inset) <= 1f -> HudEditorHorizontalAlignment.LEFT
+            abs(rect.centerX - safe.centerX) <= 1f -> HudEditorHorizontalAlignment.CENTER
+            abs(rect.right - safe.right + inset) <= 1f -> HudEditorHorizontalAlignment.RIGHT
+            else -> null
+        }
+        return value.copy(timeDock = dock, timeLiftDp = 0)
+    }
+
     fun resolveEditorDrop(
         id: HudElementId,
         dragStart: HudPlacement,
@@ -805,42 +870,29 @@ class PlayerHudLayout @JvmOverloads constructor(
             )
         }
         val raw = clampEditorPlacement(id, requested)
-        val rawProfile = editorProfileWith(id, raw)
-        val rawBlockers = editorCollisionIds(id, raw, rawProfile)
         val snap = editorSnapPreview(id, raw)
-        if (snap.snapped != raw) {
-            val snappedProfile = editorProfileWith(id, snap.snapped)
-            if (editorProfileIsLegal(snappedProfile, affectedIds = setOf(id))) {
-                return HudEditorDropResult(
-                    profile = snappedProfile,
-                    selectedPlacement = snap.snapped,
-                    movedElements = changedElements(profile, snappedProfile),
-                    kind = HudEditorDropKind.SNAPPED,
-                    guides = snap.guides,
-                    blockers = emptySet(),
-                    explanation = null,
-                )
-            }
-        }
-        if (rawBlockers.isEmpty() && editorProfileIsLegal(rawProfile, affectedIds = setOf(id))) {
+        for (target in listOf(snap.snapped, raw).distinct()) {
+            val value = dockAtBaseline(id, target)
+            val candidate = placeEditorControl(id, value) ?: continue
+            val snapped = target == snap.snapped && snap.guides.isNotEmpty()
             return HudEditorDropResult(
-                profile = rawProfile,
-                selectedPlacement = raw,
-                movedElements = changedElements(profile, rawProfile),
-                kind = HudEditorDropKind.RAW,
-                guides = emptyList(),
+                profile = candidate,
+                selectedPlacement = value,
+                movedElements = setOf(id) + editorCollisionIds(id, value),
+                kind = if (snapped) HudEditorDropKind.SNAPPED else HudEditorDropKind.RAW,
+                guides = if (snapped) snap.guides else emptyList(),
                 blockers = emptySet(),
                 explanation = null,
             )
         }
 
-        // Correct the selected control first. This is the common case when a
-        // user drops a button on the edge of the permanent scrub chrome or a
-        // nearby default control. Their explicit choice wins; implicit
-        // defaults are not rearranged just to make a drop possible.
+        // Only move the selected control if exact placement would lose a
+        // neighbor or block the chat gesture.
+        val rawProfile = editorProfileWith(id, raw)
+        val rawBlockers = editorCollisionIds(id, raw, rawProfile)
         val repaired = repairEditorPlacement(id, raw, dragStart)
-        if (repaired != null) {
-            val repairedProfile = editorProfileWith(id, repaired)
+        val repairedProfile = repaired?.let { placeEditorControl(id, it) }
+        if (repairedProfile != null) {
             return HudEditorDropResult(
                 profile = repairedProfile,
                 selectedPlacement = repaired,
@@ -849,19 +901,6 @@ class PlayerHudLayout @JvmOverloads constructor(
                 guides = snap.guides,
                 blockers = rawBlockers,
                 explanation = null,
-            )
-        }
-
-        val pushed = tryRelocateBlockers(id, raw, dragStart, rawBlockers)
-        if (pushed != null) {
-            return HudEditorDropResult(
-                profile = pushed.first,
-                selectedPlacement = raw,
-                movedElements = changedElements(profile, pushed.first),
-                kind = HudEditorDropKind.NUDGED,
-                guides = emptyList(),
-                blockers = rawBlockers,
-                explanation = "Placed ${elementLabel(id)}; moved ${pushed.second.joinToString { elementLabel(it) }}",
             )
         }
 
@@ -919,30 +958,11 @@ class PlayerHudLayout @JvmOverloads constructor(
             placements = profile.placements + (id to placement),
         )
 
-    private fun editorElements(candidateProfile: HudProfile): List<ResolvedHudElement> {
+    private fun editorElements(candidateProfile: HudProfile, packed: Boolean = false): List<ResolvedHudElement> {
         val safe = safeRect(width.toFloat(), height.toFloat())
         val customProfile = candidateProfile.copy(mode = HudProfileMode.CUSTOM)
         val sizes = currentCanonicalMeasuredSizes()
-        val proposed = resolve(safe, customProfile, HudElementRegistry.activeIds, sizes)
-            .firstOrNull { it.id == HudElementId.TIME_STATUS }
-        val timeFrame = frames[HudElementId.TIME_STATUS]
-        val presentation = if (proposed != null && timeFrame != null) {
-            val current = measuredPresentations[HudElementId.TIME_STATUS]
-            current?.takeIf { abs(it.effectiveScale - proposed.effectiveScale) <= 0.0001f }
-                ?: measureTimeStatusPresentation(
-                    frame = timeFrame,
-                    element = proposed,
-                    safe = safe,
-                )
-        } else {
-            null
-        }
-        val overrides = if (presentation == null) {
-            emptyMap()
-        } else {
-            mapOf(HudElementId.TIME_STATUS to presentation)
-        }
-        return resolve(safe, customProfile, HudElementRegistry.activeIds, sizes, overrides)
+        return resolveMeasured(safe, customProfile, HudElementRegistry.activeIds, sizes, previewDrop = !packed)
     }
 
     private fun editorProfileIsLegal(
@@ -1010,6 +1030,8 @@ class PlayerHudLayout @JvmOverloads constructor(
             x = ((x - safe.left) / safe.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
             y = ((y - safe.top) / safe.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
             anchorToEnd = element.anchorToEnd,
+            timeDock = null,
+            timeLiftDp = 0,
         )
     }
 
@@ -1026,227 +1048,10 @@ class PlayerHudLayout @JvmOverloads constructor(
             .mapTo(linkedSetOf()) { it.id }
     }
 
-    private fun tryRelocateBlockers(
-        id: HudElementId,
-        selectedPlacement: HudPlacement,
-        dragStart: HudPlacement,
-        blockers: Set<HudElementId>,
-    ): Pair<HudProfile, Set<HudElementId>>? {
-        if (blockers.isEmpty()) return null
-        val base = editorProfileWith(id, selectedPlacement)
-        val baseElements = editorElements(base).associateBy { it.id }
-        val selected = baseElements[id] ?: return null
-        val eligible = blockers.filter { isMovableDefaultBlocker(it) }
-        if (eligible.size != blockers.size) return null
-        val safe = safeRect(width.toFloat(), height.toFloat())
-        val startRect = editorElements(editorProfileWith(id, dragStart))
-            .firstOrNull { it.id == id }?.visualRect ?: return null
-        val dx = selected.visualRect.centerX - startRect.centerX
-        val dy = selected.visualRect.centerY - startRect.centerY
-        val blockerSets = eligible
-            .groupBy { defaultLane(it) }
-            .filterKeys { it != null }
-            .toList()
-            .sortedBy { it.first }
-        for ((lane, blockerSet) in blockerSets) {
-            val semanticLane = lane!!
-            val horizontal = defaultLaneIsHorizontal(semanticLane)
-            val primaryMovement = if (horizontal) dx else dy
-            val firstDirection = pushDirection(
-                selected = selected,
-                blockers = blockerSet,
-                elements = baseElements,
-                horizontal = horizontal,
-                primaryMovement = primaryMovement,
-            )
-            for (direction in listOf(firstDirection, -firstDirection).distinct()) {
-                val candidate = expandBlockerChain(
-                    id = id,
-                    selected = selected,
-                    baseProfile = base,
-                    blockers = blockerSet,
-                    lane = semanticLane,
-                    horizontal = horizontal,
-                    direction = direction,
-                    safe = safe,
-                ) ?: continue
-                val affected = changedElements(profile, candidate.first)
-                if (editorProfileIsLegal(candidate.first, affectedIds = affected + id)) return candidate
-            }
-        }
-        return null
-    }
-
-    private fun pushDirection(
-        selected: ResolvedHudElement,
-        blockers: List<HudElementId>,
-        elements: Map<HudElementId, ResolvedHudElement>,
-        horizontal: Boolean,
-        primaryMovement: Float,
-    ): Int {
-        if (abs(primaryMovement) > 0.5f) return if (primaryMovement > 0f) -1 else 1
-        val selectedCenter = if (horizontal) selected.visualRect.centerX else selected.visualRect.centerY
-        val blockerCenter = blockers.mapNotNull { elements[it] }
-            .map { if (horizontal) it.visualRect.centerX else it.visualRect.centerY }
-            .average()
-        return if (selectedCenter >= blockerCenter) -1 else 1
-    }
-
-    private fun expandBlockerChain(
-        id: HudElementId,
-        selected: ResolvedHudElement,
-        baseProfile: HudProfile,
-        blockers: List<HudElementId>,
-        lane: Int,
-        horizontal: Boolean,
-        direction: Int,
-        safe: HudRect,
-    ): Pair<HudProfile, Set<HudElementId>>? {
-        val chain = blockers.toCollection(linkedSetOf())
-        repeat(HudElementRegistry.activeIds.size) {
-            val candidate = translateBlockerLane(
-                selected = selected,
-                baseProfile = baseProfile,
-                blockers = chain.toList(),
-                horizontal = horizontal,
-                direction = direction,
-                safe = safe,
-            ) ?: return null
-            val candidateElements = editorElements(candidate.first).associateBy { it.id }
-            val moved = candidate.second
-            val next = candidateElements.values
-                .filter { element ->
-                    element.id != id &&
-                        element.id !in chain &&
-                        isMovableDefaultBlocker(element.id) &&
-                        defaultLane(element.id) == lane &&
-                        moved.any { movedId ->
-                            candidateElements[movedId]?.visualRect?.overlaps(element.visualRect) == true
-                        }
-                }
-                .map { it.id }
-            if (next.isEmpty()) return candidate
-            chain += next
-        }
-        return null
-    }
-
-    private fun translateBlockerLane(
-        selected: ResolvedHudElement,
-        baseProfile: HudProfile,
-        blockers: List<HudElementId>,
-        horizontal: Boolean,
-        direction: Int,
-        safe: HudRect,
-    ): Pair<HudProfile, Set<HudElementId>>? {
-        val baseElements = editorElements(baseProfile).associateBy { it.id }
-        val lane = blockers
-            .mapNotNull { baseElements[it] }
-            .sortedWith(
-                if (horizontal) compareBy<ResolvedHudElement> { it.visualRect.left }
-                else compareBy<ResolvedHudElement> { it.visualRect.top },
-            )
-        if (lane.isEmpty()) return null
-
-        val spacing = HudDefaultLayout.SPACING * density
-        val translation = if (horizontal) {
-            if (direction < 0) {
-                selected.visualRect.left - spacing - lane.maxOf { it.visualRect.right }
-            } else {
-                selected.visualRect.right + spacing - lane.minOf { it.visualRect.left }
-            }
-        } else if (direction < 0) {
-            selected.visualRect.top - spacing - lane.maxOf { it.visualRect.bottom }
-        } else {
-            selected.visualRect.bottom + spacing - lane.minOf { it.visualRect.top }
-        }
-        if (abs(translation) < 0.5f) return null
-
-        var nextProfile = baseProfile
-        val moved = linkedSetOf<HudElementId>()
-        lane.forEach { element ->
-            val currentPlacement = nextProfile.placements[element.id]
-                ?: placementFromResolved(element.id, element, nextProfile)
-            val nextPlacement = if (horizontal) {
-                currentPlacement.copy(x = currentPlacement.x + translation / safe.width.coerceAtLeast(1f))
-            } else {
-                currentPlacement.copy(y = currentPlacement.y + translation / safe.height.coerceAtLeast(1f))
-            }
-            if ((horizontal && nextPlacement.x !in 0f..1f) ||
-                (!horizontal && nextPlacement.y !in 0f..1f)
-            ) return null
-            nextProfile = nextProfile.copy(placements = nextProfile.placements + (element.id to nextPlacement))
-            moved += element.id
-        }
-        return nextProfile to moved
-    }
-
-    private fun placementFromResolved(
-        id: HudElementId,
-        element: ResolvedHudElement,
-        candidateProfile: HudProfile,
-    ): HudPlacement {
-        val safe = safeRect(width.toFloat(), height.toFloat())
-        val spec = HudElementRegistry.get(id)
-        val x = when (spec.pivot) {
-            HudPivot.TOP_START -> if ((layoutDirection == View.LAYOUT_DIRECTION_RTL) xor element.anchorToEnd) element.visualRect.right else element.visualRect.left
-            else -> element.visualRect.centerX
-        }
-        val y = when (spec.pivot) {
-            HudPivot.TOP_START -> element.visualRect.top
-            HudPivot.BOTTOM_CENTER -> element.visualRect.bottom
-            HudPivot.CENTER -> element.visualRect.centerY
-        }
-        return HudPlacement(
-            enabled = true,
-            x = ((x - safe.left) / safe.width.coerceAtLeast(1f)).coerceIn(0f, 1f),
-            y = ((y - safe.top) / safe.height.coerceAtLeast(1f)).coerceIn(0f, 1f),
-            scale = candidateProfile.placements[id]?.scale ?: 1f,
-            anchorToEnd = element.anchorToEnd,
-        )
-    }
-
     private fun elementLabel(id: HudElementId): String = id.name
         .replace('_', ' ')
         .lowercase()
         .replaceFirstChar(Char::uppercase)
-
-    private fun isMovableDefaultBlocker(id: HudElementId): Boolean =
-        HudElementRegistry.get(id).isMovable &&
-            id != HudElementId.STREAM_INFO &&
-            id != HudElementId.SEEK_BACK &&
-            id != HudElementId.PLAY_PAUSE &&
-            id != HudElementId.SEEK_FORWARD &&
-            id !in profile.placements &&
-            HudElementRegistry.get(id).pivot == HudPivot.CENTER
-
-    private fun defaultLane(id: HudElementId): Int? {
-        val safeWidth = safeRect(width.toFloat(), height.toFloat()).width / density.coerceAtLeast(0.001f)
-        return when {
-            id == HudElementId.STREAM_INFO || id in HudDefaultLayout.topEndElements(
-                orientation,
-                safeWidth,
-                profile.defaultPolicyVersion,
-                safeRect(width.toFloat(), height.toFloat()).height < 260f * density,
-            ) -> 0
-            id == HudElementId.SEEK_BACK ||
-                id == HudElementId.PLAY_PAUSE ||
-                id == HudElementId.SEEK_FORWARD -> 1
-            id == HudElementId.VOLUME ||
-                id == HudElementId.CLIP ||
-            id == HudElementId.MORE ||
-            id == HudElementId.CAPTIONS ||
-            id == HudElementId.CHAT ||
-            id == HudElementId.FULLSCREEN ||
-            id == HudElementId.INTERACTION_LOCK -> 2
-            else -> null
-        }
-    }
-
-    private fun defaultLaneIsHorizontal(lane: Int): Boolean = when (lane) {
-        0, 1, 2 -> true
-        else -> false
-    }
 
     private fun changedElements(before: HudProfile, after: HudProfile): Set<HudElementId> =
         HudElementRegistry.activeIds.filterTo(linkedSetOf()) { id ->
@@ -1261,13 +1066,22 @@ class PlayerHudLayout @JvmOverloads constructor(
         fun priority(guide: HudEditorGuide): Int = when (guide.kind) {
             HudEditorGuideKind.SAFE_CENTER -> 0
             HudEditorGuideKind.SAFE_EDGE -> 1
-            HudEditorGuideKind.SAFE_DIVISION -> 2
+            HudEditorGuideKind.SIBLING_GAP -> 2
+            HudEditorGuideKind.SAFE_DIVISION -> 6
             HudEditorGuideKind.SIBLING_CENTER -> 3
             HudEditorGuideKind.SIBLING_EDGE -> 4
             HudEditorGuideKind.CONTROL_BASELINE -> 5
         }
         return guides.minWithOrNull(
             compareBy<HudEditorGuide>(
+                // Near the canvas anchors, prefer precise alignment even if
+                // a sibling edge happens to be a pixel closer.
+                { guide ->
+                    val canvas = guide.kind == HudEditorGuideKind.SAFE_CENTER ||
+                        guide.kind == HudEditorGuideKind.SAFE_EDGE || guide.kind == HudEditorGuideKind.CONTROL_BASELINE ||
+                        guide.kind == HudEditorGuideKind.SIBLING_GAP
+                    if (canvas && abs(guide.snapCoordinate - coordinate) <= threshold / 2f) 0 else 1
+                },
                 { abs(it.snapCoordinate - coordinate) },
                 { priority(it) },
                 { it.source?.ordinal ?: -1 },
@@ -1281,14 +1095,7 @@ class PlayerHudLayout @JvmOverloads constructor(
      * compact bottom-row control that would overlap protected transport bounds.
      */
     fun editorDrawsElement(candidateProfile: HudProfile, id: HudElementId): Boolean =
-        editorElements(candidateProfile).any { it.id == id }
-
-    fun editorDropHasCollision(id: HudElementId, placement: HudPlacement): Boolean {
-        val candidateProfile = editorProfileWith(id, placement)
-        val element = editorElements(candidateProfile).firstOrNull { it.id == id }
-        return editorCollisionIds(id, placement, candidateProfile).isNotEmpty() ||
-            element?.let(::editorViolatesChatGesture) == true
-    }
+        editorElements(candidateProfile, packed = true).any { it.id == id }
 
     fun editorProfileHasCollision(candidateProfile: HudProfile): Boolean {
         val elements = editorElements(candidateProfile)
@@ -1365,30 +1172,19 @@ class PlayerHudLayout @JvmOverloads constructor(
         frames.values.forEach(HudElementFrame::captureCanonicalPresentationMetrics)
         val frameWidthSpec = MeasureSpec.makeMeasureSpec(safe.width.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
         val frameHeightSpec = MeasureSpec.makeMeasureSpec(safe.height.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
-        frames.values.forEach { it.measureNatural(frameWidthSpec, frameHeightSpec) }
-        val measuredSizes = frames.mapValues { (_, frame) ->
-            frame.naturalVisualSize()
+        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val measuredSizes = frames.mapValues { (id, frame) ->
+            if (id == HudElementId.TIME_STATUS) {
+                frame.measureNatural(unspecified, unspecified)
+                measuredTimeRows(1f, frame.naturalVisualSize()).stacked.visualSize
+            } else {
+                frame.measureNatural(frameWidthSpec, frameHeightSpec)
+                frame.naturalVisualSize()
+            }
         }
         canonicalMeasuredSizes = measuredSizes
-        measuredPresentations = emptyMap()
-        resolved = resolve(safe, profile, availability, measuredSizes).associateBy { it.id }
-        val timeStatus = frames[HudElementId.TIME_STATUS]
-        val timeStatusElement = resolved[HudElementId.TIME_STATUS]
-        if (timeStatus != null && timeStatusElement != null) {
-            val measuredPresentation = measureTimeStatusPresentation(
-                frame = timeStatus,
-                element = timeStatusElement,
-                safe = safe,
-            )
-            measuredPresentations = mapOf(HudElementId.TIME_STATUS to measuredPresentation)
-            resolved = resolve(
-                safe,
-                profile,
-                availability,
-                measuredSizes,
-                measuredPresentations = measuredPresentations,
-            ).associateBy { it.id }
-        }
+        timeMeasurements.clear()
+        resolved = resolveMeasured(safe, profile, availability, measuredSizes, applyToView = true).associateBy { it.id }
         frames.forEach { (id, frame) ->
             val element = resolved[id]
             frame.setGeometry(element)
@@ -1508,11 +1304,62 @@ class PlayerHudLayout @JvmOverloads constructor(
         }
     }
 
+    /**
+     * A live control can sit over the upper part of the 48dp scrub target.
+     * Let it handle taps normally while the bar evaluates the same gesture
+     * with its existing direction, slop and multi-pointer rules.
+     */
+    private fun dispatchPlaybackTouch(event: MotionEvent): Boolean {
+        val bar = edgeMarkerBar ?: return super.dispatchTouchEvent(event)
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            sharingScrub = false
+            val handled = super.dispatchTouchEvent(event)
+            // If the bar already received DOWN through ordinary dispatch,
+            // it owns the gesture and must not receive a second copy.
+            if (!handled || !liveHud || bar.hasPendingScrub || !bar.isShown || !bar.isEnabled) return handled
+            bar.getDrawingRect(scrubBounds)
+            offsetDescendantRectToMyCoords(bar, scrubBounds)
+            if (scrubBounds.contains(event.x.toInt(), event.y.toInt())) {
+                sharingScrub = dispatchToBar(bar, event)
+            }
+            return handled
+        }
+        if (!sharingScrub) return super.dispatchTouchEvent(event)
+
+        val wasScrubbing = bar.isTouchScrubbing
+        dispatchToBar(bar, event)
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) sharingScrub = false
+        if (wasScrubbing) return true
+        if (!bar.isTouchScrubbing) return super.dispatchTouchEvent(event)
+
+        // The drag won. Cancel the original child exactly once, including
+        // its pressed state and any pending click or long press.
+        val cancel = MotionEvent.obtain(event)
+        try {
+            cancel.action = MotionEvent.ACTION_CANCEL
+            super.dispatchTouchEvent(cancel)
+        } finally {
+            cancel.recycle()
+        }
+        return true
+    }
+
+    private fun dispatchToBar(bar: HudTimeBar, event: MotionEvent): Boolean {
+        val local = MotionEvent.obtain(event)
+        return try {
+            local.offsetLocation(-scrubBounds.left.toFloat(), -scrubBounds.top.toFloat())
+            bar.dispatchTouchEvent(local)
+        } finally {
+            local.recycle()
+        }
+    }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (interactionLocked) {
             return dispatchLockedTouchEvent(event)
         }
-        if (!editing) return super.dispatchTouchEvent(event)
+        if (!editing) return dispatchPlaybackTouch(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 editorSelected = resolved.values
@@ -1532,6 +1379,7 @@ class PlayerHudLayout @JvmOverloads constructor(
                     editorStartX = event.x
                     editorStartY = event.y
                     editorStartProfile = profile
+                    dragStartIds = resolved.keys
                     val base = profile.placements[id] ?: defaultPlacement(id)
                     editorStartPlacement = resolved[id]?.let { visiblePlacement(id, it, base) } ?: base
                     editorDragging = false
@@ -1572,6 +1420,7 @@ class PlayerHudLayout @JvmOverloads constructor(
                 editorSelected = null
                 editorStartPlacement = null
                 editorStartProfile = null
+                dragStartIds = emptySet()
                 editorDragging = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 return id != null
@@ -1675,6 +1524,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         visible: Set<HudElementId>,
         sizes: Map<HudElementId, HudSize> = currentCanonicalMeasuredSizes(),
         measuredPresentations: Map<HudElementId, HudMeasuredPresentation> = emptyMap(),
+        previewDrop: Boolean = false,
     ): List<ResolvedHudElement> = HudLayoutEngine(
         density = density,
         rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL,
@@ -1688,58 +1538,87 @@ class PlayerHudLayout @JvmOverloads constructor(
         availability = visible,
         liveTimePosition = store.loadTimelineTimePosition(),
         measuredPresentations = measuredPresentations,
+        previewDrop = previewDrop,
+        live = editing || liveHud,
     )
 
     private fun currentCanonicalMeasuredSizes(): Map<HudElementId, HudSize> =
         canonicalMeasuredSizes.ifEmpty { frames.mapValues { it.value.naturalVisualSize() } }
 
+    private fun resolveMeasured(
+        safe: HudRect,
+        candidate: HudProfile,
+        visible: Set<HudElementId>,
+        sizes: Map<HudElementId, HudSize>,
+        previewDrop: Boolean = false,
+        applyToView: Boolean = false,
+    ): List<ResolvedHudElement> {
+        val id = HudElementId.TIME_STATUS
+        val frame = frames[id]
+        if (id !in visible || frame == null) return resolve(safe, candidate, visible, sizes, previewDrop = previewDrop)
+        // Re-evaluate the orientation at the proposed position, even while
+        // dragging. Only the pixel measurements are reusable across candidates.
+        val requested = resolve(safe, candidate, visible, sizes, previewDrop = true)
+        val status = requested.firstOrNull { it.id == id }
+            ?: return resolve(safe, candidate, visible, sizes, previewDrop = previewDrop)
+        val measurements = timeMeasurements.getOrPut(status.effectiveScale) {
+            measureTimeStatusPresentation(frame, status, safe)
+        }
+        val play = requested.firstOrNull { it.id == HudElementId.PLAY_PAUSE }?.visualRect
+        val bounds = safe.copy(bottom = safe.bottom - HudDefaultLayout.bottomClearance(editing || liveHud) * density)
+        val presentation = measurements.choose(status.visualRect, play, bounds)
+        if (applyToView) {
+            findViewById<LinearLayout>(R.id.timeStatusLayout).orientation =
+                if (presentation === measurements.inline) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        }
+        val elements = resolve(safe, candidate, visible, sizes, mapOf(id to presentation), previewDrop)
+        return if (!editing && findViewById<TextView>(R.id.liveTimeGroup).isClickable) {
+            HudLayoutEngine(density).fitGoLive(elements, safe, liveHud)
+        } else elements
+    }
+
+    private fun measuredTimeRows(scale: Float, parent: HudSize): HudTimePresentations {
+        fun row(id: Int) = findViewById<TextView>(id)?.takeUnless { it.visibility == GONE }?.let {
+            HudSize(it.measuredWidth.toFloat(), it.measuredHeight.toFloat())
+        }
+        return HudTimePresentations.fromRows(scale, parent, row(R.id.liveTimeGroup), row(R.id.bufferHealthGroup))
+    }
+
     private fun measureTimeStatusPresentation(
         frame: HudElementFrame,
         element: ResolvedHudElement,
         safe: HudRect,
-    ): HudMeasuredPresentation {
+    ): HudTimePresentations {
         val widthMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         val heightMeasureSpec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         val requestedScale = element.effectiveScale.coerceAtLeast(HudElementFrame.MIN_PRESENTATION_SCALE)
 
-        fun probe(scale: Float): HudSize = frame.measureNaturalAtPresentationScale(
-            scale,
-            widthMeasureSpec,
-            heightMeasureSpec,
-        )
-
-        fun fits(size: HudSize): Boolean =
-            size.width <= safe.width && size.height <= safe.height
-
-        var selectedScale = requestedScale
-        val requestedSize = probe(selectedScale)
-        if (!fits(requestedSize)) {
-            var lowScale = HudElementFrame.MIN_PRESENTATION_SCALE
-            check(fits(probe(lowScale))) {
-                "TIME_STATUS cannot fit within the player safe area at minimum presentation scale"
-            }
-            var highScale = requestedScale
-            repeat(12) {
-                val middleScale = (lowScale + highScale) / 2f
-                val middleSize = probe(middleScale)
-                if (fits(middleSize)) {
-                    lowScale = middleScale
-                } else {
-                    highScale = middleScale
-                }
-            }
-            selectedScale = lowScale
+        fun probe(scale: Float): HudTimePresentations {
+            val parent = frame.measureNaturalAtPresentationScale(scale, widthMeasureSpec, heightMeasureSpec)
+            return measuredTimeRows(scale, parent)
         }
 
-        val finalSize = probe(selectedScale)
-        check(fits(finalSize)) {
-            "TIME_STATUS final measurement exceeds the player safe area"
-        }
+        fun fits(rows: HudTimePresentations): Boolean =
+            rows.stacked.visualSize.width <= safe.width && rows.stacked.visualSize.height <= safe.height
 
-        return HudMeasuredPresentation(
-            effectiveScale = selectedScale,
-            visualSize = finalSize,
-        )
+        val requested = probe(requestedScale)
+        if (fits(requested)) return requested
+        var low = HudElementFrame.MIN_PRESENTATION_SCALE
+        var high = requestedScale
+        var best = probe(low)
+        // The layout engine omits an impossible fit for this viewport only.
+        if (!fits(best)) return best
+        repeat(12) {
+            val middle = (low + high) / 2f
+            val rows = probe(middle)
+            if (fits(rows)) {
+                low = middle
+                best = rows
+            } else {
+                high = middle
+            }
+        }
+        return best
     }
 
     private fun safeRect(rootWidth: Float, rootHeight: Float): HudRect {
@@ -1862,7 +1741,7 @@ class PlayerHudLayout @JvmOverloads constructor(
             rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL,
             television = context.isTelevision(),
             televisionEdgePadding = resources.getDimension(R.dimen.tv_safe_horizontal),
-        ).metadataWidthBudget(safe, orientation, profile, availability)
+        ).metadataWidthBudget(safe, orientation, profile, availability, editing || liveHud)
             .coerceAtMost(safe.width)
             .coerceAtLeast(1f)
         val topLeft = findViewById<LinearLayout>(R.id.topLeftLayout)
@@ -1968,11 +1847,13 @@ class PlayerHudLayout @JvmOverloads constructor(
     }
 
     private fun applyCompactMetrics(compact: Boolean) {
+        // The two caption buttons are nested in a shared frame. Preserve
+        // match_parent so the visible icon stays centered at every HUD scale.
         val buttonSize = (if (compact) 36 else 40) * density
         val seekSize = (if (compact) 44 else 48) * density
         val playSize = (if (compact) 56 else 60) * density
         listOf(
-            R.id.follow, R.id.aspectRatio, R.id.volume, R.id.clip, R.id.liveCaptions, R.id.subtitles,
+            R.id.follow, R.id.aspectRatio, R.id.volume, R.id.clip,
             R.id.toggleChat, R.id.fullscreen, R.id.menu, R.id.interactionLock, R.id.minimize,
             R.id.download, R.id.speed, R.id.vodGames, R.id.restart, R.id.seekLive,
             R.id.audioOnly, R.id.audioCompressor, R.id.toggleChatInput, R.id.sleepTimer, R.id.hudCastButton,

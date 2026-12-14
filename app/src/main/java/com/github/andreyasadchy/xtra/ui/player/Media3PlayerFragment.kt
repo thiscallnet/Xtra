@@ -1746,6 +1746,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                             openViewerList()
                         }
                     }
+                    root.setLiveHud(true)
                     val showLiveTransport = shouldShowLiveSkipButtons()
                     rewind.visibility = if (showLiveTransport) View.VISIBLE else View.GONE
                     fastForward.visibility = if (showLiveTransport) View.VISIBLE else View.GONE
@@ -4578,6 +4579,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             )
             binding.playerControls.liveTimeGroup.isClickable = next.timeActionable
             binding.playerControls.liveTimeGroup.isFocusable = next.timeActionable
+            binding.playerControls.root.requestLayout()
         }
     }
 
