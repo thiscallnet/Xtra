@@ -1476,7 +1476,7 @@ Tap to search everywhere</string>
     <string name="chat_highlight_redeemed">Redeemed %s</string>
     <string name="chat_highlight_title">Highlight My Message</string>
     <string name="chat_watch_streak_reached">Watch Streak Reached</string>
-    <string name="chat_watch_streak_status">%1$s is currently on a %2$s-stream streak!</string>
+    <string name="chat_watch_streak_status">%1$s reached a %2$s-stream streak</string>
     <string name="chat_event_raid">Raid</string>
     <string name="chat_event_notice">Notice</string>
     <string name="chat_automod_held">AutoMod is reviewing your message</string>
@@ -1496,8 +1496,8 @@ Tap to search everywhere</string>
     </plurals>
     <string name="chat_subscription_community_gift_unknown">gifted %1$s subscriptions to the community</string>
     <plurals name="chat_subscription_months">
-        <item quantity="one">%1$d month subscribed</item>
-        <item quantity="other">%1$d months subscribed</item>
+        <item quantity="one">%1$d month</item>
+        <item quantity="other">%1$d months</item>
     </plurals>
     <plurals name="chat_subscription_streak">
         <item quantity="one">%1$d month streak</item>

@@ -1568,7 +1568,7 @@
     <string name="chat_highlight_redeemed">Активировано: %s</string>
     <string name="chat_highlight_title">Выделить моё сообщение</string>
     <string name="chat_watch_streak_reached">Достигнута серия просмотров</string>
-    <string name="chat_watch_streak_status">У %1$s сейчас серия из %2$s стримов!</string>
+    <string name="chat_watch_streak_status">%1$s · %2$s стримов подряд</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

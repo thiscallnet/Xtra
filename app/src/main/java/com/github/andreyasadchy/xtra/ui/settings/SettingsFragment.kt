@@ -631,6 +631,14 @@ class SettingsFragment : MaterialPreferenceFragment() {
             },
             rootKey,
         )
+        if (BuildConfig.DEBUG && settingsScreen == SCREEN_DEVELOPER) {
+            preferenceScreen.addPreference(Preference(requireContext()).apply {
+                title = "Preview chat events"
+                isIconSpaceReserved = false
+                intent = Intent().setClassName(context, "com.github.andreyasadchy.xtra.ui.chat.v2.ChatEventFixtureActivity")
+                    .putExtra("mixed_chat", true)
+            })
+        }
         if (settingsScreen == SCREEN_PROXY) {
             configureStreamProxyPreference()
         }

@@ -86,11 +86,11 @@ data class ChatEventPresentation(
         }
         addAll(titlePieces)
         if (metadataPieces.isNotEmpty()) {
-            add(ChatPiece.Text("\n"))
+            add(ChatPiece.Text(" \u00b7 "))
             addAll(metadataPieces)
         }
         if (bodyPieces.isNotEmpty()) {
-            add(ChatPiece.Text("\n"))
+            add(ChatPiece.Text("\n\u2003"))
             addAll(bodyPieces)
         }
     }
@@ -98,14 +98,8 @@ data class ChatEventPresentation(
 
 /** Shared event-row measurements. Keep these independent from event semantics and colors. */
 object ChatEventVisualTokens {
-    const val accentRailWidthDp = 4
-    const val contentInsetAfterRailDp = 8
-    const val endPaddingDp = 8
-    const val verticalPaddingDp = 6
-    const val lineSpacingExtraDp = 1
-    const val iconSizeDp = 20
-
-    const val contentStartInsetDp = accentRailWidthDp + contentInsetAfterRailDp
+    const val iconSizeDp = 15
+    const val pointsIconSizeDp = 13
 }
 
 sealed interface ChatPiece {

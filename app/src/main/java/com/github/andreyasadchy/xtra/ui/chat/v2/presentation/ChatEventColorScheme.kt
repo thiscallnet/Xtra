@@ -6,16 +6,10 @@ import androidx.core.graphics.ColorUtils
 import com.github.andreyasadchy.xtra.R
 import kotlin.math.pow
 
-/**
- * Resolves the semantic fill and the readable rail used by an inline event row.
- *
- * The legacy chat colors are not all the same kind of token: some are opaque accents,
- * while others are already translucent row fills. Keep those meanings separate here so
- * the new event drawable does not turn a fill color into a barely visible rail.
- */
+/** A shared, low-contrast wash keeps event rows distinct without coloring whole blocks of chat. */
 data class ChatEventPalette(
     @ColorInt val surfaceColor: Int,
-    @ColorInt val railColor: Int,
+    @ColorInt val accentColor: Int,
 )
 
 internal fun resolveChatEventPalette(
@@ -23,71 +17,30 @@ internal fun resolveChatEventPalette(
     @ColorInt baseColor: Int,
     colorFor: (Int) -> Int,
 ): ChatEventPalette {
-    val fillColor = colorFor(chatEventFillAttribute(kind))
-    val surfaceColor = when (kind) {
-        ChatEventKind.WATCH_STREAK,
-        ChatEventKind.SUBSCRIPTION,
-        ChatEventKind.MODERATION,
-        -> blendChatEventSurface(baseColor, fillColor, EVENT_SURFACE_ALPHA)
-
-        ChatEventKind.CHANNEL_POINTS,
-        ChatEventKind.HIGHLIGHT,
-        ChatEventKind.FIRST_CHATTER,
-        ChatEventKind.ANNOUNCEMENT,
-        ChatEventKind.RAID,
-        ChatEventKind.NOTICE,
-        -> ColorUtils.compositeColors(fillColor, baseColor)
-    }
-    val railSource = colorFor(chatEventRailAttribute(kind))
-
+    val surfaceColor = chatEventSurface(baseColor, colorFor(com.google.android.material.R.attr.colorOnSurface))
+    val accent = colorFor(when (kind) {
+        ChatEventKind.WATCH_STREAK -> R.attr.chatEventStreakAccentColor
+        ChatEventKind.SUBSCRIPTION -> R.attr.chatMessageSubscriptionAccentColor
+        ChatEventKind.HIGHLIGHT, ChatEventKind.FIRST_CHATTER -> R.attr.chatMessageSpecialAccentColor
+        ChatEventKind.CHANNEL_POINTS -> R.attr.chatMessageRewardColor
+        else -> com.google.android.material.R.attr.colorOnSurfaceVariant
+    })
     return ChatEventPalette(
         surfaceColor = surfaceColor,
-        railColor = readableChatEventRailColor(
-            color = ColorUtils.setAlphaComponent(railSource, 0xFF),
+        accentColor = readableChatEventAccent(
+            color = ColorUtils.setAlphaComponent(accent, 0xFF),
             background = surfaceColor,
         ),
     )
 }
 
-internal fun chatEventFillAttribute(kind: ChatEventKind): Int =
-    when (kind) {
-        ChatEventKind.WATCH_STREAK -> R.attr.chatEventStreakAccentColor
-        ChatEventKind.SUBSCRIPTION -> R.attr.chatMessageSubscriptionAccentColor
-        ChatEventKind.CHANNEL_POINTS -> R.attr.chatMessageRewardColor
-        ChatEventKind.HIGHLIGHT -> R.attr.chatMessageHighlightColor
-        ChatEventKind.FIRST_CHATTER -> R.attr.chatMessageFirstChatterColor
-        ChatEventKind.ANNOUNCEMENT,
-        ChatEventKind.RAID,
-        ChatEventKind.NOTICE,
-        -> R.attr.chatMessageNoticeColor
-        ChatEventKind.MODERATION -> com.google.android.material.R.attr.colorOnSurfaceVariant
-    }
+private const val EVENT_ACCENT_MIN_CONTRAST = 4.5
 
-private fun chatEventRailAttribute(kind: ChatEventKind): Int =
-    when (kind) {
-        ChatEventKind.WATCH_STREAK -> R.attr.chatEventStreakAccentColor
-        ChatEventKind.SUBSCRIPTION -> R.attr.chatMessageSubscriptionAccentColor
-        ChatEventKind.HIGHLIGHT,
-        ChatEventKind.FIRST_CHATTER,
-        -> R.attr.chatMessageSpecialAccentColor
-
-        ChatEventKind.CHANNEL_POINTS,
-        ChatEventKind.ANNOUNCEMENT,
-        ChatEventKind.RAID,
-        ChatEventKind.NOTICE,
-        -> chatEventFillAttribute(kind)
-        ChatEventKind.MODERATION -> com.google.android.material.R.attr.colorOnSurfaceVariant
-    }
-
-private const val EVENT_SURFACE_ALPHA = 0x18
-private const val EVENT_RAIL_MIN_CONTRAST = 4.5
-
-private fun blendChatEventSurface(
+internal fun chatEventSurface(
     @ColorInt baseColor: Int,
     @ColorInt overlayColor: Int,
-    overlayAlpha: Int,
 ): Int {
-    val alpha = overlayAlpha.coerceIn(0, 255)
+    val alpha = 14 // 5.5% foreground tint across themes
     fun component(shift: Int): Int {
         val base = baseColor ushr shift and 0xFF
         val overlay = overlayColor ushr shift and 0xFF
@@ -100,25 +53,25 @@ private fun blendChatEventSurface(
 }
 
 @ColorInt
-private fun readableChatEventRailColor(
+private fun readableChatEventAccent(
     @ColorInt color: Int,
     @ColorInt background: Int,
 ): Int {
-    if (contrastRatio(color, background) >= EVENT_RAIL_MIN_CONTRAST) return color
+    if (contrastRatio(color, background) >= EVENT_ACCENT_MIN_CONTRAST) return color
 
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(color, hsl)
     val darken = isLight(background)
-    val preferred = adjustRailLightness(
+    val preferred = adjustAccentLightness(
         hsl = hsl.copyOf(),
         background = background,
-        minimumContrast = EVENT_RAIL_MIN_CONTRAST,
+        minimumContrast = EVENT_ACCENT_MIN_CONTRAST,
         towardBlack = darken,
     )
-    val alternative = adjustRailLightness(
+    val alternative = adjustAccentLightness(
         hsl = hsl.copyOf(),
         background = background,
-        minimumContrast = EVENT_RAIL_MIN_CONTRAST,
+        minimumContrast = EVENT_ACCENT_MIN_CONTRAST,
         towardBlack = !darken,
     )
     return listOfNotNull(preferred, alternative)
@@ -127,7 +80,7 @@ private fun readableChatEventRailColor(
 }
 
 @ColorInt
-private fun adjustRailLightness(
+private fun adjustAccentLightness(
     hsl: FloatArray,
     @ColorInt background: Int,
     minimumContrast: Double,

@@ -36,11 +36,16 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUser
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationLabels
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatEventKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatEventPresentation
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatEventVisualStyle
-import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatEventVisualTokens
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowBackground
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
@@ -119,7 +124,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun eventVisualStylesShareRailInsetAndVerticalGeometry() {
+    fun eventVisualStylesMatchChatPaddingAndUseUniformTint() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val themedContext = ContextThemeWrapper(context, com.github.andreyasadchy.xtra.R.style.DarkTheme)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -135,18 +140,10 @@ class ChatMessageTextViewTest {
                 }
             }
 
-            // Rows are inset by the edge-padding setting; events keep at least the rail and end insets.
             val edge = (chatEdgePaddingDp(context) * density).roundToInt()
-            val layoutStart = initial[0]
-            val layoutEnd = initial[2]
-
             measurements.forEach { measurement ->
-                assertEquals(layoutStart + maxOf(edge, (ChatEventVisualTokens.contentStartInsetDp * density).roundToInt()), measurement[0])
-                assertEquals(initial[1] + (ChatEventVisualTokens.verticalPaddingDp * density).roundToInt(), measurement[1])
-                assertEquals(layoutEnd + maxOf(edge, (ChatEventVisualTokens.endPaddingDp * density).roundToInt()), measurement[2])
-                assertEquals(initial[3] + (ChatEventVisualTokens.verticalPaddingDp * density).roundToInt(), measurement[3])
+                assertEquals(listOf(initial[0] + edge, initial[1], initial[2] + edge, initial[3]), measurement)
             }
-            assertTrue(measurements.distinct().size == 1)
 
             val bitmap = runOnMainResult {
                 val width = (200 * density).roundToInt()
@@ -157,11 +154,9 @@ class ChatMessageTextViewTest {
                 background.draw(Canvas(bitmap))
                 bitmap
             }
-            val railWidth = (ChatEventVisualTokens.accentRailWidthDp * density).roundToInt()
-            val railColor = bitmap.getPixel(0, bitmap.height / 2)
-            val surfaceColor = bitmap.getPixel(railWidth, bitmap.height / 2)
-            assertTrue(railColor != surfaceColor)
-            for (x in 0 until railWidth) assertEquals(railColor, bitmap.getPixel(x, bitmap.height / 2))
+            val surface = bitmap.getPixel(0, bitmap.height / 2)
+            assertNotEquals(0xff101010.toInt(), surface)
+            assertEquals(surface, bitmap.getPixel(bitmap.width - 1, bitmap.height / 2))
         } finally {
             view.recycle()
             scope.cancel()
@@ -169,7 +164,7 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun eventRailFollowsContentStartInRtl() {
+    fun eventTintIsUniformInRtl() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val themedContext = ContextThemeWrapper(context, com.github.andreyasadchy.xtra.R.style.DarkTheme)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -189,18 +184,61 @@ class ChatMessageTextViewTest {
                 background.draw(Canvas(bitmap))
                 bitmap
             }
-            val railWidth = (ChatEventVisualTokens.accentRailWidthDp * density).roundToInt()
-            val railColor = bitmap.getPixel(bitmap.width - 1, bitmap.height / 2)
-            val surfaceColor = bitmap.getPixel(0, bitmap.height / 2)
-            assertNotEquals(railColor, surfaceColor)
-            for (x in bitmap.width - railWidth until bitmap.width) {
-                assertEquals(railColor, bitmap.getPixel(x, bitmap.height / 2))
-            }
-            for (x in 0 until bitmap.width - railWidth) {
-                assertEquals(surfaceColor, bitmap.getPixel(x, bitmap.height / 2))
-            }
+            val surface = bitmap.getPixel(0, bitmap.height / 2)
+            assertNotEquals(0xff101010.toInt(), surface)
+            assertEquals(surface, bitmap.getPixel(bitmap.width - 1, bitmap.height / 2))
         } finally {
             view.recycle()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun localizedStreakKeepsPointsTogetherAt320DpWithLargeText() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = android.content.res.Configuration(context.resources.configuration).apply {
+            setLocale(java.util.Locale.forLanguageTag("sk"))
+        }
+        val localized = context.createConfigurationContext(config)
+        val themed = ContextThemeWrapper(localized, com.github.andreyasadchy.xtra.R.style.DarkTheme)
+        val compiler = ChatRowCompiler(labels = ChatPresentationLabels(
+            watchStreakStatus = { user, count ->
+                localized.getString(com.github.andreyasadchy.xtra.R.string.chat_watch_streak_status, user, count)
+            },
+        ))
+        val name = "VeryLongViewerName123456"
+        val row = compiler.compile(ChatMessage(
+            id = ChatMessageId("streak"), channelId = "room", timestampMs = 0,
+            user = ChatUser("42", name.lowercase(), name, null), badges = emptyList(),
+            segments = listOf(ChatSegment.Text("GG team")), kind = ChatMessageKind.NOTICE,
+            noticeType = "watch_streak", watchStreakCount = 7, watchStreakPoints = 700,
+        ))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        try {
+            runOnMain {
+                val view = TestTextView(themed, ChatAssetRepository(scope, ChatAssetLoader { null }))
+                val width = (320 * themed.resources.displayMetrics.density).roundToInt()
+                view.layoutParams = ViewGroup.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+                view.textSize = 14f * 1.25f
+                view.bind(row)
+                view.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                )
+                view.layout(0, 0, width, view.measuredHeight)
+                val text = view.text.toString()
+                assertTrue(text.contains(name))
+                assertTrue(text.contains("séria 7 streamov"))
+                val points = text.indexOf("+700")
+                assertTrue(points >= 2)
+                val layout = view.layout
+                val line = layout.getLineForOffset(points)
+                assertEquals(line, layout.getLineForOffset(points - 2))
+                assertEquals(line + 1, layout.getLineForOffset(text.indexOf("GG team")))
+                assertTrue((0 until layout.lineCount).all { layout.getEllipsisCount(it) == 0 })
+                view.recycle()
+            }
+        } finally {
             scope.cancel()
         }
     }

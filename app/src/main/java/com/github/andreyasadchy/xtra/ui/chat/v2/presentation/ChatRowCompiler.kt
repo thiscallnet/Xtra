@@ -32,7 +32,7 @@ data class ChatPresentationLabels(
     val highlightTitle: String = "Highlight My Message",
     val highlightRedeemed: (String) -> String = { "Redeemed $it" },
     val watchStreakReached: String = "Watch Streak Reached",
-    val watchStreakStatus: (String, Int) -> String = { user, count -> "$user is currently on a $count-stream streak!" },
+    val watchStreakStatus: (String, Int) -> String = { user, count -> "$user reached a $count-stream streak" },
     val reply: (String, String) -> String = { user, message -> "Replying to $user: $message" },
     val sharedChat: (String) -> String = { "Shared chat from $it" },
     val moderationSuffix: (ChatModeration) -> String = { moderation ->
@@ -66,7 +66,7 @@ data class ChatPresentationLabels(
             ?: "gifted $tier subscriptions to the community"
     },
     val subscriptionMonths: (Int) -> String = { months ->
-        "$months ${if (months == 1) "month" else "months"} subscribed"
+        "$months ${if (months == 1) "month" else "months"}"
     },
     val subscriptionStreak: (Int) -> String = { months ->
         "$months ${if (months == 1) "month" else "months"} streak"
@@ -325,7 +325,7 @@ class ChatRowCompiler(
         } else {
             emptyList()
         }
-        val event = buildEventPresentation(
+        val presentation = buildEventPresentation(
             message = message,
             eventKind = eventKind,
             catalog = catalog,
@@ -335,8 +335,13 @@ class ChatRowCompiler(
             bodyPieces = bodyPieces,
             baseBackground = eventBackground,
             mutedColor = mutedColor,
-            eventHeadingColor = palette?.railColor,
+            eventHeadingColor = palette?.accentColor,
         )
+        // A subscription or redemption already credits the chatter in the heading.
+        // Keep the original author, badges and click target exactly once.
+        val event = if (bodyPieces.isNotEmpty() && presentation.titlePieces.any { it is ChatPiece.Username }) {
+            presentation.copy(bodyPieces = bodyPieces.dropWhile { it is ChatPiece.Badge || it is ChatPiece.Username })
+        } else presentation
         var moderationStart: Int? = null
         var moderationEnd: Int? = null
         val pieces = buildList {
@@ -404,7 +409,8 @@ class ChatRowCompiler(
         mutedColor: Int,
         eventHeadingColor: Int? = null,
     ): ChatEventPresentation {
-        val headingColor = eventHeadingColor ?: colors.brightTextColor(baseBackground)
+        val headingColor = colors.brightTextColor(baseBackground)
+        val accentColor = eventHeadingColor ?: headingColor
         val actorName = message.user?.displayName(nameDisplay)
         val messageText = segmentsAccessibilityText(resolvedSegments)
         val bodyAccessibility = messageText.takeIf { it.isNotBlank() }?.let { " Message: $it." }.orEmpty()
@@ -447,7 +453,7 @@ class ChatRowCompiler(
                     addAll(actor)
                     add(ChatPiece.Text(" "))
                 }
-                add(ChatPiece.Text(description, color = headingColor, bold = true))
+                add(ChatPiece.Text(description, color = mutedColor, bold = eventKind == ChatEventKind.HIGHLIGHT))
             }
         fun accessibilityActor(anonymous: Boolean = false): String =
             if (anonymous) labels.anonymous else actorName ?: labels.viewer
@@ -461,20 +467,23 @@ class ChatRowCompiler(
             ChatEventKind.WATCH_STREAK -> {
                 val statusMarker = "\uE000"
                 val status = message.watchStreakCount?.let { labels.watchStreakStatus(statusMarker, it) }
-                val statusPieces = status?.let { localizedStatusPieces(it, statusMarker, actorPieces(), mutedColor) }.orEmpty()
+                val statusPieces = status?.let {
+                    localizedStatusPieces(it, statusMarker, actorPieces().ifEmpty { listOf(ChatPiece.Text(labels.viewer)) }, mutedColor)
+                }.orEmpty()
                 val title = buildList {
-                    add(ChatPiece.Text(labels.watchStreakReached, color = headingColor, bold = true))
+                    if (statusPieces.isEmpty()) addAll(actorTitle(labels.watchStreakReached))
+                    else addAll(statusPieces)
                     message.watchStreakPoints?.let { points ->
                         add(ChatPiece.Text("  "))
-                        add(ChatPiece.Icon(R.drawable.ic_chat_channel_points, tint = headingColor, sizeDp = 18))
-                        add(ChatPiece.Text(" +${formatNumber(points)}", color = headingColor, bold = true))
+                        add(ChatPiece.Icon(R.drawable.ic_chat_channel_points, tint = accentColor, sizeDp = ChatEventVisualTokens.pointsIconSizeDp))
+                        add(ChatPiece.Text("\u00a0+${formatNumber(points)}", color = headingColor, bold = true))
                     }
                 }
-                val metadata = withSource(statusPieces)
+                val metadata = withSource(emptyList())
                 val count = message.watchStreakCount
                 val earned = message.watchStreakPoints
                 val statusAccessibility = when {
-                    count != null -> "${accessibilityActor()} is currently on a $count-stream streak!"
+                    count != null -> "${accessibilityActor()} reached a $count-stream streak"
                     else -> null
                 }
                 val accessibility = buildString {
@@ -545,7 +554,7 @@ class ChatRowCompiler(
                     visualStyle = ChatEventVisualStyle.SUPPORT,
                     icon = ChatPiece.Icon(
                         if (primeVisual) R.drawable.ic_chat_subscription else R.drawable.ic_chat_subscription_gift,
-                        tint = headingColor,
+                        tint = accentColor,
                         sizeDp = ChatEventVisualTokens.iconSizeDp,
                     ),
                     titlePieces = title,
@@ -564,12 +573,13 @@ class ChatRowCompiler(
                 val cost = reward?.cost ?: message.rewardCost
                 val metadata = withSource(buildList {
                     cost?.let {
-                        add(ChatPiece.Icon(R.drawable.ic_chat_channel_points, tint = headingColor, sizeDp = 18))
-                        add(ChatPiece.Text(" ", color = mutedColor))
+                        add(ChatPiece.Icon(R.drawable.ic_chat_channel_points, tint = accentColor, sizeDp = ChatEventVisualTokens.pointsIconSizeDp))
+                        add(ChatPiece.Text("\u00a0", color = mutedColor))
                         add(ChatPiece.Text(formatNumber(it), color = headingColor, bold = true))
                     }
                 })
-                val icon = rewardEventIcon(reward, message.rewardImageUrl, headingColor)
+                val icon = rewardEventIcon(reward, message.rewardImageUrl, accentColor)
+                    .takeUnless { cost != null && it is ChatPiece.Icon }
                 val actor = accessibilityActor()
                 val accessibility = buildString {
                     append(actor).append(' ').append(description)
@@ -589,8 +599,8 @@ class ChatRowCompiler(
             ChatEventKind.FIRST_CHATTER -> ChatEventPresentation(
                 kind = eventKind,
                 visualStyle = ChatEventVisualStyle.INTRO,
-                icon = ChatPiece.Icon(R.drawable.ic_chat_first_chatter, tint = headingColor, sizeDp = ChatEventVisualTokens.iconSizeDp),
-                titlePieces = listOf(ChatPiece.Text(labels.firstChatter, color = headingColor, bold = true)),
+                icon = ChatPiece.Icon(R.drawable.ic_chat_first_chatter, tint = accentColor, sizeDp = ChatEventVisualTokens.iconSizeDp),
+                titlePieces = listOf(ChatPiece.Text(labels.firstChatter, color = mutedColor)),
                 metadataPieces = withSource(emptyList()),
                 bodyPieces = bodyPieces,
                 accessibilityText = messageAccessibility(labels.firstChatter),
@@ -630,13 +640,13 @@ class ChatRowCompiler(
                     icon = if (eventKind == ChatEventKind.MODERATION) {
                         ChatPiece.Icon(
                             drawableRes = R.drawable.ic_chat_moderation,
-                            tint = headingColor,
+                            tint = accentColor,
                             sizeDp = ChatEventVisualTokens.iconSizeDp,
                         )
                     } else {
                         null
                     },
-                    titlePieces = listOf(ChatPiece.Text(title, color = headingColor, bold = true)),
+                    titlePieces = listOf(ChatPiece.Text(title, color = headingColor)),
                     metadataPieces = withSource(systemDetail),
                     bodyPieces = bodyPieces,
                     accessibilityText = accessibility,
