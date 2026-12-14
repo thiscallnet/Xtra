@@ -57,6 +57,14 @@ data class DiscoverSectionState<T>(
     val sourceGame: Game? = null,
 )
 
+internal fun DiscoverSectionState<out List<*>>.isLoading(): Boolean = refreshing && !hasLoadedOnce && data.isEmpty()
+
+internal fun DiscoverSectionState<out List<*>>.status(): SectionStatus? = when {
+    refreshing -> if (hasLoadedOnce && data.isEmpty()) SectionStatus(true) else null
+    error != null -> SectionStatus(false, data.isNotEmpty())
+    else -> null
+}
+
 data class DiscoverState(
     val sections: List<FollowingOverviewSection> = emptyList(),
     val trendingGame: Game? = null,
@@ -382,14 +390,6 @@ class DiscoverViewModel(
         isFeatured = key == KEY_BIG_EVENTS,
         status = status,
     )
-
-    private fun <T> DiscoverSectionState<List<T>>.isLoading(): Boolean = refreshing && !hasLoadedOnce && data.isEmpty()
-
-    private fun <T> DiscoverSectionState<List<T>>.status(): SectionStatus? = when {
-        refreshing && (hasLoadedOnce || data.isNotEmpty() || error != null) -> SectionStatus(true, data.isNotEmpty())
-        error != null -> SectionStatus(false, data.isNotEmpty())
-        else -> null
-    }
 
     private fun completeStreamRefresh(section: MutableStateFlow<DiscoverSectionState<List<Stream>>>, decision: RefreshDecision) {
         section.update { current -> current.copy(

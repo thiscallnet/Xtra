@@ -43,6 +43,7 @@ data class FollowingOverviewSection(
     val showSeeAll: Boolean = true,
     val isFeatured: Boolean = false,
     val status: SectionStatus? = null,
+    val showingEarlierResults: Boolean = false,
 )
 
 class FollowingOverviewAdapter(
@@ -166,7 +167,22 @@ class FollowingOverviewAdapter(
                 submittedVideos = null
                 submittedScheduledStreams = null
             }
-            section.title?.let { binding.sectionTitle.text = it } ?: binding.sectionTitle.setText(section.titleRes)
+            binding.sectionTitle.apply {
+                text = section.title ?: context.getText(section.titleRes)
+                val history = if (section.showingEarlierResults) {
+                    context.getDrawable(R.drawable.ic_picker_history_24)?.mutate()?.apply {
+                        val size = textSize.toInt()
+                        setBounds(0, 0, size, size)
+                        setTint(currentTextColor)
+                        alpha = 160
+                    }
+                } else null
+                compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
+                setCompoundDrawablesRelative(null, null, history, null)
+                contentDescription = if (section.showingEarlierResults) {
+                    context.getString(R.string.following_cached_recommendations, text)
+                } else null
+            }
             val hasItems = section.streams.isNotEmpty() || section.games.isNotEmpty() || section.videos.isNotEmpty() || section.scheduledStreams.isNotEmpty()
             val showSkeleton = section.isLoading && !hasItems && !section.hasResolved
             val compactEmptyState = binding.root.context.usesExpressiveInterface() &&
@@ -394,6 +410,7 @@ internal fun followingOverviewSectionContentsSame(
         old.loadingType != new.loadingType ||
         old.showSeeAll != new.showSeeAll ||
         old.isFeatured != new.isFeatured ||
+        old.showingEarlierResults != new.showingEarlierResults ||
         old.status != new.status
     ) return false
 

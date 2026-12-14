@@ -11,6 +11,7 @@ class PlaybackVideoDiagnosticsBundleTest {
     @Test
     fun videoInfoBundleRoundTripPreservesNullableAndScalarFields() {
         val original = PlaybackVideoInfo(
+            vaftPlayerType = "mobile_web",
             selectedVideoWidth = 1920,
             selectedVideoHeight = 1080,
             renderedVideoWidth = 1920,

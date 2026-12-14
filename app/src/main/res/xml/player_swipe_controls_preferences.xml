@@ -68,7 +68,6 @@
     <com.github.andreyasadchy.xtra.ui.settings.PlayerSwipeControlsPreviewPreference
         android:key="player_swipe_zones_preview"
         android:selectable="false"
-        android:summary="@string/settings_player_swipe_preview_summary"
         android:title="@string/settings_player_swipe_preview"
         app:iconSpaceReserved="false" />
 

@@ -2598,7 +2598,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             val exactMatch = identityMatches.singleOrNull { (_, entry) ->
                 entry.second.codecs == selected.codecs && entry.second.bitrate == selected.bitrate
             }
-            val match = urlMatch ?: exactMatch ?: identityMatches.singleOrNull() ?: uniqueNameMatch ?: continue
+            val match = urlMatch ?: exactMatch ?: identityMatches.singleOrNull() ?: uniqueNameMatch
+                ?: uniqueFrameRateRow(selected, qualities) ?: continue
             return QualityPickerSelection(match.index, qualities[match.index].first)
         }
         return null

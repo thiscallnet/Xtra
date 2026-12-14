@@ -182,6 +182,7 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
             remote.channels.mapNotNull { SearchHistoryItem.channel(it.id, it.login, it.name, it.profileImage) },
             remote.games.mapNotNull { SearchHistoryItem.game(it.id, it.slug, it.name, it.boxArt) },
         )
+        var waitingForResults = false
         order.forEach { section ->
             val (title, tab, entries) = when (section) {
                 SearchSection.CHANNELS -> Triple(getString(R.string.channels), "2", channelRows)
@@ -190,21 +191,28 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
                 SearchSection.VIDEOS -> Triple(getString(R.string.search_section_videos), "0", videoRows)
             }
             val stage = remote.stage(section)
+            if (stage == SectionLoadState.LOADING && entries.isEmpty()) {
+                waitingForResults = true
+                return@forEach
+            }
             if (entries.isEmpty() && stage == SectionLoadState.READY) return@forEach
             rows += SearchRow.Header(
                 title,
                 getString(R.string.search_see_all).takeIf { entries.isNotEmpty() && pager()?.isTabEnabled(tab) == true },
                 "tab:$tab",
             )
-            if (stage != SectionLoadState.READY) rows += SearchRow.Status(
-                section.name, title, SectionStatus(loading = stage == SectionLoadState.LOADING, hasCachedData = entries.isNotEmpty()),
+            if (stage == SectionLoadState.STALE || stage == SectionLoadState.FAILED) rows += SearchRow.Status(
+                section.name, title, SectionStatus(loading = false, hasCachedData = entries.isNotEmpty()),
             )
             rows += entries
+        }
+        if (waitingForResults) {
+            if (rows.isEmpty()) binding.progressBar.isVisible = true
+            else rows += SearchRow.Status("loading", getString(R.string.section_loading), SectionStatus(loading = true))
         }
         val hasEntries = rows.any { it is SearchRow.Entry }
         rowAdapter.submitList(rows)
 
-        // Each remote section owns its loading/error state even when local matches exist.
         binding.nothingHere.isVisible = !remote.loading && !remote.failed && !hasEntries
         binding.nothingHere.setText(R.string.search_all_empty)
     }

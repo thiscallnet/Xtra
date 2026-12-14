@@ -436,31 +436,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         ).awaitFuture()
         check(result.resultCode == SessionResult.RESULT_SUCCESS)
         val status = result.extras.getBundle(PlaybackService.VAFT_QUALITY_STATUS) ?: return null
-        val source = when (status.getString(PlaybackService.VAFT_PLAYER_TYPE)) {
-            "site" -> getString(R.string.vaft_source_site)
-            "popout" -> getString(R.string.vaft_source_popout)
-            "mobile_web" -> getString(R.string.vaft_source_mobile)
-            "embed" -> getString(R.string.vaft_source_embed)
-            "autoplay" -> getString(R.string.vaft_source_autoplay)
-            else -> getString(R.string.vaft_source_resolving)
-        }
-        val remaining = if (status.containsKey(PlaybackService.VAFT_AD_REMAINING_MS)) {
-            val seconds = (status.getLong(PlaybackService.VAFT_AD_REMAINING_MS).coerceAtLeast(0L) + 999L) / 1_000L
-            getString(R.string.vaft_ad_remaining, seconds)
-        } else getString(R.string.vaft_ad_duration_unknown)
-        val priority = getString(if (requireContext().prefs().getString(C.PLAYER_VAFT_PLAYBACK_PRIORITY,
-                C.VAFT_PRIORITY_LIVE) == C.VAFT_PRIORITY_LIVE) {
-            R.string.settings_live_priority_live
-        } else R.string.settings_live_priority_continuity)
-        val playback = if (status.containsKey(PlaybackService.VAFT_LIVE_DELAY_MS)) {
-            getString(R.string.vaft_playback_delay, priority, status.getLong(PlaybackService.VAFT_LIVE_DELAY_MS) / 1_000L)
-        } else priority
         val playing = confirmedVideoQualityForCurrentSource()?.name
             ?.takeIf { it.isNotBlank() && viewModel.quality?.name != AUDIO_ONLY_QUALITY }
-        val title = getString(R.string.vaft_quality_status_title)
+        val timing = buildList {
+            val remaining = status.getLong(PlaybackService.VAFT_AD_REMAINING_MS, -1L)
+            if (remaining > 0) add(getString(R.string.vaft_ad_remaining, (remaining + 999L) / 1_000L))
+            val delay = status.getLong(PlaybackService.VAFT_LIVE_DELAY_MS, -1L) / 1_000L
+            if (delay > 0) add(getString(R.string.vaft_playback_delay, delay))
+        }
         return RadioButtonDialogFragment.Header(
-            if (playing == null) title else "$title  \u00b7  ${getString(R.string.player_playing)} $playing",
-            getString(R.string.vaft_quality_status_body, source, remaining, playback),
+            playing?.let { getString(R.string.vaft_playing_quality, it) } ?: getString(R.string.vaft_quality_status_title),
+            timing.joinToString(" \u00b7 "),
         )
     }
 

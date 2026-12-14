@@ -301,6 +301,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var dropImageView: ImageView? = null
     private var dropTitleView: TextView? = null
     private var dropSubtitleView: TextView? = null
+    private var dropPercentView: TextView? = null
     private var dropProgressView: com.google.android.material.progressindicator.LinearProgressIndicator? = null
     private var dropMinimizeView: ImageButton? = null
     private var dropCalloutMinimized = false
@@ -3410,6 +3411,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         dropImageView = root.findViewById(R.id.dropImage)
         dropTitleView = root.findViewById(R.id.dropTitle)
         dropSubtitleView = root.findViewById(R.id.dropSubtitle)
+        dropPercentView = root.findViewById(R.id.dropPercent)
         dropProgressView = root.findViewById(R.id.dropProgress)
         dropMinimizeView = root.findViewById(R.id.dropMinimize)
         dropMinimizeView?.setOnClickListener {
@@ -3516,31 +3518,27 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             (if (dropCalloutMinimized) 24f else 16f) * density
 
         val isClaiming = state.claimingDropId == drop.id
-        val rewardName = drop.rewardName ?: drop.name
-        dropTitleView?.text = getString(
-            if (drop.isClaimable) R.string.drops_ready_title else R.string.drops_progress_title,
+        val rewardName = drop.rewardName?.takeIf { it.isNotBlank() } ?: drop.name
+        dropTitleView?.text = rewardName?.takeIf { it.isNotBlank() } ?: getString(
+            if (drop.isClaimable) R.string.drops_ready_title else R.string.drops,
         )
         dropSubtitleView?.text = when {
             isClaiming -> getString(R.string.drops_claiming)
-            drop.isClaimable -> listOfNotNull(
-                rewardName,
-                getString(R.string.drops_tap_to_claim),
-            ).joinToString(" · ")
-            dropCalloutMinimized -> listOfNotNull(
-                rewardName,
-                "${drop.progressPercent}%",
-            ).joinToString(" · ")
-            else -> listOfNotNull(
-                rewardName,
-                "${drop.progressPercent}%",
-                "${drop.currentMinutesWatched}/${drop.requiredMinutesWatched}\u00A0min",
-            ).joinToString(" · ")
+            drop.isClaimable -> getString(R.string.drops_tap_to_claim)
+            else -> getString(
+                R.string.stream_drops_progress_minutes,
+                drop.currentMinutesWatched,
+                drop.requiredMinutesWatched,
+            )
         }
-        dropSubtitleView?.maxLines = if (dropCalloutMinimized) 1 else 2
         dropImageView?.isGone = dropCalloutMinimized
         dropTitleView?.isGone = dropCalloutMinimized
         dropSubtitleView?.isGone = dropCalloutMinimized
         dropCloseView()?.isGone = dropCalloutMinimized
+        dropPercentView?.apply {
+            isGone = dropCalloutMinimized
+            text = getString(R.string.drops_live_update_percent_chip, drop.progressPercent)
+        }
         dropProgressView?.progress = drop.progressPercent
         dropProgressView?.isGone = dropCalloutMinimized
         dropMinimizeView?.setImageResource(
@@ -4614,6 +4612,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         dropImageView = null
         dropTitleView = null
         dropSubtitleView = null
+        dropPercentView = null
         dropProgressView = null
         dropMinimizeView = null
         super.onDestroyView()

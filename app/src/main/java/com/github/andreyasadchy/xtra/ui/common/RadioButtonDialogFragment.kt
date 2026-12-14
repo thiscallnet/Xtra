@@ -245,7 +245,10 @@ class RadioButtonDialogFragment : BottomSheetDialogFragment() {
                             headerView?.apply {
                                 isVisible = header != null
                                 findViewById<TextView>(R.id.optionHeaderTitle).text = header?.title
-                                findViewById<TextView>(R.id.optionHeaderDescription).text = header?.description
+                                findViewById<TextView>(R.id.optionHeaderDescription).apply {
+                                    text = header?.description
+                                    isVisible = !text.isNullOrBlank()
+                                }
                             }
                         }
                     } catch (error: CancellationException) {

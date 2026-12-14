@@ -14,13 +14,14 @@ class UnlimitedBottomNavigationView @JvmOverloads constructor(
     defStyleAttr: Int = com.google.android.material.R.attr.bottomNavigationStyle,
 ) : BottomNavigationView(context, attrs, defStyleAttr) {
 
-    private var compact = false
+    internal var isCompactLandscape = false
+        private set
 
     fun updateHeight(configuration: Configuration) {
         val shortLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             configuration.screenHeightDp in 1 until 480
-        if (compact != shortLandscape) {
-            compact = shortLandscape
+        if (isCompactLandscape != shortLandscape) {
+            isCompactLandscape = shortLandscape
             requestLayout()
         }
     }
@@ -28,7 +29,7 @@ class UnlimitedBottomNavigationView @JvmOverloads constructor(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         // Material's menu items can measure taller than the bar minimum even
         // without labels. Constrain just that case, preserving system padding.
-        if (compact && labelVisibilityMode == LABEL_VISIBILITY_UNLABELED &&
+        if (isCompactLandscape && labelVisibilityMode == LABEL_VISIBILITY_UNLABELED &&
             MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.AT_MOST
         ) {
             val iconBarHeight = (52 * resources.displayMetrics.density).roundToInt()

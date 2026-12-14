@@ -573,9 +573,6 @@
     <string name="downloading_update_progress">Mengunduh pembaruan… %1$s / %2$s</string>
     <string name="downloading_update">Mengunduh pembaruan…</string>
     <string name="concurrent_downloads">Unduhan serentak</string>
-    <string name="loaded_cached_stv_emotes">Memuat emote 7TV yang di-cache</string>
-    <string name="loaded_cached_bttv_emotes">Memuat emote BTTV yang di-cache</string>
-    <string name="loaded_cached_ffz_emotes">Memuat emote FFZ yang di-cache</string>
     <string name="find_unlisted_video">Temukan video yang tidak terdaftar</string>
     <string name="video_not_found">Video tidak ditemukan</string>
     <string name="clip_not_found">Klip tidak ditemukan</string>
@@ -922,9 +919,7 @@
     <string name="settings_chat_timestamps">Stempel waktu</string>
     <string name="settings_randomize_missing_colors">Acak warna yang belum ditetapkan</string>
     <string name="settings_chat_visibility_portrait">Tampilkan chat dalam orientasi potret</string>
-    <string name="settings_chat_visibility_portrait_summary">Pilih apakah chat ditampilkan di pemutar dalam orientasi potret.</string>
     <string name="settings_chat_visibility_landscape">Tampilkan chat dalam orientasi lanskap</string>
-    <string name="settings_chat_visibility_landscape_summary">Pilih apakah chat ditampilkan di pemutar dalam orientasi lanskap.</string>
     <string name="settings_username_appearance">Tampilan nama pengguna</string>
     <string name="settings_7tv_appearance">Tampilan 7TV</string>
     <string name="settings_chat_size">Ukuran obrolan</string>
@@ -1507,7 +1502,6 @@
     <string name="update_frequency_weekly">Sekali seminggu</string>
     <string name="settings_layout_preview">Pratinjau</string>
     <string name="settings_tabs_preview_help">Seret item atau gunakan tombol pengurutan untuk memindahkannya. Gunakan kotak centang untuk menampilkan atau menyembunyikan item. Ikon beranda menandai item default.</string>
-    <string name="settings_sections_preview_help">Pratinjau menampilkan bagian yang terlihat dalam urutan saat ini.</string>
     <string name="discover_previous_trending">Siaran trending sebelumnya</string>
     <string name="discover_next_trending">Siaran trending berikutnya</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1657,7 +1651,6 @@
     <string name="viewer_filter_scope">Nama pengguna yang diberikan Twitch: %1$d</string>
     <string name="viewer_filter_no_matches">Tidak ada nama pengguna yang cocok dalam daftar ini.</string>
     <string name="section_loading">Memuat…</string>
-    <string name="section_refreshing">Memperbarui…</string>
     <string name="section_stale">Tidak dapat memperbarui. Menampilkan hasil sebelumnya.</string>
     <string name="section_retry">Coba lagi %1$s</string>
     <string name="whisper_jump_latest">Ke pesan terbaru</string>
@@ -1685,4 +1678,10 @@
     <string name="settings_playback_profile_headphones">Headphone</string>
     <string name="settings_headphone_overrides_enabled">Gunakan setelan headphone</string>
     <string name="settings_headphone_overrides_summary">Profil ini otomatis digunakan saat headphone atau audio Bluetooth tersambung.</string>
+    <string name="video_info_vaft_source">Sumber VAFT</string>
+    <string name="vaft_playing_quality">Diputar dalam %1$s</string>
+    <string name="vaft_quality_status_title">Siaran alternatif</string>
+    <string name="vaft_ad_remaining">Tersisa sekitar %1$d dtk</string>
+    <string name="vaft_playback_delay">Tertinggal %1$d dtk dari siaran langsung</string>
+    <string name="following_cached_recommendations">%1$s. Menampilkan hasil sebelumnya.</string>
 </resources>

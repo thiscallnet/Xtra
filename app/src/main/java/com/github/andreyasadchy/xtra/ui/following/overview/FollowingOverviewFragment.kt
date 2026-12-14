@@ -271,9 +271,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                 } else R.string.following_recommended_channels
                 FollowingOverviewSection(
                     key, title, R.string.following_no_recommended_channels,
-                    title = if (recommendation.hasFailed && streams.isNotEmpty()) {
-                        getString(R.string.following_cached_recommendations, getString(title))
-                    } else null,
+                    showingEarlierResults = recommendation.hasFailed && streams.isNotEmpty(),
                     streams = streams,
                     isLoading = recommendation.isLoading && streams.isEmpty() && !recommendation.hasResolved,
                     hasResolved = recommendation.hasResolved,

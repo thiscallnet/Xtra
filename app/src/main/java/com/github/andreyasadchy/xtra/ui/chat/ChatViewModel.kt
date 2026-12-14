@@ -1576,8 +1576,6 @@ class ChatViewModel(
                                     FileOutputStream("${applicationContext.cacheDir}/emote_responses/${channelId}.stv").use {
                                         it.write(compressedBytes)
                                     }
-                                } else {
-                                    onMessage(ChatMessage(systemMsg = ContextCompat.getString(applicationContext, R.string.loaded_cached_stv_emotes)))
                                 }
                             } else {
                                 if (online) {
@@ -1640,8 +1638,6 @@ class ChatViewModel(
                                     FileOutputStream("${applicationContext.cacheDir}/emote_responses/global.bttv").use {
                                         it.write(compressedBytes)
                                     }
-                                } else {
-                                    onMessage(ChatMessage(systemMsg = ContextCompat.getString(applicationContext, R.string.loaded_cached_bttv_emotes)))
                                 }
                             }
                         } catch (e: Exception) {
@@ -1688,8 +1684,6 @@ class ChatViewModel(
                                     FileOutputStream("${applicationContext.cacheDir}/emote_responses/${channelId}.bttv").use {
                                         it.write(compressedBytes)
                                     }
-                                } else {
-                                    onMessage(ChatMessage(systemMsg = ContextCompat.getString(applicationContext, R.string.loaded_cached_ffz_emotes)))
                                 }
                             } else {
                                 if (online) {

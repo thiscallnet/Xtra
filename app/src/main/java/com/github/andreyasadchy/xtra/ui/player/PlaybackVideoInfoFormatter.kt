@@ -77,6 +77,15 @@ internal fun videoInfoRows(
         .joinToString(", ")
     add(context.getString(R.string.video_info_codecs) to codecs.ifBlank { UNKNOWN_VALUE })
     add(context.getString(R.string.video_info_protocol) to info.contentProtocol.orUnknown())
+    val source = when (info.vaftPlayerType) {
+        "site" -> R.string.vaft_source_site
+        "popout" -> R.string.vaft_source_popout
+        "mobile_web" -> R.string.vaft_source_mobile
+        "embed" -> R.string.vaft_source_embed
+        "autoplay" -> R.string.vaft_source_autoplay
+        else -> null
+    }
+    if (source != null) add(context.getString(R.string.video_info_vaft_source) to context.getString(source))
     val proxyRoute = formatAppProxyRoute(
         info.appProxyRoute,
         info.appProxyServer,

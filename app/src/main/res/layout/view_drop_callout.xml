@@ -43,7 +43,7 @@
             android:layout_marginStart="8dp"
             android:layout_marginEnd="4dp"
             android:ellipsize="end"
-            android:maxLines="1"
+            android:maxLines="2"
             android:minHeight="24dp"
             android:gravity="center_vertical"
             android:textAppearance="?attr/textAppearanceTitleSmall"
@@ -52,7 +52,7 @@
             app:layout_constraintEnd_toStartOf="@id/dropMinimize"
             app:layout_constraintStart_toEndOf="@id/dropImage"
             app:layout_constraintTop_toTopOf="@id/dropImage"
-            tools:text="Watching earned you a Drop!" />
+            tools:text="10x Festive Tokens" />
 
         <TextView
             android:id="@+id/dropSubtitle"
@@ -65,7 +65,7 @@
             app:layout_constraintEnd_toEndOf="@id/dropTitle"
             app:layout_constraintStart_toStartOf="@id/dropTitle"
             app:layout_constraintTop_toBottomOf="@id/dropTitle"
-            tools:text="Tap to claim" />
+            tools:text="32 / 180 min" />
 
         <ImageButton
             android:id="@+id/dropMinimize"
@@ -95,17 +95,30 @@
             app:layout_constraintVertical_bias="0.5"
             app:tint="?attr/colorOnSurfaceVariant" />
 
+        <TextView
+            android:id="@+id/dropPercent"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:importantForAccessibility="no"
+            android:textAppearance="?attr/textAppearanceLabelSmall"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/dropSubtitle"
+            app:layout_constraintBottom_toBottomOf="parent"
+            tools:text="17%" />
+
         <com.google.android.material.progressindicator.LinearProgressIndicator
             android:id="@+id/dropProgress"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
+            android:layout_marginEnd="8dp"
             android:max="100"
             app:indicatorColor="?attr/colorPrimary"
-            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintEnd_toStartOf="@id/dropPercent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/dropSubtitle"
-            app:layout_constraintBottom_toBottomOf="parent"
+            app:layout_constraintTop_toTopOf="@id/dropPercent"
+            app:layout_constraintBottom_toBottomOf="@id/dropPercent"
             tools:progress="100" />
 
     </androidx.constraintlayout.widget.ConstraintLayout>

@@ -14,14 +14,6 @@
         android:layout_height="wrap_content"
         android:textAppearance="?attr/textAppearanceBodyLarge" />
 
-    <TextView
-        android:id="@android:id/summary"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="2dp"
-        android:textAppearance="?attr/textAppearanceBodyMedium"
-        android:textColor="?android:attr/textColorSecondary" />
-
     <com.github.andreyasadchy.xtra.ui.settings.ChatAppearancePreviewView
         android:id="@+id/chatAppearancePreview"
         android:layout_width="match_parent"

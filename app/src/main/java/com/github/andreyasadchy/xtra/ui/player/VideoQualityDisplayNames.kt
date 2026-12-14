@@ -31,6 +31,28 @@ internal fun videoQualityDisplayNames(
     label to quality
 }
 
+private val resolutionLabel = Regex("(?i)\\d+p")
+private val frameRateLabel = Regex("(?i)(\\d+p)(\\d+)")
+
+// Resuming can restore "160p" while the current menu calls it "160p30".
+// Only the picker may use this alias. Source changes still require an exact identity.
+internal fun uniqueFrameRateRow(
+    selected: VideoQuality,
+    rows: List<Pair<String, VideoQuality>>,
+): IndexedValue<Pair<String, VideoQuality>>? {
+    val name = selected.name?.takeIf(resolutionLabel::matches) ?: return null
+    if (rows.any { it.second.name.equals(name, ignoreCase = true) }) return null
+    val row = rows.withIndex().singleOrNull { (_, entry) ->
+        frameRateLabel.matchEntire(entry.second.name.orEmpty())?.groupValues?.get(1).equals(name, ignoreCase = true)
+    } ?: return null
+    val candidate = row.value.second
+    val label = candidate.name ?: return null
+    if (!SourceSwitchQualityIdentity(label, selected.codecs, selected.bitrate).matchesExact(candidate)) return null
+    val fps = candidate.frameRate ?: label.drop(name.length).toFloatOrNull() ?: return null
+    val selectedFps = selected.frameRate?.takeIf { it.isFinite() && it > 0 }
+    return row.takeIf { selectedFps == null || kotlin.math.abs(selectedFps - fps) < 1f }
+}
+
 internal fun shouldUseSelectedQualityLabel(
     selectedQuality: VideoQuality?,
     renderedQuality: VideoQuality?,
