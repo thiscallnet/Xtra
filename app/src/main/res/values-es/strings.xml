@@ -1690,4 +1690,13 @@
     <string name="vaft_ad_remaining">Quedan unos %1$d s</string>
     <string name="vaft_playback_delay">%1$d s de retraso respecto al directo</string>
     <string name="following_cached_recommendations">%1$s. Se muestran resultados anteriores.</string>
+    <string name="settings_av_sync">Sincronización de audio y vídeo</string>
+    <string name="settings_delays_linked">Vincular retardos</string>
+    <string name="settings_delays_linked_summary">Mueve ambos controles a la vez sin cambiar la diferencia entre ellos.</string>
+    <string name="settings_audio_delay">Retardo de audio (ms)</string>
+    <string name="settings_audio_delay_summary">Auméntalo si el sonido se adelanta. Mientras esté activo, se pausa la aceleración automática para alcanzar el directo.</string>
+    <string name="settings_video_delay">Retardo de vídeo (ms)</string>
+    <string name="settings_video_delay_summary">Auméntalo si el sonido se retrasa.</string>
+    <string name="settings_video_delay_bluetooth">Solo Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Aplica ambos retardos solo al reproducir audio por Bluetooth.</string>
 </resources>

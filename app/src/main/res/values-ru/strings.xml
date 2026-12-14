@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">Осталось около %1$d с</string>
     <string name="vaft_playback_delay">Отставание от эфира на %1$d с</string>
     <string name="following_cached_recommendations">%1$s. Показаны предыдущие результаты.</string>
+    <string name="settings_av_sync">Синхронизация звука и видео</string>
+    <string name="settings_delays_linked">Связать задержки</string>
+    <string name="settings_delays_linked_summary">Перемещать оба ползунка вместе, сохраняя разницу между ними.</string>
+    <string name="settings_audio_delay">Задержка звука (мс)</string>
+    <string name="settings_audio_delay_summary">Увеличьте, если звук опережает видео. При задержке звука автоматическое ускорение для возврата к прямому эфиру приостанавливается.</string>
+    <string name="settings_video_delay">Задержка видео (мс)</string>
+    <string name="settings_video_delay_summary">Увеличьте, если звук отстаёт от видео.</string>
+    <string name="settings_video_delay_bluetooth">Только Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Применять обе задержки только при выводе звука через Bluetooth.</string>
 </resources>

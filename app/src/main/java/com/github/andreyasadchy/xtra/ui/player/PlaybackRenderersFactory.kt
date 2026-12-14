@@ -4,21 +4,94 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import androidx.media3.common.Format
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.github.andreyasadchy.xtra.util.prefs
+import java.nio.ByteBuffer
 
 @UnstableApi
 open class PlaybackRenderersFactory(
     context: Context,
     private val videoMayBeAbsent: () -> Boolean = { false },
+    private val onAudioDelayChanged: (Boolean) -> Unit = {},
 ) : DefaultRenderersFactory(context) {
+
+    private val preferences = context.applicationContext.prefs()
+    private lateinit var delay: PlaybackDelay
+
+    // A preload factory can serve several players. Each renderer pair needs its own route.
+    @Synchronized
+    override fun createRenderers(
+        eventHandler: Handler,
+        videoRendererEventListener: VideoRendererEventListener,
+        audioRendererEventListener: AudioRendererEventListener,
+        textRendererOutput: TextOutput,
+        metadataRendererOutput: MetadataOutput,
+    ): Array<Renderer> {
+        delay = PlaybackDelay(preferences)
+        return super.createRenderers(
+            eventHandler, videoRendererEventListener, audioRendererEventListener, textRendererOutput, metadataRendererOutput,
+        )
+    }
+
+    internal open fun audioSinkBuilder(context: Context) = DefaultAudioSink.Builder(context)
+    internal open fun audioProcessors(sync: AudioProcessor) = arrayOf(sync)
+
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink {
+        val playbackDelay = delay
+        val audioDelay = AudioDelayProcessor(playbackDelay::audioFrames)
+        val sink = audioSinkBuilder(context)
+            .setAudioTrackProvider(delay.trackProvider)
+            .setEnableFloatOutput(false)
+            .setEnableAudioOutputPlaybackParameters(false)
+            .setAudioProcessors(audioProcessors(audioDelay))
+            .build()
+        return object : ForwardingAudioSink(sink) {
+            override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+                val enabled = playbackDelay.audioEnabled()
+                if (enabled != audioDelay.enabled) {
+                    audioDelay.enabled = enabled
+                    onAudioDelayChanged(enabled)
+                    // Reapply the current parameters so Media3 drains the old chain and
+                    // rebuilds its active processor list at the next buffer boundary.
+                    setPlaybackParameters(getPlaybackParameters())
+                }
+                return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
+            }
+
+            override fun reset() {
+                super.reset()
+                if (audioDelay.enabled) {
+                    audioDelay.enabled = false
+                    onAudioDelayChanged(false)
+                }
+            }
+
+            override fun setPlaybackParameters(playbackParameters: PlaybackParameters) {
+                super.setPlaybackParameters(playbackParameters)
+                audioDelay.speed = getPlaybackParameters().speed
+            }
+        }
+    }
 
     override fun buildVideoRenderers(
         context: Context,
@@ -30,6 +103,7 @@ open class PlaybackRenderersFactory(
         allowedVideoJoiningTimeMs: Long,
         out: ArrayList<Renderer>,
     ) {
+        val playbackDelay = delay
         val firstRenderer = out.size
         super.buildVideoRenderers(
             context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
@@ -53,6 +127,22 @@ open class PlaybackRenderersFactory(
         }
         for (index in firstRenderer until out.size) {
             out[index] = object : ForwardingRenderer(out[index]) {
+                private var speed = 1f
+                private var offsetUs = 0L
+
+                override fun setPlaybackSpeed(currentPlaybackSpeed: Float, targetPlaybackSpeed: Float) {
+                    super.setPlaybackSpeed(currentPlaybackSpeed, targetPlaybackSpeed)
+                    speed = currentPlaybackSpeed
+                }
+
+                override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+                    offsetUs = playbackDelay.videoUs(elapsedRealtimeUs, speed)
+                    super.render(positionUs - offsetUs, elapsedRealtimeUs)
+                }
+
+                override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long =
+                    super.getDurationToProgressUs(positionUs - offsetUs, elapsedRealtimeUs)
+
                 override fun isReady(): Boolean = super.isReady() || videoMayBeAbsent()
             }
         }

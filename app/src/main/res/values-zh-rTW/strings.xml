@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">約剩 %1$d 秒</string>
     <string name="vaft_playback_delay">落後直播 %1$d 秒</string>
     <string name="following_cached_recommendations">%1$s。正在顯示先前的結果。</string>
+    <string name="settings_av_sync">影音同步</string>
+    <string name="settings_delays_linked">連動延遲</string>
+    <string name="settings_delays_linked_summary">同時移動兩個滑桿，維持兩者的差值。</string>
+    <string name="settings_audio_delay">音訊延遲（毫秒）</string>
+    <string name="settings_audio_delay_summary">若聲音太早出現，請調高此值。啟用時會暫停自動加速追上直播進度的功能。</string>
+    <string name="settings_video_delay">影片延遲（毫秒）</string>
+    <string name="settings_video_delay_summary">若聲音太晚出現，請調高此值。</string>
+    <string name="settings_video_delay_bluetooth">僅限藍牙</string>
+    <string name="settings_video_delay_bluetooth_summary">僅在透過藍牙播放音訊時套用這兩項延遲。</string>
 </resources>

@@ -1683,4 +1683,13 @@
     <string name="vaft_ad_remaining">Pozostało ok. %1$d s</string>
     <string name="vaft_playback_delay">Opóźnienie względem transmisji na żywo %1$d s</string>
     <string name="following_cached_recommendations">%1$s. Wyświetlono wcześniejsze wyniki.</string>
+    <string name="settings_av_sync">Synchronizacja dźwięku i obrazu</string>
+    <string name="settings_delays_linked">Połącz opóźnienia</string>
+    <string name="settings_delays_linked_summary">Przesuwaj oba suwaki razem, zachowując różnicę między nimi.</string>
+    <string name="settings_audio_delay">Opóźnienie dźwięku (ms)</string>
+    <string name="settings_audio_delay_summary">Zwiększ, jeśli dźwięk wyprzedza obraz. Opóźnienie wstrzymuje automatyczne nadrabianie transmisji na żywo.</string>
+    <string name="settings_video_delay">Opóźnienie obrazu (ms)</string>
+    <string name="settings_video_delay_summary">Zwiększ, jeśli dźwięk jest spóźniony.</string>
+    <string name="settings_video_delay_bluetooth">Tylko Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Stosuj oba opóźnienia tylko podczas odtwarzania dźwięku przez Bluetooth.</string>
 </resources>

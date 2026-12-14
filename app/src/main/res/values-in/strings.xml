@@ -1686,4 +1686,13 @@
     <string name="vaft_ad_remaining">Tersisa sekitar %1$d dtk</string>
     <string name="vaft_playback_delay">Tertinggal %1$d dtk dari siaran langsung</string>
     <string name="following_cached_recommendations">%1$s. Menampilkan hasil sebelumnya.</string>
+    <string name="settings_av_sync">Sinkronisasi audio dan video</string>
+    <string name="settings_delays_linked">Tautkan jeda</string>
+    <string name="settings_delays_linked_summary">Geser kedua penggeser bersamaan tanpa mengubah selisihnya.</string>
+    <string name="settings_audio_delay">Jeda audio (ms)</string>
+    <string name="settings_audio_delay_summary">Tambah jika suara terdengar terlalu awal. Saat aktif, percepatan otomatis untuk mengejar siaran langsung dijeda.</string>
+    <string name="settings_video_delay">Jeda video (ms)</string>
+    <string name="settings_video_delay_summary">Tambah jika suara terdengar terlambat.</string>
+    <string name="settings_video_delay_bluetooth">Hanya Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Terapkan kedua jeda hanya saat memutar audio melalui Bluetooth.</string>
 </resources>

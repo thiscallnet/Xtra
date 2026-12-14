@@ -845,6 +845,7 @@ class StreamMedia3Runtime(
                     presentationDelayMs = xtraModule.liveCaptionManager::presentationDelayMs,
                     captureAudio = { xtraModule.liveCaptionManager.isAudioBufferSinkCapturing(captionAudioSink) },
                     videoMayBeAbsent = ::videoMayBeAbsent,
+                    onAudioDelayChanged = { adaptiveLiveController.audioDelayActive = it },
                 ),
             )
         val generation = Generation(

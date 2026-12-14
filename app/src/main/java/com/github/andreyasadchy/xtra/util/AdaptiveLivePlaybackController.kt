@@ -6,7 +6,6 @@ import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Timeline
-import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.LivePlaybackSpeedControl
 import androidx.media3.exoplayer.analytics.PlayerId
@@ -30,6 +29,8 @@ class AdaptiveLivePlaybackController(
     private var policySet: LivePlaybackPolicySet = LivePlaybackPolicies.forSettings(LivePlaybackSettings.defaults()),
 ) {
     enum class State { NORMAL, LOW_LATENCY, BUFFERED, RECOVERING }
+
+    @Volatile internal var audioDelayActive = false
 
     private val policy = AtomicReference(initialPolicy)
     private var state = if (adaptiveEnabled && initialPolicy.lowLatency) State.LOW_LATENCY else State.NORMAL
@@ -251,7 +252,8 @@ class AdaptiveLiveLoadControl(
 /** Keeps Media3's seek override separate from Xtra's adaptive target. */
 @OptIn(UnstableApi::class)
 class AdaptiveLivePlaybackSpeedControl(
-    private val delegate: DefaultLivePlaybackSpeedControl,
+    private val delegate: LivePlaybackSpeedControl,
+    private val audioDelayActive: () -> Boolean = { false },
 ) : LivePlaybackSpeedControl {
     private val adaptiveTargetOffsetUs = AtomicLong(C.TIME_UNSET)
     private val media3OverrideOffsetUs = AtomicLong(C.TIME_UNSET)
@@ -293,7 +295,9 @@ class AdaptiveLivePlaybackSpeedControl(
 
     override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float {
         applyAdaptiveTargetIfAllowed()
-        val speed = delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
+        // Each automatic speed adjustment starts a fresh audio clock checkpoint
+        // and would insert the sync padding again. Manual speed is independent.
+        val speed = if (audioDelayActive()) 1f else delegate.getAdjustedPlaybackSpeed(liveOffsetUs, bufferedDurationUs)
         if (BuildConfig.DEBUG) {
             val now = SystemClock.elapsedRealtime()
             val previous = lastSpeedDiagnosticRealtimeMs.get()

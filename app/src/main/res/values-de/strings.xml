@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">Noch ca. %1$d s</string>
     <string name="vaft_playback_delay">%1$d s hinter dem Livestream</string>
     <string name="following_cached_recommendations">%1$s. Frühere Ergebnisse werden angezeigt.</string>
+    <string name="settings_av_sync">Ton und Bild synchronisieren</string>
+    <string name="settings_delays_linked">Verzögerungen koppeln</string>
+    <string name="settings_delays_linked_summary">Beide Regler gemeinsam bewegen und den Abstand beibehalten.</string>
+    <string name="settings_audio_delay">Tonverzögerung (ms)</string>
+    <string name="settings_audio_delay_summary">Erhöhen, wenn der Ton zu früh kommt. Die automatische Aufholfunktion für Livestreams pausiert währenddessen.</string>
+    <string name="settings_video_delay">Bildverzögerung (ms)</string>
+    <string name="settings_video_delay_summary">Erhöhen, wenn der Ton zu spät kommt.</string>
+    <string name="settings_video_delay_bluetooth">Nur Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Beide Verzögerungen nur bei Tonausgabe über Bluetooth anwenden.</string>
 </resources>

@@ -1686,4 +1686,13 @@
     <string name="vaft_ad_remaining">Yaklaşık %1$d sn kaldı</string>
     <string name="vaft_playback_delay">Canlı yayının %1$d sn gerisinde</string>
     <string name="following_cached_recommendations">%1$s. Önceki sonuçlar gösteriliyor.</string>
+    <string name="settings_av_sync">Ses ve video eşitleme</string>
+    <string name="settings_delays_linked">Gecikmeleri bağla</string>
+    <string name="settings_delays_linked_summary">İki kaydırıcıyı aralarındaki farkı koruyarak birlikte hareket ettir.</string>
+    <string name="settings_audio_delay">Ses gecikmesi (ms)</string>
+    <string name="settings_audio_delay_summary">Ses erken geliyorsa artırın. Etkinken canlı yayına yetişmek için otomatik hızlandırma duraklatılır.</string>
+    <string name="settings_video_delay">Video gecikmesi (ms)</string>
+    <string name="settings_video_delay_summary">Ses geç geliyorsa artırın.</string>
+    <string name="settings_video_delay_bluetooth">Yalnızca Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Her iki gecikmeyi de yalnızca ses Bluetooth üzerinden çalınırken uygula.</string>
 </resources>

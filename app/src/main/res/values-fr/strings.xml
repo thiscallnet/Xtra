@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">Encore environ %1$d s</string>
     <string name="vaft_playback_delay">%1$d s de retard sur le direct</string>
     <string name="following_cached_recommendations">%1$s. Affichage des résultats précédents.</string>
+    <string name="settings_av_sync">Synchronisation audio et vidéo</string>
+    <string name="settings_delays_linked">Lier les délais</string>
+    <string name="settings_delays_linked_summary">Déplacer les deux curseurs ensemble en conservant leur écart.</string>
+    <string name="settings_audio_delay">Retard audio (ms)</string>
+    <string name="settings_audio_delay_summary">Augmentez si le son est en avance. Le rattrapage automatique du direct est suspendu tant que ce retard est actif.</string>
+    <string name="settings_video_delay">Retard vidéo (ms)</string>
+    <string name="settings_video_delay_summary">Augmentez si le son est en retard.</string>
+    <string name="settings_video_delay_bluetooth">Bluetooth uniquement</string>
+    <string name="settings_video_delay_bluetooth_summary">Appliquer les deux délais uniquement si le son passe par Bluetooth.</string>
 </resources>

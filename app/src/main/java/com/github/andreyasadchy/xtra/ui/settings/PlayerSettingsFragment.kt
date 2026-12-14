@@ -1,9 +1,11 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
+import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -22,6 +24,8 @@ import androidx.navigation.fragment.findNavController
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
 import androidx.preference.Preference
+import androidx.preference.PreferenceViewHolder
+import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.ui.settings.SettingsViewModel.Companion.SettingsViewModelFactory
@@ -43,6 +47,18 @@ import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+// AndroidX caps seek bar summaries at four lines, which hides the live catch-up
+// warning on narrow screens in longer translations.
+class PlaybackDelayPreference(context: Context, attrs: AttributeSet) : SeekBarPreference(context, attrs) {
+    override fun onBindViewHolder(holder: PreferenceViewHolder) {
+        super.onBindViewHolder(holder)
+        (holder.findViewById(android.R.id.summary) as? TextView)?.maxLines = Int.MAX_VALUE
+    }
+}
+
+internal fun linkedDelayDelta(current: Int, other: Int, requested: Int): Int =
+    (requested - current).coerceIn(-minOf(current, other), 1000 - maxOf(current, other))
+
 class PlayerSettingsFragment : MaterialPreferenceFragment() {
     private val viewModel: SettingsViewModel by activityViewModels { SettingsViewModelFactory }
     private val moonshineModelManager
@@ -61,6 +77,7 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
         }
         setPreferencesFromResource(R.xml.playback_preferences, rootKey)
         configurePlaybackOutputProfile(savedInstanceState?.getBoolean(STATE_EDITING_HEADPHONES) == true)
+        configurePlaybackDelays()
         configureLivePlaybackPreferences()
         findPreference<Preference>("live_caption_page")?.setOnPreferenceClickListener {
             findNavController().navigate(R.id.liveCaptionsFragment)
@@ -85,6 +102,31 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
                 .show()
             true
         }
+    }
+
+    private fun configurePlaybackDelays() {
+        val link = findPreference<SwitchPreferenceCompat>(C.PLAYER_DELAYS_LINKED) ?: return
+        val video = findPreference<SeekBarPreference>(C.PLAYER_VIDEO_DELAY_MS) ?: return
+        val audio = findPreference<SeekBarPreference>(C.PLAYER_AUDIO_DELAY_MS) ?: return
+        fun bind(slider: SeekBarPreference, other: SeekBarPreference) {
+            slider.setOnPreferenceChangeListener { _, requested ->
+                if (!link.isChecked) return@setOnPreferenceChangeListener true
+                val delta = linkedDelayDelta(slider.value, other.value, requested as Int)
+                val first = slider.value + delta
+                val second = other.value + delta
+                // Publish one consistent pair to the player before refreshing both widgets.
+                requireContext().prefs().edit {
+                    putInt(slider.key, first)
+                    putInt(other.key, second)
+                }
+                slider.value = first
+                other.value = second
+                // Reject the original drag position if the other slider reached a limit.
+                first == requested
+            }
+        }
+        bind(video, audio)
+        bind(audio, video)
     }
 
     private fun configurePlaybackOutputProfile(initialHeadphonesSelected: Boolean) {

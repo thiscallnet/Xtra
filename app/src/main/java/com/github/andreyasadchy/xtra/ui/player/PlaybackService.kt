@@ -470,6 +470,7 @@ class PlaybackService : MediaSessionService() {
         val initialLivePolicy = initialLivePolicies.forMode(initialLiveSettings.mode)
         livePlaybackSpeedControl = AdaptiveLivePlaybackSpeedControl(
             DefaultLivePlaybackSpeedControl.Builder().build(),
+            audioDelayActive = { adaptiveLiveController?.audioDelayActive == true },
         )
         livePlaybackSpeedControl?.setRebufferTargetAdaptationEnabled(false)
         val player = xtraModule.streamMedia3Runtime.buildPlaybackPlayer(this) {

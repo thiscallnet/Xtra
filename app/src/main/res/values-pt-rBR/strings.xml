@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">Restam cerca de %1$d s</string>
     <string name="vaft_playback_delay">%1$d s de atraso em relação à live</string>
     <string name="following_cached_recommendations">%1$s. Exibindo resultados anteriores.</string>
+    <string name="settings_av_sync">Sincronização de áudio e vídeo</string>
+    <string name="settings_delays_linked">Vincular atrasos</string>
+    <string name="settings_delays_linked_summary">Mova os dois controles juntos sem alterar a diferença entre eles.</string>
+    <string name="settings_audio_delay">Atraso do áudio (ms)</string>
+    <string name="settings_audio_delay_summary">Aumente se o som estiver adiantado. Enquanto ativo, pausa a aceleração automática para alcançar a transmissão ao vivo.</string>
+    <string name="settings_video_delay">Atraso do vídeo (ms)</string>
+    <string name="settings_video_delay_summary">Aumente se o som estiver atrasado.</string>
+    <string name="settings_video_delay_bluetooth">Somente Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Aplique os dois atrasos apenas ao reproduzir áudio por Bluetooth.</string>
 </resources>

@@ -1685,4 +1685,13 @@
     <string name="vaft_ad_remaining">متبقٍ نحو %1$d ث</string>
     <string name="vaft_playback_delay">متأخر عن البث المباشر بمقدار %1$d ث</string>
     <string name="following_cached_recommendations">%1$s. تُعرض نتائج سابقة.</string>
+    <string name="settings_av_sync">مزامنة الصوت والصورة</string>
+    <string name="settings_delays_linked">ربط التأخيرين</string>
+    <string name="settings_delays_linked_summary">حرّك شريطي التمرير معًا مع الحفاظ على الفرق بينهما.</string>
+    <string name="settings_audio_delay">تأخير الصوت (مللي ثانية)</string>
+    <string name="settings_audio_delay_summary">زِد التأخير إذا سمعت الصوت مبكرًا. يتوقف اللحاق التلقائي بالبث المباشر أثناء تفعيل التأخير.</string>
+    <string name="settings_video_delay">تأخير الصورة (مللي ثانية)</string>
+    <string name="settings_video_delay_summary">زِد التأخير إذا سمعت الصوت متأخرًا.</string>
+    <string name="settings_video_delay_bluetooth">بلوتوث فقط</string>
+    <string name="settings_video_delay_bluetooth_summary">طبّق التأخيرين فقط عند تشغيل الصوت عبر البلوتوث.</string>
 </resources>

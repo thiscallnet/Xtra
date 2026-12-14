@@ -1708,4 +1708,13 @@
     <string name="vaft_ad_remaining">Zbývá asi %1$d s</string>
     <string name="vaft_playback_delay">Zpoždění oproti živému vysílání %1$d s</string>
     <string name="following_cached_recommendations">%1$s. Zobrazeny jsou předchozí výsledky.</string>
+    <string name="settings_av_sync">Synchronizace zvuku a obrazu</string>
+    <string name="settings_delays_linked">Propojit zpoždění</string>
+    <string name="settings_delays_linked_summary">Oba posuvníky se budou pohybovat společně se zachováním rozdílu.</string>
+    <string name="settings_audio_delay">Zpoždění zvuku (ms)</string>
+    <string name="settings_audio_delay_summary">Zvyšte, pokud zvuk předbíhá obraz. Při zpoždění zvuku se pozastaví automatické dohánění živého vysílání.</string>
+    <string name="settings_video_delay">Zpoždění obrazu (ms)</string>
+    <string name="settings_video_delay_summary">Zvyšte, pokud se zvuk opožďuje za obrazem.</string>
+    <string name="settings_video_delay_bluetooth">Pouze Bluetooth</string>
+    <string name="settings_video_delay_bluetooth_summary">Obě zpoždění se použijí jen při přehrávání zvuku přes Bluetooth.</string>
 </resources>
