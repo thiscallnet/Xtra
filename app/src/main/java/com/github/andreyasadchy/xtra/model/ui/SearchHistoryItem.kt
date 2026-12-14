@@ -67,22 +67,30 @@ class SearchHistoryItem(
     }
 
     /** 0 = no match, higher = better. Prefix beats word-start beats substring. */
-    fun matchRank(query: String): Int {
-        val q = query.trim().lowercase()
+    fun matchRank(query: String): Int = matchNormalized(query.trim().lowercase())
+
+    internal fun matchNormalized(q: String): Int {
         if (q.isEmpty()) return 0
-        return maxOf(fieldRank(title.lowercase(), q), fieldRank(slug?.lowercase().orEmpty(), q))
+        val titleRank = fieldRank(title.lowercase(), q)
+        if (titleRank == 4 || slug == null || slug == title) return titleRank
+        return maxOf(titleRank, fieldRank(slug.lowercase(), q))
     }
 
-    private fun fieldRank(field: String, q: String): Int = when {
-        field.isEmpty() -> 0
-        field == q -> 4
-        field.startsWith(q) -> 3
-        field.split(' ', '_', '-', ':').any { it.startsWith(q) } -> 2
-        field.contains(q) -> 1
-        else -> 0
+    private fun fieldRank(field: String, q: String): Int {
+        var index = field.indexOf(q)
+        if (index < 0) return 0
+        if (index == 0) return if (field.length == q.length) 4 else 3
+        // A multi-word substring cannot be the prefix of a single split word.
+        if (q.any { it in WORD_SEPARATORS }) return 1
+        while (index >= 0) {
+            if (field[index - 1] in WORD_SEPARATORS) return 2
+            index = field.indexOf(q, index + 1)
+        }
+        return 1
     }
 
     companion object {
+        private const val WORD_SEPARATORS = " _-:"
         const val KIND_CHANNEL = "channel"
         const val KIND_GAME = "game"
         const val KIND_VIDEO = "video"
@@ -130,8 +138,11 @@ class SearchHistoryItem(
 /** Orders by frecency; when [query] is set, only matches, best match first then frecency. */
 fun List<SearchHistoryItem>.ranked(query: String = "", now: Long = System.currentTimeMillis()): List<SearchHistoryItem> {
     if (query.isBlank()) return map { it to it.score(now) }.sortedByDescending { it.second }.map { it.first }
-    return map { Triple(it, it.matchRank(query), it.score(now)) }
-        .filter { it.second > 0 }
+    val normalized = query.trim().lowercase()
+    return mapNotNull {
+        val rank = it.matchNormalized(normalized)
+        if (rank == 0) null else Triple(it, rank, it.score(now))
+    }
         .sortedWith(compareByDescending<Triple<SearchHistoryItem, Int, Double>> { it.second }.thenByDescending { it.third })
         .map { it.first }
 }

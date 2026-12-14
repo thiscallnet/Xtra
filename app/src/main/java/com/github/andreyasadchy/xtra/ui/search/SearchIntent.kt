@@ -5,6 +5,8 @@ import com.github.andreyasadchy.xtra.model.ui.SearchHistoryItem
 /** The result groups the All tab can show from Twitch, in the order they are listed when scores tie. */
 enum class SearchSection { CHANNELS, CATEGORIES, STREAMS, VIDEOS }
 
+private val whitespace = Regex("\\s+")
+
 /**
  * Orders the Twitch result groups by what [query] most likely is, so people never pick a category first.
  *
@@ -19,7 +21,7 @@ internal fun sectionOrder(
 ): List<SearchSection> {
     val channelStrength = channels.maxOfOrNull { it.matchRank(query) } ?: 0
     val categoryStrength = categories.maxOfOrNull { it.matchRank(query) } ?: 0
-    val words = query.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+    val words = query.trim().split(whitespace).count { it.isNotEmpty() }
     val titleLike = words >= 3 || (words == 2 && channelStrength < 3 && categoryStrength < 3)
     val scores = mapOf(
         SearchSection.CHANNELS to channelStrength * 10 + 2,
