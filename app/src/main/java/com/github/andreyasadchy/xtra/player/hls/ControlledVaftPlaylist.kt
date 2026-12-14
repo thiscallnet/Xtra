@@ -69,6 +69,7 @@ class ControlledVaftPlaylist(
     private val formats: ConcurrentHashMap<String, Format>,
     private val lowLatency: Boolean,
     private val resolutionTimeoutMs: Long = 8_000L,
+    private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
 ) {
     class WaitingForVerifiedMediaException : IOException("Verified live media is being resolved")
     private data class Published(
@@ -85,15 +86,16 @@ class ControlledVaftPlaylist(
     )
 
     private data class Candidate(val playerType: String, val uri: Uri, val playlist: HlsMediaPlaylist, val format: Format? = null)
-    private class Feed(val fingerprints: ConcurrentHashMap<String, String> = ConcurrentHashMap()) {
+    private inner class Feed(val fingerprints: ConcurrentHashMap<String, String> = ConcurrentHashMap()) {
         val published = mutableListOf<Published>()
+        var visibleSegments = emptyList<HlsMediaPlaylist.Segment>()
         var candidate: Candidate? = null
         var diagnosticId: String? = null
         var attempts = 0
         var lastSearchMs = Long.MIN_VALUE
         var resolving: Job? = null
-        var lastProgressMs = SystemClock.elapsedRealtime()
-        val createdMs = SystemClock.elapsedRealtime()
+        val createdMs = elapsedRealtime()
+        var lastProgressMs = createdMs
         var recoveryEpochUs: Long? = null
         var recoveryAtWindowEnd = false
         var resolved: Resolution? = null
@@ -238,14 +240,14 @@ class ControlledVaftPlaylist(
     private val highMisses = ConcurrentHashMap<String, Long>()
 
     private fun highRenditionCoolingDown(type: String): Boolean =
-        highMisses[type]?.let { SystemClock.elapsedRealtime() - it < 10_000L } == true
+        highMisses[type]?.let { elapsedRealtime() - it < 10_000L } == true
 
     private fun remember(candidate: Candidate) {
         val format = candidate.format ?: return
         synchronized(warmRoutes) {
             if (closed) return
             warmRoutes.remove(candidate.playerType)
-            warmRoutes[candidate.playerType] = WarmRoute(candidate.playerType, candidate.uri, format, SystemClock.elapsedRealtime())
+            warmRoutes[candidate.playerType] = WarmRoute(candidate.playerType, candidate.uri, format, elapsedRealtime())
             if (warmRoutes.size > 3) warmRoutes.remove(warmRoutes.keys.first())
         }
     }
@@ -327,9 +329,17 @@ class ControlledVaftPlaylist(
         if (epochUs in start until end) (end - epochUs + 999L) / 1_000L else null
     }?.maxOrNull()
 
-    fun nextChangeAfter(epochUs: Long): Long? = currentFeed?.visible?.zipWithNext()?.firstOrNull { (a, b) ->
-        b.epochUs > epochUs && ((a.playerType != primaryType) != (b.playerType != primaryType) || a.format != b.format)
-    }?.second?.epochUs
+    fun nextChangeAfter(epochUs: Long): Long? {
+        val visible = currentFeed?.visible ?: return null
+        for (index in 1 until visible.size) {
+            val a = visible[index - 1]
+            val b = visible[index]
+            if (b.epochUs > epochUs &&
+                ((a.playerType != primaryType) != (b.playerType != primaryType) || a.format != b.format)
+            ) return b.epochUs
+        }
+        return null
+    }
 
     fun transform(uri: Uri, playlist: HlsPlaylist): HlsPlaylist {
         if (playlist is HlsMultivariantPlaylist) {
@@ -373,9 +383,10 @@ class ControlledVaftPlaylist(
         }
         val feed = feeds.getOrPut(route(uri)) { Feed() }
         return synchronized(feed) {
-            feed.primaryVaftRanges = TwitchVaftDetector.visibleBoundaries(playlist).filter { it.basis == "date_range" }
+            feed.primaryVaftRanges = TwitchVaftDetector.dateRanges(playlist)
             if (currentFeed == null && format.height > 0) currentFeed = feed
-            val blocked = if (context.prefs().isVaftEnabled()) marked(playlist) else playlist.segments.map { false }
+            val blocked = if (context.prefs().isVaftEnabled()) marked(playlist, ranges = feed.primaryVaftRanges)
+                else java.util.Collections.nCopies(playlist.segments.size, false)
             val tailBlocked = blocked.lastOrNull() == true
             val before = feed.published.lastOrNull()?.sequence
             val resolved = feed.resolved.also { feed.resolved = null }
@@ -384,8 +395,9 @@ class ControlledVaftPlaylist(
                 val anchorIdentity = resolved.anchor?.second?.identity
                 val source = resolved.candidate?.playlist
                 val anchorIndex = resolved.anchor?.first
-                val anchor = if (source != null && anchorIndex != null) playlist.segments.indexOfFirst {
-                    identity(playlist, it) == identity(source, source.segments[anchorIndex])
+                val sourceIdentity = if (source != null && anchorIndex != null) identity(source, source.segments[anchorIndex]) else null
+                val anchor = if (sourceIdentity != null) playlist.segments.indexOfFirst {
+                    identity(playlist, it) == sourceIdentity
                 }.takeIf { it >= 0 }?.let { index ->
                     feed.published.lastOrNull { it.identity == anchorIdentity }?.let { index to it }
                 } else null
@@ -416,12 +428,14 @@ class ControlledVaftPlaylist(
             }
             if (resolved != null && !resolved.primary && !primaryExtended && !improvedApplied && feed.candidate == null) {
                 feed.candidate = resolved.candidate
-                resolved.candidate?.let { append(feed, it.playlist, it.playerType, marked(it.playlist), resolved.anchor, it.format)
-                    recoverExpiredWindow(feed, it.playlist, marked(it.playlist), SystemClock.elapsedRealtime(), it.playerType, it.format)
+                resolved.candidate?.let {
+                    val candidateBlocked = marked(it.playlist)
+                    append(feed, it.playlist, it.playerType, candidateBlocked, resolved.anchor, it.format)
+                    recoverExpiredWindow(feed, it.playlist, candidateBlocked, elapsedRealtime(), it.playerType, it.format)
                     if (feed.published.lastOrNull()?.playerType == it.playerType) feed.candidate = it
                 }
             }
-            val now = SystemClock.elapsedRealtime()
+            val now = elapsedRealtime()
             if (feed.published.lastOrNull()?.sequence != before) feed.lastProgressMs = now
             recoverExpiredWindow(feed, playlist, blocked, now, format = format)
             // append inspects the same aligned timeline used for publication.
@@ -540,10 +554,17 @@ class ControlledVaftPlaylist(
             }
             while (feed.published.size > 30) feed.published.removeAt(0)
             if (feed.fingerprints.size > 120) feed.fingerprints.clear()
-            feed.visible = feed.published.toList()
             val first = feed.published.first()
             val publishedLast = feed.published.last()
-            val result = snapshot(playlist, feed.published, feed.candidate)
+            // Full segments are immutable. Part-only reloads still need fresh tags and
+            // trailing parts, but their published window and relative offsets are unchanged.
+            if (feed.visible.lastOrNull() !== publishedLast) {
+                feed.visible = feed.published.toList()
+                feed.visibleSegments = feed.visible.map {
+                    it.segment.copyWith(it.epochUs - first.epochUs, it.discontinuity - first.discontinuity)
+                }
+            }
+            val result = snapshot(playlist, feed)
             if (needsResolution) resolveAsync(feed, format, uri, playlist, blocked, now, resolutionReason)
             if (publishedLast.playerType != primaryType) refreshAlternateQuality(feed, format, now)
             if (VaftPlaylistCapture.isEnabled) {
@@ -601,7 +622,7 @@ class ControlledVaftPlaylist(
                     resolveReplacement(wanted, probe, known, candidateStats) ?: Resolution(null, null, false)
                 }
             }
-            val completedAtMs = SystemClock.elapsedRealtime()
+            val completedAtMs = elapsedRealtime()
             var retryDelayMs = 0L
             val isCurrentResult = synchronized(feed) {
                 if (closed || generation != feed.generation) {
@@ -675,7 +696,7 @@ class ControlledVaftPlaylist(
                         ),
                 )
             }
-            if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=resolve_complete channel=$channel elapsedMs=${SystemClock.elapsedRealtime() - now} ready=${result?.candidate != null}")
+            if (BuildConfig.DEBUG) Log.d("XtraVaftFeed", "event=resolve_complete channel=$channel elapsedMs=${elapsedRealtime() - now} ready=${result?.candidate != null}")
         }
     }
 
@@ -797,7 +818,7 @@ class ControlledVaftPlaylist(
 
     private suspend fun candidateMaster(type: String, stats: CandidateProbeStats? = null): HlsMultivariantPlaylist? {
         val cached = candidateMasters[type]
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedRealtime()
         if (cached != null && now - cached.fetchedMs < 10_000L) {
             stats?.cachedMasters?.incrementAndGet()
             return cached.playlist
@@ -838,7 +859,7 @@ class ControlledVaftPlaylist(
     ): Resolution? = coroutineScope {
         val results = Channel<Resolution?>(Channel.UNLIMITED)
         val jobs = mutableListOf<Job>()
-        val now = SystemClock.elapsedRealtime()
+        val now = elapsedRealtime()
         val routes = synchronized(warmRoutes) {
             warmRoutes.values.filter {
                 now - it.verifiedMs < 60_000L && it.uri != known?.uri &&
@@ -897,7 +918,7 @@ class ControlledVaftPlaylist(
         }
         val before = probe.published.lastOrNull()?.sequence
         append(probe, candidate.playlist, candidate.playerType, blocked, anchor, candidate.format)
-        recoverExpiredWindow(probe, candidate.playlist, blocked, SystemClock.elapsedRealtime(), candidate.playerType, candidate.format)
+        recoverExpiredWindow(probe, candidate.playlist, blocked, elapsedRealtime(), candidate.playerType, candidate.format)
         val currentTail = feed.published.lastOrNull()
         // A fresh response may still end at the current tail while the next segment
         // is being produced. Keep that healthy route and its verified trailing parts.
@@ -950,14 +971,19 @@ class ControlledVaftPlaylist(
 
     private fun route(uri: Uri): String = uri.buildUpon().clearQuery().build().toString()
 
-    private fun marked(playlist: HlsMediaPlaylist, stats: CandidateProbeStats? = null): List<Boolean> {
-        val ranges = TwitchVaftDetector.visibleBoundaries(playlist).filter { it.basis == "date_range" }
-        val blocked = playlist.segments.map { segment ->
-            val start = playlist.startTimeUs + segment.relativeStartTimeUs
-            TwitchVaftDetector.isVaftTitle(segment.title) || (playlist.hasProgramDateTime && ranges.any {
-                it.overlapsSegment(start, segment.durationUs)
-            })
-        }
+    private fun HlsMediaPlaylist.isMarked(
+        segment: HlsMediaPlaylist.Segment,
+        ranges: List<VaftBoundaryObservation>,
+    ): Boolean = TwitchVaftDetector.isVaftTitle(segment.title) || (hasProgramDateTime && ranges.any {
+        it.overlapsSegment(startTimeUs + segment.relativeStartTimeUs, segment.durationUs)
+    })
+
+    private fun marked(
+        playlist: HlsMediaPlaylist,
+        stats: CandidateProbeStats? = null,
+        ranges: List<VaftBoundaryObservation> = TwitchVaftDetector.dateRanges(playlist),
+    ): List<Boolean> {
+        val blocked = playlist.segments.map { playlist.isMarked(it, ranges) }
         if (stats != null && blocked.lastOrNull() == true) {
             val tail = playlist.segments.last()
             val title = TwitchVaftDetector.titleEvidence(tail.title)
@@ -978,10 +1004,16 @@ class ControlledVaftPlaylist(
                        contentAnchor: Pair<Int, Published>? = null, format: Format? = null): Boolean {
         val input = playlist.segments
         if (input.isEmpty()) return false
+        // The usual low-latency reload adds parts but no complete segment.
+        // Match the newest segment before allocating an index of the whole window.
+        if (contentAnchor == null && feed.published.lastOrNull()?.identity == identity(playlist, input.last())) return false
         val liveBase = liveSequenceBase(playlist)
-        val known = feed.published.associateBy { it.identity }
-        val overlapIndex = contentAnchor?.first ?: input.indexOfLast { identity(playlist, it) in known }
-        val overlap = contentAnchor?.second ?: input.getOrNull(overlapIndex)?.let { known[identity(playlist, it)] }
+        val known = feed.published.associateByTo(HashMap()) { it.identity }
+        var overlap = contentAnchor?.second
+        val overlapIndex = contentAnchor?.first ?: if (known.isEmpty()) -1 else input.indexOfLast {
+            overlap = known[identity(playlist, it)]
+            overlap != null
+        }
         var firstIndex = if (overlap != null) overlapIndex + 1 else 0
         if (feed.published.isEmpty()) firstIndex = blocked.indexOfLast { it } + 1
         val origin = overlap?.let { it.epochUs - input[overlapIndex].relativeStartTimeUs }
@@ -989,7 +1021,7 @@ class ControlledVaftPlaylist(
         for (index in firstIndex until input.size) {
             val segment = input[index]
             val key = identity(playlist, segment)
-            if (key in known || feed.published.any { it.identity == key }) continue
+            if (key in known) continue
             val previous = feed.published.lastOrNull()
             val proposed = origin + segment.relativeStartTimeUs
             val nextEpoch = previous?.let { it.epochUs + it.segment.durationUs } ?: proposed
@@ -1006,9 +1038,11 @@ class ControlledVaftPlaylist(
                     (previous.format != null && format != null &&
                         (previous.format.height != format.height || previous.format.frameRate != format.frameRate ||
                             previous.format.codecs != format.codecs)))) 1 else 0
-            feed.published += Published(key, nextEpoch, previous?.sequence?.plus(1) ?: playlist.mediaSequence + index,
+            val published = Published(key, nextEpoch, previous?.sequence?.plus(1) ?: playlist.mediaSequence + index,
                 discontinuity, sourceDiscontinuity, type, absolute(playlist.baseUri, segment), format,
                 if (type != primaryType) replacementCatalogs[type] else null, liveBase?.plus(index))
+            feed.published += published
+            known[key] = published
         }
         return false
     }
@@ -1025,9 +1059,9 @@ class ControlledVaftPlaylist(
 
     /** Signed paths can differ for the same transport bytes. Only inspect a switch boundary. */
     private suspend fun contentAnchor(feed: Feed, playlist: HlsMediaPlaylist, blocked: List<Boolean>): Pair<Int, Published>? {
-        if (feed.published.isEmpty() || playlist.segments.any { input ->
-            feed.published.any { it.identity == identity(playlist, input) }
-        }) return null
+        if (feed.published.isEmpty()) return null
+        val known = feed.published.mapTo(HashSet()) { it.identity }
+        if (playlist.segments.any { identity(playlist, it) in known }) return null
         val inputs = playlist.segments.indices.filter { !blocked[it] }.takeLast(3)
         if (inputs.isEmpty()) return null
         val outputs = feed.published.takeLast(3)
@@ -1123,18 +1157,20 @@ class ControlledVaftPlaylist(
             segment.encryptionIV, segment.byteRangeOffset, segment.byteRangeLength, segment.hasGapTag, emptyList(),
         )
 
-    private fun snapshot(raw: HlsMediaPlaylist, published: List<Published>, candidate: Candidate?): HlsMediaPlaylist {
+    private fun snapshot(raw: HlsMediaPlaylist, feed: Feed): HlsMediaPlaylist {
+        val published = feed.visible
         val first = published.first()
         val last = published.last()
-        val tail = if (last.playerType == primaryType) raw else candidate?.playlist
+        val tail = if (last.playerType == primaryType) raw else feed.candidate?.playlist
         // Parts retain their source sequence. Only expose the next part after the exact published tail.
         val parts = tail?.takeIf {
-            lowLatency && !it.hasEndTag && it.segments.lastOrNull()?.let { segment -> identity(it, segment) } == last.identity &&
-                marked(it).lastOrNull() == false
+            lowLatency && !it.hasEndTag && it.trailingParts.isNotEmpty() &&
+                it.segments.lastOrNull()?.let { segment -> identity(it, segment) } == last.identity
         }?.let { source ->
             val sourceLast = source.segments.last()
+            val ranges = if (source === raw) feed.primaryVaftRanges else TwitchVaftDetector.dateRanges(source)
+            if (source.isMarked(sourceLast, ranges)) return@let null
             val origin = last.epochUs - sourceLast.relativeStartTimeUs
-            val ranges = TwitchVaftDetector.visibleBoundaries(source).filter { it.basis == "date_range" }
             source.trailingParts.takeWhile { part ->
                 val start = source.startTimeUs + part.relativeStartTimeUs
                 !part.hasGapTag && (!source.hasProgramDateTime || ranges.none {
@@ -1162,7 +1198,7 @@ class ControlledVaftPlaylist(
             raw.hasIndependentSegments,
             raw.hasEndTag && published.last().identity == raw.segments.lastOrNull()?.let { identity(raw, it) },
             raw.hasProgramDateTime, raw.protectionSchemes,
-            published.map { it.segment.copyWith(it.epochUs - first.epochUs, it.discontinuity - first.discontinuity) },
+            feed.visibleSegments,
             parts, HlsMediaPlaylist.ServerControl(C.TIME_UNSET, false, C.TIME_UNSET, C.TIME_UNSET, false),
             emptyMap(), emptyList(), raw.lastSeenInitSegment,
         )
@@ -1174,7 +1210,7 @@ class ControlledVaftPlaylist(
         betterThan: Format? = null,
         stats: CandidateProbeStats? = null,
     ): Candidate? {
-        val deadline = SystemClock.elapsedRealtime() + 7_000L
+        val deadline = elapsedRealtime() + 7_000L
         return coroutineScope {
             val results = Channel<Candidate?>(Channel.UNLIMITED)
             val types = TwitchVaftController.PLAYER_TYPES.filter { it != primaryType }
@@ -1236,7 +1272,7 @@ class ControlledVaftPlaylist(
                             }
                             val blocked = marked(source, stats)
                             if (blocked.lastOrNull() != false) {
-                                if (selected.format.height >= 1440) highMisses[type] = SystemClock.elapsedRealtime()
+                                if (selected.format.height >= 1440) highMisses[type] = elapsedRealtime()
                                 stats?.blockedTailCount?.incrementAndGet()
                                 continue
                             }
@@ -1246,7 +1282,7 @@ class ControlledVaftPlaylist(
                             }
                             val before = probe.published.lastOrNull()?.sequence
                             append(probe, source, type, blocked, contentAnchor(feed, source, blocked))
-                            recoverExpiredWindow(probe, source, blocked, SystemClock.elapsedRealtime(), type, selected.format)
+                            recoverExpiredWindow(probe, source, blocked, elapsedRealtime(), type, selected.format)
                             if (probe.published.lastOrNull()?.sequence != before) {
                                 replacementCatalogs[type] = (replacementCatalogs[type].orEmpty() + selected.format).distinct()
                                 if (selected.format.height >= 1440) highMisses.remove(type)
@@ -1257,7 +1293,7 @@ class ControlledVaftPlaylist(
                                 stats?.timelineMissCount?.incrementAndGet()
                             }
                         } else {
-                            if (selected.format.height >= 1440) highMisses[type] = SystemClock.elapsedRealtime()
+                            if (selected.format.height >= 1440) highMisses[type] = elapsedRealtime()
                             stats?.fetchErrorCount?.incrementAndGet()
                         }
                     }
@@ -1276,7 +1312,7 @@ class ControlledVaftPlaylist(
             var settleDeadline = deadline
             try {
                 repeat(types.size) {
-                    val remaining = settleDeadline - SystemClock.elapsedRealtime()
+                    val remaining = settleDeadline - elapsedRealtime()
                     if (remaining <= 0) {
                         if (best == null) stats?.deadlineReached = true
                         return@coroutineScope best
@@ -1295,10 +1331,10 @@ class ControlledVaftPlaylist(
                             (wanted.frameRate <= 0 || next.frameRate >= wanted.frameRate)) return@coroutineScope best
                         // A short grace chooses a higher healthy rung without
                         // holding playback for a slow or failing player type.
-                        settleDeadline = minOf(settleDeadline, SystemClock.elapsedRealtime() + 200L)
+                        settleDeadline = minOf(settleDeadline, elapsedRealtime() + 200L)
                     }
                 }
-                if (best == null && SystemClock.elapsedRealtime() >= deadline && stats != null &&
+                if (best == null && elapsedRealtime() >= deadline && stats != null &&
                     stats.completedTypes.get() < types.size) stats.deadlineReached = true
                 best
             } finally { jobs.forEach { it.cancel() }; results.close() }

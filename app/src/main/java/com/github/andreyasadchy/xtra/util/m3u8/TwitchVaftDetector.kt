@@ -46,10 +46,10 @@ object TwitchVaftDetector {
         }
     }
 
-    /** Returns every source-time boundary still represented by this playlist. */
-    fun visibleBoundaries(playlist: HlsMediaPlaylist): List<VaftBoundaryObservation> {
+    internal fun dateRanges(playlist: HlsMediaPlaylist): List<VaftBoundaryObservation> {
+        if (playlist.interstitials.isEmpty()) return emptyList()
         val hasEpoch = playlist.hasProgramDateTime && playlist.startTimeUs != C.TIME_UNSET
-        val ranges = playlist.interstitials.mapNotNull { interstitial ->
+        return playlist.interstitials.mapNotNull { interstitial ->
             if (!isTwitchVaftDateRange(interstitial)) return@mapNotNull null
             val startUs = interstitial.startDateUnixUs.takeIf { it != C.TIME_UNSET }
                 ?: return@mapNotNull null
@@ -68,6 +68,12 @@ object TwitchVaftDetector {
                 matchSignals = dateRangeMatchSignals(interstitial),
             )
         }
+    }
+
+    /** Returns every source-time boundary still represented by this playlist. */
+    fun visibleBoundaries(playlist: HlsMediaPlaylist): List<VaftBoundaryObservation> {
+        val ranges = dateRanges(playlist)
+        val hasEpoch = playlist.hasProgramDateTime && playlist.startTimeUs != C.TIME_UNSET
         val segments = playlist.segments.mapIndexedNotNull { index, segment ->
             if (!isVaftTitle(segment.title)) return@mapIndexedNotNull null
             val startUs = segment.relativeStartTimeUs

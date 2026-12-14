@@ -148,13 +148,14 @@ class ControlledVaftPlaylistInstrumentedTest {
         network: Network,
         includeRequestedRung: Boolean = false,
         resolutionTimeoutMs: Long = 8_000L,
+        elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
     ): ControlledVaftPlaylist {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
         val formats = ConcurrentHashMap<String, Format>().apply {
             put(uri.toString(), Format.Builder().setHeight(1080).setWidth(1920).setFrameRate(60f)
                 .setCodecs("avc1.640028").setAverageBitrate(6_000_000).build())
         }
-        return ControlledVaftPlaylist(app, app.xtraModule, network, "fixture", formats, true, resolutionTimeoutMs).also { controlled ->
+        return ControlledVaftPlaylist(app, app.xtraModule, network, "fixture", formats, true, resolutionTimeoutMs, elapsedRealtime).also { controlled ->
             val requestedRung = if (includeRequestedRung) "#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS=\"avc1.640028\"\nrequested.m3u8\n" else ""
             val master = parse("""
                 #EXTM3U
@@ -287,11 +288,13 @@ class ControlledVaftPlaylistInstrumentedTest {
         } finally { controlled.close() }
     }
 
-    @Test fun markedRequestedRungDoesNotHideCleanLowerRung() {
-        val network = Network().apply {
-            response = media(0..4)
-            responses["requested.m3u8"] = media(0..4, (0..4).toSet())
-        }
+    @Test fun markedOrFailedRequestedRungDoesNotHideCleanLowerRung() {
+        checkLowerRung { responses["requested.m3u8"] = media(0..4, (0..4).toSet()) }
+        checkLowerRung { failures += "requested.m3u8" }
+    }
+
+    private fun checkLowerRung(configure: Network.() -> Unit) {
+        val network = Network().apply { response = media(0..4) }.apply(configure)
         val controlled = controlled(network, includeRequestedRung = true)
         try {
             publish(controlled, media(0..2))
@@ -312,20 +315,6 @@ class ControlledVaftPlaylistInstrumentedTest {
             Thread.sleep(50)
         }
         error("Verified replacement was not published")
-    }
-
-    @Test fun failedRequestedRungDoesNotHideCleanLowerRung() {
-        val network = Network().apply {
-            response = media(0..4)
-            failures += "requested.m3u8"
-        }
-        val controlled = controlled(network, includeRequestedRung = true)
-        try {
-            publish(controlled, media(0..2))
-            val result = awaitPublication(controlled, media(0..4, setOf(3, 4))) { it.segments.size == 5 }
-            assertTrue(result.segments.none { it.url.contains("vaft") })
-            assertEquals(720, controlled.formatAt(epoch + 7_000_000)?.height)
-        } finally { controlled.close() }
     }
 
     @Test fun lowerTransportRenditionUpgradesAndReturnsToPrimaryDespiteDifferentDateTimes() {
@@ -422,10 +411,11 @@ class ControlledVaftPlaylistInstrumentedTest {
     @Test fun expiredWindowRecoversOntoCleanReplacementWhilePrimaryRemainsMarked() =
         withPlaybackPriority(XtraC.VAFT_PRIORITY_CONTINUITY) {
             val network = Network().apply { response = media(100..104) }
-            val controlled = controlled(network)
+            val offset = java.util.concurrent.atomic.AtomicLong()
+            val controlled = controlled(network) { SystemClock.elapsedRealtime() + offset.get() }
             try {
                 val before = publish(controlled, media(0..2))
-                Thread.sleep(8_100)
+                offset.addAndGet(8_100L)
                 val after = awaitPublication(controlled, media(100..104, (100..104).toSet())) {
                     it.startTimeUs >= epoch + 200_000_000L
                 }
@@ -575,7 +565,11 @@ class ControlledVaftPlaylistInstrumentedTest {
         val network = Network().apply { response = media(0..4) }
         val controlled = controlled(network)
         try {
-            publish(controlled, media(0..2))
+            val previous = publish(controlled, media(0..2))
+            val partial = publish(controlled, media(0..2, part = true))
+            assertEquals(previous.segments, partial.segments)
+            assertTrue(partial.trailingParts.single().url.endsWith("prefetch.ts"))
+            assertTrue(publish(controlled, media(0..2)).trailingParts.isEmpty())
             val primary = media(0..4, setOf(3, 4))
             awaitPublication(controlled, primary) { it.segments.size == 5 }
             network.response = media(0..4, part = true)
@@ -669,10 +663,11 @@ class ControlledVaftPlaylistInstrumentedTest {
     }
 
     @Test fun expiredWindowDefaultsToLivePriorityWithoutDiscardingCurrentWindow() = withPlaybackPriority(null) {
-        val controlled = controlled(Network())
+        val offset = java.util.concurrent.atomic.AtomicLong()
+        val controlled = controlled(Network()) { SystemClock.elapsedRealtime() + offset.get() }
         try {
             val before = publish(controlled, media(0..2))
-            Thread.sleep(8_100)
+            offset.addAndGet(8_100L)
             val after = publish(controlled, media(100..104))
             assertEquals(before.mediaSequence, after.mediaSequence)
             assertEquals(before.discontinuitySequence, after.discontinuitySequence)
