@@ -113,7 +113,7 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
             image.visibility = View.GONE
             scrim.visibility = View.GONE
         }
-        message.text = "Streamer: ${context.getString(R.string.settings_chat_preview_message)}"
+        message.text = "Mira: ${context.getString(R.string.settings_chat_preview_message)}"
         message.setTextColor(appearance.messageTextColor)
         message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
         metadata.text = context.getString(R.string.settings_chat_preview_metadata)

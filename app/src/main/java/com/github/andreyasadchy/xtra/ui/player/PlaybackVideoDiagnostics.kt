@@ -52,6 +52,7 @@ data class PlaybackVideoInfo(
     val appProxyRoute: String? = null,
     val appProxyServer: String? = null,
     val media3Version: String = MediaLibraryInfo.VERSION,
+    val vaftPlayerType: String? = null,
 ) {
 
     fun toBundle(): Bundle = Bundle().apply {
@@ -94,6 +95,7 @@ data class PlaybackVideoInfo(
         putNullableLong(KEY_LAST_LOAD_ERROR_AGE_MS, lastLoadErrorAgeMs)
         putNullableString(KEY_CURRENT_PLAYBACK_URL, currentPlaybackUrl)
         putNullableString(KEY_LAST_STREAM_REQUEST_TYPE, lastStreamRequestType)
+        putNullableString(KEY_VAFT_PLAYER_TYPE, vaftPlayerType)
         putNullableString(KEY_APP_PROXY_ROUTE, appProxyRoute)
         putNullableString(KEY_APP_PROXY_SERVER, appProxyServer)
         putString(KEY_MEDIA3_VERSION, media3Version)
@@ -139,6 +141,7 @@ data class PlaybackVideoInfo(
         private const val KEY_LAST_LOAD_ERROR_AGE_MS = "lastLoadErrorAgeMs"
         private const val KEY_CURRENT_PLAYBACK_URL = "currentPlaybackUrl"
         private const val KEY_LAST_STREAM_REQUEST_TYPE = "lastStreamRequestType"
+        private const val KEY_VAFT_PLAYER_TYPE = "vaftPlayerType"
         private const val KEY_APP_PROXY_ROUTE = "appProxyRoute"
         private const val KEY_APP_PROXY_SERVER = "appProxyServer"
         private const val KEY_MEDIA3_VERSION = "media3Version"
@@ -184,6 +187,7 @@ data class PlaybackVideoInfo(
             lastLoadErrorAgeMs = bundle.getNullableLong(KEY_LAST_LOAD_ERROR_AGE_MS),
             currentPlaybackUrl = bundle.getString(KEY_CURRENT_PLAYBACK_URL),
             lastStreamRequestType = bundle.getString(KEY_LAST_STREAM_REQUEST_TYPE),
+            vaftPlayerType = bundle.getString(KEY_VAFT_PLAYER_TYPE),
             appProxyRoute = bundle.getString(KEY_APP_PROXY_ROUTE),
             appProxyServer = bundle.getString(KEY_APP_PROXY_SERVER),
             media3Version = bundle.getString(KEY_MEDIA3_VERSION) ?: MediaLibraryInfo.VERSION,

@@ -572,9 +572,6 @@
     <string name="downloading_update_progress">Загрузка обновления… %1$s / %2$s</string>
     <string name="downloading_update">Загрузка обновления…</string>
     <string name="concurrent_downloads">Одновременные загрузки</string>
-    <string name="loaded_cached_stv_emotes">Загруженные кэшированные смайлы 7TV</string>
-    <string name="loaded_cached_bttv_emotes">Загруженные кэшированные смайлы BTTV</string>
-    <string name="loaded_cached_ffz_emotes">Загруженные кэшированные смайлы FFZ</string>
     <string name="find_unlisted_video">Найти видео, не включенное в список</string>
     <string name="video_not_found">Видео не найдено</string>
     <string name="clip_not_found">Клип не найден</string>
@@ -921,9 +918,7 @@
     <string name="settings_chat_timestamps">Временные метки</string>
     <string name="settings_randomize_missing_colors">Случайные недостающие цвета</string>
     <string name="settings_chat_visibility_portrait">Показывать чат в портретной ориентации</string>
-    <string name="settings_chat_visibility_portrait_summary">Выберите, показывать ли чат в плеере в портретной ориентации.</string>
     <string name="settings_chat_visibility_landscape">Показывать чат в альбомной ориентации</string>
-    <string name="settings_chat_visibility_landscape_summary">Выберите, показывать ли чат в плеере в альбомной ориентации.</string>
     <string name="settings_username_appearance">Внешний вид имени пользователя</string>
     <string name="settings_7tv_appearance">Внешний вид 7TV</string>
     <string name="settings_chat_size">Размер чата</string>
@@ -1506,7 +1501,6 @@
     <string name="update_frequency_weekly">Раз в неделю</string>
     <string name="settings_layout_preview">Предпросмотр</string>
     <string name="settings_tabs_preview_help">Перетаскивайте элементы или используйте кнопку изменения порядка. Используйте флажок, чтобы показать или скрыть элемент. Значок дома отмечает элемент по умолчанию.</string>
-    <string name="settings_sections_preview_help">Предпросмотр показывает видимые разделы в текущем порядке.</string>
     <string name="discover_previous_trending">Предыдущая популярная трансляция</string>
     <string name="discover_next_trending">Следующая популярная трансляция</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1656,7 +1650,6 @@
     <string name="viewer_filter_scope">Имена пользователей, полученные от Twitch: %1$d</string>
     <string name="viewer_filter_no_matches">В этом списке нет подходящих имён пользователей.</string>
     <string name="section_loading">Загрузка…</string>
-    <string name="section_refreshing">Обновление…</string>
     <string name="section_stale">Не удалось обновить. Показаны предыдущие результаты.</string>
     <string name="section_retry">Повторить: %1$s</string>
     <string name="whisper_jump_latest">К последним сообщениям</string>
@@ -1684,4 +1677,10 @@
     <string name="settings_playback_profile_headphones">Наушники</string>
     <string name="settings_headphone_overrides_enabled">Использовать настройки наушников</string>
     <string name="settings_headphone_overrides_summary">Этот профиль автоматически применяется при подключении наушников или Bluetooth-аудио.</string>
+    <string name="video_info_vaft_source">Источник VAFT</string>
+    <string name="vaft_playing_quality">Воспроизведение в %1$s</string>
+    <string name="vaft_quality_status_title">Альтернативная трансляция</string>
+    <string name="vaft_ad_remaining">Осталось около %1$d с</string>
+    <string name="vaft_playback_delay">Отставание от эфира на %1$d с</string>
+    <string name="following_cached_recommendations">%1$s. Показаны предыдущие результаты.</string>
 </resources>

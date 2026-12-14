@@ -572,9 +572,6 @@
     <string name="downloading_update_progress">جارٍ تنزيل التحديث...%1$s/%2$s</string>
     <string name="downloading_update">جارٍ تنزيل التحديث...</string>
     <string name="concurrent_downloads">التنزيلات المتزامنة</string>
-    <string name="loaded_cached_stv_emotes">تم تحميل حركات 7TV التعبيرية المخزنة مؤقتًا</string>
-    <string name="loaded_cached_bttv_emotes">تم تحميل عواطف BTTV المخزنة مؤقتًا</string>
-    <string name="loaded_cached_ffz_emotes">عواطف FFZ المحملة مؤقتًا</string>
     <string name="find_unlisted_video">ابحث عن فيديو غير مدرج</string>
     <string name="video_not_found">لم يتم العثور على الفيديو</string>
     <string name="clip_not_found">لم يتم العثور على المقطع</string>
@@ -921,9 +918,7 @@
     <string name="settings_chat_timestamps">الطوابع الزمنية</string>
     <string name="settings_randomize_missing_colors">ألوان عشوائية عند غياب اللون</string>
     <string name="settings_chat_visibility_portrait">إظهار الدردشة في الوضع العمودي</string>
-    <string name="settings_chat_visibility_portrait_summary">اختر ما إذا كانت الدردشة ستظهر في المشغّل في الوضع العمودي.</string>
     <string name="settings_chat_visibility_landscape">إظهار الدردشة في الوضع الأفقي</string>
-    <string name="settings_chat_visibility_landscape_summary">اختر ما إذا كانت الدردشة ستظهر في المشغّل في الوضع الأفقي.</string>
     <string name="settings_username_appearance">ظهور اسم المستخدم</string>
     <string name="settings_7tv_appearance">7 المظهر التلفزيوني</string>
     <string name="settings_chat_size">حجم الدردشة</string>
@@ -1506,7 +1501,6 @@
     <string name="update_frequency_weekly">مرة واحدة أسبوعيًا</string>
     <string name="settings_layout_preview">معاينة</string>
     <string name="settings_tabs_preview_help">اسحب العناصر أو استخدم زر إعادة الترتيب لنقلها. استخدم مربع الاختيار لإظهار عنصر أو إخفائه. تشير أيقونة المنزل إلى العنصر الافتراضي.</string>
-    <string name="settings_sections_preview_help">تعرض المعاينة الرفوف الظاهرة بالترتيب الحالي.</string>
     <string name="discover_previous_trending">البث الرائج السابق</string>
     <string name="discover_next_trending">البث الرائج التالي</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1656,7 +1650,6 @@
     <string name="viewer_filter_scope">أسماء المستخدمين الواردة من Twitch: %1$d</string>
     <string name="viewer_filter_no_matches">لا توجد أسماء مستخدمين مطابقة في هذه القائمة.</string>
     <string name="section_loading">جارٍ التحميل…</string>
-    <string name="section_refreshing">جارٍ التحديث…</string>
     <string name="section_stale">تعذّر التحديث. تُعرض النتائج السابقة.</string>
     <string name="section_retry">إعادة محاولة %1$s</string>
     <string name="whisper_jump_latest">الانتقال إلى الأحدث</string>
@@ -1684,4 +1677,10 @@
     <string name="settings_playback_profile_headphones">سماعات الرأس</string>
     <string name="settings_headphone_overrides_enabled">استخدام إعدادات سماعات الرأس</string>
     <string name="settings_headphone_overrides_summary">تُطبّق هذه الإعدادات تلقائيًا عند توصيل سماعات الرأس أو صوت Bluetooth.</string>
+    <string name="video_info_vaft_source">مصدر VAFT</string>
+    <string name="vaft_playing_quality">جودة التشغيل %1$s</string>
+    <string name="vaft_quality_status_title">بث بديل</string>
+    <string name="vaft_ad_remaining">متبقٍ نحو %1$d ث</string>
+    <string name="vaft_playback_delay">متأخر عن البث المباشر بمقدار %1$d ث</string>
+    <string name="following_cached_recommendations">%1$s. تُعرض نتائج سابقة.</string>
 </resources>

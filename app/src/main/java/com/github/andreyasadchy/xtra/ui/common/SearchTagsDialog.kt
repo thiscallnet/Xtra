@@ -81,7 +81,7 @@ class SearchTagsDialog : DialogFragment() {
                 val failed = !idle && !pending && refresh is LoadState.Error
                 val hasResults = !idle && !pending && resultsQuery == query && pagingAdapter.itemCount > 0
                 recyclerView.isVisible = hasResults
-                searchStatus.root.isVisible = !hasResults || loading || failed
+                searchStatus.root.isVisible = !hasResults || failed
                 searchStatus.sectionProgress.isVisible = loading
                 searchStatus.sectionRetry.isVisible = failed
                 searchStatus.sectionMessage.setText(when {

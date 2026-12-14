@@ -50,19 +50,21 @@ class SettingsLayoutPreview(
             setTextColor(themeColor(android.R.attr.textColorPrimary, Color.WHITE))
         }
         content.addView(title)
-        val hint = TextView(context).apply {
-            text = context.getString(
-                when (mode) {
-                    Mode.NAVIGATION -> R.string.settings_navigation_top_bar_hint
-                    Mode.TABS -> R.string.settings_tabs_preview_help
-                    Mode.SECTIONS -> R.string.settings_sections_preview_help
-                },
-            )
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(themeColor(android.R.attr.textColorSecondary, Color.GRAY))
-            setPadding(0, dp(2), 0, dp(7))
+        val hint = when (mode) {
+            Mode.NAVIGATION -> R.string.settings_navigation_top_bar_hint
+            Mode.TABS -> R.string.settings_tabs_preview_help
+            Mode.SECTIONS -> null
         }
-        content.addView(hint)
+        if (hint != null) {
+            content.addView(TextView(context).apply {
+                setText(hint)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(themeColor(android.R.attr.textColorSecondary, Color.GRAY))
+                setPadding(0, dp(2), 0, dp(7))
+            })
+        } else {
+            title.setPadding(0, 0, 0, dp(7))
+        }
         content.addView(
             previewFrame,
             LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, dp(142)),

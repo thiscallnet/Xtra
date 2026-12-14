@@ -284,7 +284,9 @@ class MainActivity : AppCompatActivity() {
         val phoneNavigationItemCount = phoneBottomNavigationDestinations.size + 1 // Search
         val densePhoneNavigation = !useNavigationRail && phoneNavigationItemCount > 5
         binding.navBar.labelVisibilityMode = when {
-            densePhoneNavigation && isSearchDestination() -> NavigationBarView.LABEL_VISIBILITY_SELECTED
+            // Keep the selected icon in the same compact bar as its neighbors.
+            densePhoneNavigation && !binding.navBar.isCompactLandscape && isSearchDestination() ->
+                NavigationBarView.LABEL_VISIBILITY_SELECTED
             densePhoneNavigation -> NavigationBarView.LABEL_VISIBILITY_UNLABELED
             expressivePhoneNavigation -> NavigationBarView.LABEL_VISIBILITY_SELECTED
             else -> NavigationBarView.LABEL_VISIBILITY_LABELED

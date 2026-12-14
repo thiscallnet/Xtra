@@ -99,7 +99,7 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "anonymous_mode",
     "anonymous_mode_summary",
     "anonymous_mode_profile_description",
-    # VAFT priority and quality status use default English copy until localized.
+    # VAFT preview and source labels use default English copy until localized.
     "settings_vaft_ad_preview",
     "settings_vaft_ad_preview_summary",
     "vaft_ad_preview_label",
@@ -107,17 +107,11 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     # The developer-only playlist tag empty state uses default English wording
     # until this diagnostic message is localized.
     "playlist_tags_unavailable",
-    "vaft_quality_status_title",
-    "vaft_quality_status_body",
     "vaft_source_site",
     "vaft_source_popout",
     "vaft_source_mobile",
     "vaft_source_embed",
     "vaft_source_autoplay",
-    "vaft_source_resolving",
-    "vaft_ad_remaining",
-    "vaft_ad_duration_unknown",
-    "vaft_playback_delay",
     # Streamer profile copy uses the default English wording until its
     # translations are reviewed by native speakers.
     "channel_about_heading",
@@ -219,8 +213,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "drops_show_summary",
     # Following categories empty-state copy uses the default English wording until translated.
     "following_categories_empty",
-    # Cached recommendation status uses default English until translated.
-    "following_cached_recommendations",
     # Saved page empty-state copy ships with the default English wording until translated.
     "bookmarks_empty",
     "downloads_empty",
@@ -399,12 +391,10 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "update_section_new",
     "update_section_other",
     "update_section_security",
-    "update_transfer_calculating_speed",
     "update_transfer_downloaded",
     "update_transfer_progress",
     "update_transfer_speed",
     "update_transfer_speed_eta",
-    "update_transfer_waiting",
     "update_verification_failed_message",
     "update_verification_failed_title",
     "update_verifying",
@@ -632,7 +622,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     # default English wording until their translations are reviewed.
     "settings_app_background",
     "settings_app_background_preview",
-    "settings_app_background_preview_summary",
     # The local illustrative app-background sample ships with English
     # placeholder copy until the preview is included in translation review.
     "settings_app_background_preview_content_description",
@@ -680,7 +669,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_player_swipe_speed_height",
     "settings_player_swipe_speed_height_summary",
     "settings_player_swipe_preview",
-    "settings_player_swipe_preview_summary",
     "settings_player_swipe_brightness_sensitivity",
     "settings_player_swipe_brightness_sensitivity_summary",
     "settings_player_swipe_volume_sensitivity",

@@ -573,9 +573,6 @@
     <string name="downloading_update_progress">Güncelleme indiriliyor… %1$s / %2$s</string>
     <string name="downloading_update">Güncelleme indiriliyor…</string>
     <string name="concurrent_downloads">Eşzamanlı indirmeler</string>
-    <string name="loaded_cached_stv_emotes">Önbelleğe alınmış 7TV ifadeleri yüklendi</string>
-    <string name="loaded_cached_bttv_emotes">Önbelleğe alınmış BTTV ifadeleri yüklendi</string>
-    <string name="loaded_cached_ffz_emotes">Önbelleğe alınmış FFZ ifadeleri yüklendi</string>
     <string name="find_unlisted_video">Listelenmemiş videoyu bul</string>
     <string name="video_not_found">Video bulunamadı</string>
     <string name="clip_not_found">Klip bulunamadı</string>
@@ -922,9 +919,7 @@
     <string name="settings_chat_timestamps">Zaman damgaları</string>
     <string name="settings_randomize_missing_colors">Eksik renkleri rastgele belirle</string>
     <string name="settings_chat_visibility_portrait">Dikey modda sohbeti göster</string>
-    <string name="settings_chat_visibility_portrait_summary">Dikey moddaki oynatıcıda sohbetin gösterilip gösterilmeyeceğini seçin.</string>
     <string name="settings_chat_visibility_landscape">Yatay modda sohbeti göster</string>
-    <string name="settings_chat_visibility_landscape_summary">Yatay moddaki oynatıcıda sohbetin gösterilip gösterilmeyeceğini seçin.</string>
     <string name="settings_username_appearance">Kullanıcı adı görünümü</string>
     <string name="settings_7tv_appearance">7TV görünümü</string>
     <string name="settings_chat_size">Sohbet boyutu</string>
@@ -1507,7 +1502,6 @@
     <string name="update_frequency_weekly">Haftada bir</string>
     <string name="settings_layout_preview">Önizleme</string>
     <string name="settings_tabs_preview_help">Öğeleri taşımak için sürükleyin veya sıralama düğmesini kullanın. Bir öğeyi göstermek veya gizlemek için onay kutusunu kullanın. Ana sayfa simgesi varsayılan öğeyi belirtir.</string>
-    <string name="settings_sections_preview_help">Önizleme, görünür bölümleri geçerli sıralarında gösterir.</string>
     <string name="discover_previous_trending">Önceki popüler yayın</string>
     <string name="discover_next_trending">Sonraki popüler yayın</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1657,7 +1651,6 @@
     <string name="viewer_filter_scope">Twitch tarafından döndürülen kullanıcı adları: %1$d</string>
     <string name="viewer_filter_no_matches">Bu listede eşleşen kullanıcı adı yok.</string>
     <string name="section_loading">Yükleniyor…</string>
-    <string name="section_refreshing">Yenileniyor…</string>
     <string name="section_stale">Yenilenemedi. Önceki sonuçlar gösteriliyor.</string>
     <string name="section_retry">%1$s yeniden dene</string>
     <string name="whisper_jump_latest">En son mesajlara git</string>
@@ -1685,4 +1678,10 @@
     <string name="settings_playback_profile_headphones">Kulaklıklar</string>
     <string name="settings_headphone_overrides_enabled">Kulaklık ayarlarını kullan</string>
     <string name="settings_headphone_overrides_summary">Bu profil, kulaklık veya Bluetooth sesi bağlandığında otomatik uygulanır.</string>
+    <string name="video_info_vaft_source">VAFT kaynağı</string>
+    <string name="vaft_playing_quality">%1$s oynatılıyor</string>
+    <string name="vaft_quality_status_title">Alternatif yayın</string>
+    <string name="vaft_ad_remaining">Yaklaşık %1$d sn kaldı</string>
+    <string name="vaft_playback_delay">Canlı yayının %1$d sn gerisinde</string>
+    <string name="following_cached_recommendations">%1$s. Önceki sonuçlar gösteriliyor.</string>
 </resources>

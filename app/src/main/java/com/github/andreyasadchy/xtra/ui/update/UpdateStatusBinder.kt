@@ -12,8 +12,6 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 object UpdateStatusBinder {
     internal enum class RateLine {
         HIDDEN,
-        WAITING,
-        CALCULATING,
         SPEED,
         SPEED_WITH_ETA,
     }
@@ -25,8 +23,8 @@ object UpdateStatusBinder {
         value == null ||
             downloadManagerStatus == DownloadManager.STATUS_PENDING ||
             downloadManagerStatus == DownloadManager.STATUS_PAUSED -> RateLine.HIDDEN
-        value.stalled -> RateLine.WAITING
-        value.bytesPerSecond <= 0L -> RateLine.CALCULATING
+        // Both update screens show the stall and restart action in the main status.
+        value.stalled || value.bytesPerSecond <= 0L -> RateLine.HIDDEN
         value.etaSeconds != null -> RateLine.SPEED_WITH_ETA
         else -> RateLine.SPEED
     }
@@ -57,8 +55,6 @@ object UpdateStatusBinder {
         }
         rate.text = when (rateLineFor(value, downloadManagerStatus)) {
             RateLine.HIDDEN -> ""
-            RateLine.WAITING -> context.getString(R.string.update_transfer_waiting)
-            RateLine.CALCULATING -> context.getString(R.string.update_transfer_calculating_speed)
             RateLine.SPEED_WITH_ETA -> value?.let { transfer ->
                 transfer.etaSeconds?.let { eta ->
                     context.getString(

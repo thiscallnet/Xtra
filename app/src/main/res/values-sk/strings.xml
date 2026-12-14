@@ -413,9 +413,7 @@
     <string name="settings_chat_timestamps">Časové značky</string>
     <string name="settings_randomize_missing_colors">Náhodná chýbajúca farba</string>
     <string name="settings_chat_visibility_portrait">Zobrazovať chat na výšku</string>
-    <string name="settings_chat_visibility_portrait_summary">Vyberte, či sa má chat zobrazovať v prehrávači na výšku.</string>
     <string name="settings_chat_visibility_landscape">Zobrazovať chat na šírku</string>
-    <string name="settings_chat_visibility_landscape_summary">Vyberte, či sa má chat zobrazovať v prehrávači na šírku.</string>
     <string name="settings_username_appearance">Vzhľad používateľského mena</string>
     <string name="settings_7tv_appearance">Vzhľad 7TV</string>
     <string name="settings_chat_size">Veľkosť chatu</string>
@@ -1395,9 +1393,6 @@
     <string name="downloading_update_progress">Sťahuje sa aktualizácia… %1$s / %2$s</string>
     <string name="downloading_update">Sťahuje sa aktualizácia…</string>
     <string name="concurrent_downloads">Súbežné sťahovanie</string>
-    <string name="loaded_cached_stv_emotes">Načítané emoty 7TV vo vyrovnávacej pamäti</string>
-    <string name="loaded_cached_bttv_emotes">Načítané emoty BTTV uložené vo vyrovnávacej pamäti</string>
-    <string name="loaded_cached_ffz_emotes">Načítané emoty FFZ uložené vo vyrovnávacej pamäti</string>
     <string name="find_unlisted_video">Nájdite nezaradené video</string>
     <string name="video_not_found">Video sa nenašlo</string>
     <string name="clip_not_found">Klip sa nenašiel</string>
@@ -1529,7 +1524,6 @@
     <string name="update_frequency_weekly">Raz týždenne</string>
     <string name="settings_layout_preview">Náhľad</string>
     <string name="settings_tabs_preview_help">Položky presuniete potiahnutím alebo tlačidlom na zmenu poradia. Začiarkavacie políčko slúži na zobrazenie alebo skrytie položky. Ikona domova označuje predvolenú položku.</string>
-    <string name="settings_sections_preview_help">Náhľad zobrazuje viditeľné sekcie v aktuálnom poradí.</string>
     <string name="discover_previous_trending">Predchádzajúci populárny stream</string>
     <string name="discover_next_trending">Nasledujúci populárny stream</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1679,7 +1673,6 @@
     <string name="viewer_filter_scope">Používateľské mená vrátené Twitchom: %1$d</string>
     <string name="viewer_filter_no_matches">V tomto zozname nie sú žiadne zodpovedajúce používateľské mená.</string>
     <string name="section_loading">Načítava sa…</string>
-    <string name="section_refreshing">Obnovuje sa…</string>
     <string name="section_stale">Obnovenie zlyhalo. Zobrazujú sa predchádzajúce výsledky.</string>
     <string name="section_retry">Skúsiť znova: %1$s</string>
     <string name="whisper_jump_latest">Prejsť na najnovšie</string>
@@ -1707,4 +1700,10 @@
     <string name="settings_playback_profile_headphones">Slúchadlá</string>
     <string name="settings_headphone_overrides_enabled">Používať nastavenia slúchadiel</string>
     <string name="settings_headphone_overrides_summary">Tento profil sa automaticky použije pri pripojení slúchadiel alebo Bluetooth zvuku.</string>
+    <string name="video_info_vaft_source">Zdroj VAFT</string>
+    <string name="vaft_playing_quality">Prehrávanie v %1$s</string>
+    <string name="vaft_quality_status_title">Náhradný stream</string>
+    <string name="vaft_ad_remaining">Zostáva asi %1$d s</string>
+    <string name="vaft_playback_delay">Oneskorenie oproti živému vysielaniu %1$d s</string>
+    <string name="following_cached_recommendations">%1$s. Zobrazené sú predchádzajúce výsledky.</string>
 </resources>

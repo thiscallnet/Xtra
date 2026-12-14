@@ -2246,7 +2246,7 @@ class PlaybackService : MediaSessionService() {
                                 Futures.immediateFuture(
                                     SessionResult(
                                         SessionResult.RESULT_SUCCESS,
-                                        videoDiagnosticsSnapshot(session.player).toBundle(),
+                                        videoDiagnosticsSnapshot(session.player, player).toBundle(),
                                     )
                                 )
                             }
@@ -6858,13 +6858,14 @@ class PlaybackService : MediaSessionService() {
         addAll(playbackNetworkDiagnosticFields(player))
     }
 
-    private fun videoDiagnosticsSnapshot(player: Player): PlaybackVideoInfo {
+    private fun videoDiagnosticsSnapshot(player: Player, localPlayer: ExoPlayer): PlaybackVideoInfo {
         syncTwitchHlsDiagnostics(player)
         val mediaItem = player.currentMediaItem
         val request = mediaItem?.mediaId?.let(xtraModule.streamMedia3Runtime::proxyPlaylistObservationFor)
         return diagnostics.snapshot(player).copy(
             currentPlaybackUrl = mediaItem?.localConfiguration?.uri?.toString(),
             lastStreamRequestType = request?.requestType,
+            vaftPlayerType = vaftQualityStatus(localPlayer)?.getString(VAFT_PLAYER_TYPE),
             appProxyRoute = request?.route?.name,
             appProxyServer = request?.proxyServer,
         )

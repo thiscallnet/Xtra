@@ -572,9 +572,6 @@
     <string name="downloading_update_progress">Téléchargement de la mise à jour… %1$s / %2$s</string>
     <string name="downloading_update">Téléchargement de la mise à jour…</string>
     <string name="concurrent_downloads">Téléchargements simultanés</string>
-    <string name="loaded_cached_stv_emotes">Émotes 7TV en cache chargées</string>
-    <string name="loaded_cached_bttv_emotes">Émotes BTTV en cache chargées</string>
-    <string name="loaded_cached_ffz_emotes">Émoticônes FFZ en cache chargées</string>
     <string name="find_unlisted_video">Rechercher une vidéo non répertoriée</string>
     <string name="video_not_found">Vidéo introuvable</string>
     <string name="clip_not_found">Clip introuvable</string>
@@ -921,9 +918,7 @@
     <string name="settings_chat_timestamps">Horodatages</string>
     <string name="settings_randomize_missing_colors">Couleurs aléatoires si absentes</string>
     <string name="settings_chat_visibility_portrait">Afficher le chat en mode portrait</string>
-    <string name="settings_chat_visibility_portrait_summary">Choisissez si le chat s’affiche dans le lecteur en mode portrait.</string>
     <string name="settings_chat_visibility_landscape">Afficher le chat en mode paysage</string>
-    <string name="settings_chat_visibility_landscape_summary">Choisissez si le chat s’affiche dans le lecteur en mode paysage.</string>
     <string name="settings_username_appearance">Apparence du nom d\'utilisateur</string>
     <string name="settings_7tv_appearance">Apparence 7TV</string>
     <string name="settings_chat_size">Taille du chat</string>
@@ -1506,7 +1501,6 @@
     <string name="update_frequency_weekly">Une fois par semaine</string>
     <string name="settings_layout_preview">Aperçu</string>
     <string name="settings_tabs_preview_help">Faites glisser les éléments ou utilisez le bouton de réorganisation pour les déplacer. Utilisez la case à cocher pour afficher ou masquer un élément. L’icône d’accueil indique l’élément par défaut.</string>
-    <string name="settings_sections_preview_help">L’aperçu affiche les sections visibles dans leur ordre actuel.</string>
     <string name="discover_previous_trending">Stream tendance précédent</string>
     <string name="discover_next_trending">Stream tendance suivant</string>
     <string name="auth_health_account_details">Account details</string>
@@ -1656,7 +1650,6 @@
     <string name="viewer_filter_scope">Noms d’utilisateur renvoyés par Twitch : %1$d</string>
     <string name="viewer_filter_no_matches">Aucun nom d’utilisateur correspondant dans cette liste.</string>
     <string name="section_loading">Chargement…</string>
-    <string name="section_refreshing">Actualisation…</string>
     <string name="section_stale">Actualisation impossible. Les résultats précédents sont affichés.</string>
     <string name="section_retry">Réessayer %1$s</string>
     <string name="whisper_jump_latest">Voir les derniers messages</string>
@@ -1684,4 +1677,10 @@
     <string name="settings_playback_profile_headphones">Écouteurs</string>
     <string name="settings_headphone_overrides_enabled">Utiliser les paramètres des écouteurs</string>
     <string name="settings_headphone_overrides_summary">Ce profil s’applique automatiquement lorsque des écouteurs ou un appareil audio Bluetooth sont connectés.</string>
+    <string name="video_info_vaft_source">Source VAFT</string>
+    <string name="vaft_playing_quality">Lecture en %1$s</string>
+    <string name="vaft_quality_status_title">Flux alternatif</string>
+    <string name="vaft_ad_remaining">Encore environ %1$d s</string>
+    <string name="vaft_playback_delay">%1$d s de retard sur le direct</string>
+    <string name="following_cached_recommendations">%1$s. Affichage des résultats précédents.</string>
 </resources>
