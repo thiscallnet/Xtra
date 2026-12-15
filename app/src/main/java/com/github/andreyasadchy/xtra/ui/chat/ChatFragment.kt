@@ -627,8 +627,19 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     PinnedMessageDismissalCache.dismiss(preferences, channelId, messageId)
                 }
             }
-            pinnedMessageTimerJob?.cancel()
-            pinnedBinding.pinnedMessageOverlay.isGone = true
+            updatePinnedMessage(viewModel.pinnedChatMessage.value)
+        }
+        binding.reopenPinnedMessage.setOnClickListener {
+            val pin = viewModel.pinnedChatMessage.value ?: return@setOnClickListener
+            if (!pin.isActiveAt(System.currentTimeMillis())) return@setOnClickListener
+            requireArguments().getString(KEY_CHANNEL_ID)?.let { channelId ->
+                PinnedMessageDismissalCache.restore(requireContext().prefs(), channelId, pin.id)
+            }
+            seenPinnedMessageId = null
+            displayedPinnedMessageId = pin.id
+            pinnedExpansionChangedByUser = true
+            pinnedMessageMinimized = false
+            updatePinnedMessage(pin)
         }
         pinnedBinding.pinnedMessageMinimize.setOnClickListener {
             val currentlyMinimized = effectivePinnedMessageMinimized()
@@ -1870,7 +1881,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             ) &&
             !channelId.isNullOrBlank() &&
             PinnedMessageDismissalCache.isDismissed(preferences, channelId, message.id)
-        if (message == null || message.id == seenPinnedMessageId || isPersistentlyDismissed) {
+        val active = message?.isActiveAt(System.currentTimeMillis()) == true
+        currentBinding.reopenPinnedMessage.isVisible =
+            active && (message?.id == seenPinnedMessageId || isPersistentlyDismissed)
+        if (message == null || !active || currentBinding.reopenPinnedMessage.isVisible) {
             pinnedMessageTimerJob?.cancel()
             disposePinnedBadgeRequests()
             pinnedBinding.pinnedMessageProgress.isGone = true

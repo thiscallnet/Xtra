@@ -63,6 +63,16 @@
 
                 <include layout="@layout/view_pinned_chat_message" />
 
+                <ImageButton
+                    android:id="@+id/reopenPinnedMessage"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="@drawable/bg_pinned_chat_message"
+                    android:contentDescription="@string/pinned_message_expand"
+                    android:src="@drawable/ic_push_pin"
+                    android:visibility="gone"
+                    app:tint="?attr/colorOnSurfaceVariant" />
+
                 <include layout="@layout/view_pinned_mentions" />
 
                 <com.github.andreyasadchy.xtra.ui.chat.HappeningNowView
