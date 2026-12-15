@@ -78,6 +78,7 @@ object C {
     const val SETTINGS_FONT_FAMILY = "settings_font_family"
     const val SETTINGS_PROFILE_PICTURE_STYLE = "settings_profile_picture_style"
     const val SETTINGS_CHAT_ENABLED = "chat_enabled"
+    const val CHAT_SHOW_INSERT_BUTTON = "chat_show_insert_button"
     const val SETTINGS_BACKGROUND_PLAYBACK = "settings_background_playback"
     const val SETTINGS_TIMESTAMP_FORMAT_VERSION = "settings_timestamp_format_version"
     const val SETTINGS_HTTP_PROXY_ENABLED = "http_proxy_enabled"

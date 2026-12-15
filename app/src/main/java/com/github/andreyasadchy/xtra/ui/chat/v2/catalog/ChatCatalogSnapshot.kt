@@ -100,6 +100,8 @@ data class ChatCatalogEmote(
     val scope: ChatEmoteScope = ChatEmoteScope.GLOBAL,
     /** Twitch's availability restriction; null for other providers and older caches. */
     val twitchRestrictionType: String? = null,
+    /** Ownership in this channel's catalog, independent of where the emote can be used. */
+    val twitchOwnedByChannel: Boolean? = null,
     val ffzModifierFlags: Int = 0,
     val ffzUsers: Set<String>? = null,
     val viewerCanUse: Boolean = true,

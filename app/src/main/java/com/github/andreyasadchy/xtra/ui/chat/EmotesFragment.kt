@@ -541,7 +541,7 @@ class EmotesFragment : Fragment() {
                 val current = pickerCatalog?.all ?: viewModel.currentPickerEmotes()
                 recentEmotes.mapNotNull { recent -> current.find { it.name == recent.name } }
             }
-            EmotePickerSection.TWITCH -> pickerCatalog?.twitch ?: viewModel.twitchPickerEmotes()
+            EmotePickerSection.TWITCH -> pickerCatalog?.twitchForDisplay ?: viewModel.twitchPickerEmotes()
             EmotePickerSection.CHANNEL -> pickerCatalog?.channel ?: viewModel.channelEmotePickerItems()
             EmotePickerSection.THIRD_PARTY -> when (val state = thirdPartyPickerState) {
                 is ChatViewModel.ThirdPartyPickerState.Ready -> state.emotes

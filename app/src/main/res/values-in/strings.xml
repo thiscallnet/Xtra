@@ -100,6 +100,7 @@
     <string name="error_loading_user">Gagal memuat profil pengguna</string>
     <string name="reply">Balas</string>
     <string name="insert_message">Sisipkan</string>
+    <string name="chat_show_insert_button">Tampilkan tombol Sisipkan</string>
     <string name="view_profile">Lihat profil</string>
     <string name="chat">Obrolan</string>
     <string name="recent_emotes">Terakhir</string>
@@ -1672,7 +1673,8 @@
     <string name="forget_tab_choices">Lupakan pilihan tersimpan untuk tab ini</string>
     <string name="all_languages">Semua bahasa</string>
     <string name="player_qualities_load_failed">Opsi kualitas video tidak dapat dimuat.</string>
-    <string name="channel_emotes">Saluran</string>
+    <string name="channel_emotes">Saluran ini</string>
+    <string name="all_twitch_emotes">Semua Twitch</string>
     <string name="channel_emotes_empty">Tidak ada emote yang tersedia di saluran ini.</string>
     <string name="settings_playback_profile_title">Setelan untuk</string>
     <string name="settings_playback_profile_summary">Pilih profil yang ingin diedit.</string>

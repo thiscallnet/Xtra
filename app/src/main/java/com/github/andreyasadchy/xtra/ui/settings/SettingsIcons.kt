@@ -139,6 +139,7 @@ object SettingsIcons {
         "chat_input_emotes" to R.drawable.ic_pref_image,
         "chat_zerowidth" to R.drawable.ic_pref_layers,
         "chat_highlight_mentions_without_at" to R.drawable.ic_pref_at,
+        "chat_show_insert_button" to R.drawable.ic_pref_text,
         "chat_pin_mentions" to R.drawable.ic_pref_at,
         "chat_raids_show" to R.drawable.ic_explore,
         "chat_raids_auto_switch" to R.drawable.ic_pref_swap,

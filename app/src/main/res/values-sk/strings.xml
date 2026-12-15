@@ -653,6 +653,7 @@
     <string name="error_loading_user">Chyba pri načítavaní profilu používateľa</string>
     <string name="reply">Odpovedzte</string>
     <string name="insert_message">Vložiť</string>
+    <string name="chat_show_insert_button">Zobraziť tlačidlo Vložiť</string>
     <string name="view_profile">Zobraziť profil</string>
     <string name="chat">Chat</string>
     <string name="favorite_emotes">★ Obľúbené</string>
@@ -1694,7 +1695,8 @@
     <string name="forget_tab_choices">Zrušiť zapamätané voľby pre túto kartu</string>
     <string name="all_languages">Všetky jazyky</string>
     <string name="player_qualities_load_failed">Nepodarilo sa načítať možnosti kvality videa.</string>
-    <string name="channel_emotes">Kanál</string>
+    <string name="channel_emotes">Tento kanál</string>
+    <string name="all_twitch_emotes">Celý Twitch</string>
     <string name="channel_emotes_empty">Tento kanál nemá dostupné žiadne emoty.</string>
     <string name="settings_playback_profile_title">Nastavenia pre</string>
     <string name="settings_playback_profile_summary">Vyberte profil na úpravu.</string>

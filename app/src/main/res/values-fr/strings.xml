@@ -100,6 +100,7 @@
     <string name="error_loading_user">Erreur lors du chargement du profil utilisateur</string>
     <string name="reply">Réponse</string>
     <string name="insert_message">Insérer</string>
+    <string name="chat_show_insert_button">Afficher le bouton « Insérer »</string>
     <string name="view_profile">Voir le profil</string>
     <string name="chat">Chat</string>
     <string name="recent_emotes">Récent</string>
@@ -1671,7 +1672,8 @@
     <string name="forget_tab_choices">Effacer les choix enregistrés pour cet onglet</string>
     <string name="all_languages">Toutes les langues</string>
     <string name="player_qualities_load_failed">Impossible de charger les options de qualité vidéo.</string>
-    <string name="channel_emotes">Chaîne</string>
+    <string name="channel_emotes">Cette chaîne</string>
+    <string name="all_twitch_emotes">Tout Twitch</string>
     <string name="channel_emotes_empty">Aucune emote n’est disponible pour cette chaîne.</string>
     <string name="settings_playback_profile_title">Paramètres pour</string>
     <string name="settings_playback_profile_summary">Choisissez le profil à modifier.</string>
