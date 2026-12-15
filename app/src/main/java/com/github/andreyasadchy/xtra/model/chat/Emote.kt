@@ -17,6 +17,8 @@ class Emote(
     /** Twitch availability metadata used by the optional compact picker layout. */
     val twitchGroup: TwitchEmoteGroup? = null,
     val previewUrl: String? = null,
+    val ffzModifierFlags: Int = 0,
+    val ffzUsers: Set<String>? = null,
 ) {
     val thirdParty = source == PERSONAL_STV || source == CHANNEL_STV || source == CHANNEL_BTTV || source == CHANNEL_FFZ || source == GLOBAL_STV || source == GLOBAL_BTTV || source == GLOBAL_FFZ
 

@@ -85,6 +85,7 @@ data class ChatAssetSpec(
     val dimensionsAreAuthoritative: Boolean = true,
     val compactUrl: String? = null,
     val previewKey: ChatAssetKey? = null,
+    val effects: Int = 0,
 ) {
     val computedWidth: Int
         get() {
@@ -100,10 +101,17 @@ data class ChatAssetSpec(
     val compositionKey: String
         get() = buildString {
             append(key.value).append(':').append(sourceWidth).append('x').append(sourceHeight).append('@').append(targetHeight)
+            if (effects != 0) append("~").append(effects)
             overlays.forEach { append('+').append(it.compositionKey) }
         }
     val compositionWidth: Int
-        get() = maxOf(computedWidth, overlays.maxOfOrNull(ChatAssetSpec::compositionWidth) ?: 0)
+        get() = maxOf(displayWidth, overlays.maxOfOrNull(ChatAssetSpec::compositionWidth) ?: 0)
+    val displayWidth: Int
+        get() = when {
+            effects and FfzEffects.SPIN != 0 && effects and FfzEffects.SLIDE == 0 -> minOf(computedWidth, targetHeight)
+            effects and FfzEffects.WIDE != 0 -> minOf(computedWidth * 2, targetHeight * 4)
+            else -> computedWidth
+        }
     val compositionHeight: Int
         get() = maxOf(targetHeight, overlays.maxOfOrNull(ChatAssetSpec::compositionHeight) ?: 0)
     fun scaledTo(height: Int): ChatAssetSpec = copy(

@@ -8,4 +8,5 @@ class FFZGlobalResponse(
     @SerialName("default_sets")
     val globalSets: List<Int>,
     val sets: Map<String, FFZResponse>,
+    val users: Map<String, Set<String>> = emptyMap(),
 )

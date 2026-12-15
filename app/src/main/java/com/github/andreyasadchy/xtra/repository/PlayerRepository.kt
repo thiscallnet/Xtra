@@ -159,7 +159,21 @@ internal fun parseBTTVEmotes(response: List<BTTVResponse>, useWebp: Boolean, sou
     }
 }
 
-internal fun parseFFZEmotes(response: List<FFZResponse.Emote>, source: Int): List<Emote> {
+internal fun FFZGlobalResponse.globalEmotes(includeSubscriberEffects: Boolean): List<Emote> =
+    sets.entries.flatMap { (id, set) ->
+        val emotes = set.emoticons.orEmpty()
+        when {
+            id.toIntOrNull()?.let { it in globalSets } == true -> parseFFZEmotes(emotes, Emote.GLOBAL_FFZ)
+            includeSubscriberEffects && !users[id].isNullOrEmpty() -> parseFFZEmotes(
+                emotes.filter { it.modifier == true && it.modifierFlags != null },
+                Emote.GLOBAL_FFZ,
+                users.getValue(id).mapTo(HashSet()) { it.lowercase() },
+            )
+            else -> emptyList()
+        }
+    }
+
+internal fun parseFFZEmotes(response: List<FFZResponse.Emote>, source: Int, users: Set<String>? = null): List<Emote> {
     return response.mapNotNull { emote ->
         emote.name?.takeIf { it.isNotBlank() }?.let { name ->
             val isAnimated = emote.animated != null
@@ -181,6 +195,8 @@ internal fun parseFFZEmotes(response: List<FFZResponse.Emote>, source: Int): Lis
                     url4x = urls.url4x,
                     format = if (isAnimated) "gif" else null,
                     isAnimated = isAnimated,
+                    ffzUsers = users,
+                    ffzModifierFlags = if (emote.modifier == true) emote.modifierFlags ?: 0 else 0,
                     source = source,
                     width = emote.width,
                     height = emote.height,
@@ -1783,12 +1799,10 @@ class PlayerRepository(
         }
     }
 
-    suspend fun loadGlobalFFZEmotes(response: String): List<Emote> = withContext(Dispatchers.IO) {
-        val response = json.decodeFromString<FFZGlobalResponse>(response)
-        response.sets.entries.filter { it.key.toIntOrNull()?.let { set -> response.globalSets.contains(set) } == true }.flatMap {
-            it.value.emoticons?.let { emotes -> parseFFZEmotes(emotes, Emote.GLOBAL_FFZ) } ?: emptyList()
+    suspend fun loadGlobalFFZEmotes(response: String, includeSubscriberEffects: Boolean = false): List<Emote> =
+        withContext(Dispatchers.IO) {
+            json.decodeFromString<FFZGlobalResponse>(response).globalEmotes(includeSubscriberEffects)
         }
-    }
 
     suspend fun loadFFZEmotesResponse(
         networkLibrary: String?,

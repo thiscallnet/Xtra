@@ -55,6 +55,7 @@ import com.github.andreyasadchy.xtra.util.ChatRenderDiagnostics
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensionsResolver
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.FfzEffects
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
@@ -252,6 +253,7 @@ open class ChatMessageTextView private constructor(
         if (animateGifs == value) return
         animateGifs = value
         updateDrawableAnimations()
+        invalidate()
     }
 
     fun setInteractionSelected(selected: Boolean) {
@@ -794,7 +796,10 @@ open class ChatMessageTextView private constructor(
         setMeasuredDimension(measuredWidth, measuredHeight + extra)
     }
 
+    private var effectFrameTime: Long? = null
+
     override fun onDraw(canvas: Canvas) {
+        effectFrameTime = null
         if (BuildConfig.PERF_DIAGNOSTICS) {
             ChatRenderDiagnostics.recordDraw()
             Trace.beginSection("Xtra.ChatV2.onDraw")
@@ -1381,6 +1386,7 @@ open class ChatMessageTextView private constructor(
                 { assetRenderState(compositionKey, layerSpecs) },
                 fallbackMode,
                 assetFallbackPaint,
+                if (resolvedSpec.effects and FfzEffects.MOTION != 0) ::effectTime else null,
             ),
             start,
             end,
@@ -1555,6 +1561,15 @@ open class ChatMessageTextView private constructor(
         // Keep the compact fallback during retries until every layer has recovered.
         latchedFailedCompositionKeys.remove(compositionKey)
         return ChatAssetRenderState.READY
+    }
+
+    private fun effectTime(): Long? {
+        if (!animateGifs || !renderingActive || !windowAttached || !aggregatedVisible) return null
+        if (effectFrameTime == null) {
+            effectFrameTime = android.view.animation.AnimationUtils.currentAnimationTimeMillis()
+            postInvalidateOnAnimation()
+        }
+        return effectFrameTime
     }
 
     private fun updateDrawableAnimations() {
@@ -1803,6 +1818,7 @@ private class ChatAssetSpan(
     private val renderState: () -> ChatAssetRenderState,
     private val fallbackMode: ChatAssetFallbackMode,
     private val scratch: TextPaint,
+    private val effectTime: (() -> Long?)?,
 ) : ReplacementSpan() {
     private val compositionWidth = spec.compositionWidth
     private val compositionHeight = spec.compositionHeight
@@ -1869,16 +1885,23 @@ private class ChatAssetSpan(
         for (index in layerSpecs.indices) {
             val layerSpec = layerSpecs[index]
             val drawable = resolvedDrawables[index] ?: return
-            val width = layerSpec.computedWidth
-            val height = layerSpec.targetHeight
+            val width = layerSpec.displayWidth
+            val height = if (layerSpec.effects and FfzEffects.SPIN != 0 && width < layerSpec.computedWidth) {
+                (layerSpec.targetHeight * width / layerSpec.computedWidth).coerceAtLeast(1)
+            } else layerSpec.targetHeight
             val left = (centerX - width / 2f).roundToInt()
             val layerTop = (centerY - height / 2f).roundToInt()
             // Repeated emotes share a drawable within the row. Move the canvas instead
             // of invalidating its bounds at every occurrence on every animation frame.
-            drawable.setBounds(0, 0, width, height)
+            drawable.setBounds(0, 0, layerSpec.computedWidth, layerSpec.targetHeight)
             val saveCount = canvas.save()
             canvas.translate(left.toFloat(), layerTop.toFloat())
-            drawable.draw(canvas)
+            if (layerSpec.effects == 0) {
+                drawable.draw(canvas)
+            } else {
+                canvas.scale(1f, height.toFloat() / layerSpec.targetHeight)
+                FfzEffectRenderer.draw(canvas, drawable, layerSpec.effects, width, layerSpec.targetHeight, effectTime?.invoke())
+            }
             canvas.restoreToCount(saveCount)
         }
     }

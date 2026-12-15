@@ -51,6 +51,31 @@ class TwitchChatCatalogCacheTest {
     }
 
     @Test
+    fun ffzEffectsPreserveSharedSubscriberAccessAcrossCacheReads() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val channelId = "ffz-modifiers-regression"
+        val file = File(File(context.filesDir, "chat-v2/catalog"), "$channelId.json")
+        val users = setOf("alice", "bob")
+        val effects = mapOf("ffzSpin" to 129, "ffzJam" to 32769).mapValues { (name, flags) ->
+            emote(name, ChatEmoteScope.GLOBAL).copy(
+                provider = ChatAssetProvider.FFZ, ffzModifierFlags = flags, ffzUsers = users,
+            )
+        }
+        try {
+            TwitchChatCatalogCache(context, channelId).write(
+                ChatCatalogSnapshot(1, ffz = ScopedEmoteCatalog(global = effects)),
+            )
+            val restored = checkNotNull(TwitchChatCatalogCache(context, channelId).read()).ffz.global
+            assertEquals(129, restored.getValue("ffzSpin").ffzModifierFlags)
+            assertEquals(32769, restored.getValue("ffzJam").ffzModifierFlags)
+            assertEquals(users, restored.getValue("ffzSpin").ffzUsers)
+            assertEquals(users, restored.getValue("ffzJam").ffzUsers)
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun oldNativeEmoteOverlayDimensionsRemainUpgradeable() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val channelId = "native-overlay-schema-regression"

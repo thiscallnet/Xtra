@@ -13,6 +13,9 @@ class FFZResponse(
         val name: String? = null,
         val width: Int? = null,
         val height: Int? = null,
+        val modifier: Boolean? = null,
+        @SerialName("modifier_flags")
+        val modifierFlags: Int? = null,
         val animated: Urls? = null,
         val urls: Urls? = null,
     )

@@ -67,7 +67,7 @@ data class ScopedEmoteCatalog(
     fun sendableValues(): Collection<ChatCatalogEmote> = buildList {
         addAll(channel.values)
         addAll(viewerPersonalSetIds.asSequence().sorted().flatMap { personal[it].orEmpty().values.asSequence() })
-        addAll(global.values)
+        global.values.filterTo(this) { it.viewerCanUse }
         addAll(legacyCombined.values)
     }.distinctBy(ChatCatalogEmote::name)
 
@@ -100,6 +100,9 @@ data class ChatCatalogEmote(
     val scope: ChatEmoteScope = ChatEmoteScope.GLOBAL,
     /** Twitch's availability restriction; null for other providers and older caches. */
     val twitchRestrictionType: String? = null,
+    val ffzModifierFlags: Int = 0,
+    val ffzUsers: Set<String>? = null,
+    val viewerCanUse: Boolean = true,
 )
 
 data class ChatCatalogBadge(
