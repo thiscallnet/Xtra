@@ -68,7 +68,8 @@ class TwitchChatCatalogSource(
     override val hasIndependentBadgeProvider: Boolean = true
 
     override fun isCacheUsable(snapshot: ChatCatalogSnapshot): Boolean =
-        context.tokenPrefs().getString(C.USER_ID, null).isNullOrBlank() || snapshot.twitch.isNotEmpty()
+        context.tokenPrefs().getString(C.USER_ID, null).isNullOrBlank() ||
+            (snapshot.twitch.isNotEmpty() && snapshot.twitch.values.all { it.twitchOwnedByChannel != null })
 
     override val catalogConfigFingerprint: String
         get() = listOf(
@@ -358,6 +359,7 @@ class TwitchChatCatalogSource(
                     animated = emote.isAnimated,
                     scope = twitchEmoteScope(emote.restrictionType),
                     twitchRestrictionType = emote.restrictionType,
+                    twitchOwnedByChannel = emote.isOwnedBy(channelId),
                 ),
             )
         }
@@ -852,6 +854,7 @@ class TwitchChatCatalogCache(
                 putOpt("previewUrl", emote.asset.previewKey?.value)
                 putOpt("compactUrl", emote.asset.compactUrl)
                 putOpt("twitchRestrictionType", emote.twitchRestrictionType)
+                putOpt("twitchOwnedByChannel", emote.twitchOwnedByChannel)
                 put("asset", encodeSpec(emote.asset))
             })
         }
@@ -952,6 +955,7 @@ class TwitchChatCatalogCache(
                         FfzEffects.legacyFlags(id)
                     } else item.optInt("ffzModifierFlags"),
                     id = id,
+                    twitchOwnedByChannel = item.opt("twitchOwnedByChannel") as? Boolean,
                     twitchRestrictionType = item.optString("twitchRestrictionType")
                         .takeIf { it.isNotBlank() },
                     scope = if (legacyCombined || schemaVersion == 1 && storedScope == null) {

@@ -100,6 +100,7 @@
     <string name="error_loading_user">載入使用者個人檔案時發生錯誤</string>
     <string name="reply">回覆</string>
     <string name="insert_message">插入</string>
+    <string name="chat_show_insert_button">顯示「插入」按鈕</string>
     <string name="view_profile">檢視個人檔案</string>
     <string name="chat">聊天室</string>
     <string name="recent_emotes">最近的</string>
@@ -1671,7 +1672,8 @@
     <string name="forget_tab_choices">清除為此分頁儲存的選項</string>
     <string name="all_languages">所有語言</string>
     <string name="player_qualities_load_failed">無法載入影片畫質選項。</string>
-    <string name="channel_emotes">頻道</string>
+    <string name="channel_emotes">目前頻道</string>
+    <string name="all_twitch_emotes">全部 Twitch</string>
     <string name="channel_emotes_empty">此頻道沒有可用的表情。</string>
     <string name="settings_playback_profile_title">設定對象</string>
     <string name="settings_playback_profile_summary">選擇要編輯的設定檔。</string>

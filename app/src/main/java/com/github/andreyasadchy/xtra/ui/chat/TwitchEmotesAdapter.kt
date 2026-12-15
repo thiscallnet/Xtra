@@ -142,6 +142,7 @@ internal class TwitchEmotesAdapter(
 
         val TwitchEmoteGroup.titleRes: Int
             get() = when (this) {
+                TwitchEmoteGroup.CURRENT_CHANNEL -> R.string.channel_emotes
                 TwitchEmoteGroup.UNLOCKED -> R.string.twitch_emote_group_unlocked
                 TwitchEmoteGroup.HYPE_TRAIN -> R.string.twitch_emote_group_hype_train
                 TwitchEmoteGroup.SUBSCRIBER -> R.string.twitch_emote_group_subscriber

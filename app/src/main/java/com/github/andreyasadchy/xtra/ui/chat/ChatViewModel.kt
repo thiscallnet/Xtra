@@ -451,10 +451,17 @@ class ChatViewModel(
     data class PickerCatalog(
         val twitch: List<Emote>,
         val thirdParty: List<Emote>,
-        val channel: List<Emote> = emptyList(),
+        val channel: List<Emote> = twitch.filter { it.twitchGroup == TwitchEmoteGroup.CURRENT_CHANNEL }
+            .sortedBy { it.name.orEmpty().lowercase() },
         val twitchLoading: Boolean = false,
         val twitchFailed: Boolean = false,
     ) {
+        // Preserve the original catalog order for autocomplete, favorites and recents.
+        val twitchForDisplay: List<Emote> by lazy {
+            if (channel.isEmpty()) twitch
+            else channel + twitch.filterNot { it.twitchGroup == TwitchEmoteGroup.CURRENT_CHANNEL }
+        }
+
         val all: List<Emote> by lazy {
             FavoriteEmoteCatalog.deduplicate(twitch + thirdParty)
                 .filter { !it.name.isNullOrBlank() }
@@ -611,10 +618,7 @@ class ChatViewModel(
             width = emote.asset.sourceWidth,
             height = emote.asset.sourceHeight,
             twitchGroup = if (emote.provider == ChatAssetProvider.TWITCH) {
-                TwitchEmoteGroup.fromRestrictionType(
-                    emote.twitchRestrictionType,
-                    channelScopedFallback = emote.scope == ChatEmoteScope.CHANNEL,
-                )
+                emote.twitchPickerGroup()
             } else null,
         )
     }
@@ -1881,7 +1885,7 @@ class ChatViewModel(
             synchronized(userEmotes) {
                 userEmotes.clear()
                 userEmotes.addAll(
-                    saved.sortedByDescending { it.ownerId == channelId }.map { it.toPickerEmote() },
+                    saved.sortedByDescending { it.isOwnedBy(channelId) }.map { it.toPickerEmote(channelId) },
                 )
             }
             viewModelScope.launch {
@@ -1910,7 +1914,7 @@ class ChatViewModel(
                             synchronized(userEmotes) {
                                 userEmotes.clear()
                                 userEmotes.addAll(
-                                    sorted.sortedByDescending { it.ownerId == currentChannelId }.map { it.toPickerEmote() },
+                                    sorted.sortedByDescending { it.isOwnedBy(currentChannelId) }.map { it.toPickerEmote(currentChannelId) },
                                 )
                             }
                             emitUserEmotesUpdated()
@@ -3910,7 +3914,7 @@ class ChatViewModel(
 
     fun channelEmotePickerUpdates(): Flow<Unit> = userEmotesUpdated
 
-    private fun TwitchEmote.toPickerEmote(): Emote = Emote(
+    private fun TwitchEmote.toPickerEmote(channelId: String? = null): Emote = Emote(
         name = name,
         id = id,
         url1x = url1x,
@@ -3918,7 +3922,7 @@ class ChatViewModel(
         url3x = url3x,
         url4x = url4x,
         format = format,
-        twitchGroup = TwitchEmoteGroup.fromRestrictionType(restrictionType),
+        twitchGroup = TwitchEmoteGroup.fromRestrictionType(restrictionType, ownedByChannel = isOwnedBy(channelId)),
     )
 
     private fun updateChannelEmotes(emotes: List<TwitchEmote>, channelId: String?) {
@@ -3928,7 +3932,7 @@ class ChatViewModel(
         synchronized(channelEmotes) {
             channelEmotes.clear()
             channelEmotes.addAll(
-                emotes.filter { it.ownerId == channelId }.map { it.toPickerEmote() },
+                emotes.filter { it.isOwnedBy(channelId) }.map { it.toPickerEmote(channelId) },
             )
         }
     }
@@ -4037,14 +4041,8 @@ class ChatViewModel(
             .sortedBy { it.first }
             .map { it.second }
             .toList()
-        PickerCatalog(
-            twitch = sendable.filter { it.provider == ChatAssetProvider.TWITCH }.map(::toPickerEmote),
-            thirdParty = thirdParty,
-            channel = snapshot.twitch.values
-                .filter { it.scope == ChatEmoteScope.CHANNEL }
-                .map(::toPickerEmote)
-                .sortedBy { it.name.orEmpty().lowercase() },
-        ).also {
+        val twitch = sendable.filter { it.provider == ChatAssetProvider.TWITCH }.map(::toPickerEmote)
+        PickerCatalog(twitch, thirdParty).also {
             cachedPickerSnapshot = snapshot
             cachedPickerProviders = providers
             cachedPickerCatalog = it
@@ -7081,7 +7079,7 @@ class ChatViewModel(
                         synchronized(userEmotes) {
                             userEmotes.clear()
                             userEmotes.addAll(
-                                sorted.sortedByDescending { it.ownerId == currentChannelId }.map { it.toPickerEmote() },
+                                sorted.sortedByDescending { it.isOwnedBy(currentChannelId) }.map { it.toPickerEmote(currentChannelId) },
                             )
                         }
                         emitUserEmotesUpdated()
@@ -8521,3 +8519,11 @@ class ChatViewModel(
 
 internal fun channelPointsForButton(points: ChannelPoints?, enabled: Boolean?): ChannelPoints? =
     points.takeUnless { enabled == false }
+
+internal fun ChatCatalogEmote.twitchPickerGroup(): TwitchEmoteGroup =
+    TwitchEmoteGroup.fromRestrictionType(
+        twitchRestrictionType,
+        // Older caches only recorded usage scope. Keep their previous Channel
+        // selection until a refresh supplies an explicit ownership decision.
+        ownedByChannel = twitchOwnedByChannel ?: (scope == ChatEmoteScope.CHANNEL),
+    )

@@ -1418,7 +1418,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             EmotePickerSection.FAVORITES -> getString(R.string.favorite_emotes)
                             EmotePickerSection.RECENTS -> getString(R.string.recent_emotes)
                             EmotePickerSection.EMOJI -> getString(R.string.emoji)
-                            EmotePickerSection.TWITCH -> "Twitch"
+                            EmotePickerSection.TWITCH -> getString(R.string.all_twitch_emotes)
                             EmotePickerSection.THIRD_PARTY -> "7TV/BTTV/FFZ"
                             EmotePickerSection.CHANNEL -> getString(R.string.channel_emotes)
                         }

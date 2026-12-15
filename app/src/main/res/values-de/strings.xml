@@ -100,6 +100,7 @@
     <string name="error_loading_user">Fehler beim Laden des Benutzerprofils</string>
     <string name="reply">Antworten</string>
     <string name="insert_message">Einfügen</string>
+    <string name="chat_show_insert_button">Schaltfläche „Einfügen“ anzeigen</string>
     <string name="view_profile">Profil ansehen</string>
     <string name="chat">Chat</string>
     <string name="recent_emotes">Letzte</string>
@@ -1671,7 +1672,8 @@
     <string name="forget_tab_choices">Gespeicherte Auswahl für diesen Tab vergessen</string>
     <string name="all_languages">Alle Sprachen</string>
     <string name="player_qualities_load_failed">Videoqualitätsoptionen konnten nicht geladen werden.</string>
-    <string name="channel_emotes">Kanal</string>
+    <string name="channel_emotes">Dieser Kanal</string>
+    <string name="all_twitch_emotes">Alle Twitch-Emotes</string>
     <string name="channel_emotes_empty">Für diesen Kanal sind keine Emotes verfügbar.</string>
     <string name="settings_playback_profile_title">Einstellungen für</string>
     <string name="settings_playback_profile_summary">Wählen Sie das zu bearbeitende Profil.</string>

@@ -101,6 +101,7 @@
     <string name="error_loading_user">Kullanıcı profili yüklenirken hata oluştu</string>
     <string name="reply">Yanıtla</string>
     <string name="insert_message">Ekle</string>
+    <string name="chat_show_insert_button">Ekle düğmesini göster</string>
     <string name="view_profile">Profili görüntüle</string>
     <string name="chat">Sohbet</string>
     <string name="recent_emotes">Son Kullanılanlar</string>
@@ -1672,7 +1673,8 @@
     <string name="forget_tab_choices">Bu sekme için kaydedilen seçimleri unut</string>
     <string name="all_languages">Tüm diller</string>
     <string name="player_qualities_load_failed">Video kalite seçenekleri yüklenemedi.</string>
-    <string name="channel_emotes">Kanal</string>
+    <string name="channel_emotes">Bu kanal</string>
+    <string name="all_twitch_emotes">Tüm Twitch</string>
     <string name="channel_emotes_empty">Bu kanalda kullanılabilir emote yok.</string>
     <string name="settings_playback_profile_title">Şunun için ayarlar</string>
     <string name="settings_playback_profile_summary">Düzenlemek için bir profil seçin.</string>

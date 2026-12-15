@@ -16,4 +16,6 @@ class TwitchEmote(
     val ownerId: String? = null,
     /** Twitch's availability restriction from the Helix user-emotes response. */
     val restrictionType: String? = null,
-)
+) {
+    fun isOwnedBy(channelId: String?): Boolean = !channelId.isNullOrBlank() && ownerId == channelId
+}

@@ -123,7 +123,9 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                 } else {
                     reply.visibility = View.GONE
                 }
-                if (!chatMessage.message.isNullOrBlank()) {
+                if (!chatMessage.message.isNullOrBlank() &&
+                    requireContext().prefs().getBoolean(C.CHAT_SHOW_INSERT_BUTTON, true)
+                ) {
                     copyMessage.visibility = View.VISIBLE
                     copyMessage.setOnClickListener {
                         listener.onCopyMessageClicked(chatMessage.message)

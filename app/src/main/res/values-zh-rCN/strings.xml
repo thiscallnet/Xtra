@@ -100,6 +100,7 @@
     <string name="error_loading_user">载入用户个人档案时发生错误</string>
     <string name="reply">回复</string>
     <string name="insert_message">插入</string>
+    <string name="chat_show_insert_button">显示“插入”按钮</string>
     <string name="view_profile">查看个人档案</string>
     <string name="chat">聊天室</string>
     <string name="recent_emotes">最近的</string>
@@ -1671,7 +1672,8 @@
     <string name="forget_tab_choices">清除为此标签页保存的选项</string>
     <string name="all_languages">所有语言</string>
     <string name="player_qualities_load_failed">无法加载视频画质选项。</string>
-    <string name="channel_emotes">频道</string>
+    <string name="channel_emotes">当前频道</string>
+    <string name="all_twitch_emotes">全部 Twitch</string>
     <string name="channel_emotes_empty">此频道没有可用的表情。</string>
     <string name="settings_playback_profile_title">设置对象</string>
     <string name="settings_playback_profile_summary">选择要编辑的配置。</string>

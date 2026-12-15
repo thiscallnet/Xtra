@@ -630,6 +630,7 @@
     <string name="error_loading_user">Błąd ładowania profilu użytkownika</string>
     <string name="reply">Odpowiedz</string>
     <string name="insert_message">Wstaw</string>
+    <string name="chat_show_insert_button">Pokaż przycisk Wstaw</string>
     <string name="view_profile">Wyświetl profil</string>
     <string name="chat">Czat</string>
     <string name="favorite_emotes">★ Ulubione</string>
@@ -1669,7 +1670,8 @@
     <string name="forget_tab_choices">Zapomnij zapisane opcje dla tej karty</string>
     <string name="all_languages">Wszystkie języki</string>
     <string name="player_qualities_load_failed">Nie udało się wczytać opcji jakości wideo.</string>
-    <string name="channel_emotes">Kanał</string>
+    <string name="channel_emotes">Ten kanał</string>
+    <string name="all_twitch_emotes">Cały Twitch</string>
     <string name="channel_emotes_empty">Ten kanał nie ma dostępnych emotek.</string>
     <string name="settings_playback_profile_title">Ustawienia dla</string>
     <string name="settings_playback_profile_summary">Wybierz profil do edycji.</string>
