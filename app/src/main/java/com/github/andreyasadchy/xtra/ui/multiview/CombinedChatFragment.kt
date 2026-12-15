@@ -29,6 +29,8 @@ import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterConfiguration
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterFactory
+import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
+import com.github.andreyasadchy.xtra.ui.chat.profileAuthor
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatHighlightSettings
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatTranslationAppearance
 import com.github.andreyasadchy.xtra.ui.chat.ImageClickedDialog
@@ -299,22 +301,15 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
             ?: stream.id?.takeIf { it.isNotBlank() }?.let { "stream:${it.lowercase()}" }
     }
 
-    private fun matchesV2MessageUser(message: V2ChatMessage, selected: V2ChatMessage): Boolean {
-        val selectedUser = selected.user ?: return false
-        val user = message.user ?: return false
-        return (!selectedUser.id.isNullOrBlank() && user.id == selectedUser.id) ||
-            (!selectedUser.login.isNullOrBlank() && user.login.equals(selectedUser.login, true))
-    }
-
     override fun onCreateMessageClickedChatAdapter(): MessageClickedChatAdapter? {
         val identity = interactionIdentity ?: return null
         val selected = selectedV2Message ?: return null
         val renderer = adapter.renderer(identity) ?: return null
         val canonical = viewModel.snapshot(identity).map { it.message }
-        val history = if (selected.user != null) {
-            canonical.filter { matchesV2MessageUser(it, selected) }
-        } else {
-            canonical
+        val history = messageDialogHistory(canonical, selected) { message, id, login ->
+            // Combined chat also matches login-only rows from the other sources.
+            (!id.isNullOrBlank() && message.user?.id == id) ||
+                (!login.isNullOrBlank() && login.equals(message.user?.login, true))
         }
         val legacyMessages = history.map(renderer::toLegacy)
         val selectedLegacy = legacyMessages.firstOrNull { it.id == selected.id.value } ?: renderer.toLegacy(selected)
@@ -785,11 +780,12 @@ private class CombinedChatAdapter(
                     url4x = it.imageUrl,
                 )
             }
+            val author = message.profileAuthor
             return LegacyChatMessage(
-                type = if (message.user != null) LegacyChatMessage.USER_MESSAGE else LegacyChatMessage.SYSTEM_MESSAGE,
+                type = if (author != null) LegacyChatMessage.USER_MESSAGE else LegacyChatMessage.SYSTEM_MESSAGE,
                 id = message.id.value,
-                userId = message.user?.id,
-                userLogin = message.user?.login,
+                userId = author?.id,
+                userLogin = author?.login,
                 userName = message.user?.displayName,
                 message = text.takeIf { it.isNotEmpty() },
                 isAction = message.kind == com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind.ACTION,
