@@ -25,6 +25,13 @@ object PinnedMessageDismissalCache {
             .apply()
     }
 
+    fun restore(preferences: SharedPreferences, channelId: String, pinnedMessageId: String) {
+        val dismissed = readDismissed(preferences, channelId)
+        if (pinnedMessageId !in dismissed) return
+        val remaining = dismissed - pinnedMessageId
+        preferences.edit().putString(DISMISSED_PREFIX + channelId, JSONArray(remaining).toString()).apply()
+    }
+
     fun isDismissed(preferences: SharedPreferences, channelId: String, pinnedMessageId: String): Boolean {
         if (channelId.isBlank() || pinnedMessageId.isBlank()) return false
         return pinnedMessageId in readDismissed(preferences, channelId)

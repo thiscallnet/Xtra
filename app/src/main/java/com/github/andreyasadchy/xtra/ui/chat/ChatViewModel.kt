@@ -53,7 +53,6 @@ import com.github.andreyasadchy.xtra.model.chat.TwitchEmote
 import com.github.andreyasadchy.xtra.model.chat.TwitchEmoteGroup
 import com.github.andreyasadchy.xtra.model.stats.ViewingPlaybackMetadata
 import com.github.andreyasadchy.xtra.model.gql.chat.ChannelPointContextResponse
-import com.github.andreyasadchy.xtra.model.gql.chat.PinnedChatMessageResponse
 import com.github.andreyasadchy.xtra.model.gql.chat.WatchStreakResponse
 import com.github.andreyasadchy.xtra.model.ui.ChannelPoints
 import com.github.andreyasadchy.xtra.model.ui.ChannelPointReward as ChannelPointRewardInfo
@@ -355,20 +354,6 @@ internal fun shouldStartLegacyChatWriteTransport(
         isLoggedIn &&
         !(startMessageTransport && useEventSubChat) &&
         (hasGqlToken || hasHelixToken && !useApiChatMessages)
-
-private fun PinnedChatMessageResponse.User?.toChatBadges(): List<Badge>? {
-    val displayBadges = this?.displayBadges ?: return null
-    return displayBadges.mapNotNull { badge ->
-        val setId = badge.setID?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        val version = badge.version?.takeIf(String::isNotBlank) ?: return@mapNotNull null
-        Badge(
-            setId = setId,
-            version = version,
-            imageUrl = badge.imageURL,
-            title = badge.title,
-        )
-    }
-}
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ChatViewModel(
@@ -3639,65 +3624,22 @@ class ChatViewModel(
         if (channelId.isNullOrBlank()) return
         val expectedChannelId = channelId
         pinnedChatRefreshJob?.cancel()
+        _pinnedChatMessage.value = null
         pinnedChatRefreshJob = viewModelScope.launch {
-            try {
-                while (isActive && activeChannelId == expectedChannelId) {
-                    val response = runCatching {
-                        graphQLRepository.loadPinnedChatMessages(networkLibrary, gqlHeaders, expectedChannelId)
-                    }.getOrElse { error ->
-                        Log.d("ChatViewModel", "Pinned chat message refresh failed: ${error.message}")
-                        null
-                    }
-                    if (response != null && response.errors.isNullOrEmpty() && activeChannelId == expectedChannelId) {
-                        val node = response.data?.channel?.pinnedChatMessages?.edges
-                            ?.asSequence()
-                            ?.mapNotNull { it.node }
-                            ?.firstOrNull { !it.id.isNullOrBlank() }
-                        _pinnedChatMessage.value = node?.let {
-                            val text = it.pinnedMessage?.content?.text?.trim().orEmpty()
-                            val pinnedBy = it.pinnedBy?.displayName?.takeIf(String::isNotBlank)
-                                ?: it.pinnedBy?.login?.takeIf(String::isNotBlank)
-                            val sender = it.pinnedMessage?.sender ?: it.pinnedBy
-                            val senderLogin = sender?.login?.takeIf(String::isNotBlank)
-                            val senderName = sender?.displayName?.takeIf(String::isNotBlank) ?: senderLogin
-                            val senderId = sender?.id
-                            val chatMessage = synchronized(chatMessages) {
+            observePinnedChat(
+                output = _pinnedChatMessage,
+                fetch = { cached ->
+                    graphQLRepository.loadPinnedChatMessages(networkLibrary, gqlHeaders, expectedChannelId)
+                        .pinsOrNull(cached) { id, login ->
+                            synchronized(chatMessages) {
                                 chatMessages.asReversed().firstOrNull { message ->
-                                    (senderId != null && message.userId == senderId) ||
-                                        (senderLogin != null && message.userLogin.equals(senderLogin, true))
-                                }
+                                    (id != null && message.userId == id) ||
+                                        (login != null && message.userLogin.equals(login, true))
+                                }?.badges.orEmpty()
                             }
-                            if (text.isBlank() || pinnedBy.isNullOrBlank()) null else PinnedChatMessage(
-                                id = it.id!!,
-                                pinnedBy = pinnedBy,
-                                pinnedByBadges = it.pinnedBy.toChatBadges().orEmpty(),
-                                text = text,
-                                sender = senderName,
-                                senderColor = sender?.chatColor ?: it.pinnedBy?.chatColor,
-                                senderBadges = sender.toChatBadges() ?: chatMessage?.badges.orEmpty(),
-                                sentAt = it.pinnedMessage?.sentAt?.let { value ->
-                                    runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
-                                },
-                                startsAt = it.startsAt?.let { value ->
-                                    runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
-                                },
-                                endsAt = it.endsAt?.let { value ->
-                                    runCatching { java.time.Instant.parse(value).toEpochMilli() }.getOrNull()
-                                },
-                                pinnedById = it.pinnedBy?.id,
-                                pinnedByLogin = it.pinnedBy?.login,
-                                senderId = sender?.id,
-                                senderLogin = sender?.login,
-                            )
                         }
-                    }
-                    delay(PINNED_CHAT_REFRESH_INTERVAL_MILLIS)
-                }
-            } finally {
-                if (pinnedChatRefreshJob === coroutineContext[Job]) {
-                    pinnedChatRefreshJob = null
-                }
-            }
+                },
+            )
         }
     }
 
@@ -8541,7 +8483,6 @@ class ChatViewModel(
         private const val CHAT_IDENTITY_CACHE_TTL_MS = 5 * 60 * 1000L
         private const val WATCH_STREAK_RECONCILIATION_DELAY_MILLIS = 750L
         private val CHANNEL_POINTS_RECONCILIATION_DELAYS_MILLIS = listOf(750L, 3_000L, 10_000L, 20_000L)
-        private const val PINNED_CHAT_REFRESH_INTERVAL_MILLIS = 30_000L
         private const val CHANNEL_POINTS_REFRESH_INTERVAL_MILLIS = 60_000L
         private const val MAX_RECENT_CLAIM_IDS = 64
         private const val MAX_CHAT_USER_AVATARS = 100
