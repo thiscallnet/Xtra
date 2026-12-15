@@ -612,6 +612,7 @@ class ChatViewModel(
             previewUrl = emote.asset.previewKey?.value,
             isAnimated = emote.animated,
             isOverlayEmote = emote.zeroWidth,
+            ffzModifierFlags = emote.ffzModifierFlags,
             source = source,
             id = emote.id,
             width = emote.asset.sourceWidth,

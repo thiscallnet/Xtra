@@ -11,6 +11,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUserClearReason
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.FfzEffects
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatBadgeRef
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
@@ -138,6 +139,7 @@ class ChatRowCompiler(
         val resolvedSegments = resolveSegments(
             message.segments,
             catalog,
+            senderLogin = message.user?.login,
             personalEmoteSetId = messagePersonalEmoteSetId(message, catalog),
         )
         val targetHeight = emoteTargetHeight(message)
@@ -317,6 +319,7 @@ class ChatRowCompiler(
             message.segments,
             catalog,
             resolveThirdParty = !systemEvent || showSystemMessageEmotes,
+            senderLogin = message.user?.login,
             personalEmoteSetId = messagePersonalEmoteSetId(message, catalog),
         )
         val targetHeight = emoteTargetHeight(message)
@@ -895,6 +898,7 @@ class ChatRowCompiler(
     private fun resolveSegments(
         segments: List<ChatSegment>,
         catalog: ChatCatalogSnapshot,
+        senderLogin: String?,
         resolveThirdParty: Boolean = true,
         personalEmoteSetId: String? = null,
     ): List<ChatSegment> {
@@ -904,7 +908,7 @@ class ChatRowCompiler(
         val resolved = ArrayList<ChatSegment>(segments.size)
         segments.forEach { segment ->
             if (segment is ChatSegment.Text) {
-                tokenizeThirdPartyText(segment.text, catalog, resolved, personalEmoteSetId)
+                tokenizeThirdPartyText(segment.text, catalog, resolved, personalEmoteSetId, senderLogin)
             } else {
                 resolved += segment
             }
@@ -917,6 +921,7 @@ class ChatRowCompiler(
         catalog: ChatCatalogSnapshot,
         output: MutableList<ChatSegment>,
         personalEmoteSetId: String?,
+        senderLogin: String?,
     ) {
         // Keep plain runs intact. Only emotes need their own segment and styled piece.
         val words = TEXT_TOKENS.matcher(text)
@@ -930,6 +935,17 @@ class ChatRowCompiler(
             val plainEnd = if (overlay) previousWordEnd else words.start()
             previousWordEnd = words.end()
             if (definition == null) continue
+            val users = definition.ffzUsers
+            if (users != null && senderLogin?.lowercase()?.let(users::contains) != true) continue
+            val effects = if (enableOverlayEmotes && definition.provider == ChatAssetProvider.FFZ &&
+                definition.ffzModifierFlags and FfzEffects.HIDDEN != 0
+            ) definition.ffzModifierFlags and FfzEffects.SUPPORTED else 0
+            if (effects != 0 && text.regionMatchesSpaces(plainStart, words.start()) &&
+                applyEffects(output, effects)
+            ) {
+                plainStart = words.end()
+                continue
+            }
             if (plainEnd > plainStart) output += ChatSegment.Text(text.substring(plainStart, plainEnd))
             plainStart = words.end()
             if (overlay && composeOverlay(output, definition)) continue
@@ -948,6 +964,22 @@ class ChatRowCompiler(
             )
         }
         if (plainStart < text.length) output += ChatSegment.Text(text.substring(plainStart))
+    }
+
+    private fun String.regionMatchesSpaces(start: Int, end: Int): Boolean =
+        (start until end).all { this[it] == ' ' }
+
+    private fun applyEffects(output: MutableList<ChatSegment>, effects: Int): Boolean {
+        var index = output.lastIndex
+        while (index >= 0) {
+            val text = (output[index] as? ChatSegment.Text)?.text ?: break
+            if (!text.regionMatchesSpaces(0, text.length)) return false
+            index--
+        }
+        val base = output.getOrNull(index) as? ChatSegment.Emote ?: return false
+        while (output.lastIndex > index) output.removeAt(output.lastIndex)
+        output[index] = base.copy(asset = base.asset.copy(effects = base.asset.effects or effects))
+        return true
     }
 
     private fun composeOverlay(output: MutableList<ChatSegment>, modifier: ChatCatalogEmote): Boolean {

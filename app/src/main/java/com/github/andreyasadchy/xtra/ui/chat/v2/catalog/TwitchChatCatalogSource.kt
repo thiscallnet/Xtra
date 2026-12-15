@@ -12,6 +12,7 @@ import com.github.andreyasadchy.xtra.repository.PlayerRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensionsResolver
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.FfzEffects
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.NetworkUtils
@@ -285,7 +286,7 @@ class TwitchChatCatalogSource(
                     playerRepository.loadGlobalFFZEmotes(it)
                 }
             }
-            playerRepository.loadGlobalFFZEmotes(response)
+            playerRepository.loadGlobalFFZEmotes(response, includeSubscriberEffects = true)
         }.map { emoteMap(it, ChatAssetProvider.FFZ, ChatEmoteScope.GLOBAL) }
         val channel = previous?.channel?.takeIf { it is ScopeUpdate.Success } ?: scopeUpdate(channel = true, emptyValue = emptyList()) {
             playerRepository.loadFFZEmotes(
@@ -326,6 +327,9 @@ class TwitchChatCatalogSource(
                 animated = emote.isAnimated,
                 scope = scope,
                 zeroWidth = emote.isOverlayEmote,
+                ffzModifierFlags = emote.ffzModifierFlags,
+                ffzUsers = emote.ffzUsers,
+                viewerCanUse = context.canUseFfzEffect(emote.ffzUsers),
             ))
         }
     }
@@ -651,6 +655,9 @@ internal class SelectedChatCatalog(private val context: Context, private val sco
     }
 }
 
+private fun Context.canUseFfzEffect(users: Set<String>?): Boolean =
+    users == null || tokenPrefs().getString(C.USERNAME, null)?.lowercase()?.let(users::contains) == true
+
 /** Structured, versioned last-good catalog storage for one playback channel. */
 class TwitchChatCatalogCache(
     context: Context,
@@ -824,6 +831,8 @@ class TwitchChatCatalogCache(
     }
 
     private fun encodeEmotes(map: Map<String, ChatCatalogEmote>) = JSONArray().apply {
+        // Store the shared subscriber list once per set in this array.
+        val audiences = IdentityHashMap<Set<String>, Int>()
         map.values.forEach { emote ->
             put(JSONObject().apply {
                 put("name", emote.name)
@@ -832,6 +841,14 @@ class TwitchChatCatalogCache(
                 put("provider", emote.provider.name)
                 put("animated", emote.animated)
                 put("zeroWidth", emote.zeroWidth)
+                if (emote.provider == ChatAssetProvider.FFZ) put("ffzModifierFlags", emote.ffzModifierFlags)
+                emote.ffzUsers?.let { users ->
+                    val index = audiences.getOrPut(users) {
+                        put("ffzUsers", JSONArray(users))
+                        audiences.size
+                    }
+                    put("ffzAudience", index)
+                }
                 putOpt("previewUrl", emote.asset.previewKey?.value)
                 putOpt("compactUrl", emote.asset.compactUrl)
                 putOpt("twitchRestrictionType", emote.twitchRestrictionType)
@@ -900,6 +917,7 @@ class TwitchChatCatalogCache(
             legacyCombined: Boolean = false,
         ): Map<String, ChatCatalogEmote> = buildMap {
             array ?: return@buildMap
+            val audiences = mutableMapOf<Int, Set<String>>()
             for (i in 0 until array.length()) {
                 val item = array.optJSONObject(i) ?: continue
                 val emoteName = item.optString("name").takeIf { it.isNotBlank() } ?: continue
@@ -908,6 +926,13 @@ class TwitchChatCatalogCache(
                     ?: continue
                 val provider = runCatching { ChatAssetProvider.valueOf(item.optString("provider")) }.getOrNull() ?: continue
                 val storedScope = item.optString("scope").takeIf { it.isNotBlank() }
+                val users = if (item.has("ffzAudience")) {
+                    val index = item.getInt("ffzAudience")
+                    audiences.getOrPut(index) {
+                        val logins = item.getJSONArray("ffzUsers")
+                        (0 until logins.length()).mapTo(HashSet()) { logins.getString(it) }
+                    }
+                } else null
                 put(emoteName, ChatCatalogEmote(
                     name = emoteName,
                     asset = decodeSpec(
@@ -921,6 +946,11 @@ class TwitchChatCatalogCache(
                     provider = provider,
                     animated = item.optBoolean("animated"),
                     zeroWidth = item.optBoolean("zeroWidth"),
+                    ffzUsers = users,
+                    viewerCanUse = context.canUseFfzEffect(users),
+                    ffzModifierFlags = if (provider == ChatAssetProvider.FFZ && !item.has("ffzModifierFlags")) {
+                        FfzEffects.legacyFlags(id)
+                    } else item.optInt("ffzModifierFlags"),
                     id = id,
                     twitchRestrictionType = item.optString("twitchRestrictionType")
                         .takeIf { it.isNotBlank() },
