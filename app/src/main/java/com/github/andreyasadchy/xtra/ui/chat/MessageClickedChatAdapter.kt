@@ -87,15 +87,24 @@ class MessageClickedChatAdapter(
     override fun getItemCount(): Int = synchronized(messages) { messages.size }
 
     fun updateV2Messages(sourceMessages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
-        val filteredMessages = sourceMessages.filter(::belongsToSelectedUser)
+        val filteredMessages = sourceMessages.filterTo(ArrayList(), ::belongsToSelectedUser)
         val ids = filteredMessages.mapTo(HashSet()) { it.id }
+        val nextRows = rows.filterTo(ArrayList()) { it.id.value in ids }
+        // Keep only the selected notice when it falls out of the live timeline.
+        val notice = selectedMessage
+        if (notice?.type == ChatMessage.SYSTEM_MESSAGE && notice.id !in ids) {
+            v2Rows.firstOrNull { it.id.value == notice.id }?.let { row ->
+                filteredMessages.add(0, notice)
+                nextRows.add(0, row)
+            }
+        }
         synchronized(messages) {
             messages.clear()
             messages.addAll(filteredMessages)
         }
         selectedMessage = selectedMessageId?.let { id -> filteredMessages.firstOrNull { it.id == id } }
             ?: selectedMessage
-        v2Rows = rows.filter { it.id.value in ids }
+        v2Rows = nextRows
         notifyDataSetChanged()
     }
 

@@ -26,6 +26,9 @@ import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoader
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoadException
+import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.MessageClickedChatAdapter
+import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatImageHandle
@@ -88,6 +91,43 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ChatMessageTextViewTest {
+    @Test
+    fun evictedNoticeStaysVisibleWhenOrdinaryChatArrives() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val themed = ContextThemeWrapper(context, com.github.andreyasadchy.xtra.R.style.DarkTheme)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val text = "Verify your phone number to chat."
+        val notice = ChatMessage(
+            id = ChatMessageId("notice"), channelId = "room", timestampMs = 0,
+            user = ChatUser(null, null, null, null), badges = emptyList(),
+            segments = emptyList(), kind = ChatMessageKind.NOTICE, systemText = text,
+        )
+        val selected = LegacyChatMessage(id = notice.id.value, systemMsg = text)
+        val compiler = ChatRowCompiler()
+        try {
+            runOnMain {
+                val adapter = MessageClickedChatAdapter(
+                    sourceMessages = listOf(selected), selectedMessage = selected,
+                    messageTextSize = 14f, animateGifs = false, onReplyClick = {},
+                    v2Rows = messageDialogHistory(emptyList(), notice).map { compiler.compile(it) },
+                    v2Assets = ChatAssetRepository(scope, ChatAssetLoader { null }),
+                    v2EmoteClick = null, v2GifClick = null,
+                )
+                val holder = adapter.onCreateViewHolder(FrameLayout(themed), 0)
+                adapter.onBindViewHolder(holder, 0)
+                val incoming = LegacyChatMessage(type = LegacyChatMessage.USER_MESSAGE, id = "chat", userId = "1")
+                adapter.updateV2Messages(listOf(incoming), emptyList())
+                assertEquals(1, adapter.itemCount)
+                adapter.onBindViewHolder(holder, 0)
+                assertTrue(holder.textView.text.contains(text))
+                adapter.updateV2Messages(listOf(selected), listOf(compiler.compile(notice)))
+                assertEquals(1, adapter.itemCount)
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
     @Test
     fun chatSizeModifierScalesTextEmoteAndBadgeDimensions() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

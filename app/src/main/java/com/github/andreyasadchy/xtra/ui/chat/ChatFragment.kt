@@ -172,19 +172,6 @@ internal fun shouldShowChatComposer(
     chatBarVisible: Boolean,
 ): Boolean = chatAvailable && (!isSlidingPlayerLayout || chatBarVisible)
 
-internal fun matchesV2MessageUser(
-    message: V2ChatMessage,
-    selected: V2ChatMessage,
-): Boolean {
-    val selectedUser = selected.user ?: return false
-    return matchesChatAuthor(message, selectedUser.id, selectedUser.login)
-}
-
-// Replies belong to their author, even when they mention the profile owner.
-private fun matchesChatAuthor(message: V2ChatMessage, id: String?, login: String?): Boolean =
-    if (!id.isNullOrBlank()) message.user?.id == id
-    else !login.isNullOrBlank() && login.equals(message.user?.login, ignoreCase = true)
-
 class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickListener, ReplyClickedDialog.OnButtonClickListener, ChannelPointsDialog.Listener {
 
     private sealed interface ComposerOverlayState {
@@ -3956,7 +3943,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 val history = messages.filter { matchesChatAuthor(it, owner.userId, owner.userLogin) }
                 dialog.updateHistory(history, rows, ::v2MessageToLegacy)
             } else {
-                dialog.updateV2Messages(messages.map(::v2MessageToLegacy), rows)
+                dialog.updateHistory(messages.filter { it.profileAuthor == null }, rows, ::v2MessageToLegacy)
             }
         }
         replyDialog?.updateV2Messages(messages.map(::v2MessageToLegacy), rows)
@@ -4106,11 +4093,12 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 message = it.parentMessageBody,
             )
         }
+        val author = message.profileAuthor
         return ChatMessage(
-            type = if (message.user != null) ChatMessage.USER_MESSAGE else ChatMessage.SYSTEM_MESSAGE,
+            type = if (author != null) ChatMessage.USER_MESSAGE else ChatMessage.SYSTEM_MESSAGE,
             id = message.id.value,
-            userId = message.user?.id,
-            userLogin = message.user?.login,
+            userId = author?.id,
+            userLogin = author?.login,
             userName = message.user?.displayName,
             message = text.takeIf { it.isNotEmpty() },
             isAction = message.kind == com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind.ACTION,
@@ -4153,15 +4141,14 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val clicked = selectedV2Message
         if (clicked == null) return null
         val canonicalMessages = chatV2Renderer?.currentMessages().orEmpty()
-        val history = if (clicked.user != null) {
-            canonicalMessages.filter { matchesV2MessageUser(it, clicked) }
-        } else {
-            canonicalMessages
-        }
+        val history = messageDialogHistory(canonicalMessages, clicked)
         val messages = history.map(::v2MessageToLegacy)
         val selected = messages.firstOrNull { it.id == clicked.id.value } ?: v2MessageToLegacy(clicked)
         val historyIds = history.mapTo(HashSet()) { it.id }
-        val rows = chatV2Renderer?.currentRows().orEmpty().filter { it.id in historyIds }
+        val rows = chatV2Renderer?.currentRows().orEmpty().filterTo(ArrayList()) { it.id in historyIds }
+        if (rows.none { it.id == clicked.id }) {
+            rows += chatV2Renderer?.compileForInteraction(clicked) ?: ChatRowCompiler().compile(clicked)
+        }
         val app = requireContext().applicationContext as XtraApp
         return interactionAdapterFactory?.createMessageClickedChatAdapter(
             sourceMessages = messages,
