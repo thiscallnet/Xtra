@@ -11,6 +11,15 @@ class HelixChatMessageTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun forbiddenShowsTwitchExplanationInsteadOfRawJson() {
+        val result = parseSendChatMessageResult(
+            json, 403, """{"status":403,"error":"Forbidden","message":"You are banned from this channel."}""",
+        )
+        assertFalse(result.isSent)
+        assertEquals("You are banned from this channel.", result.errorMessage)
+    }
+
+    @Test
     fun droppedHttp200ResponseDoesNotExposeAcceptance() {
         val result = parseSendChatMessageResult(
             json,

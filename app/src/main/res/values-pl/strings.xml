@@ -1692,4 +1692,7 @@
     <string name="settings_video_delay_summary">Zwiększ, jeśli dźwięk jest spóźniony.</string>
     <string name="settings_video_delay_bluetooth">Tylko Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Stosuj oba opóźnienia tylko podczas odtwarzania dźwięku przez Bluetooth.</string>
+    <string name="chat_viewer_timeout">Masz tymczasową blokadę na tym kanale. Możesz znów pisać za %1$s.</string>
+    <string name="chat_viewer_banned">Masz zakaz pisania na czacie tego kanału.</string>
+    <string name="chat_viewer_countdown">Możesz znów pisać za %1$s · Sprawdź ponownie</string>
 </resources>

@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">زِد التأخير إذا سمعت الصوت متأخرًا.</string>
     <string name="settings_video_delay_bluetooth">بلوتوث فقط</string>
     <string name="settings_video_delay_bluetooth_summary">طبّق التأخيرين فقط عند تشغيل الصوت عبر البلوتوث.</string>
+    <string name="chat_viewer_timeout">تم إيقافك مؤقتًا عن الدردشة في هذه القناة. يمكنك الدردشة مجددًا بعد %1$s.</string>
+    <string name="chat_viewer_banned">تم حظرك من الدردشة في هذه القناة.</string>
+    <string name="chat_viewer_countdown">يمكنك الدردشة بعد %1$s · تحقق مجددًا</string>
 </resources>

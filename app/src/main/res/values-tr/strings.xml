@@ -1695,4 +1695,7 @@
     <string name="settings_video_delay_summary">Ses geç geliyorsa artırın.</string>
     <string name="settings_video_delay_bluetooth">Yalnızca Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Her iki gecikmeyi de yalnızca ses Bluetooth üzerinden çalınırken uygula.</string>
+    <string name="chat_viewer_timeout">Bu kanalda geçici olarak susturuldunuz. %1$s sonra tekrar yazabilirsiniz.</string>
+    <string name="chat_viewer_banned">Bu kanalın sohbetinden yasaklandınız.</string>
+    <string name="chat_viewer_countdown">%1$s sonra yazabilirsiniz · Tekrar kontrol et</string>
 </resources>

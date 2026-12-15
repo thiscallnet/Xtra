@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">Увеличьте, если звук отстаёт от видео.</string>
     <string name="settings_video_delay_bluetooth">Только Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Применять обе задержки только при выводе звука через Bluetooth.</string>
+    <string name="chat_viewer_timeout">Вам временно запрещено писать в чате этого канала. Вы сможете писать через %1$s.</string>
+    <string name="chat_viewer_banned">Вам запрещено писать в чате этого канала.</string>
+    <string name="chat_viewer_countdown">Можно писать через %1$s · Проверить снова</string>
 </resources>

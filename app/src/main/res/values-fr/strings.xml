@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">Augmentez si le son est en retard.</string>
     <string name="settings_video_delay_bluetooth">Bluetooth uniquement</string>
     <string name="settings_video_delay_bluetooth_summary">Appliquer les deux délais uniquement si le son passe par Bluetooth.</string>
+    <string name="chat_viewer_timeout">Vous avez été temporairement exclu du chat de cette chaîne. Vous pourrez écrire dans %1$s.</string>
+    <string name="chat_viewer_banned">Vous avez été banni du chat de cette chaîne.</string>
+    <string name="chat_viewer_countdown">Chat disponible dans %1$s · Vérifier à nouveau</string>
 </resources>

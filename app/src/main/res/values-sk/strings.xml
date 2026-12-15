@@ -1717,4 +1717,7 @@
     <string name="settings_video_delay_summary">Zvýšte, ak zvuk zaostáva za obrazom.</string>
     <string name="settings_video_delay_bluetooth">Iba Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Použiť obe oneskorenia iba pri prehrávaní zvuku cez Bluetooth.</string>
+    <string name="chat_viewer_timeout">V tomto kanáli máte dočasne zakázané písať. Znova môžete písať o %1$s.</string>
+    <string name="chat_viewer_banned">V tomto kanáli máte zakázané písať do chatu.</string>
+    <string name="chat_viewer_countdown">Znova môžete písať o %1$s · Skontrolovať znova</string>
 </resources>

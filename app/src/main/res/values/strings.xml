@@ -2791,4 +2791,7 @@ Tap to search everywhere</string>
     <string name="forget_tab_choices">Forget saved choices for this tab</string>
     <string name="all_languages">All languages</string>
     <string name="player_qualities_load_failed">Could not load video qualities.</string>
+    <string name="chat_viewer_timeout">You are timed out in this channel. You can chat again in %1$s.</string>
+    <string name="chat_viewer_banned">You are banned from chatting in this channel.</string>
+    <string name="chat_viewer_countdown">Chat available in %1$s · Check again</string>
 </resources>

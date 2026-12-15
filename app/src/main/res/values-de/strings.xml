@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">Erhöhen, wenn der Ton zu spät kommt.</string>
     <string name="settings_video_delay_bluetooth">Nur Bluetooth</string>
     <string name="settings_video_delay_bluetooth_summary">Beide Verzögerungen nur bei Tonausgabe über Bluetooth anwenden.</string>
+    <string name="chat_viewer_timeout">Du hast in diesem Kanal eine Auszeit. In %1$s kannst du wieder chatten.</string>
+    <string name="chat_viewer_banned">Du wurdest im Chat dieses Kanals gesperrt.</string>
+    <string name="chat_viewer_countdown">Chat wieder verfügbar in %1$s · Erneut prüfen</string>
 </resources>

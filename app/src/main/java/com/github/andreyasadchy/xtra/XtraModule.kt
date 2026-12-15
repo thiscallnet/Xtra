@@ -98,6 +98,12 @@ import com.github.andreyasadchy.xtra.ui.player.loadRecordingCandidates
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatEventParser
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransport
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatTransportConfig
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.VIEWER_CHAT_STATUS_QUERY
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.ViewerChatNotices
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.noticeText
+import com.github.andreyasadchy.xtra.ui.chat.v2.transport.parseViewerChatRestriction
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.SevenTvPresenceReporter
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -1083,6 +1089,23 @@ class XtraModule(private val application: Application) {
                         showUserNotices = appContext.prefs().getBoolean(C.CHAT_SHOW_USER_NOTICE, true),
                         showClearMessages = appContext.prefs().getBoolean(C.CHAT_SHOW_CLEAR_MSG, true),
                         showClearChat = showClearChat,
+                        viewerNotices = accountId?.takeIf { it.isNotBlank() && !spec.anonymousMode }?.let { viewer ->
+                            ViewerChatNotices(
+                                viewerId = viewer,
+                                load = lookup@{
+                                    val headers = TwitchApiHelper.getWebGQLHeaders(appContext)
+                                    if (headers[C.HEADER_TOKEN].isNullOrBlank()) return@lookup null
+                                    val response = graphQLRepository.executeRawOperation(
+                                        network, headers, "ViewerChatStatus", VIEWER_CHAT_STATUS_QUERY,
+                                        buildJsonObject { put("id", spec.channelId) },
+                                    )
+                                    if (viewer != appContext.tokenPrefs().getString(C.USER_ID, null)) return@lookup null
+                                    parseViewerChatRestriction(response, spec.channelId, viewer)
+                                },
+                                format = { it.noticeText(appContext) },
+                                nowMillis = android.os.SystemClock::elapsedRealtime,
+                            )
+                        },
                         moderationDisplayMode = {
                             ChatModerationDisplayMode.fromPreference(
                                 appContext.prefs().getString(C.CHAT_MODERATION_DISPLAY, "notice"),

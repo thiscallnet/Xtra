@@ -1694,4 +1694,7 @@
     <string name="settings_video_delay_summary">音声が遅い場合は値を上げます。</string>
     <string name="settings_video_delay_bluetooth">Bluetooth のみ</string>
     <string name="settings_video_delay_bluetooth_summary">Bluetooth で音声を再生するときだけ両方の遅延を適用します。</string>
+    <string name="chat_viewer_timeout">このチャンネルでタイムアウトになりました。%1$s後に再びチャットできます。</string>
+    <string name="chat_viewer_banned">このチャンネルのチャットから追放されました。</string>
+    <string name="chat_viewer_countdown">あと%1$sでチャットできます · 再確認</string>
 </resources>
