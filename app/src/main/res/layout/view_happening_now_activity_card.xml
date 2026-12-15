@@ -35,14 +35,29 @@
                 android:layout_weight="1"
                 android:orientation="vertical">
 
-                <TextView
-                    android:id="@+id/happeningKicker"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="11sp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+                    <TextView
+                        android:id="@+id/happeningKicker"
+                        android:layout_width="0dp"
+                        android:layout_weight="1"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="11sp" />
+                    <TextView
+                        android:id="@+id/happeningTimer"
+                        android:layout_width="wrap_content"
+                        android:layout_marginStart="5dp"
+                        android:layout_height="wrap_content"
+                        android:textColor="?attr/colorOnSurfaceVariant"
+                        android:textSize="12sp"
+                        android:visibility="gone" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/happeningCardTitle"
@@ -71,13 +86,6 @@
                     android:textSize="13sp"
                     android:visibility="gone" />
 
-                <TextView
-                    android:id="@+id/happeningTimer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:textColor="?attr/colorOnSurfaceVariant"
-                    android:textSize="12sp"
-                    android:visibility="gone" />
             </LinearLayout>
 
             <com.google.android.material.button.MaterialButton
@@ -85,12 +93,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginStart="6dp"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
+                android:insetTop="4dp"
+                android:insetBottom="4dp"
                 android:minWidth="0dp"
                 android:minHeight="48dp"
-                android:paddingStart="14dp"
-                android:paddingEnd="14dp"
+                android:maxWidth="116dp"
+                android:paddingStart="10dp"
+                android:paddingEnd="10dp"
                 android:textColor="@color/twitchOnPurple"
                 android:textSize="14sp"
                 android:textStyle="bold"
@@ -98,25 +107,23 @@
                 app:cornerRadius="18dp" />
 
             <ImageButton
+                android:id="@+id/predictionTrackAction"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?android:selectableItemBackgroundBorderless"
+                android:padding="13dp"
+                android:visibility="gone" />
+
+            <ImageButton
                 android:id="@+id/happeningMore"
                 android:layout_width="48dp"
                 android:layout_height="48dp"
                 android:background="?android:selectableItemBackgroundBorderless"
-                android:contentDescription="@string/happening_now_more"
+                android:contentDescription="@string/hide"
                 android:padding="12dp"
-                android:src="@drawable/ic_happening_now_more"
+                android:src="@drawable/baseline_close_black_36"
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/predictionTrackAction"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:text="@string/prediction_track"
-            android:textAllCaps="false"
-            android:visibility="gone" />
 
         <LinearLayout
             android:id="@+id/happeningProgress"

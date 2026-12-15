@@ -15,6 +15,8 @@ import com.github.andreyasadchy.xtra.model.chat.Prediction
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.databinding.ViewPinnedChatMessageBinding
+import com.github.andreyasadchy.xtra.ui.chat.ChannelPointsDialog
+import com.github.andreyasadchy.xtra.ui.chat.HappeningNowKeys
 import com.github.andreyasadchy.xtra.ui.chat.HappeningNowGift
 import com.github.andreyasadchy.xtra.ui.chat.HappeningNowView
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
@@ -84,13 +86,16 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         }
         contentRoot = root
         val surface = MaterialColors.getColor(root, com.google.android.material.R.attr.colorSurface)
-        root.setBackgroundColor(surface)
-        ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
+        val screen = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(surface)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(screen) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             view.setPadding(view.paddingLeft, bars.top, view.paddingRight, bars.bottom)
             insets
         }
-        ViewCompat.requestApplyInsets(root)
+        ViewCompat.requestApplyInsets(screen)
         window.statusBarColor = surface
         window.navigationBarColor = surface
         if (themeName == "light") {
@@ -100,7 +105,10 @@ class ChatEventFixtureActivity : AppCompatActivity() {
             }
         }
         val scroll = ScrollView(this).apply { addView(root) }
-        setContentView(scroll)
+        screen.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        setContentView(screen)
+        val width = intent.getIntExtra("width_dp", 0)
+        if (width > 0) screen.layoutParams = screen.layoutParams.apply { this.width = dp(width) }
 
         val catalog = ChatCatalogSnapshot(
             revision = 1,
@@ -110,12 +118,6 @@ class ChatEventFixtureActivity : AppCompatActivity() {
                     ChatReward("Highlight My Message", 2_000),
             ),
         )
-        if (intent.getBooleanExtra("mixed_chat", false)) {
-            val width = intent.getIntExtra("width_dp", 0)
-            if (width > 0) root.layoutParams = root.layoutParams.apply { this.width = dp(width) }
-            renderRows(mixedChat(), catalog)
-            return
-        }
         val happeningNow = HappeningNowView(this).apply {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -123,16 +125,35 @@ class ChatEventFixtureActivity : AppCompatActivity() {
             ).apply {
                 setMargins(dp(6), dp(6), dp(6), dp(6))
             }
-            render(
-                state = fixtureHappeningNowState(),
-                onOpenChannelPoints = {},
-                onOpenHistoricalPrediction = {},
+        }
+        val host = supportFragmentManager.findFragmentByTag("points") as? PointsFixtureHost
+            ?: PointsFixtureHost().also { supportFragmentManager.beginTransaction().add(it, "points").commitNow() }
+        var state = fixtureHappeningNowState()
+        var tracked = false
+        fun refresh() {
+            happeningNow.render(
+                state = state,
+                onOpenChannelPoints = { host.open(it) },
+                onOpenHistoricalPrediction = { host.open(ChannelPointsDialog.Section.PREDICTION, it) },
                 onOpenGiftProfile = {},
-                onDismiss = {},
-                isPredictionTracked = { false },
-                onTogglePredictionTracking = {},
+                onDismiss = {
+                    state = state.copy(dismissedIds = state.dismissedIds + it)
+                    refresh()
+                },
+                onRestore = {
+                    state = state.copy(dismissedIds = state.dismissedIds - it)
+                    refresh()
+                },
+                isPredictionTracked = { tracked },
+                onTogglePredictionTracking = { tracked = !tracked },
             )
         }
+        host.hide = {
+            state = state.copy(dismissedIds = state.dismissedIds + HappeningNowKeys.poll(it))
+            refresh()
+        }
+        refresh()
+        happeningNow.updateTimers(72, 90)
         val pinnedMessage = ViewPinnedChatMessageBinding.inflate(layoutInflater, root, false).apply {
             pinnedMessageOverlay.layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -159,6 +180,17 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         if (!moderationFixture && !autoModFixture && !duplicateRewardFixture && !giftCompressionFixture && !intent.getBooleanExtra("badges_fixture", false)) {
             root.addView(pinnedMessage.root)
             root.addView(happeningNow)
+            screen.addView(androidx.appcompat.widget.AppCompatImageButton(this).apply {
+                id = R.id.channelPoints
+                contentDescription = getString(R.string.channel_points)
+                setImageResource(R.drawable.ic_channel_points_default)
+                setColorFilter(MaterialColors.getColor(root, androidx.appcompat.R.attr.colorControlNormal))
+                setBackgroundResource(android.R.color.transparent)
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                    gravity = android.view.Gravity.END
+                }
+                setOnClickListener { host.open(ChannelPointsDialog.Section.REWARDS) }
+            })
         }
 
         if (moderationFixture) {
@@ -180,7 +212,7 @@ class ChatEventFixtureActivity : AppCompatActivity() {
                 renderRows(giftCompressionFixtureMessages(compress), catalog)
             }
         } else {
-            renderRows(fixtureMessages(), catalog)
+            renderRows(if (intent.getBooleanExtra("mixed_chat", false)) mixedChat() else fixtureMessages(), catalog)
         }
     }
 
@@ -709,7 +741,7 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         error("Moderator action fixture did not reach its expected timeline state")
     }
 
-    private fun fixtureHappeningNowState() = HappeningNowView.RenderState(
+    internal fun fixtureHappeningNowState() = HappeningNowView.RenderState(
         gift = HappeningNowGift(
             stableId = "fixture-gift",
             occurredAt = 0L,
@@ -722,8 +754,7 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         ),
         activePrediction = Prediction(
             id = "fixture-prediction-active",
-            createdAt = 0L,
-            startedAt = 0L,
+            createdAt = System.currentTimeMillis() - 48_000L,
             outcomes = listOf(
                 Prediction.PredictionOutcome("yes", "Yes", 1_240, 18, "BLUE"),
                 Prediction.PredictionOutcome("no", "No", 860, 12, "PINK"),

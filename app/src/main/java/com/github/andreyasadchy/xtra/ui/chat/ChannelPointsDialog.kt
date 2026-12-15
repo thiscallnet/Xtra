@@ -85,7 +85,7 @@ class ChannelPointsDialog : DialogFragment() {
         fun pollVoteStateFlow(): StateFlow<PollVoteState>
         fun canVotePoll(): Boolean
         fun votePoll(choiceId: String)
-        fun dismissPoll()
+        fun hidePoll(id: String)
         fun predictionBetStateFlow(): StateFlow<PredictionBetState>
         fun canBetPrediction(): Boolean
         fun betPrediction(outcomeId: String, points: Int)
@@ -101,7 +101,10 @@ class ChannelPointsDialog : DialogFragment() {
         fun startWatchStreakShare(streak: WatchStreak)
     }
 
+    enum class Section { POLL, PREDICTION, REWARDS }
+
     companion object {
+        private const val ARG_SECTION = "section"
         const val TAG = "channelPointsDialog"
         private const val ARG_PREDICTION_JSON = "predictionJson"
         private const val REWARD_COLUMNS = 3
@@ -110,9 +113,10 @@ class ChannelPointsDialog : DialogFragment() {
         private val BLUE_PREDICTION_COLOR = Color.rgb(70, 132, 255)
         private val PINK_PREDICTION_COLOR = Color.rgb(238, 23, 153)
 
-        fun newInstance(prediction: Prediction? = null): ChannelPointsDialog =
+        fun newInstance(section: Section, prediction: Prediction? = null): ChannelPointsDialog =
             ChannelPointsDialog().apply {
                 arguments = Bundle().apply {
+                    putString(ARG_SECTION, section.name)
                     prediction?.let {
                         putString(ARG_PREDICTION_JSON, encodePrediction(it))
                     }
@@ -156,12 +160,32 @@ class ChannelPointsDialog : DialogFragment() {
     private var _binding: DialogChannelPointsBinding? = null
     private val binding get() = _binding!!
     private lateinit var listener: Listener
+    private val section by lazy {
+        Section.entries.firstOrNull { it.name == arguments?.getString(ARG_SECTION) } ?: Section.REWARDS
+    }
     private var historicalPrediction: Prediction? = null
     private var predictionDraftId: String? = null
     private var predictionAmountDraft = MIN_PREDICTION_POINTS.toString()
     private var predictionAmountWatcher: TextWatcher? = null
     private var channelPointsBalanceAnimator: ChannelPointsBalanceAnimator? = null
     private var lastChannelPointsBalance: Int? = null
+    private data class PollChoices(
+        val poll: Poll,
+        val active: Boolean,
+        val canVote: Boolean,
+        val vote: PollVoteState,
+    )
+
+    private data class PredictionContent(
+        val prediction: Prediction,
+        val bettingOpen: Boolean,
+        val canBet: Boolean,
+        val bet: PredictionBetState,
+        val balance: Int?,
+    )
+
+    private var lastPredictionContent: PredictionContent? = null
+    private var lastPollChoices: PollChoices? = null
     private var lastRewardCatalog: RewardCatalog? = null
     private var lastStreakContent: StreakContent? = null
     private var balanceIconBound = false
@@ -203,7 +227,23 @@ class ChannelPointsDialog : DialogFragment() {
         )
         lastChannelPointsBalance = null
         binding.close.setOnClickListener { dismiss() }
-        binding.pollDismiss.setOnClickListener { listener.dismissPoll() }
+        binding.rewardContent.isVisible = section == Section.REWARDS
+        binding.streakRewards.isVisible = false
+        binding.streakRewardsTitle.setOnClickListener {
+            val expanded = !binding.streakRewards.isVisible
+            binding.streakRewards.isVisible = expanded
+            binding.streakRewardsTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0, 0, if (expanded) R.drawable.ic_happening_now_chevron_up else R.drawable.ic_happening_now_chevron_down, 0,
+            )
+        }
+        fun openActivity(destination: Section) {
+            newInstance(destination).show(parentFragmentManager, TAG)
+            dismiss()
+        }
+        binding.livePoll.setOnClickListener { openActivity(Section.POLL) }
+        binding.livePrediction.setOnClickListener { openActivity(Section.PREDICTION) }
+        binding.lastPoll.setOnClickListener { openActivity(Section.POLL) }
+        binding.lastPrediction.setOnClickListener { openActivity(Section.PREDICTION) }
         predictionAmountWatcher = binding.predictionBetAmount.addTextChangedListener { text ->
             if (predictionDraftId != null) {
                 predictionAmountDraft = text?.toString().orEmpty()
@@ -277,12 +317,18 @@ class ChannelPointsDialog : DialogFragment() {
     private fun render(state: DialogState) {
         val numberFormat = NumberFormat.getInstance()
         val points = state.channelPoints
-        binding.headerTitle.text = listener.channelName()?.let {
-            getString(R.string.channel_points_rewards_for, it)
-        } ?: getString(R.string.channel_points_watch_streak)
-        binding.balance.text = points?.let {
+        binding.headerTitle.text = when (section) {
+            Section.POLL -> getString(R.string.happening_now_poll)
+            Section.PREDICTION -> getString(R.string.happening_now_prediction)
+            Section.REWARDS -> listener.channelName()?.let { getString(R.string.channel_points_rewards_for, it) }
+                ?: getString(R.string.channel_points_rewards)
+        }
+        binding.balanceRow.isVisible = points != null
+        binding.balance.text = points?.let { numberFormat.format(it.balance) }
+        binding.balance.contentDescription = points?.let {
             getString(R.string.channel_points_current_balance, numberFormat.format(it.balance))
-        } ?: getString(R.string.channel_points_unavailable)
+        }
+        binding.balanceUnavailable.isVisible = points == null && section != Section.POLL
         if (points != null) {
             channelPointsBalanceAnimator?.animate(
                 previousBalance = lastChannelPointsBalance,
@@ -303,28 +349,36 @@ class ChannelPointsDialog : DialogFragment() {
             lastBalanceIconTint = iconTint
         }
 
-        val displayedPrediction = historicalPrediction ?: state.prediction
-        val displayedOngoingPrediction = if (historicalPrediction == null) {
-            state.ongoingPrediction
-        } else {
-            null
+        when (section) {
+            Section.POLL -> {
+                binding.activityUnavailable.isVisible = state.poll == null
+                binding.activityUnavailable.setText(R.string.channel_points_poll_status_unknown)
+                renderPoll(state.poll, state.activePoll, state.pollSecondsLeft, state.pollVoteState, numberFormat)
+            }
+            Section.PREDICTION -> {
+                val prediction = historicalPrediction ?: state.prediction
+                binding.activityUnavailable.isVisible = prediction == null
+                binding.activityUnavailable.setText(R.string.channel_points_prediction_closed)
+                renderPrediction(
+                    prediction,
+                    state.ongoingPrediction.takeIf { historicalPrediction == null },
+                    state.predictionSecondsLeft.takeIf { historicalPrediction == null },
+                    state.predictionBetState, points, numberFormat,
+                )
+            }
+            Section.REWARDS -> {
+                renderWatchStreak(state.watchStreak, points, numberFormat)
+                renderRewards(points, numberFormat)
+                binding.liveEvents.isVisible = state.activePoll != null || state.ongoingPrediction != null
+                binding.livePoll.isVisible = state.activePoll != null
+                binding.livePrediction.isVisible = state.ongoingPrediction != null
+                // Finished events no longer have live cards. Keep their results reachable.
+                binding.lastPoll.isVisible = state.poll != null && state.activePoll == null
+                binding.lastPoll.text = getString(R.string.channel_points_last_poll, state.poll?.title.orEmpty())
+                binding.lastPrediction.isVisible = state.prediction != null && state.ongoingPrediction == null
+                binding.lastPrediction.text = getString(R.string.channel_points_prediction, state.prediction?.title.orEmpty())
+            }
         }
-        val displayedPredictionSecondsLeft = if (historicalPrediction == null) {
-            state.predictionSecondsLeft
-        } else {
-            null
-        }
-        renderPrediction(
-            displayedPrediction,
-            displayedOngoingPrediction,
-            displayedPredictionSecondsLeft,
-            state.predictionBetState,
-            state.channelPoints,
-            numberFormat,
-        )
-        renderPoll(state.poll, state.activePoll, state.pollSecondsLeft, state.pollVoteState, numberFormat)
-        renderWatchStreak(state.watchStreak, points, numberFormat)
-        renderRewards(points, numberFormat)
     }
 
     private fun decodePrediction(encoded: String): Prediction? = runCatching {
@@ -379,10 +433,8 @@ class ChannelPointsDialog : DialogFragment() {
         lastStreakContent?.let {
             if (it.streak == streak && it.rewards == streakRewards) return
         }
-        binding.streakNoticeCard.isVisible = false
         binding.streakSummary.isVisible = streak != null
         binding.streakLabel.isVisible = streak != null
-        binding.streakStatusLabel.isVisible = false
         binding.streakProgressCard.isVisible = false
         binding.streakShare.isVisible = false
         binding.streakProgressValue.isVisible = true
@@ -392,27 +444,12 @@ class ChannelPointsDialog : DialogFragment() {
             binding.streakCount.text = numberFormat.format(streak.streakCount)
             val next = streak.nextMilestone?.takeIf { it > 0 }
             if (next != null) {
-                val distance = (next - streak.streakCount).coerceAtLeast(0)
-                binding.streakNotice.text = if (distance > 0) {
-                    getString(R.string.channel_points_streak_notice, distance, next)
-                } else {
-                    getString(R.string.channel_points_streak_reached)
-                }
-                binding.streakNoticeCard.isVisible = true
-                binding.streakStatusLabel.isVisible = true
-                binding.streakStatusLabel.setText(
-                    if (distance > 0) {
-                        R.string.channel_points_streak_in_progress
-                    } else {
-                        R.string.channel_points_streak_reached
-                    },
-                )
                 binding.streakProgressCard.isVisible = true
                 binding.streakProgressTitle.text = getString(
                     R.string.channel_points_streak_milestone,
                     next,
                 )
-                val canShare = distance == 0 &&
+                val canShare = streak.streakCount >= next &&
                         streak.shareStatus.equals(WatchStreak.SHARE_STATUS_CAN_SHARE, ignoreCase = true) &&
                         !streak.milestoneId.isNullOrBlank()
                 binding.streakShare.isVisible = canShare
@@ -443,15 +480,21 @@ class ChannelPointsDialog : DialogFragment() {
         }
 
         binding.streakRewardsTitle.isVisible = streakRewards.isNotEmpty()
-        binding.streakRewards.isVisible = streakRewards.isNotEmpty()
+        if (streakRewards.isEmpty()) {
+            binding.streakRewards.isVisible = false
+            binding.streakRewardsTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0, 0, R.drawable.ic_happening_now_chevron_down, 0,
+            )
+        }
         binding.streakRewards.removeAllViews()
+        val hasLaterMilestones = streakRewards.any { (it.streakLength ?: 0) > 5 }
         streakRewards.forEach { reward ->
             addRow(
                 binding.streakRewards,
                 reward.streakLength?.let {
                     getString(
                         R.string.channel_points_streak_reward,
-                        if (it >= 5) "5+" else it.toString(),
+                        if (it == 5 && !hasLaterMilestones) "5+" else numberFormat.format(it),
                         numberFormat.format(reward.points),
                     )
                 } ?: getString(
@@ -752,16 +795,22 @@ class ChannelPointsDialog : DialogFragment() {
         numberFormat: NumberFormat,
     ) {
         binding.pollCard.isVisible = poll != null
-        binding.pollChoices.removeAllViews()
-        if (poll == null) return
+        if (poll == null) {
+            lastPollChoices = null
+            binding.pollChoices.removeAllViews()
+            return
+        }
 
         val pollId = poll.id
         val status = poll.status.orEmpty().uppercase()
-        val isActive = activePoll != null && PollState.isActive(poll)
-        binding.pollCardTitle.text = getString(
-            if (isActive) R.string.channel_points_poll else R.string.channel_points_last_poll,
-            poll.title.orEmpty(),
-        )
+        val isActive = activePoll?.id == pollId && pollId != null && PollState.isActive(poll)
+        binding.pollDismiss.isVisible = isActive
+        binding.pollDismiss.setOnClickListener {
+            pollId?.let(listener::hidePoll)
+            dismiss()
+        }
+        binding.pollCardTitle.text = poll.title
+        binding.pollCardTitle.isVisible = !poll.title.isNullOrBlank()
         val displayStatus = if (!isActive && status == "ACTIVE" && (poll.endsAt?.let { it <= System.currentTimeMillis() } == true || poll.remainingMilliseconds == 0L)) {
             "COMPLETED"
         } else status
@@ -794,6 +843,10 @@ class ChannelPointsDialog : DialogFragment() {
         val voteStateMatches = pollId != null && pollVoteState.pollId == pollId
         val canVote = isActive && listener.canVotePoll() && voteStateMatches &&
                 pollVoteState.pendingChoiceId == null && pollVoteState.selectedChoiceId == null
+        val choices = PollChoices(poll, isActive, canVote, pollVoteState)
+        if (lastPollChoices == choices) return
+        lastPollChoices = choices
+        binding.pollChoices.removeAllViews()
         poll.choices.orEmpty().forEachIndexed { index, choice ->
             val choiceId = choice.id
             val percent = if (totalVotes > 0) {
@@ -805,7 +858,7 @@ class ChannelPointsDialog : DialogFragment() {
                 choice.channelPointsVotes?.let { add("${numberFormat.format(it)} CP") }
                 choice.bitsVotes?.let { add("${numberFormat.format(it)} bits") }
             }.joinToString(" · ")
-            val choiceText = "$prefix$percent% · $voteDetails · ${choice.title}"
+            val choiceText = "$prefix${choice.title}  ·  $voteDetails  ·  $percent%"
             val selected = voteStateMatches && choiceId != null && pollVoteState.selectedChoiceId == choiceId
             val pending = voteStateMatches && choiceId != null && pollVoteState.pendingChoiceId == choiceId
             val showButton = isActive && choiceId != null &&
@@ -820,6 +873,15 @@ class ChannelPointsDialog : DialogFragment() {
                         }
                         isAllCaps = false
                         gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                        val primary = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+                        setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+                        backgroundTintList = ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(primary, 26))
+                        foreground = android.graphics.drawable.ClipDrawable(
+                            GradientDrawable().apply {
+                                cornerRadius = dp(20).toFloat()
+                                setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(primary, 44))
+                            }, Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL,
+                        ).apply { level = percent.coerceIn(0, 100) * 100 }
                         isCheckable = true
                         isChecked = selected
                         isEnabled = canVote && !selected && !pending
@@ -860,8 +922,9 @@ class ChannelPointsDialog : DialogFragment() {
         numberFormat: NumberFormat,
     ) {
         binding.predictionCard.isVisible = prediction != null
-        binding.predictionOutcomes.removeAllViews()
         if (prediction == null) {
+            lastPredictionContent = null
+            binding.predictionOutcomes.removeAllViews()
             resetPredictionDraftIfNeeded(null)
             binding.predictionBetRow.isVisible = false
             binding.predictionBetHint.isVisible = false
@@ -869,9 +932,10 @@ class ChannelPointsDialog : DialogFragment() {
         }
         resetPredictionDraftIfNeeded(prediction.id)
 
-        binding.predictionCardTitle.text = getString(R.string.channel_points_prediction, prediction.title.orEmpty())
+        binding.predictionCardTitle.text = prediction.title
+        binding.predictionCardTitle.isVisible = !prediction.title.isNullOrBlank()
         val status = PredictionState.status(prediction)
-        val isBettingOpen = ongoingPrediction != null && PredictionState.isBettingOpen(prediction)
+        val isBettingOpen = ongoingPrediction != null && ongoingPrediction.id == prediction.id && PredictionState.isBettingOpen(prediction)
         binding.predictionCardStatus.text = when {
             isBettingOpen -> predictionSecondsLeft?.let {
                 getString(
@@ -886,6 +950,12 @@ class ChannelPointsDialog : DialogFragment() {
             else -> getString(R.string.channel_points_prediction_closed)
         }
 
+        // A countdown tick must not replace the controls under a finger or accessibility focus.
+        val canBetAvailable = listener.canBetPrediction()
+        val content = PredictionContent(prediction, isBettingOpen, canBetAvailable, predictionBetState, channelPoints?.balance)
+        if (lastPredictionContent == content) return
+        lastPredictionContent = content
+        binding.predictionOutcomes.removeAllViews()
         val outcomes = prediction.outcomes.orEmpty()
         val betStateMatches = predictionBetState.predictionId == prediction.id
         val selectedOutcomeId = predictionBetState.outcomeId.takeIf { betStateMatches }
@@ -900,7 +970,7 @@ class ChannelPointsDialog : DialogFragment() {
         binding.predictionCardMeta.text = buildList {
             totalPoints?.let { add(getString(R.string.channel_points_prediction_total_points, numberFormat.format(it))) }
             totalUsers?.let { add(getString(R.string.channel_points_prediction_total_users, numberFormat.format(it))) }
-            prediction.startedAt?.let {
+            prediction.startedAt?.takeUnless { isBettingOpen }?.let {
                 val relative = android.text.format.DateUtils.getRelativeTimeSpanString(
                     it,
                     System.currentTimeMillis(),
@@ -943,7 +1013,6 @@ class ChannelPointsDialog : DialogFragment() {
             )
         }
 
-        val canBetAvailable = listener.canBetPrediction()
         val canBet = isBettingOpen && wagerablePrediction && canBetAvailable
         if (binding.predictionBetRow.isVisible != canBet) {
             binding.predictionBetRow.isVisible = canBet
@@ -1012,6 +1081,9 @@ class ChannelPointsDialog : DialogFragment() {
         val container = binding.predictionBetChoices
         container.removeAllViews()
         val outcomes = prediction.outcomes.orEmpty()
+        val paired = outcomes.size == 2 && outcomes.all { it.title.orEmpty().length <= 12 } &&
+            resources.configuration.fontScale <= 1.3f
+        container.orientation = if (paired) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
         outcomes.forEachIndexed { index, outcome ->
             val outcomeId = outcome.id ?: return@forEachIndexed
             val buttonColor = if (outcomes.size > 2) {
@@ -1039,9 +1111,13 @@ class ChannelPointsDialog : DialogFragment() {
                     )
                 }
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    if (paired) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply {
+                    if (paired) {
+                        weight = 1f
+                        if (index > 0) marginStart = dp(8)
+                    }
                     bottomMargin = dp(4)
                 }
             }
@@ -1322,6 +1398,8 @@ class ChannelPointsDialog : DialogFragment() {
         balanceIconRequest = null
         balanceIconBound = false
         lastBalanceIconUrl = null
+        lastPredictionContent = null
+        lastPollChoices = null
         lastRewardCatalog = null
         lastStreakContent = null
         predictionAmountWatcher?.let { binding.predictionBetAmount.removeTextChangedListener(it) }
