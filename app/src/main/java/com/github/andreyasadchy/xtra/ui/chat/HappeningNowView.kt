@@ -14,7 +14,6 @@ import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupMenu
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.view.isVisible
@@ -42,10 +41,11 @@ internal class HappeningNowView @JvmOverloads constructor(
     )
 
     private data class RenderActions(
-        val onOpenChannelPoints: () -> Unit,
+        val onOpenChannelPoints: (ChannelPointsDialog.Section) -> Unit,
         val onOpenHistoricalPrediction: (Prediction) -> Unit,
         val onOpenGiftProfile: (HappeningNowGift) -> Unit,
         val onDismiss: (String) -> Unit,
+        val onRestore: (String) -> Unit,
         val isPredictionTracked: (String) -> Boolean,
         val onTogglePredictionTracking: (Prediction) -> Unit,
     )
@@ -67,15 +67,14 @@ internal class HappeningNowView @JvmOverloads constructor(
     private val newBadge: TextView
     private val cards: LinearLayout
 
+    private var historyExpanded = false
     private var expanded = true
     private var expandedCardKey: String? = null
     private var visibleNewCount = 0
     private var latestPredictionSecondsLeft: Int? = null
     private var latestPollSecondsLeft: Int? = null
     private var activePredictionTimer: TextView? = null
-    private var activePredictionStableKey: String? = null
     private var activePollTimer: TextView? = null
-    private var activePollStableKey: String? = null
     private var compactMode = false
     private var expansionChangedByUser = false
     private var latestRenderState: RenderState? = null
@@ -135,9 +134,7 @@ internal class HappeningNowView @JvmOverloads constructor(
             val bottomWithMargin = childBottom + (margins?.bottomMargin ?: 0)
 
             when (child.id) {
-                R.id.happeningHeader,
-                R.id.happeningNewBadge,
-                -> breakpoints += top + bottomWithMargin
+                R.id.happeningHeader -> breakpoints += top + bottomWithMargin
 
                 R.id.happeningCards -> {
                     val cardContainer = child as? LinearLayout
@@ -165,10 +162,11 @@ internal class HappeningNowView @JvmOverloads constructor(
 
     fun render(
         state: RenderState,
-        onOpenChannelPoints: () -> Unit,
+        onOpenChannelPoints: (ChannelPointsDialog.Section) -> Unit,
         onOpenHistoricalPrediction: (Prediction) -> Unit,
         onOpenGiftProfile: (HappeningNowGift) -> Unit,
         onDismiss: (String) -> Unit,
+        onRestore: (String) -> Unit,
         isPredictionTracked: (String) -> Boolean = { false },
         onTogglePredictionTracking: (Prediction) -> Unit = {},
     ) {
@@ -180,6 +178,7 @@ internal class HappeningNowView @JvmOverloads constructor(
             onOpenHistoricalPrediction = onOpenHistoricalPrediction,
             onOpenGiftProfile = onOpenGiftProfile,
             onDismiss = onDismiss,
+            onRestore = onRestore,
             isPredictionTracked = isPredictionTracked,
             onTogglePredictionTracking = onTogglePredictionTracking,
         )
@@ -187,14 +186,14 @@ internal class HappeningNowView @JvmOverloads constructor(
 
         state.gift?.let { gift ->
             val key = HappeningNowKeys.gift(gift.stableId)
-            if (key !in state.dismissedIds) visibleKeys += key
+            visibleKeys += key
         }
 
         state.activePrediction?.let { prediction ->
             val id = prediction.id?.takeIf { it.isNotBlank() }
             if (id != null) {
                 val key = HappeningNowKeys.prediction(id)
-                if (key !in state.dismissedIds) visibleKeys += key
+                visibleKeys += key
             }
         }
 
@@ -202,7 +201,7 @@ internal class HappeningNowView @JvmOverloads constructor(
             val id = prediction.id?.takeIf { it.isNotBlank() }
             if (id != null && id != state.activePrediction?.id) {
                 val key = HappeningNowKeys.predictionResult(id)
-                if (key !in state.dismissedIds) visibleKeys += key
+                visibleKeys += key
             }
         }
 
@@ -210,7 +209,7 @@ internal class HappeningNowView @JvmOverloads constructor(
             val id = poll.id?.takeIf { it.isNotBlank() }
             if (id != null) {
                 val key = HappeningNowKeys.poll(id)
-                if (key !in state.dismissedIds) visibleKeys += key
+                visibleKeys += key
             }
         }
 
@@ -221,6 +220,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         isVisible = count > 0
 
         if (count == 0) {
+            historyExpanded = false
             visibleNewCount = 0
             updateExpandedState()
             overlayScrollView?.restoreScrollPosition(previousScrollY)
@@ -229,7 +229,7 @@ internal class HappeningNowView @JvmOverloads constructor(
 
         title.text = context.getString(R.string.happening_now_title, count)
 
-        visibleNewCount = visibleKeys.count(state.newIds::contains)
+        visibleNewCount = visibleKeys.count { it in state.newIds && it !in state.dismissedIds }
         newBadge.text = resources.getQuantityString(
             R.plurals.happening_now_new_events,
             visibleNewCount,
@@ -262,28 +262,13 @@ internal class HappeningNowView @JvmOverloads constructor(
             activePredictionTracked = activePredictionTracked,
         )
         if (cardsKey == renderedExpandedCardsKey) {
-            updateTimerView(
-                activePredictionTimer,
-                latestPredictionSecondsLeft,
-                prediction = true,
-                stableKey = activePredictionStableKey,
-            )
-            updateTimerView(
-                activePollTimer,
-                latestPollSecondsLeft,
-                prediction = false,
-                stableKey = activePollStableKey,
-            )
+            updateTimerView(activePredictionTimer, latestPredictionSecondsLeft)
+            updateTimerView(activePollTimer, latestPollSecondsLeft)
             return
         }
 
         cards.removeAllViews()
         clearActiveTimers()
-
-        state.gift?.let { gift ->
-            val key = HappeningNowKeys.gift(gift.stableId)
-            if (key !in state.dismissedIds) addGiftCard(gift, actions.onOpenGiftProfile)
-        }
 
         state.activePrediction?.let { prediction ->
             val id = prediction.id?.takeIf { it.isNotBlank() }
@@ -305,6 +290,82 @@ internal class HappeningNowView @JvmOverloads constructor(
             }
         }
 
+        state.activePoll?.let { poll ->
+            val id = poll.id?.takeIf { it.isNotBlank() }
+            if (id != null) {
+                val key = HappeningNowKeys.poll(id)
+                if (key !in state.dismissedIds) {
+                    addPollCard(
+                        poll = poll,
+                        stableKey = key,
+                        canVote = state.canVotePoll,
+                        onOpenChannelPoints = actions.onOpenChannelPoints,
+                        onDismiss = actions.onDismiss,
+                    )
+                }
+            }
+        }
+
+        fun addRestore(key: String, label: Int) {
+            if (key !in state.dismissedIds) return
+            cards.addView(summaryButton().apply {
+                text = context.getString(label) + "  \u00b7  " + context.getString(R.string.search_history_undo)
+                setOnClickListener { actions.onRestore(key) }
+            })
+        }
+        activePredictionId?.let { addRestore(HappeningNowKeys.prediction(it), R.string.happening_now_prediction) }
+        state.activePoll?.id?.let { addRestore(HappeningNowKeys.poll(it), R.string.happening_now_poll) }
+        val summaries = buildList {
+            state.gift?.let { gift ->
+                val name = gift.gifterDisplayName?.takeUnless { gift.isAnonymous || it.isBlank() }
+                    ?: context.getString(R.string.chat_event_anonymous)
+                add(name + " " + context.getString(R.string.happening_now_gift_count, gift.count))
+            }
+            state.recentPredictionResult?.id?.takeIf { it.isNotBlank() && it != activePredictionId }?.let {
+                val key = HappeningNowKeys.predictionResult(it)
+                if (key in state.dismissedIds) addRestore(key, R.string.happening_now_prediction_result)
+                else add(context.getString(R.string.happening_now_prediction_result))
+            }
+        }
+        if (summaries.isEmpty()) {
+            historyExpanded = false
+        } else {
+            cards.addView(summaryButton().apply {
+                text = summaries.joinToString("  \u00b7  ")
+                fun updateChevron() {
+                    setIconResource(
+                        if (historyExpanded) R.drawable.ic_happening_now_chevron_up
+                        else R.drawable.ic_happening_now_chevron_down,
+                    )
+                }
+                updateChevron()
+                setOnClickListener {
+                    historyExpanded = !historyExpanded
+                    updateChevron()
+                    val firstHistoryIndex = cards.indexOfChild(this) + 1
+                    if (historyExpanded) {
+                        addHistoryCards(state, actions)
+                        val overlay = this@HappeningNowView.parent?.parent as? ChatTopOverlayScrollView
+                        cards.getChildAt(firstHistoryIndex)?.let { overlay?.revealDescendant(it, this) }
+                    } else {
+                        cards.removeViews(firstHistoryIndex, cards.childCount - firstHistoryIndex)
+                    }
+                }
+            })
+        }
+        if (historyExpanded) addHistoryCards(state, actions)
+        renderedExpandedCardsKey = cardsKey
+    }
+
+    private fun summaryButton() =
+        inflater.inflate(R.layout.view_happening_now_summary, cards, false) as MaterialButton
+
+    private fun addHistoryCards(state: RenderState, actions: RenderActions) {
+        state.gift?.let { gift ->
+            val key = HappeningNowKeys.gift(gift.stableId)
+            if (key !in state.dismissedIds) addGiftCard(gift, actions.onOpenGiftProfile)
+        }
+
         state.recentPredictionResult?.let { prediction ->
             val id = prediction.id?.takeIf { it.isNotBlank() }
             if (id != null && id != state.activePrediction?.id) {
@@ -324,30 +385,11 @@ internal class HappeningNowView @JvmOverloads constructor(
                 }
             }
         }
-
-        state.activePoll?.let { poll ->
-            val id = poll.id?.takeIf { it.isNotBlank() }
-            if (id != null) {
-                val key = HappeningNowKeys.poll(id)
-                if (key !in state.dismissedIds) {
-                    addPollCard(
-                        poll = poll,
-                        stableKey = key,
-                        canVote = state.canVotePoll,
-                        onOpenChannelPoints = actions.onOpenChannelPoints,
-                        onDismiss = actions.onDismiss,
-                    )
-                }
-            }
-        }
-        renderedExpandedCardsKey = cardsKey
     }
 
     private fun clearActiveTimers() {
         activePredictionTimer = null
-        activePredictionStableKey = null
         activePollTimer = null
-        activePollStableKey = null
     }
 
     fun updateTimers(
@@ -359,14 +401,10 @@ internal class HappeningNowView @JvmOverloads constructor(
         updateTimerView(
             timer = activePredictionTimer,
             secondsLeft = predictionSecondsLeft,
-            prediction = true,
-            stableKey = activePredictionStableKey,
         )
         updateTimerView(
             timer = activePollTimer,
             secondsLeft = pollSecondsLeft,
-            prediction = false,
-            stableKey = activePollStableKey,
         )
     }
 
@@ -441,7 +479,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         stableKey: String,
         canBet: Boolean,
         historicalResult: Boolean,
-        onOpenChannelPoints: () -> Unit,
+        onOpenChannelPoints: (ChannelPointsDialog.Section) -> Unit,
         onOpenHistoricalPrediction: (Prediction) -> Unit,
         onDismiss: (String) -> Unit,
         isTracked: Boolean,
@@ -460,7 +498,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         val action = view.findViewById<MaterialButton>(R.id.happeningAction)
         val more = view.findViewById<ImageButton>(R.id.happeningMore)
         val progress = view.findViewById<LinearLayout>(R.id.happeningProgress)
-        val trackAction = view.findViewById<MaterialButton>(R.id.predictionTrackAction)
+        val trackAction = view.findViewById<ImageButton>(R.id.predictionTrackAction)
         val outcomes = prediction.outcomes.orEmpty()
 
         if (historicalResult) {
@@ -493,17 +531,15 @@ internal class HappeningNowView @JvmOverloads constructor(
             progress.isVisible = false
         } else {
             trackAction.isVisible = true
-            trackAction.setText(if (isTracked) R.string.prediction_untrack else R.string.prediction_track)
-            trackAction.setOnClickListener { onToggleTracking(prediction) }
+            trackAction.contentDescription = context.getString(if (isTracked) R.string.prediction_untrack else R.string.prediction_track)
+            trackAction.setImageResource(if (isTracked) R.drawable.ic_pref_star else R.drawable.ic_prediction_track_outline)
+            trackAction.setColorFilter(themeColor(androidx.appcompat.R.attr.colorPrimary))
+            trackAction.setOnClickListener {
+                onToggleTracking(prediction)
+                renderExpandedCards()
+            }
             activePredictionTimer = timer
-            activePredictionStableKey = stableKey
-            kicker.setText(
-                if (canBet) {
-                    R.string.happening_now_predict_with_points
-                } else {
-                    R.string.happening_now_prediction
-                },
-            )
+            kicker.setText(R.string.happening_now_prediction)
 
             val totals = happeningNowPredictionTotals(outcomes)
             cardTitle.text = prediction.title
@@ -520,27 +556,18 @@ internal class HappeningNowView @JvmOverloads constructor(
                     R.string.happening_now_see_details
                 },
             )
-            action.setOnClickListener {
-                if (canBet) {
-                    onOpenChannelPoints()
-                } else {
-                    onOpenChannelPoints()
-                }
+            action.setOnClickListener { onOpenChannelPoints(ChannelPointsDialog.Section.PREDICTION) }
+            bindProgress(progress, outcomes.map { it.totalPoints ?: 0 }) { index ->
+                predictionColor(outcomes[index], index, outcomes.size)
             }
-            bindProgress(progress, outcomes.map { it.totalPoints ?: 0 })
         }
 
-        bindDismissMenu(more, stableKey, onDismiss)
+        bindDismiss(more, stableKey, onDismiss)
         view.findViewById<View>(R.id.happeningCardContent).setOnClickListener {
             toggleExpandedTitle(stableKey, cardTitle, timer)
         }
         if (!historicalResult) {
-            updateTimerView(
-                timer = timer,
-                secondsLeft = latestPredictionSecondsLeft,
-                prediction = true,
-                stableKey = stableKey,
-            )
+            updateTimerView(timer, latestPredictionSecondsLeft)
         }
         applyExpandedState(stableKey, cardTitle, timer)
         cards.addView(view)
@@ -550,7 +577,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         poll: Poll,
         stableKey: String,
         canVote: Boolean,
-        onOpenChannelPoints: () -> Unit,
+        onOpenChannelPoints: (ChannelPointsDialog.Section) -> Unit,
         onDismiss: (String) -> Unit,
     ) {
         val view = inflater.inflate(
@@ -581,20 +608,14 @@ internal class HappeningNowView @JvmOverloads constructor(
                 R.string.happening_now_see_details
             },
         )
-        action.setOnClickListener { onOpenChannelPoints() }
+        action.setOnClickListener { onOpenChannelPoints(ChannelPointsDialog.Section.POLL) }
         activePollTimer = timer
-        activePollStableKey = stableKey
         bindProgress(progress, poll.choices.orEmpty().map { it.totalVotes ?: 0 })
-        bindDismissMenu(more, stableKey, onDismiss)
+        bindDismiss(more, stableKey, onDismiss)
         view.findViewById<View>(R.id.happeningCardContent).setOnClickListener {
             toggleExpandedTitle(stableKey, cardTitle, timer)
         }
-        updateTimerView(
-            timer = timer,
-            secondsLeft = latestPollSecondsLeft,
-            prediction = false,
-            stableKey = stableKey,
-        )
+        updateTimerView(timer, latestPollSecondsLeft)
         applyExpandedState(stableKey, cardTitle, timer)
         cards.addView(view)
     }
@@ -673,43 +694,22 @@ internal class HappeningNowView @JvmOverloads constructor(
         timer: TextView,
     ) {
         val isExpanded = expandedCardKey == stableKey
-        title.maxLines = if (isExpanded) Int.MAX_VALUE else 1
+        title.maxLines = if (isExpanded) Int.MAX_VALUE else 2
         title.ellipsize = if (isExpanded) null else android.text.TextUtils.TruncateAt.END
-        timer.isVisible = isExpanded && !timer.text.isNullOrBlank()
+        timer.isVisible = !timer.text.isNullOrBlank()
     }
 
-    private fun updateTimerView(
-        timer: TextView?,
-        secondsLeft: Int?,
-        prediction: Boolean,
-        stableKey: String?,
-    ) {
+    private fun updateTimerView(timer: TextView?, secondsLeft: Int?) {
         timer ?: return
-        val text = secondsLeft
-            ?.takeIf { it >= 0 }
-            ?.let { seconds ->
-                val formatted = DateUtils.formatElapsedTime(seconds.toLong())
-                if (prediction) {
-                    context.getString(
-                        R.string.channel_points_prediction_active_with_time,
-                        formatted,
-                    )
-                } else {
-                    context.getString(
-                        R.string.channel_points_poll_active_with_time,
-                        formatted,
-                    )
-                }
-            }
-            .orEmpty()
-        timer.text = text
-        timer.isVisible = stableKey != null && expandedCardKey == stableKey && text.isNotBlank()
+        val time = secondsLeft?.takeIf { it >= 0 }?.let { DateUtils.formatElapsedTime(it.toLong()) }.orEmpty()
+        if (timer.text != time) timer.text = time
+        timer.isVisible = time.isNotEmpty()
     }
 
     private fun dp(value: Int): Int =
         (value * resources.displayMetrics.density).toInt()
 
-    private fun bindProgress(container: LinearLayout, values: List<Int>) {
+    private fun bindProgress(container: LinearLayout, values: List<Int>, color: ((Int) -> Int)? = null) {
         container.removeAllViews()
 
         if (values.size < 2) {
@@ -722,7 +722,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         values.forEachIndexed { index, value ->
             val segment = View(context).apply {
                 setBackgroundColor(
-                    ContextCompat.getColor(
+                    color?.invoke(index) ?: ContextCompat.getColor(
                         context,
                         if (index % 2 == 0) {
                             R.color.twitchPurpleLight
@@ -746,20 +746,11 @@ internal class HappeningNowView @JvmOverloads constructor(
     private fun themeColor(attribute: Int): Int =
         MaterialColors.getColor(this, attribute)
 
-    private fun bindDismissMenu(
+    private fun bindDismiss(
         anchor: ImageButton,
         stableKey: String,
         onDismiss: (String) -> Unit,
     ) {
-        anchor.setOnClickListener {
-            PopupMenu(context, anchor).apply {
-                menu.add(R.string.happening_now_dismiss)
-                setOnMenuItemClickListener {
-                    onDismiss(stableKey)
-                    true
-                }
-                show()
-            }
-        }
+        anchor.setOnClickListener { onDismiss(stableKey) }
     }
 }

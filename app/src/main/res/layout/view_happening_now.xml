@@ -30,6 +30,23 @@
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
+            <TextView
+                android:id="@+id/happeningNewBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="20dp"
+                android:layout_marginEnd="4dp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:maxWidth="120dp"
+                android:background="@drawable/bg_happening_now_new_badge"
+                android:gravity="center"
+                android:paddingStart="7dp"
+                android:paddingEnd="7dp"
+                android:textColor="@color/twitchPurpleBadgeText"
+                android:textSize="10sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <ImageView
                 android:id="@+id/happeningChevron"
                 android:layout_width="24dp"
@@ -38,20 +55,6 @@
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
-
-    <TextView
-        android:id="@+id/happeningNewBadge"
-        android:layout_width="wrap_content"
-        android:layout_height="20dp"
-        android:layout_marginTop="4dp"
-        android:background="@drawable/bg_happening_now_new_badge"
-        android:gravity="center"
-        android:paddingStart="7dp"
-        android:paddingEnd="7dp"
-        android:textColor="@color/twitchPurpleBadgeText"
-        android:textSize="10sp"
-        android:textStyle="bold"
-        android:visibility="gone" />
 
     <LinearLayout
         android:id="@+id/happeningCards"

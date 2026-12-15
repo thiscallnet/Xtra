@@ -5351,6 +5351,10 @@ class ChatViewModel(
         _dismissedHappeningNowIds.update { it + stableKey }
     }
 
+    fun restoreHappeningNowCard(stableKey: String) {
+        _dismissedHappeningNowIds.update { it - stableKey }
+    }
+
     private fun markHappeningNowNew(stableKey: String) {
         _dismissedHappeningNowIds.update { it - stableKey }
         _happeningNowNewIds.update { it + stableKey }

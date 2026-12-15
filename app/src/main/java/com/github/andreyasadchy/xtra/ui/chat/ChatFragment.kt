@@ -395,15 +395,18 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun votePoll(choiceId: String) = viewModel.votePoll(choiceId)
 
-    override fun dismissPoll() = viewModel.dismissPoll()
+    override fun hidePoll(id: String) = viewModel.dismissHappeningNowCard(HappeningNowKeys.poll(id))
 
     override fun canBetPrediction(): Boolean = viewModel.canBetPrediction()
 
     override fun betPrediction(outcomeId: String, points: Int) = viewModel.betPrediction(outcomeId, points)
 
-    private fun showChannelPointsDialog(prediction: Prediction? = null) {
+    private fun showChannelPointsDialog(
+        section: ChannelPointsDialog.Section = ChannelPointsDialog.Section.REWARDS,
+        prediction: Prediction? = null,
+    ) {
         if (childFragmentManager.findFragmentByTag(ChannelPointsDialog.TAG) == null) {
-            ChannelPointsDialog.newInstance(prediction).show(
+            ChannelPointsDialog.newInstance(section, prediction).show(
                 childFragmentManager,
                 ChannelPointsDialog.TAG,
             )
@@ -794,12 +797,13 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     }.collectLatest { state ->
                         binding.happeningNow.render(
                             state = state,
-                            onOpenChannelPoints = { showChannelPointsDialog() },
+                            onOpenChannelPoints = { showChannelPointsDialog(it) },
                             onOpenHistoricalPrediction = { prediction ->
-                                showChannelPointsDialog(prediction)
+                                showChannelPointsDialog(ChannelPointsDialog.Section.PREDICTION, prediction)
                             },
                             onOpenGiftProfile = ::showHappeningNowGiftProfile,
                             onDismiss = viewModel::dismissHappeningNowCard,
+                            onRestore = viewModel::restoreHappeningNowCard,
                             isPredictionTracked = { id ->
                                 (requireContext().applicationContext as XtraApp).xtraModule.predictionLiveUpdateManager.isTracking(id)
                             },
