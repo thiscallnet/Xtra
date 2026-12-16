@@ -368,12 +368,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             return
         }
         pendingDirectQualityCatalogSourceUri = null
-        viewModel.streamQualityCatalogIdentity = StreamQualityCatalogIdentity(
-            mediaId = item.mediaId,
-            sourceUri = currentSourceUri,
-            isPrimary = false,
-            catalogUri = null,
-        )
+        viewModel.streamQualityCatalogIdentity = directRewindCatalog(item.mediaId, currentSourceUri)
     }
 
     protected override fun refreshOpenQualityDialog(loading: Boolean) {
@@ -1335,12 +1330,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         pendingDirectQualityCatalogSourceUri?.let { pendingSourceUri ->
                             pendingDirectQualityCatalogSourceUri = null
                             if (mediaItem != null && mediaItemUri == pendingSourceUri) {
-                                viewModel.streamQualityCatalogIdentity = StreamQualityCatalogIdentity(
-                                    mediaId = mediaItem.mediaId,
-                                    sourceUri = pendingSourceUri,
-                                    isPrimary = false,
-                                    catalogUri = null,
-                                )
+                                viewModel.streamQualityCatalogIdentity = directRewindCatalog(mediaItem.mediaId, pendingSourceUri)
                                 pendingDirectQualityCatalogBound = true
                             } else {
                                 clearQualityCatalog()
@@ -1357,6 +1347,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (videoType == STREAM) {
                             invalidateQualityRequest()
                             if (isLiveRewindActiveOrSwitching()) {
+                                if (pendingDirectQualityCatalogBound) reapplyPendingNetworkDefaultQuality()
                                 refreshOpenQualityDialog(loading = !pendingDirectQualityCatalogBound)
                             } else {
                                 clearQualityCatalog()
@@ -5284,6 +5275,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         persistPlaybackState: Boolean,
     ) {
         val requestedQuality = selectedQuality
+        if (persistSavedQuality) onExplicitQualitySelection()
         if (videoType == STREAM && (requestedQuality?.name == AUDIO_ONLY_QUALITY ||
             requestedQuality?.name == CHAT_ONLY_QUALITY)
         ) {
@@ -5746,7 +5738,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             positionMs = positionMs,
             startSource = {
                 val networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
-                val validPlaylist = viewModel.isPlayableMediaPlaylist(networkLibrary, targetUrl)
+                val validPlaylist = rewindQualityValidation.validate {
+                    viewModel.isPlayableMediaPlaylist(networkLibrary, targetUrl)
+                }
                 if (
                     generation != liveRewindDirectQualityGeneration || !liveRewindDirectPlaylistMode ||
                     liveRewindFallbackVod?.id != vod.id || player !== controller || !isAdded || view == null
@@ -5963,6 +5957,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun startAudioOnly() {
+        onExplicitQualitySelection()
         viewModel.restoredQualityBootstrapConsumed = true
         invalidateResumeQualityConfirmation("audio_only_selected")
         clearResumeAppliedQualityTarget()

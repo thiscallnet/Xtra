@@ -5,9 +5,38 @@ import androidx.media3.common.Player
 import com.github.andreyasadchy.xtra.graphql.type.BroadcastType
 import com.github.andreyasadchy.xtra.graphql.type.VideoSort
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.time.Instant
+
+// Main-thread only. The old catalog is still selectable during validation.
+// Once the service command is sent, cancelling its caller cannot undo it.
+internal class RewindQualityValidation {
+    private var validating: Job? = null
+
+    suspend fun validate(check: suspend () -> Boolean): Boolean {
+        val job = currentCoroutineContext().job
+        validating = job
+        return try {
+            val playable = check()
+            job.ensureActive()
+            playable
+        } finally {
+            if (validating === job) validating = null
+        }
+    }
+
+    fun cancelIfValidating(switch: Job?): Boolean {
+        val job = validating ?: return false
+        if (job !== switch || !job.isActive) return false
+        job.cancel()
+        return true
+    }
+}
 
 const val LIVE_EDGE_THRESHOLD_MS = 15_000L
 const val LIVE_REWIND_DURATION_QUANTUM_MS = 10_000L
