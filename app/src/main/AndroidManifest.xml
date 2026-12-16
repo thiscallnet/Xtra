@@ -61,9 +61,11 @@
             android:value="androidx.media3.cast.DefaultCastOptionsProvider" />
         <receiver android:name="androidx.mediarouter.media.MediaTransferReceiver" />
         <profileable android:shell="${profileableByShell}" />
+        <!-- Keep the launcher in Recents during use without restoring empty tasks after reboot. -->
         <activity
             android:name=".ui.main.MainActivity"
             android:launchMode="singleTask"
+            android:persistableMode="persistNever"
             android:supportsPictureInPicture="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:windowSoftInputMode="adjustResize"
