@@ -171,7 +171,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private var qualityLabelCatalog: List<VideoQuality>? = null
     private var qualityLabelLocales: String? = null
     private var qualityLabels: List<Pair<String, VideoQuality>>? = null
-    private var pendingNetworkDefaultQualityProfile: PlayerQualityNetworkProfile? = null
+    internal val networkQualityRequest = NetworkQualityRequest()
     protected val binding get() = _binding!!
     protected val viewModel: Media3PlayerViewModel by viewModels { Media3PlayerViewModelFactory }
     internal var pendingStreamUrl: StreamPreloadCoordinator.SelectedUrl? = null
@@ -256,6 +256,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private var liveRewindTickerJob: Job? = null
     private var streamUptimeTickerJob: Job? = null
     private var liveRewindSwitchJob: Job? = null
+    internal val rewindQualityValidation = RewindQualityValidation()
     private var liveCaptionModelVerificationJob: Job? = null
     private var liveRewindSessionGeneration = 0L
     private var liveRewindSwitchGeneration = 0L
@@ -474,6 +475,24 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         liveRewindSwitchJob?.isActive == true || liveRewindSwitching || liveRewindStateSyncPending
 
     protected open fun onLiveRewindSourceSettled() {}
+
+    protected fun onExplicitQualitySelection() {
+        networkQualityRequest.cancel()
+        if (!rewindQualityValidation.cancelIfValidating(liveRewindSwitchJob)) return
+        liveRewindSwitchGeneration++
+        liveRewindSwitchJob = null
+        liveRewindSwitching = false
+        liveRewindTransitionPositionMs = null
+        val pendingSeek = liveRewindPendingTargetMs
+            .takeIf { liveRewindPendingVodId == liveRewindVod?.id }
+        liveRewindPendingVodId = null
+        liveRewindPendingTargetMs = null
+        pendingSeek?.let {
+            seek(it)
+            chatFragment?.updatePosition(it)
+        }
+        updateLiveRewindUi()
+    }
 
     protected fun retryLiveRewindSource(
         vod: LiveRewindVod,
@@ -3640,20 +3659,26 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             return
         }
 
-        if (viewModel.qualities.isNullOrEmpty() || !isQualityCatalogCurrent()) {
-            pendingNetworkDefaultQualityProfile = profile
+        networkQualityRequest.request(profile)
+        reapplyPendingNetworkDefaultQuality()
+    }
+
+    protected fun reapplyPendingNetworkDefaultQuality() {
+        if (!networkQualityRequest.hasPending) return
+        val catalog = viewModel.streamQualityCatalogIdentity
+        if (liveRewindSwitching || catalog == null || viewModel.qualities.isNullOrEmpty() || !isQualityCatalogCurrent()) {
             if (BuildConfig.DEBUG) {
                 Log.d(
                     "XtraQuality",
-                    "event=network_default_quality action=deferred profile=${profile.name.lowercase()} " +
+                    "event=network_default_quality action=deferred " +
                         "reason=quality_catalog_unavailable",
                 )
             }
             return
         }
 
+        val profile = networkQualityRequest.takeFor(catalog) ?: return
         val target = resolveDefaultQualityForNetwork(profile) ?: return
-        pendingNetworkDefaultQualityProfile = null
 
         if (viewModel.quality?.name == target.name &&
             viewModel.quality?.url == target.url
@@ -3677,13 +3702,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         }
         changeQuality(target, persistSavedQuality = false, persistPlaybackState = true)
         setQualityText()
-    }
-
-    protected fun reapplyPendingNetworkDefaultQuality() {
-        val profile = pendingNetworkDefaultQualityProfile ?: return
-        if (viewModel.qualities.isNullOrEmpty() || !isQualityCatalogCurrent()) return
-        pendingNetworkDefaultQualityProfile = null
-        reapplyNetworkDefaultQuality(profile)
+        refreshOpenQualityDialog()
     }
 
     private fun firstVideoQuality(): VideoQuality? = viewModel.qualities?.firstOrNull {
@@ -3691,19 +3710,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             it.name?.startsWith("audio", ignoreCase = true) != true
     }
 
-    protected fun findQuality(targetQualityString: String?): VideoQuality? {
-        val targetQuality = targetQualityString?.split("p")
-        return targetQuality?.getOrNull(0)?.takeWhile { it.isDigit() }?.toIntOrNull()?.let { targetResolution ->
-            val targetFps = targetQuality.getOrNull(1)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 30
-            val last = viewModel.qualities?.lastOrNull { it.name != AUDIO_ONLY_QUALITY && it.name != CHAT_ONLY_QUALITY }
-            viewModel.qualities?.find { qualityString ->
-                val quality = qualityString.name?.split("p")
-                val resolution = quality?.getOrNull(0)?.takeWhile { it.isDigit() }?.toIntOrNull()
-                val fps = quality?.getOrNull(1)?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 30
-                resolution != null && ((targetResolution == resolution && targetFps >= fps) || targetResolution > resolution || qualityString == last)
-            }
-        }
-    }
+    private fun findQuality(targetQualityString: String?) = viewModel.qualities?.networkVideoQuality(targetQualityString)
 
     fun changePlayerMode() {
         with(binding) {
@@ -4952,6 +4959,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 livePlaybackMode = previousPlaybackMode
                 updateLiveRewindUi()
                 onFailure?.invoke()
+                reapplyPendingNetworkDefaultQuality()
                 return@launch
             }
             val pendingTarget = liveRewindPendingTargetMs
@@ -4971,6 +4979,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 chatFragment?.updatePosition(it)
             }
             updateLiveRewindUi()
+            // Direct playlists can bind before the switch settles, with no later catalog callback.
+            reapplyPendingNetworkDefaultQuality()
         }
     }
 
@@ -5029,6 +5039,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     }.show()
                 }
             }
+            reapplyPendingNetworkDefaultQuality()
         }
     }
 

@@ -9,7 +9,11 @@ internal data class StreamQualityCatalogIdentity(
     val isPrimary: Boolean,
     val catalogUri: String?,
     val trackRows: Set<LiveTrackRow>? = null,
+    val synthesized: Boolean = false,
 )
+
+internal fun directRewindCatalog(mediaId: String, sourceUri: String) =
+    StreamQualityCatalogIdentity(mediaId, sourceUri, isPrimary = false, catalogUri = null, synthesized = true)
 
 internal data class LiveTrackRow(val name: String?, val codecs: String?, val bitrate: Int?, val frameRate: Float?)
 
