@@ -18,7 +18,6 @@ import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
-import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -292,19 +291,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var dropProgressView: com.google.android.material.progressindicator.LinearProgressIndicator? = null
     private var dropMinimizeView: ImageButton? = null
     private var dropCalloutMinimized = false
-    private var expandedDropCalloutPosition: DropCalloutPosition? = null
-    private var minimizedDropCalloutPosition: DropCalloutPosition? = null
-    private var dropCalloutDragStartX = 0f
-    private var dropCalloutDragStartY = 0f
-    private var dropCalloutDragDownX = 0f
-    private var dropCalloutDragDownY = 0f
-    private var dropCalloutDragMoved = false
     private var userGestureActive = false
-
-    private data class DropCalloutPosition(
-        val xFraction: Float,
-        val yFraction: Float,
-    )
 
     private var autoCompleteAdapter: AutoCompleteAdapter<Any>? = null
     private var recommendationAdapter: EmoteRecommendationAdapter? = null
@@ -574,16 +561,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         dropCalloutMinimized = dropCalloutPreferences.getBoolean(
             PREF_DROP_CALLOUT_MINIMIZED,
             savedInstanceState?.getBoolean(KEY_DROP_CALLOUT_MINIMIZED) ?: false,
-        )
-        expandedDropCalloutPosition = readDropCalloutPosition(
-            dropCalloutPreferences,
-            PREF_DROP_CALLOUT_EXPANDED_X,
-            PREF_DROP_CALLOUT_EXPANDED_Y,
-        )
-        minimizedDropCalloutPosition = readDropCalloutPosition(
-            dropCalloutPreferences,
-            PREF_DROP_CALLOUT_MINIMIZED_X,
-            PREF_DROP_CALLOUT_MINIMIZED_Y,
         )
         setupEmotePickerSizing()
         setupDropCallout()
@@ -2411,6 +2388,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         _binding?.let {
             it.chatContentColumn.firstChildOnly = pipMode
             it.chatViewportFrame.firstChildOnly = pipMode
+            updateDropCallout(viewModel.dropsUiState.value)
         }
     }
 
@@ -3441,7 +3419,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         dropProgressView = root.findViewById(R.id.dropProgress)
         dropMinimizeView = root.findViewById(R.id.dropMinimize)
         dropMinimizeView?.setOnClickListener {
-            setDropCalloutMinimized(!dropCalloutMinimized, animate = true)
+            setDropCalloutMinimized(!dropCalloutMinimized)
         }
         dropImageView?.setOnClickListener {
             val drop = viewModel.dropsUiState.value.mostRelevantDrop ?: return@setOnClickListener
@@ -3455,58 +3433,52 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             }
         }
 
-        dropCalloutView?.setOnClickListener {
-            if (dropCalloutMinimized) {
-                setDropCalloutMinimized(false, animate = true)
-                return@setOnClickListener
+        // TV minimizes by closing playback. Keep the child controls usable there.
+        if (root.context.isTelevision()) {
+            dropCalloutView?.apply {
+                isClickable = false
+                isFocusable = false
+                foreground = null
             }
-            val state = viewModel.dropsUiState.value
-            val drop = state.mostRelevantDrop
-            if (state.claimingDropId != null || drop == null) return@setOnClickListener
-            if (drop.isClaimable) {
-                viewModel.claimDrop(drop)
-            } else if (!drop.sessionOnly) {
-                findNavController().navigate(
-                    R.id.action_global_dropsDetailFragment,
-                    null,
-                    NavOptions.Builder().setLaunchSingleTop(true).build(),
-                )
-            }
-        }
-
-        dropTitleView?.apply {
-            setOnClickListener { dropCalloutView?.performClick() }
-            setOnTouchListener { _, event -> handleDropCalloutDrag(event, this) }
-        }
-        dropMinimizeView?.setOnTouchListener { _, event ->
-            handleDropCalloutDrag(event, dropMinimizeView)
-        }
-
-        root.findViewById<View>(R.id.dropClose)?.setOnClickListener {
-            viewModel.dropsUiState.value.mostRelevantDrop?.let { drop ->
-                dismissedDropPresentationKey = dropPresentationKey(drop)
-            }
-            dropCalloutView?.isGone = true
-        }
-
-        dropCalloutView?.addOnLayoutChangeListener { callout, _, _, _, _, _, _, _, _ ->
-            if (callout.width > 0 && callout.height > 0) {
-                callout.post { applyDropCalloutPosition() }
-            }
-        }
-        root.addOnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
-            if (right - left != oldRight - oldLeft || bottom - top != oldBottom - oldTop) {
-                dropCalloutView?.post {
-                    updateDropCallout(viewModel.dropsUiState.value)
-                    applyDropCalloutPosition()
+        } else {
+            dropCalloutView?.setOnClickListener {
+                if (!isResumed || parentFragmentManager.isStateSaved) return@setOnClickListener
+                val nav = findNavController()
+                if (nav.currentDestination?.id != R.id.dropsDetailFragment) {
+                    nav.navigate(
+                        R.id.action_global_dropsDetailFragment,
+                        null,
+                        NavOptions.Builder().setLaunchSingleTop(true).build(),
+                    )
                 }
+                (parentFragment as? Media3PlayerFragment)?.minimize()
             }
+        }
+        root.findViewById<View>(R.id.dropClaim).setOnClickListener {
+            val state = viewModel.dropsUiState.value
+            val drop = state.mostRelevantDrop ?: return@setOnClickListener
+            if (state.claimingDropId == null && drop.isClaimable) viewModel.claimDrop(drop)
+        }
+
+        root.findViewById<View>(R.id.dropClose).setOnClickListener {
+            val drop = viewModel.dropsUiState.value.mostRelevantDrop ?: return@setOnClickListener
+            val key = dropPresentationKey(drop)
+            dismissedDropPresentationKey = key
+            dropCalloutView?.isGone = true
+            Snackbar.make(root, dropTitleView?.text ?: getString(R.string.drops), Snackbar.LENGTH_LONG)
+                .setAction(R.string.search_history_undo) {
+                    if (dismissedDropPresentationKey == key && _binding?.root === root) {
+                        dismissedDropPresentationKey = null
+                        updateDropCallout(viewModel.dropsUiState.value)
+                    }
+                }
+                .show()
         }
     }
 
-    private fun updateDropCallout(state: DropsUiState, animateLayoutChange: Boolean = false) {
+    private fun updateDropCallout(state: DropsUiState) {
         val callout = dropCalloutView ?: return
-        if (!requireContext().prefs().getBoolean(C.CHAT_DROPS_SHOW, true)) {
+        if (pipMode || !requireContext().prefs().getBoolean(C.CHAT_DROPS_SHOW, true)) {
             callout.isGone = true
             return
         }
@@ -3517,32 +3489,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             return
         }
 
-        val density = resources.displayMetrics.density
-        val compactSize = (48f * density).toInt()
-        val maxExpandedWidth = (300f * density).toInt()
-        val minimumMargin = (16f * density).toInt()
-        val parentWidth = (callout.parent as? View)?.width ?: 0
-        val expandedWidth = if (parentWidth > 0) {
-            min(maxExpandedWidth, (parentWidth - minimumMargin).coerceAtLeast(compactSize))
-        } else {
-            maxExpandedWidth
-        }
-        if (animateLayoutChange) {
-            callout.animate().cancel()
-            callout.alpha = 0f
-        }
-        callout.updateLayoutParams<ViewGroup.LayoutParams> {
-            width = if (dropCalloutMinimized) compactSize else expandedWidth
-            height = if (dropCalloutMinimized) compactSize else ViewGroup.LayoutParams.WRAP_CONTENT
-        }
-        callout.findViewById<ViewGroup>(R.id.dropCalloutContent)?.apply {
-            val padding = if (dropCalloutMinimized) 0 else (10f * density).toInt()
-            setPadding(padding, padding, padding, padding)
-            minimumHeight = if (dropCalloutMinimized) compactSize else 0
-        }
-        (callout as? com.google.android.material.card.MaterialCardView)?.radius =
-            (if (dropCalloutMinimized) 24f else 16f) * density
-
         val isClaiming = state.claimingDropId == drop.id
         val rewardName = drop.rewardName?.takeIf { it.isNotBlank() } ?: drop.name
         dropTitleView?.text = rewardName?.takeIf { it.isNotBlank() } ?: getString(
@@ -3550,23 +3496,36 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         )
         dropSubtitleView?.text = when {
             isClaiming -> getString(R.string.drops_claiming)
-            drop.isClaimable -> getString(R.string.drops_tap_to_claim)
+            drop.isClaimable -> getString(R.string.stream_drops_ready)
             else -> getString(
                 R.string.stream_drops_progress_minutes,
                 drop.currentMinutesWatched,
                 drop.requiredMinutesWatched,
             )
         }
-        dropImageView?.isGone = dropCalloutMinimized
+        callout.findViewById<View>(R.id.dropClaim).apply {
+            isVisible = !dropCalloutMinimized && drop.isClaimable && !isClaiming
+            isEnabled = state.claimingDropId == null
+        }
+        val controlSize = ((if (dropCalloutMinimized) 36 else 48) * resources.displayMetrics.density).toInt()
+        listOfNotNull(dropImageView, dropMinimizeView).forEach { control ->
+            if (control.layoutParams.height != controlSize) {
+                control.updateLayoutParams<ViewGroup.LayoutParams> {
+                    width = controlSize
+                    height = controlSize
+                }
+            }
+        }
         dropTitleView?.isGone = dropCalloutMinimized
+        callout.findViewById<TextView>(R.id.dropCompactTitle).apply {
+            isVisible = dropCalloutMinimized
+            text = dropTitleView?.text
+        }
         dropSubtitleView?.isGone = dropCalloutMinimized
         dropCloseView()?.isGone = dropCalloutMinimized
-        dropPercentView?.apply {
-            isGone = dropCalloutMinimized
-            text = getString(R.string.drops_live_update_percent_chip, drop.progressPercent)
-        }
-        dropProgressView?.progress = drop.progressPercent
-        dropProgressView?.isGone = dropCalloutMinimized
+        val percent = if (drop.isClaimable) 100 else drop.progressPercent
+        dropPercentView?.text = getString(R.string.drops_live_update_percent_chip, percent)
+        dropProgressView?.progress = percent
         dropMinimizeView?.setImageResource(
             if (dropCalloutMinimized) {
                 R.drawable.baseline_expand_more_black_24
@@ -3585,179 +3544,30 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             R.string.drops_progress_accessibility,
             drop.currentMinutesWatched,
             drop.requiredMinutesWatched,
-            drop.progressPercent,
+            percent,
         )
         dropImageView?.contentDescription = getString(
             R.string.drops_view_image,
             rewardName ?: getString(R.string.drops),
         )
-        dropTitleView?.contentDescription = listOfNotNull(
-            rewardName?.takeIf { it.isNotBlank() },
-            getString(R.string.drops_move_progress),
+        callout.contentDescription = listOfNotNull(
+            dropTitleView?.text, dropSubtitleView?.text, dropPercentView?.text, getString(R.string.drops),
         ).joinToString(". ")
-        callout.isClickable = dropCalloutMinimized || (!isClaiming && !drop.sessionOnly)
-        val targetAlpha = if (isClaiming) 0.65f else 1f
         updateDropImage(drop.imageUrl, drop.imageSource)
-        callout.isVisible = true
-        if (animateLayoutChange) {
-            callout.animate().alpha(targetAlpha).setDuration(150L).start()
-        } else {
-            callout.alpha = targetAlpha
+        dropImageView?.apply {
+            isClickable = !dropCalloutMinimized && !drop.imageUrl.isNullOrBlank()
+            isFocusable = isClickable
+            importantForAccessibility = if (isClickable) View.IMPORTANT_FOR_ACCESSIBILITY_YES else View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        if (callout.isLaidOut) applyDropCalloutPosition()
+        callout.isVisible = true
     }
 
     private fun dropCloseView(): View? = dropCalloutView?.findViewById(R.id.dropClose)
 
-    private fun handleDropCalloutDrag(event: MotionEvent, clickTarget: View?): Boolean {
-        val callout = dropCalloutView ?: return false
-        val parent = callout.parent as? View ?: return false
-        val touchSlop = ViewConfiguration.get(requireContext()).scaledTouchSlop
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                dropCalloutDragDownX = event.rawX
-                dropCalloutDragDownY = event.rawY
-                dropCalloutDragStartX = callout.x
-                dropCalloutDragStartY = callout.y
-                dropCalloutDragMoved = false
-                return true
-            }
-            MotionEvent.ACTION_MOVE -> {
-                val deltaX = event.rawX - dropCalloutDragDownX
-                val deltaY = event.rawY - dropCalloutDragDownY
-                if (!dropCalloutDragMoved &&
-                    (kotlin.math.abs(deltaX) > touchSlop || kotlin.math.abs(deltaY) > touchSlop)
-                ) {
-                    dropCalloutDragMoved = true
-                }
-                if (dropCalloutDragMoved) {
-                    val edgeMargin = (8f * resources.displayMetrics.density).toInt()
-                    val minX = edgeMargin.toFloat()
-                    val minY = edgeMargin.toFloat()
-                    val maxX = (parent.width - callout.width - edgeMargin).coerceAtLeast(edgeMargin).toFloat()
-                    val maxY = (parent.height - callout.height - edgeMargin).coerceAtLeast(edgeMargin).toFloat()
-                    callout.x = (dropCalloutDragStartX + deltaX).coerceIn(minX, maxX)
-                    callout.y = (dropCalloutDragStartY + deltaY).coerceIn(minY, maxY)
-                }
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (dropCalloutDragMoved) {
-                    rememberDropCalloutPosition()
-                    persistDropCalloutState()
-                } else {
-                    clickTarget?.performClick()
-                }
-                dropCalloutDragMoved = false
-                return true
-            }
-            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (dropCalloutDragMoved) {
-                    rememberDropCalloutPosition()
-                    persistDropCalloutState()
-                }
-                dropCalloutDragMoved = false
-                return true
-            }
-        }
-        return true
-    }
-
-    private fun setDropCalloutMinimized(minimized: Boolean, animate: Boolean) {
-        if (dropCalloutMinimized == minimized) return
-        val currentPosition = rememberDropCalloutPosition()
-        if (currentPosition != null && dropCalloutPositionFor(minimized) == null) {
-            setDropCalloutPosition(currentPosition, minimized)
-        }
+    private fun setDropCalloutMinimized(minimized: Boolean) {
         dropCalloutMinimized = minimized
-        persistDropCalloutState()
-        updateDropCallout(viewModel.dropsUiState.value, animateLayoutChange = animate)
-    }
-
-    private fun rememberDropCalloutPosition(): DropCalloutPosition? {
-        val callout = dropCalloutView ?: return null
-        val parent = callout.parent as? View ?: return null
-        if (callout.width == 0 || callout.height == 0 || parent.width == 0 || parent.height == 0) return null
-
-        val edgeMargin = (8f * resources.displayMetrics.density).toInt().toFloat()
-        val maxX = (parent.width - callout.width - edgeMargin).coerceAtLeast(edgeMargin)
-        val maxY = (parent.height - callout.height - edgeMargin).coerceAtLeast(edgeMargin)
-        val position = DropCalloutPosition(
-            xFraction = normalizedDropCalloutPosition(callout.x, edgeMargin, maxX),
-            yFraction = normalizedDropCalloutPosition(callout.y, edgeMargin, maxY),
-        )
-        setDropCalloutPosition(position, dropCalloutMinimized)
-        return position
-    }
-
-    private fun normalizedDropCalloutPosition(value: Float, minimum: Float, maximum: Float): Float =
-        if (maximum <= minimum) 0f else ((value - minimum) / (maximum - minimum)).coerceIn(0f, 1f)
-
-    private fun dropCalloutPositionFor(minimized: Boolean): DropCalloutPosition? =
-        if (minimized) minimizedDropCalloutPosition else expandedDropCalloutPosition
-
-    private fun setDropCalloutPosition(position: DropCalloutPosition, minimized: Boolean) {
-        if (minimized) {
-            minimizedDropCalloutPosition = position
-        } else {
-            expandedDropCalloutPosition = position
-        }
-    }
-
-    private fun persistDropCalloutState() {
-        val preferences = requireContext().prefs()
-        val editor = preferences.edit()
-            .putBoolean(PREF_DROP_CALLOUT_MINIMIZED, dropCalloutMinimized)
-        expandedDropCalloutPosition?.let { position ->
-            editor.putFloat(PREF_DROP_CALLOUT_EXPANDED_X, position.xFraction)
-                .putFloat(PREF_DROP_CALLOUT_EXPANDED_Y, position.yFraction)
-        }
-        minimizedDropCalloutPosition?.let { position ->
-            editor.putFloat(PREF_DROP_CALLOUT_MINIMIZED_X, position.xFraction)
-                .putFloat(PREF_DROP_CALLOUT_MINIMIZED_Y, position.yFraction)
-        }
-        editor.apply()
-    }
-
-    private fun readDropCalloutPosition(
-        preferences: SharedPreferences,
-        xKey: String,
-        yKey: String,
-    ): DropCalloutPosition? {
-        if (!preferences.contains(xKey) || !preferences.contains(yKey)) return null
-        val xFraction = preferences.getFloat(xKey, 0f)
-        val yFraction = preferences.getFloat(yKey, 0f)
-        if (!xFraction.isFinite() || !yFraction.isFinite()) return null
-        return DropCalloutPosition(
-            xFraction = xFraction.coerceIn(0f, 1f),
-            yFraction = yFraction.coerceIn(0f, 1f),
-        )
-    }
-
-    private fun applyDropCalloutPosition() {
-        val callout = dropCalloutView ?: return
-        val parent = callout.parent as? View ?: return
-        if (callout.width == 0 || callout.height == 0 || parent.width == 0 || parent.height == 0) return
-
-        val edgeMargin = (8f * resources.displayMetrics.density).toInt().toFloat()
-        val maxX = (parent.width - callout.width - edgeMargin).coerceAtLeast(edgeMargin)
-        val maxY = (parent.height - callout.height - edgeMargin).coerceAtLeast(edgeMargin)
-        val position = dropCalloutPositionFor(dropCalloutMinimized)
-        val x = position?.let { edgeMargin + (maxX - edgeMargin) * it.xFraction }
-            ?: callout.x.coerceIn(edgeMargin, maxX)
-        val y = position?.let { edgeMargin + (maxY - edgeMargin) * it.yFraction }
-            ?: callout.y.coerceIn(edgeMargin, maxY)
-        callout.x = x
-        callout.y = y
-        if (position == null) {
-            setDropCalloutPosition(
-                DropCalloutPosition(
-                    xFraction = normalizedDropCalloutPosition(x, edgeMargin, maxX),
-                    yFraction = normalizedDropCalloutPosition(y, edgeMargin, maxY),
-                ),
-                dropCalloutMinimized,
-            )
-        }
+        requireContext().prefs().edit().putBoolean(PREF_DROP_CALLOUT_MINIMIZED, minimized).apply()
+        updateDropCallout(viewModel.dropsUiState.value)
     }
 
     private fun updateDropImage(
@@ -3771,10 +3581,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         dropImageSource = source
         dropImageTarget = image
         val requestGeneration = ++dropImageRequestGeneration
-        image.setImageDrawable(null)
-        image.isVisible = !dropCalloutMinimized && !url.isNullOrBlank()
-        image.isClickable = !url.isNullOrBlank()
-        image.isFocusable = image.isClickable
+        image.setImageResource(R.drawable.ic_drops)
         if (url.isNullOrBlank()) return
 
         val context = requireContext()
@@ -4789,10 +4596,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         private const val KEY_PINNED_EXPANSION_CHANGED_BY_USER = "pinnedExpansionChangedByUser"
         private const val KEY_DROP_CALLOUT_MINIMIZED = "dropCalloutMinimized"
         private const val PREF_DROP_CALLOUT_MINIMIZED = "chat_drop_callout_minimized"
-        private const val PREF_DROP_CALLOUT_EXPANDED_X = "chat_drop_callout_expanded_x"
-        private const val PREF_DROP_CALLOUT_EXPANDED_Y = "chat_drop_callout_expanded_y"
-        private const val PREF_DROP_CALLOUT_MINIMIZED_X = "chat_drop_callout_minimized_x"
-        private const val PREF_DROP_CALLOUT_MINIMIZED_Y = "chat_drop_callout_minimized_y"
         private const val COMPACT_OVERLAY_VIEWPORT_HEIGHT_DP = 640f
         private const val KEY_V2_FOLLOW_MODE = "chatV2FollowMode"
         private const val KEY_V2_NEW_MESSAGE_COUNT = "chatV2NewMessageCount"

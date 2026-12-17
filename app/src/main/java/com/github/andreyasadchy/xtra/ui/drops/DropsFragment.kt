@@ -395,7 +395,7 @@ class DropsFragment : Fragment(), Scrollable {
             error != null && allRows.isNotEmpty() -> getString(R.string.drops_stale)
             !state.inventory.authenticated || browsing -> null
             selectedTab == TAB_CLAIMED -> null
-            state.inventory.autoClaiming -> getString(R.string.drops_claiming)
+            state.inventory.autoClaiming -> null // Claim buttons already show progress without shifting the list.
             binding.autoClaim.isChecked && state.inventory.autoClaimFailed && ready > 0 ->
                 getString(R.string.drops_auto_claim_failed)
             else -> null
@@ -405,10 +405,8 @@ class DropsFragment : Fragment(), Scrollable {
         adapter.setClaimingDropId(state.claimingDropId, state.inventory.autoClaiming)
         adapter.setCampaignDetailsLoading(state.campaignDetailsLoading)
         val pageBinding = binding
-        val atTop = !binding.recyclerView.canScrollVertically(-1)
         adapter.submitList(rows) {
             if (_binding === pageBinding) {
-                if (atTop && rows.isNotEmpty()) pageBinding.recyclerView.scrollToPosition(0)
                 focusRequestedCampaign(rows)
             }
         }

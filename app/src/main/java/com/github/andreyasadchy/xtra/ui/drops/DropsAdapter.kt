@@ -70,6 +70,7 @@ class DropsAdapter(
     })
     private val rows: List<DropsRow> get() = differ.currentList
     private var submittedRows: List<DropsRow> = emptyList()
+    private var pendingCommit: (() -> Unit)? = null
     private var claimingDropId: String? = null
     private var autoClaiming = false
     private var trackedDropId: String? = null
@@ -126,8 +127,18 @@ class DropsAdapter(
     }
 
     fun submitList(value: List<DropsRow>, onCommitted: (() -> Unit)? = null) {
-        if (submittedRows != value) submittedRows = value.toList()
-        differ.submitList(submittedRows) { onCommitted?.invoke() }
+        // Avoid restarting an in-flight diff for refresh flags or identical inventory emissions.
+        if (submittedRows == value) {
+            if (differ.currentList == value) onCommitted?.invoke() else pendingCommit = onCommitted
+            return
+        }
+        pendingCommit = onCommitted
+        submittedRows = value.toList()
+        differ.submitList(submittedRows) {
+            val callback = pendingCommit
+            pendingCommit = null
+            callback?.invoke()
+        }
     }
 
     private fun claimDrop(drop: TwitchDrop) {
@@ -352,7 +363,8 @@ class DropsAdapter(
                 campaign.endTime.formatCampaignTime(binding.root.context)
                     ?.let { binding.root.context.getString(R.string.source_vod_end, it) },
             ).joinToString(" \u00b7 ")
-            val rewardsVisible = expanded && !detailsLoading
+            // Detail requests enrich the dashboard. Keep known rewards visible while they run.
+            val rewardsVisible = expanded && (!detailsLoading || campaign.drops.isNotEmpty())
             val rewards = if (rewardsVisible) {
                 campaign.drops.flatMap { drop ->
                     val duration = drop.requiredMinutesWatched.takeIf { it > 0 }
@@ -370,7 +382,7 @@ class DropsAdapter(
                 visible = rewardsVisible,
                 onImageClick = onImageClick,
             )
-            binding.detailsLoading.isVisible = expanded && detailsLoading
+            binding.detailsLoading.isVisible = expanded && detailsLoading && rewards.isEmpty()
             binding.stats.isVisible = false
             binding.progress.isVisible = false
             binding.progressLabel.isVisible = rewardsVisible && rewards.isEmpty()
@@ -407,11 +419,16 @@ class DropsAdapter(
             if (bindImage) binding.image.loadDropImage(campaign.imageUrl, campaign.imageSource)
         }
 
+        private var boundRewards: List<TwitchDropBenefit>? = null
+
         private fun bindRewards(
             rewards: List<TwitchDropBenefit>,
             visible: Boolean,
             onImageClick: (String, String?, TwitchDropImageSource) -> Unit,
         ) {
+            val displayed = if (visible) rewards else emptyList()
+            if (boundRewards == displayed) return
+            boundRewards = displayed
             binding.rewardScroll.scrollTo(0, 0)
             binding.rewardStrip.removeAllViews()
             binding.rewardScroll.isVisible = visible && rewards.isNotEmpty()

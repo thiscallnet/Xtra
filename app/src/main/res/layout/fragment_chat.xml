@@ -20,10 +20,14 @@
         android:importantForAccessibility="no"
         android:visibility="gone" />
 
+    <include layout="@layout/view_drop_callout" />
+
     <com.github.andreyasadchy.xtra.ui.view.FirstChildOnlyLinearLayout
         android:id="@+id/chatContentColumn"
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="0dp"
+        app:layout_constraintTop_toBottomOf="@id/dropCallout"
+        app:layout_constraintBottom_toBottomOf="parent"
         android:animateLayoutChanges="true"
         android:background="?attr/colorSurface"
         android:orientation="vertical"
@@ -479,8 +483,6 @@
         </LinearLayout>
 
     </com.github.andreyasadchy.xtra.ui.view.FirstChildOnlyLinearLayout>
-
-    <include layout="@layout/view_drop_callout" />
 
     <TextView
         android:id="@+id/chatReplayUnavailable"
