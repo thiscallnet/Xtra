@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2.ui
 
+import android.view.MotionEvent
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -21,6 +22,48 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 
 @RunWith(AndroidJUnit4::class)
 class ChatTimelineAdapterTest {
+    @Test
+    fun replySwipesTrackBoundMessageAndRespectCancellation() = withAdapter { adapter ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val view = adapter.onCreateViewHolder(RecyclerView(context), 0).view
+        val replies = mutableListOf<String>()
+        view.swipeReplyAction = { id -> { replies.add(id.value) } }
+        val dp = context.resources.displayMetrics.density
+        fun touch(action: Int, x: Int, y: Int = 0) {
+            val event = MotionEvent.obtain(0, 40, action, (100 + x) * dp, (20 + y) * dp, 0)
+            try {
+                view.onTouchEvent(event)
+            } finally {
+                event.recycle()
+            }
+        }
+        fun drag(x: Int, y: Int = 0) {
+            touch(MotionEvent.ACTION_DOWN, 0)
+            touch(MotionEvent.ACTION_MOVE, x, y)
+        }
+        view.bind(row("first"))
+        drag(-70)
+        touch(MotionEvent.ACTION_UP, -70)
+        view.bind(row("second"))
+        drag(70)
+        touch(MotionEvent.ACTION_UP, 70)
+        drag(30)
+        touch(MotionEvent.ACTION_UP, 30)
+        drag(70, 90)
+        touch(MotionEvent.ACTION_UP, 70, 90)
+        drag(70)
+        touch(MotionEvent.ACTION_UP, 0)
+        drag(70)
+        touch(MotionEvent.ACTION_CANCEL, 70)
+        drag(70)
+        view.bind(row("recycled"))
+        touch(MotionEvent.ACTION_UP, 70)
+        drag(70)
+        view.swipeReplyAction = null
+        touch(MotionEvent.ACTION_UP, 70)
+        assertEquals(listOf("first", "second"), replies)
+    }
+
     @Test
     fun appendAndDeltaPublishTheSameIntermediateSnapshots() = withAdapter { adapter ->
         val initial = listOf(row("a"), row("b"), row("c"))

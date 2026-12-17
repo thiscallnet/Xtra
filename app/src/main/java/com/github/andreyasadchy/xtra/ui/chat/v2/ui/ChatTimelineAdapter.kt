@@ -23,6 +23,7 @@ class ChatTimelineAdapter(
     private val onEmoteMessageLongClick: ((ChatMessageId) -> Unit)? = null,
     private var messageTextColor: Int? = null,
     private val useGesturePreferences: Boolean = false,
+    private val swipeReplyAction: ((ChatMessageId) -> (() -> Unit)?)? = null,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
     private var edgePaddingDp: Int? = null
     private val rows = ArrayDeque<ChatRowUiModel>()
@@ -36,6 +37,7 @@ class ChatTimelineAdapter(
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(
         ChatMessageTextView(parent.context, assets).also {
             it.useGesturePreferences = useGesturePreferences
+            it.swipeReplyAction = swipeReplyAction
             edgePaddingDp?.let(it::setEdgePaddingDp)
             it.setMessageTextSizeSp(textSizeSp)
             it.setAnimateGifs(animateGifs)
