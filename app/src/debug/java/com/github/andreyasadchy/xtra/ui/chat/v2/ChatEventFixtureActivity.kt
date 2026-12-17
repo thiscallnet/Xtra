@@ -157,6 +157,9 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         val host = supportFragmentManager.findFragmentByTag("points") as? PointsFixtureHost
             ?: PointsFixtureHost().also { supportFragmentManager.beginTransaction().add(it, "points").commitNow() }
         var state = fixtureHappeningNowState()
+        if (intent.getBooleanExtra("poll_only", false)) {
+            state = state.copy(gift = null, activePrediction = null, recentPredictionResult = null)
+        }
         var tracked = false
         fun refresh() {
             happeningNow.render(

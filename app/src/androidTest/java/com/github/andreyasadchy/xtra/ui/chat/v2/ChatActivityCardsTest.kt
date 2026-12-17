@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
+import android.content.Intent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -73,21 +74,94 @@ class ChatActivityCardsTest {
     }
 
     @Test
-    fun pointsOpensBothLiveEventsWithoutExpandingTheOverlay() {
+    fun dismissingAllCardsHidesHeaderAndLeavesActionsInPoints() {
         ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
-            for ((shortcut, card) in listOf(R.id.livePoll to R.id.pollCard, R.id.livePrediction to R.id.predictionCard)) {
-                scenario.onActivity { it.findViewById<View>(R.id.channelPoints).performClick() }
-                scenario.checkDialog { root ->
-                    assertTrue(root.findViewById<View>(R.id.livePoll).isShown)
-                    assertTrue(root.findViewById<View>(R.id.livePrediction).isShown)
-                    root.findViewById<View>(shortcut).performClick()
+            scenario.onActivity { activity ->
+                val cards = activity.findViewById<LinearLayout>(R.id.happeningCards)
+                val header = activity.findViewById<View>(R.id.happeningHeader)
+                header.performClick()
+                assertTrue(header.isShown)
+                assertFalse(cards.isShown)
+                header.performClick()
+                cards.getChildAt(2).performClick()
+                repeat(4) { index ->
+                    cards.children.firstNotNullOf { it.findViewById<View>(R.id.happeningMore) }.performClick()
+                    if (index < 3) {
+                        assertEquals(activity.getString(R.string.happening_now_title, 3 - index),
+                            activity.findViewById<TextView>(R.id.happeningTitle).text)
+                    }
                 }
-                scenario.checkDialog { root ->
-                    assertTrue(root.findViewById<View>(card).isShown)
-                    assertFalse(root.findViewById<View>(R.id.rewardContent).isShown)
-                    root.findViewById<View>(R.id.close).performClick()
-                }
-                InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+                assertFalse(header.isShown)
+                assertEquals(0, cards.childCount)
+                activity.findViewById<View>(R.id.channelPoints).performClick()
+            }
+            scenario.checkDialog { root ->
+                assertTrue(root.findViewById<View>(R.id.rewardContent).isShown)
+                assertTrue(root.findViewById<View>(R.id.pollCard).isShown)
+                assertFalse(root.findViewById<View>(R.id.pollDismiss).isShown)
+                assertTrue(root.findViewById<View>(R.id.predictionBetRow).isShown)
+                val amount = root.findViewById<TextView>(R.id.predictionBetAmount)
+                val choices = root.findViewById<LinearLayout>(R.id.predictionBetChoices)
+                amount.text = "0"
+                choices.getChildAt(0).performClick()
+                assertTrue(amount.error != null)
+                amount.text = "100"
+                assertTrue(choices.getChildAt(0).isEnabled)
+                choices.getChildAt(0).performClick()
+            }
+            scenario.checkDialog { root ->
+                assertTrue(root.findViewById<TextView>(R.id.predictionBetHint).text.contains("100"))
+                assertFalse(root.findViewById<LinearLayout>(R.id.predictionBetChoices).getChildAt(1).isEnabled)
+                root.findViewById<LinearLayout>(R.id.pollChoices).getChildAt(0).performClick()
+            }
+            scenario.checkDialog { root ->
+                assertFalse(root.findViewById<LinearLayout>(R.id.pollChoices).getChildAt(0).isEnabled)
+                assertTrue(root.findViewById<View>(R.id.rewardContent).isShown)
+            }
+        }
+    }
+
+    @Test
+    fun lastPollCanBeRestoredWithoutKeepingAnEmptyHeader() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val intent = Intent(instrumentation.targetContext, ChatEventFixtureActivity::class.java)
+            .putExtra("poll_only", true)
+        ActivityScenario.launch<ChatEventFixtureActivity>(intent).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.findViewById<View>(R.id.happeningMore).performClick()
+                assertFalse(activity.findViewById<View>(R.id.happeningHeader).isShown)
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val undo = activity.findViewById<View>(com.google.android.material.R.id.snackbar_action)
+                assertTrue(undo.isShown)
+                undo.performClick()
+                assertTrue(activity.findViewById<View>(R.id.happeningHeader).isShown)
+                assertEquals(1, activity.findViewById<LinearLayout>(R.id.happeningCards).childCount)
+            }
+        }
+    }
+
+    @Test
+    fun finishedPredictionExpandsReadOnlyInsideRewards() {
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            scenario.onActivity { it.findViewById<View>(R.id.channelPoints).performClick() }
+            scenario.checkDialog { assertTrue(it.findViewById<View>(R.id.predictionBetRow).isShown) }
+            scenario.onActivity {
+                (it.supportFragmentManager.findFragmentByTag("points") as PointsFixtureHost).finishPrediction()
+            }
+            scenario.checkDialog { root ->
+                val card = root.findViewById<View>(R.id.predictionCard)
+                val toggle = root.findViewById<View>(R.id.lastPrediction)
+                assertFalse(card.isShown)
+                assertTrue(toggle.isShown)
+                toggle.performClick()
+                assertTrue(card.isShown)
+                assertFalse(root.findViewById<View>(R.id.predictionBetRow).isShown)
+                assertTrue(root.findViewById<View>(R.id.pollCard).isShown)
+                assertTrue(root.findViewById<View>(R.id.rewardContent).isShown)
+                toggle.performClick()
+                assertFalse(card.isShown)
             }
         }
     }

@@ -23,6 +23,7 @@ import com.github.andreyasadchy.xtra.model.chat.Prediction
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.color.MaterialColors
+import com.google.android.material.snackbar.Snackbar
 
 internal class HappeningNowView @JvmOverloads constructor(
     context: Context,
@@ -172,6 +173,7 @@ internal class HappeningNowView @JvmOverloads constructor(
     ) {
         val overlayScrollView = parent?.parent as? ChatTopOverlayScrollView
         val previousScrollY = overlayScrollView?.scrollY ?: 0
+        val previous = latestRenderState
         latestRenderState = state
         latestRenderActions = RenderActions(
             onOpenChannelPoints = onOpenChannelPoints,
@@ -183,36 +185,40 @@ internal class HappeningNowView @JvmOverloads constructor(
             onTogglePredictionTracking = onTogglePredictionTracking,
         )
         val visibleKeys = mutableListOf<String>()
+        var dismissal: Pair<String, String>? = null
+        fun include(key: String, label: () -> String) {
+            if (key !in state.dismissedIds) {
+                visibleKeys += key
+            } else if (previous != null && key !in previous.dismissedIds) {
+                dismissal = key to label()
+            }
+        }
 
         state.gift?.let { gift ->
-            val key = HappeningNowKeys.gift(gift.stableId)
-            visibleKeys += key
-        }
-
-        state.activePrediction?.let { prediction ->
-            val id = prediction.id?.takeIf { it.isNotBlank() }
-            if (id != null) {
-                val key = HappeningNowKeys.prediction(id)
-                visibleKeys += key
+            include(HappeningNowKeys.gift(gift.stableId)) {
+                val name = gift.gifterDisplayName?.takeUnless { gift.isAnonymous || it.isBlank() }
+                    ?: context.getString(R.string.chat_event_anonymous)
+                context.getString(R.string.happening_now_gifted_subs, name)
             }
         }
-
-        state.recentPredictionResult?.let { prediction ->
-            val id = prediction.id?.takeIf { it.isNotBlank() }
-            if (id != null && id != state.activePrediction?.id) {
-                val key = HappeningNowKeys.predictionResult(id)
-                visibleKeys += key
-            }
+        state.activePrediction?.id?.takeIf { it.isNotBlank() }?.let {
+            include(HappeningNowKeys.prediction(it)) { context.getString(R.string.happening_now_prediction) }
+        }
+        state.recentPredictionResult?.id?.takeIf { it.isNotBlank() && it != state.activePrediction?.id }?.let {
+            include(HappeningNowKeys.predictionResult(it)) { context.getString(R.string.happening_now_prediction_result) }
+        }
+        state.activePoll?.id?.takeIf { it.isNotBlank() }?.let {
+            include(HappeningNowKeys.poll(it)) { context.getString(R.string.happening_now_poll) }
         }
 
-        state.activePoll?.let { poll ->
-            val id = poll.id?.takeIf { it.isNotBlank() }
-            if (id != null) {
-                val key = HappeningNowKeys.poll(id)
-                visibleKeys += key
+        // The last dismissal also hides the inline Undo controls.
+        if (isShown && visibleKeys.isEmpty()) {
+            dismissal?.let { (key, label) ->
+                Snackbar.make(this, label, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.search_history_undo) { onRestore(key) }
+                    .show()
             }
         }
-
         val count = visibleKeys.size
         if (expandedCardKey !in visibleKeys) {
             expandedCardKey = null
@@ -229,7 +235,7 @@ internal class HappeningNowView @JvmOverloads constructor(
 
         title.text = context.getString(R.string.happening_now_title, count)
 
-        visibleNewCount = visibleKeys.count { it in state.newIds && it !in state.dismissedIds }
+        visibleNewCount = visibleKeys.count { it in state.newIds }
         newBadge.text = resources.getQuantityString(
             R.plurals.happening_now_new_events,
             visibleNewCount,
@@ -241,7 +247,7 @@ internal class HappeningNowView @JvmOverloads constructor(
     }
 
     private fun renderExpandedCards() {
-        if (!expanded) {
+        if (!expanded || !isVisible) {
             if (cards.childCount > 0) cards.removeAllViews()
             clearActiveTimers()
             renderedExpandedCardsKey = null
@@ -316,7 +322,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         activePredictionId?.let { addRestore(HappeningNowKeys.prediction(it), R.string.happening_now_prediction) }
         state.activePoll?.id?.let { addRestore(HappeningNowKeys.poll(it), R.string.happening_now_poll) }
         val summaries = buildList {
-            state.gift?.let { gift ->
+            state.gift?.takeUnless { HappeningNowKeys.gift(it.stableId) in state.dismissedIds }?.let { gift ->
                 val name = gift.gifterDisplayName?.takeUnless { gift.isAnonymous || it.isBlank() }
                     ?: context.getString(R.string.chat_event_anonymous)
                 add(name + " " + context.getString(R.string.happening_now_gift_count, gift.count))
@@ -363,7 +369,7 @@ internal class HappeningNowView @JvmOverloads constructor(
     private fun addHistoryCards(state: RenderState, actions: RenderActions) {
         state.gift?.let { gift ->
             val key = HappeningNowKeys.gift(gift.stableId)
-            if (key !in state.dismissedIds) addGiftCard(gift, actions.onOpenGiftProfile)
+            if (key !in state.dismissedIds) addGiftCard(gift, actions.onDismiss, actions.onOpenGiftProfile)
         }
 
         state.recentPredictionResult?.let { prediction ->
@@ -432,6 +438,7 @@ internal class HappeningNowView @JvmOverloads constructor(
 
     private fun addGiftCard(
         gift: HappeningNowGift,
+        onDismiss: (String) -> Unit,
         onOpenGiftProfile: (HappeningNowGift) -> Unit,
     ) {
         val view = inflater.inflate(
@@ -446,6 +453,7 @@ internal class HappeningNowView @JvmOverloads constructor(
             onOpenGiftProfile(gift)
         }
 
+        bindDismiss(view.findViewById(R.id.happeningMore), HappeningNowKeys.gift(gift.stableId), onDismiss)
         val giftText = view.findViewById<TextView>(R.id.happeningGiftText)
         val giftCount = view.findViewById<TextView>(R.id.happeningGiftCount)
         val gifterDisplayName = if (gift.isAnonymous) {
