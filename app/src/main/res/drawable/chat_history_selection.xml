@@ -1,0 +1,5 @@
+<selector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:constantSize="true">
+    <item android:state_selected="true" android:drawable="@drawable/ic_done" />
+    <item android:drawable="@android:color/transparent" />
+</selector>

@@ -240,6 +240,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     private fun sizeHistory(count: Int) {
         val views = _binding ?: return
         views.historyHeader.isVisible = count > 1
+        views.messageSelectionHint.isVisible = count > 0
         // Weighted children are measured again without the viewport limit.
         val params = views.recyclerView.layoutParams as LinearLayout.LayoutParams
         val weight = if (count > 1) 0f else 1f
@@ -292,7 +293,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         if (cachedUser != null) {
             userCardUser = cachedUser.user
             updateUserLayout(cachedUser.user, followDataLoaded = true)
-            showReplyWithResolvedName(selectedMessage, cachedUser.user.name)
         } else {
             previewUserFromMessage(selectedMessage)?.let { previewUser ->
                 userCardUser = previewUser
@@ -309,8 +309,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                             userCardUser = user
                             replaceSavedUser(user, targetId, targetLogin, currentViewerId())
                             updateUserLayout(user, followDataLoaded = true)
-                            val activeMessage = adapter?.selectedMessage ?: selectedMessage
-                            showReplyWithResolvedName(activeMessage, user.name)
                             viewModel.user.value = Pair(null, false)
                         } else if (error == true) {
                             userCardUser?.let { updateUserLayout(it) }
@@ -332,20 +330,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         }
     }
 
-    private fun showReplyWithResolvedName(message: ChatMessage, name: String?) {
-        if (!requireArguments().getBoolean(KEY_MESSAGING) ||
-            message.id.isNullOrBlank() ||
-            !message.userName.isNullOrBlank() ||
-            name.isNullOrBlank()
-        ) return
-
-        binding.reply.visibility = View.VISIBLE
-        binding.reply.setOnClickListener {
-            listener.onReplyClicked(message.id, message.userLogin, name, message.message)
-            dismiss()
-        }
-    }
-
     private fun previewUserFromMessage(message: ChatMessage): User? {
         if (message.userId.isNullOrBlank() && message.userLogin.isNullOrBlank() && message.userName.isNullOrBlank()) {
             return null
@@ -360,13 +344,21 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         )
     }
 
-    private fun updateButtons(chatMessage: ChatMessage) {
+    private fun updateButtons(chatMessage: ChatMessage?) {
         with(binding) {
+            // Keep the sheet stable while the user clears or changes the action target.
+            for (button in listOf(reply, copyMessage, copyClip, copyFullMsg, translateMessage, translateMessageSelectLanguage)) {
+                button.isEnabled = chatMessage != null
+                if (chatMessage == null) button.setOnClickListener(null)
+            }
+            if (chatMessage == null) return
+            reply.isVisible = false
+            copyMessage.isVisible = false
             if (requireArguments().getBoolean(KEY_MESSAGING) && (!chatMessage.userId.isNullOrBlank() || !chatMessage.userLogin.isNullOrBlank())) {
                 if (!chatMessage.id.isNullOrBlank()) {
                     reply.visibility = View.VISIBLE
                     reply.setOnClickListener {
-                        listener.onReplyClicked(chatMessage.id, chatMessage.userLogin, chatMessage.userName, chatMessage.message)
+                        listener.onReplyClicked(chatMessage.id, chatMessage.userLogin, chatMessage.cardReplyName(userCardUser), chatMessage.message)
                         dismiss()
                     }
                 } else {
@@ -895,6 +887,10 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         _binding = null
     }
 }
+
+internal fun ChatMessage.cardReplyName(profile: User?): String? =
+    userName?.takeIf { it.isNotBlank() }
+        ?: profile?.takeIf { matchesCardOwner(it.id, it.login) }?.name?.takeIf { it.isNotBlank() }
 
 internal fun messageClickedChannelCacheKey(targetId: String?, targetLogin: String?): String? {
     return targetId?.trim()?.takeIf { it.isNotEmpty() }?.let { "id:$it" }

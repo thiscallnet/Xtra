@@ -27,7 +27,9 @@ import android.widget.FrameLayout
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoader
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoadException
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
+import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.ui.chat.MessageClickedChatAdapter
+import com.github.andreyasadchy.xtra.ui.chat.forUserCard
 import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
@@ -92,6 +94,45 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatMessageTextViewTest {
     @Test
+    fun userCardPreservesCompiledEmotesAndModerationOffsets() {
+        val spec = ChatAssetSpec(ChatAssetKey("card"), 20, 20, 28)
+        val row = emoteSpamRow(ChatMessageId("message"), listOf(spec)).copy(moderationPieceRange = 0..1)
+        val card = row.forUserCard(LegacyChatMessage(userId = "1"), "1", "login")
+        assertTrue(row.pieces.first() is ChatPiece.Username)
+        assertEquals(ChatPiece.Text(""), card.pieces.first())
+        assertTrue(card.pieces.last() === row.pieces.last())
+        assertEquals(row.moderationPieceRange, card.moderationPieceRange)
+        assertEquals(Color.TRANSPARENT, card.background)
+    }
+
+    @Test
+    fun userCardUsesTransparentImageSurfacesAndThemedButtons() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val themes = listOf(
+            R.style.DarkTheme, R.style.LightTheme, R.style.AmoledTheme, R.style.BlueTheme,
+            R.style.ModernTheme, R.style.ModernAmoledTheme, R.style.ExpressiveDarkTheme,
+            R.style.ExpressiveLightTheme, R.style.ExpressiveAmoledTheme, R.style.ExpressiveBlueTheme,
+        )
+        runOnMain {
+            for (theme in themes) {
+                val inflater = android.view.LayoutInflater.from(ContextThemeWrapper(context, theme))
+                val card = inflater.inflate(R.layout.dialog_chat_message_click, null)
+                val badge = inflater.inflate(R.layout.item_user_card_badge, null)
+                assertEquals(null, card.findViewById<View>(R.id.userImage).background)
+                assertEquals(null, card.findViewById<View>(R.id.badgesRecyclerView).background)
+                assertEquals(null, badge.background)
+                assertEquals(null, badge.findViewById<View>(R.id.badgeImage).background)
+                for (id in listOf(R.id.followButton, R.id.whisperButton, R.id.viewAllBadges, R.id.reply, R.id.copyMessage, R.id.copyClip)) {
+                    val button = card.findViewById<com.google.android.material.button.MaterialButton>(id)
+                    val fill = requireNotNull(button.backgroundTintList).defaultColor
+                    assertTrue(Color.alpha(fill) > 0)
+                    assertNotEquals(fill, button.currentTextColor)
+                }
+            }
+        }
+    }
+
+    @Test
     fun evictedNoticeStaysVisibleWhenOrdinaryChatArrives() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val themed = ContextThemeWrapper(context, com.github.andreyasadchy.xtra.R.style.DarkTheme)
@@ -115,11 +156,25 @@ class ChatMessageTextViewTest {
                 )
                 val holder = adapter.onCreateViewHolder(FrameLayout(themed), 0)
                 adapter.onBindViewHolder(holder, 0)
+                val selections = mutableListOf<LegacyChatMessage?>()
+                adapter.messageClickListener = { current, _ -> selections.add(current) }
+                assertTrue(holder.textView.isSelected)
+                holder.textView.performClick()
+                assertFalse(holder.textView.isSelected)
+                assertEquals(null, adapter.selectedMessage)
                 val incoming = LegacyChatMessage(type = LegacyChatMessage.USER_MESSAGE, id = "chat", userId = "1")
                 adapter.updateV2Messages(listOf(incoming), emptyList())
                 assertEquals(1, adapter.itemCount)
                 adapter.onBindViewHolder(holder, 0)
                 assertTrue(holder.textView.text.contains(text))
+                assertFalse(holder.textView.isSelected)
+                holder.textView.setBackgroundColor(Color.MAGENTA)
+                holder.textView.performClick()
+                assertTrue(holder.textView.isSelected)
+                holder.textView.performClick()
+                assertEquals(Color.MAGENTA, (holder.textView.background as android.graphics.drawable.ColorDrawable).color)
+                holder.textView.performClick()
+                assertEquals(listOf(null, selected, null, selected), selections)
                 adapter.updateV2Messages(listOf(selected), listOf(compiler.compile(notice)))
                 assertEquals(1, adapter.itemCount)
             }

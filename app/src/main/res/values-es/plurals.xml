@@ -51,13 +51,13 @@
         <item quantity="other">Racha de días activos de %d</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="one">Subscribed for %d month</item>
-        <item quantity="many">Subscribed for %d months</item>
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="one">Suscripción desde hace %d mes</item>
+        <item quantity="many">Suscripción desde hace %d meses</item>
+        <item quantity="other">Suscripción desde hace %d meses</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="one">Previously subbed for %d month</item>
-        <item quantity="many">Previously subbed for %d months</item>
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="one">Suscripción anterior de %d mes</item>
+        <item quantity="many">Suscripción anterior de %d meses</item>
+        <item quantity="other">Suscripción anterior de %d meses</item>
     </plurals>
 </resources>

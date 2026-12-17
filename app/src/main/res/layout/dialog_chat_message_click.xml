@@ -29,7 +29,6 @@
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/userImage"
-                android:background="?attr/colorSurfaceContainerHighest"
                 android:layout_width="56dp"
                 android:layout_height="56dp"
                 android:contentDescription="@string/open_channel"
@@ -156,13 +155,13 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/followButton"
-                    style="?attr/bottomSheetButtonStyle"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_marginEnd="4dp"
                     android:layout_weight="1"
-                    android:maxLines="1"
+                    android:minHeight="48dp"
                     android:minWidth="0dp"
                     android:paddingStart="4dp"
                     android:paddingEnd="4dp"
@@ -173,12 +172,12 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/whisperButton"
-                    style="?attr/bottomSheetButtonStyle"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:layout_weight="1"
-                    android:maxLines="1"
+                    android:minHeight="48dp"
                     android:minWidth="0dp"
                     android:paddingStart="4dp"
                     android:paddingEnd="4dp"
@@ -190,7 +189,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/moderatorToolsButton"
-                style="?attr/bottomSheetButtonStyle"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -255,19 +254,14 @@
                     android:textAppearance="?attr/textAppearanceTitleSmall"
                     android:textStyle="bold" />
 
-                <TextView
+                <com.google.android.material.button.MaterialButton
                     android:id="@+id/viewAllBadges"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center"
                     android:minHeight="48dp"
-                    android:paddingStart="8dp"
-                    android:paddingEnd="8dp"
-                    android:textAppearance="?attr/textAppearanceLabelLarge"
-                    android:textColor="?attr/colorPrimary"
+                    android:paddingStart="12dp"
+                    android:paddingEnd="12dp"
                     android:textAllCaps="false"
                     android:visibility="gone"
                     tools:text="View all (24)"
@@ -321,6 +315,16 @@
                     android:background="?attr/colorOutlineVariant" />
             </LinearLayout>
 
+            <TextView
+                android:id="@+id/messageSelectionHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingVertical="4dp"
+                android:text="@string/user_card_selection_hint"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/recyclerView"
                 android:scrollbars="vertical"
@@ -354,7 +358,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/reply"
-                    style="?attr/materialButtonStyle"
+                    style="@style/Widget.Material3.Button"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="3dp"
@@ -369,7 +373,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/copyMessage"
-                    style="?attr/bottomSheetButtonStyle"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="3dp"
@@ -384,7 +388,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/copyClip"
-                    style="?attr/bottomSheetButtonStyle"
+                    style="@style/Widget.Material3.Button.TonalButton"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginHorizontal="3dp"
@@ -400,7 +404,7 @@
 
             <Button
                 android:id="@+id/copyFullMsg"
-                style="?attr/bottomSheetButtonStyle"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/copy_fullmsg"
@@ -409,7 +413,7 @@
 
             <Button
                 android:id="@+id/translateMessage"
-                style="?attr/bottomSheetButtonStyle"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/translate_message"
@@ -418,7 +422,7 @@
 
             <Button
                 android:id="@+id/translateMessageSelectLanguage"
-                style="?attr/bottomSheetButtonStyle"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/translate_from_selected"
@@ -427,7 +431,7 @@
 
             <Button
                 android:id="@+id/viewProfile"
-                style="?attr/bottomSheetButtonStyle"
+                style="@style/Widget.Material3.Button.TonalButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/view_profile"

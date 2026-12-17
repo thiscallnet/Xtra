@@ -9,6 +9,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -536,7 +537,8 @@ open class ChatMessageTextView private constructor(
             interactionBaseBackground = background
             hasInteractionBaseBackground = true
         }
-        setBackgroundColor(
+        // setBackgroundColor may mutate the ColorDrawable saved for deselection.
+        background = ColorDrawable(
             com.google.android.material.color.MaterialColors.getColor(this, R.attr.chatMessageSelectedColor),
         )
     }

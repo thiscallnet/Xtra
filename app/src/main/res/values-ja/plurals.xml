@@ -31,9 +31,9 @@
         <item quantity="other">%d 日のアクティブ日連続記録</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="other">サブスク期間：%dか月</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="other">過去のサブスク期間：%dか月</item>
     </plurals>
 </resources>

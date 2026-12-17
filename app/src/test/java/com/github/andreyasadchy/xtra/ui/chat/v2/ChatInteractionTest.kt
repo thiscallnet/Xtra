@@ -1,5 +1,9 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
+import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
+import com.github.andreyasadchy.xtra.model.ui.User
+import com.github.andreyasadchy.xtra.ui.chat.cardReplyName
+import com.github.andreyasadchy.xtra.ui.chat.forUserCard
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.*
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.*
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
@@ -14,6 +18,36 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatInteractionTest {
+    @Test
+    fun replyNameOnlyUsesTheLoadedProfileForItsOwnMessages() {
+        val alice = LegacyChatMessage(userId = "1", userLogin = "alice")
+        val bob = LegacyChatMessage(userId = "2", userLogin = "bob", replyParent = alice)
+        val profile = User(id = "1", login = "Alice", name = "Alice A")
+        assertEquals(null, alice.cardReplyName(null))
+        assertEquals("Alice A", alice.cardReplyName(profile))
+        assertEquals("Alice A", LegacyChatMessage(userLogin = "alice").cardReplyName(profile))
+        assertEquals(null, bob.cardReplyName(profile))
+        assertEquals("bob", bob.cardReplyName(profile) ?: bob.userLogin)
+        assertEquals(null, LegacyChatMessage(userId = "2", userLogin = "alice").cardReplyName(profile))
+        assertEquals("Bob B", LegacyChatMessage(userName = "Bob B").cardReplyName(profile))
+    }
+
+    @Test
+    fun userCardOnlyHidesTheProfileOwnersName() {
+        val alice = LegacyChatMessage(type = LegacyChatMessage.USER_MESSAGE, userId = "1", userLogin = "alice")
+        val bob = LegacyChatMessage(type = LegacyChatMessage.USER_MESSAGE, userId = "2", userLogin = "bob", replyParent = alice)
+        fun authors(message: LegacyChatMessage, ownerId: String?) = ChatRowCompiler().compile(
+            ChatMessage(ChatMessageId("message"), "channel", 0L,
+                ChatUser(message.userId, message.userLogin, message.userLogin, null), emptyList(),
+                listOf(ChatSegment.Text("Hi")), "Hi", ChatMessageKind.CHAT),
+        ).forUserCard(message, ownerId, "Alice").pieces.filterIsInstance<ChatPiece.Username>().map { it.value }
+
+        assertEquals(emptyList<String>(), authors(alice, alice.userId))
+        assertEquals(listOf("bob"), authors(bob, alice.userId))
+        assertEquals(emptyList<String>(), authors(alice, null))
+        assertEquals(listOf("bob"), authors(bob, null))
+    }
+
     private fun emote(name: String) = ChatCatalogEmote(
         name, ChatAssetSpec(ChatAssetKey(name), 28, 28, 28), ChatAssetProvider.SEVEN_TV, animated = true,
     )

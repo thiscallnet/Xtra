@@ -175,7 +175,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_user_card_account_created_summary",
     "settings_user_card_followed_since",
     "settings_user_card_followed_since_summary",
-    "user_card_following_since_unavailable",
     "settings_user_card_subscription",
     "settings_user_card_subscription_summary",
     "settings_user_card_roles",
@@ -501,7 +500,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "third_party_emotes_loading",
     "third_party_emotes_empty",
     "third_party_emotes_error",
-    "user_card_subscribed",
     # Chat clip unfurls ship with the default English resources until their
     # translations are reviewed by native speakers.
     "chat_clip_playing",
@@ -874,7 +872,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_section_watch",
     # Moderator tools and chat-command UI ship with the default English
     # wording until their translations are reviewed by native speakers.
-    "user_card_moderator_tools",
     "moderator_tools_title",
     "moderator_action_timeout",
     "moderator_action_ban",
@@ -891,8 +888,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "moderator_action_rejected",
     "moderator_action_failed",
     "moderator_action_could_not_verify",
-    "moderator_role_checking",
-    "moderator_role_retry",
     "chat_command_help_title",
     "chat_command_help_available_heading",
     "chat_command_help_moderation_heading",

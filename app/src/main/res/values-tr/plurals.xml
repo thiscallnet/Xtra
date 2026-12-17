@@ -41,11 +41,11 @@
         <item quantity="other">%d günlük aktif gün serisi</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="one">Subscribed for %d month</item>
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="one">Abonelik süresi: %d ay</item>
+        <item quantity="other">Abonelik süresi: %d ay</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="one">Previously subbed for %d month</item>
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="one">Önceki abonelik süresi: %d ay</item>
+        <item quantity="other">Önceki abonelik süresi: %d ay</item>
     </plurals>
 </resources>
