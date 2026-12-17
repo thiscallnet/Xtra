@@ -475,6 +475,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var qualityRetryAttempts = 0
     private var qualityRequestInFlight = false
     private var qualityRequestQueued = false
+    private var archiveProbe: Job? = null
     private var qualityRequestGeneration = 0
     private var resumeQualityGeneration = 0L
     private var resumeQualityController: MediaController? = null
@@ -3486,6 +3487,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         playWhenReady: Boolean?,
         useRestoredQualitySnapshot: Boolean = false,
         restoredStartupQualityName: String? = null,
+        recoveringArchive: Boolean = false,
     ) {
         if (videoType != STREAM) viewModel.restoredQualityBootstrapConsumed = false
         clearPlayerError()
@@ -3503,6 +3505,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     PlaybackService.START_VIDEO, Bundle().apply {
                         putString(PlaybackService.URI, url)
                         putLong(PlaybackService.PLAYBACK_POSITION, playbackPosition ?: 0)
+                        putBoolean(PlaybackService.RECOVERING_ARCHIVE, recoveringArchive)
                         putLong(PlaybackService.VIDEO_ID, requireArguments().getString(KEY_VIDEO_ID)?.toLongOrNull() ?: 0)
                         putString(PlaybackService.CHANNEL_ID, requireArguments().getString(KEY_CHANNEL_ID))
                         putString(PlaybackService.CHANNEL_LOGIN, requireArguments().getString(KEY_CHANNEL_LOGIN))
@@ -4976,6 +4979,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private fun reapplyQualityAutomatically(quality: VideoQuality, source: String) {
+        // A tracks callback can otherwise replace the window while its archive
+        // is being checked, invalidating the probe before it can finish.
+        if (archiveProbe?.isActive == true) return
         if (viewModel.vaftQualityState.isAwaitingPrimaryReturn) {
             requestQualities()
             return
@@ -5269,11 +5275,41 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    private fun retryArchiveVideo(recovery: AudioArchiveRecovery) {
+        if (archiveProbe?.isActive == true) return
+        val controller = player ?: return
+        val original = controller.currentMediaItem ?: return
+        val network = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
+        archiveProbe = viewLifecycleOwner.lifecycleScope.launch {
+            val candidates = ArchiveCandidates(recovery.archive)
+            val video = candidates.verify(null) { url ->
+                val duration = withTimeoutOrNull(5_000L) { viewModel.archiveDurationMs(network, url) }
+                duration != null && coversArchivePosition(duration, recovery.windowMs, controller.currentPosition)
+            } ?: return@launch
+            if (controller !== player || controller.currentMediaItem != original ||
+                viewModel.audioArchiveRecovery !== recovery || viewModel.quality?.url != recovery.audioUrl
+            ) return@launch
+            archiveProbe = null
+            viewModel.audioArchiveRecovery = null
+            viewModel.qualities = (listOf(video) + viewModel.qualities.orEmpty()).distinctBy { it.url }
+            changeQuality(video)
+            refreshOpenQualityDialog()
+        }
+    }
+
     override fun changeQuality(
         selectedQuality: VideoQuality?,
         persistSavedQuality: Boolean,
         persistPlaybackState: Boolean,
     ) {
+        val recovery = viewModel.audioArchiveRecovery
+        if (videoType == VIDEO && recovery != null && selectedQuality == null &&
+            viewModel.quality?.name == AUDIO_ONLY_QUALITY && viewModel.quality?.url == recovery.audioUrl
+        ) {
+            val verified = resolveAudioModeRestoreQuality(null, viewModel.qualities)
+            if (verified == null) retryArchiveVideo(recovery) else changeQuality(verified, persistSavedQuality, persistPlaybackState)
+            return
+        }
         val requestedQuality = selectedQuality
         if (persistSavedQuality) onExplicitQualitySelection()
         if (videoType == STREAM && (requestedQuality?.name == AUDIO_ONLY_QUALITY ||
@@ -6080,6 +6116,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun close() {
+        // A deep link can replace a pending restored fragment before it attaches.
+        if (!isAdded) return
         viewModel.pendingVodStartupPositionMs = null
         releaseV2ChatSession()
         savePosition()
@@ -6173,6 +6211,84 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             videoDisabled = viewModel.quality?.name == AUDIO_ONLY_QUALITY ||
                 Media3C.TRACK_TYPE_VIDEO in controller.trackSelectionParameters.disabledTrackTypes,
         )
+
+    private fun probeArchive(archive: List<VideoQuality>, controller: Player, generation: Int, windowMs: Long) {
+        if (archiveProbe?.isActive == true) return
+        val original = controller.currentMediaItem ?: return
+        val network = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
+        archiveProbe = viewLifecycleOwner.lifecycleScope.launch {
+            // Startup can refresh metadata or settle on a different network quality
+            // during validation. Never apply a result to a different source.
+            fun stillCurrent(): Boolean {
+                val item = controller.currentMediaItem ?: return false
+                return generation == qualityRequestGeneration && controller === player && viewModel.shouldRetry &&
+                    item.mediaId == original.mediaId && item.localConfiguration?.uri == original.localConfiguration?.uri
+            }
+            val candidates = ArchiveCandidates(archive)
+            suspend fun probe(): VideoQuality? {
+                val preferred = viewModel.quality
+                val result = candidates.verify(preferred) { url ->
+                    val duration = withTimeoutOrNull(5_000L) { viewModel.archiveDurationMs(network, url) }
+                    duration != null && stillCurrent() &&
+                        coversArchivePosition(duration, windowMs, positionForVideoSourceReplacement(controller))
+                }
+                return result?.takeIf { preferred?.name == viewModel.quality?.name }
+            }
+            val selected = probe() ?: run {
+                delay(500)
+                if (!stillCurrent()) return@launch
+                probe()
+            }
+            if (!stillCurrent()) return@launch
+
+            archiveProbe = null
+            if (selected == null) {
+                viewModel.quality?.let { reapplyQualityAutomatically(it, source = "archive_unavailable") }
+                return@launch
+            }
+            viewModel.shouldRetry = false
+            var published = candidates.available()
+            viewModel.qualities = published
+            viewModel.audioArchiveRecovery = if (selected.name == AUDIO_ONLY_QUALITY) {
+                AudioArchiveRecovery(selected.url, archive, windowMs)
+            } else null
+            if (viewModel.quality?.name == AUDIO_ONLY_QUALITY) {
+                viewModel.previousQuality = resolveAudioModeRestoreQuality(null, published)
+                viewModel.quality = published.first { it.name == AUDIO_ONLY_QUALITY }
+            } else {
+                viewModel.quality = selected
+            }
+            viewModel.updateQualities = false
+            viewModel.playlistUrl = null
+            changePlayerMode()
+            val startMs = positionForVideoSourceReplacement(controller)
+            startVideoInternal(
+                selected.url,
+                startMs,
+                controller.playWhenReady,
+                recoveringArchive = true,
+            )
+            setQualityText()
+            refreshOpenQualityDialog()
+
+            // Do not delay first playback for the other qualities. Stop if a new
+            // catalog or controller takes over while the request is in flight.
+            fun ownsCatalog() = controller === player && viewModel.qualities === published
+            candidates.verifyRemaining(
+                playable = { url ->
+                    if (!ownsCatalog()) return@verifyRemaining false
+                    val duration = withTimeoutOrNull(5_000L) { viewModel.archiveDurationMs(network, url) }
+                    if (!ownsCatalog()) return@verifyRemaining false
+                    duration != null && coversArchivePosition(duration, windowMs, maxOf(startMs, controller.currentPosition))
+                },
+                publish = { verified ->
+                    published = verified
+                    viewModel.qualities = verified
+                    refreshOpenQualityDialog()
+                },
+            )
+        }
+    }
 
     private fun requestQualities(onReady: (() -> Unit)? = null) {
         onReady?.let { pendingQualityCallbacks += it }
@@ -6410,8 +6526,23 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     if (returningFromVaft) {
                         viewModel.vaftQualityState.clear()
                     }
+                    val archive = if (
+                        videoType == VIDEO && viewModel.shouldRetry &&
+                        currentMediaId != null && currentMediaId == responseMediaId &&
+                        currentSourceUri == responseSourceUri &&
+                        isShortArchiveWindow(
+                            extras.getLong(PlaybackService.IVS_WINDOW_MS),
+                            requireArguments().getInt(KEY_DURATION_SECONDS),
+                            requireArguments().getString(KEY_VIDEO_TYPE),
+                            viewModel.backupQualities,
+                        )
+                    ) {
+                        archiveRenditions(requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW), list)
+                    } else emptyList()
                     changePlayerMode()
-                    if (!viewModel.controlledVaftFeed || initialQualityRequest) {
+                    if (archive.isNotEmpty()) {
+                        probeArchive(archive, requestedPlayer, requestGeneration, extras.getLong(PlaybackService.IVS_WINDOW_MS))
+                    } else if (!viewModel.controlledVaftFeed || initialQualityRequest) {
                         (restoredQuality ?: viewModel.quality)?.let {
                             reapplyQualityAutomatically(it, source = "qualities")
                         }
@@ -6490,6 +6621,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private fun invalidateQualityRequest() {
+        archiveProbe?.cancel()
+        archiveProbe = null
         qualityRequestGeneration++
         qualityRequestInFlight = false
         qualityRequestQueued = false

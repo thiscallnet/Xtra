@@ -1704,11 +1704,12 @@ class PlaybackService : MediaSessionService() {
                                     newId?.toString(),
                                     customCommand.customExtras,
                                 )
-                                val position = if (videoId == newId && session.player.currentMediaItem != null) {
-                                    session.player.currentPosition
-                                } else {
-                                    customCommand.customExtras.getLong(PLAYBACK_POSITION)
-                                }
+                                val position = vodStartPosition(
+                                    requestedMs = customCommand.customExtras.getLong(PLAYBACK_POSITION),
+                                    currentMs = session.player.currentPosition,
+                                    sameItem = videoId == newId && session.player.currentMediaItem != null,
+                                    recoveringArchive = customCommand.customExtras.getBoolean(RECOVERING_ARCHIVE),
+                                )
                                 videoId = newId
                                 offlineVideoId = null
                                 clearLiveClipState()
@@ -2092,7 +2093,8 @@ class PlaybackService : MediaSessionService() {
                                 val currentMediaItem = qualityPlayer.currentMediaItem
                                 val sourceMediaId = currentMediaItem?.mediaId
                                 val sourceUri = currentMediaItem?.localConfiguration?.uri?.toString()
-                                val playlist = (qualityPlayer.currentManifest as? HlsManifest)?.multivariantPlaylist
+                                val manifest = qualityPlayer.currentManifest as? HlsManifest
+                                val playlist = manifest?.multivariantPlaylist
                                 val list = playlist?.variants?.mapNotNull { variant ->
                                     val name = variant.format.label?.takeIf { it.isNotBlank() }
                                         ?: playlist.videos.find { it.groupId == variant.videoGroupId }?.name?.takeIf { it.isNotBlank() }
@@ -2200,6 +2202,10 @@ class PlaybackService : MediaSessionService() {
                                 }
                                 Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
                                     putString(QUALITIES_MEDIA_ID, sourceMediaId)
+                                    val media = manifest?.mediaPlaylist
+                                    if (media != null && !media.hasEndTag && media.tags.any { it.startsWith("#EXT-X-IVS-CONTENT-OFFSET:") }) {
+                                        putLong(IVS_WINDOW_MS, media.durationUs / 1000)
+                                    }
                                     putString(QUALITIES_SOURCE_URI, sourceUri)
                                     putString(QUALITIES_CATALOG_URI, catalogMasterUri)
                                     putBoolean(QUALITIES_CATALOG_PRIMARY, isPrimaryQualitySource)
@@ -7921,6 +7927,8 @@ class PlaybackService : MediaSessionService() {
         const val BACKGROUND_PLAYBACK = "backgroundPlayback"
         const val DURATION = "duration"
         const val NAMES = "names"
+        const val RECOVERING_ARCHIVE = "recoveringArchive"
+        const val IVS_WINDOW_MS = "ivsWindowMs"
         const val QUALITIES_MEDIA_ID = "qualitiesMediaId"
         const val QUALITIES_SOURCE_URI = "qualitiesSourceUri"
         const val QUALITIES_CATALOG_URI = "qualitiesCatalogUri"
