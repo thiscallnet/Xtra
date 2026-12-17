@@ -17,7 +17,7 @@
         android:orientation="horizontal"
         android:minHeight="64dp"
         android:paddingStart="8dp"
-        android:paddingEnd="12dp">
+        android:paddingEnd="0dp">
 
         <FrameLayout
             android:layout_width="40dp"
@@ -50,5 +50,15 @@
             android:textColor="@color/twitchOnPurple"
             android:textSize="15sp"
             android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/happeningMore"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?android:selectableItemBackgroundBorderless"
+            android:contentDescription="@string/hide"
+            android:padding="12dp"
+            android:src="@drawable/baseline_close_black_36"
+            app:tint="@color/twitchOnPurple" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

@@ -40,8 +40,16 @@ class PointsFixtureHost : Fragment(), ChannelPointsDialog.Listener {
     override fun pollFlow() = MutableStateFlow(data.activePoll)
     override fun activePollFlow() = pollFlow()
     override fun pollSecondsLeftFlow() = MutableStateFlow(90)
-    override fun predictionFlow() = MutableStateFlow(data.activePrediction)
-    override fun ongoingPredictionFlow() = predictionFlow()
+    private val prediction by lazy { MutableStateFlow(data.activePrediction) }
+    private val ongoing by lazy { MutableStateFlow(data.activePrediction) }
+    override fun predictionFlow() = prediction
+    override fun ongoingPredictionFlow() = ongoing
+
+    fun finishPrediction() {
+        prediction.value = prediction.value?.copy(status = "RESOLVED", winningOutcomeId = "yes")
+        ongoing.value = null
+    }
+
     override fun predictionSecondsLeftFlow() = MutableStateFlow(72)
     override fun pollVoteStateFlow() = vote
     override fun predictionBetStateFlow() = bet

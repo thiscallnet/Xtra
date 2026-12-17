@@ -236,14 +236,6 @@ class ChannelPointsDialog : DialogFragment() {
                 0, 0, if (expanded) R.drawable.ic_happening_now_chevron_up else R.drawable.ic_happening_now_chevron_down, 0,
             )
         }
-        fun openActivity(destination: Section) {
-            newInstance(destination).show(parentFragmentManager, TAG)
-            dismiss()
-        }
-        binding.livePoll.setOnClickListener { openActivity(Section.POLL) }
-        binding.livePrediction.setOnClickListener { openActivity(Section.PREDICTION) }
-        binding.lastPoll.setOnClickListener { openActivity(Section.POLL) }
-        binding.lastPrediction.setOnClickListener { openActivity(Section.PREDICTION) }
         predictionAmountWatcher = binding.predictionBetAmount.addTextChangedListener { text ->
             if (predictionDraftId != null) {
                 predictionAmountDraft = text?.toString().orEmpty()
@@ -349,35 +341,63 @@ class ChannelPointsDialog : DialogFragment() {
             lastBalanceIconTint = iconTint
         }
 
-        when (section) {
-            Section.POLL -> {
-                binding.activityUnavailable.isVisible = state.poll == null
-                binding.activityUnavailable.setText(R.string.channel_points_poll_status_unknown)
-                renderPoll(state.poll, state.activePoll, state.pollSecondsLeft, state.pollVoteState, numberFormat)
-            }
-            Section.PREDICTION -> {
-                val prediction = historicalPrediction ?: state.prediction
+        if (section != Section.POLL) {
+            val prediction = historicalPrediction ?: state.ongoingPrediction ?: state.prediction
+            bindEventVisibility(
+                binding.predictionCard, binding.lastPrediction,
+                available = prediction != null,
+                resultId = prediction?.takeIf { state.ongoingPrediction == null }?.id,
+            ) { getString(R.string.channel_points_prediction, prediction?.title.orEmpty()) }
+            renderPrediction(
+                prediction,
+                state.ongoingPrediction.takeIf { historicalPrediction == null },
+                state.predictionSecondsLeft.takeIf { historicalPrediction == null },
+                state.predictionBetState, points, numberFormat,
+            )
+            if (section == Section.PREDICTION) {
                 binding.activityUnavailable.isVisible = prediction == null
                 binding.activityUnavailable.setText(R.string.channel_points_prediction_closed)
-                renderPrediction(
-                    prediction,
-                    state.ongoingPrediction.takeIf { historicalPrediction == null },
-                    state.predictionSecondsLeft.takeIf { historicalPrediction == null },
-                    state.predictionBetState, points, numberFormat,
-                )
             }
-            Section.REWARDS -> {
-                renderWatchStreak(state.watchStreak, points, numberFormat)
-                renderRewards(points, numberFormat)
-                binding.liveEvents.isVisible = state.activePoll != null || state.ongoingPrediction != null
-                binding.livePoll.isVisible = state.activePoll != null
-                binding.livePrediction.isVisible = state.ongoingPrediction != null
-                // Finished events no longer have live cards. Keep their results reachable.
-                binding.lastPoll.isVisible = state.poll != null && state.activePoll == null
-                binding.lastPoll.text = getString(R.string.channel_points_last_poll, state.poll?.title.orEmpty())
-                binding.lastPrediction.isVisible = state.prediction != null && state.ongoingPrediction == null
-                binding.lastPrediction.text = getString(R.string.channel_points_prediction, state.prediction?.title.orEmpty())
+        }
+        if (section != Section.PREDICTION) {
+            val poll = state.activePoll ?: state.poll
+            bindEventVisibility(
+                binding.pollCard, binding.lastPoll,
+                available = poll != null,
+                resultId = poll?.takeIf { state.activePoll == null }?.id,
+            ) { getString(R.string.channel_points_last_poll, poll?.title.orEmpty()) }
+            renderPoll(poll, state.activePoll, state.pollSecondsLeft, state.pollVoteState, numberFormat)
+            if (section == Section.POLL) {
+                binding.activityUnavailable.isVisible = poll == null
+                binding.activityUnavailable.setText(R.string.channel_points_poll_status_unknown)
             }
+        }
+        if (section == Section.REWARDS) {
+            renderWatchStreak(state.watchStreak, points, numberFormat)
+            renderRewards(points, numberFormat)
+        }
+    }
+
+    private inline fun bindEventVisibility(
+        card: View,
+        button: TextView,
+        available: Boolean,
+        resultId: String?,
+        label: () -> String,
+    ) {
+        // Keep completed results folded in Rewards until the viewer expands that specific result.
+        val foldedResult = section == Section.REWARDS && resultId != null
+        button.isVisible = foldedResult
+        if (button.tag != resultId) {
+            button.tag = resultId
+            button.isSelected = false
+        }
+        card.isVisible = available && (!foldedResult || button.isSelected)
+        if (!foldedResult) return
+        button.text = label()
+        button.setOnClickListener {
+            button.isSelected = !button.isSelected
+            card.isVisible = button.isSelected
         }
     }
 
@@ -794,7 +814,6 @@ class ChannelPointsDialog : DialogFragment() {
         pollVoteState: PollVoteState,
         numberFormat: NumberFormat,
     ) {
-        binding.pollCard.isVisible = poll != null
         if (poll == null) {
             lastPollChoices = null
             binding.pollChoices.removeAllViews()
@@ -804,7 +823,7 @@ class ChannelPointsDialog : DialogFragment() {
         val pollId = poll.id
         val status = poll.status.orEmpty().uppercase()
         val isActive = activePoll?.id == pollId && pollId != null && PollState.isActive(poll)
-        binding.pollDismiss.isVisible = isActive
+        binding.pollDismiss.isVisible = isActive && section == Section.POLL
         binding.pollDismiss.setOnClickListener {
             pollId?.let(listener::hidePoll)
             dismiss()
@@ -921,7 +940,6 @@ class ChannelPointsDialog : DialogFragment() {
         channelPoints: ChannelPoints?,
         numberFormat: NumberFormat,
     ) {
-        binding.predictionCard.isVisible = prediction != null
         if (prediction == null) {
             lastPredictionContent = null
             binding.predictionOutcomes.removeAllViews()
