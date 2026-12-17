@@ -301,39 +301,8 @@ class TwitchChatCatalogSource(
         return scopedProviderUpdate(global, channel)
     }
 
-    private fun emoteMap(emotes: List<Emote>, provider: ChatAssetProvider, scope: ChatEmoteScope): Map<String, ChatCatalogEmote> = buildMap {
-        // Provider response order is stable; first alias wins within a provider.
-        emotes.forEach { emote ->
-            val name = emote.name?.takeIf { it.isNotBlank() } ?: return@forEach
-            if (name in this) return@forEach
-            val url = emote.url4x ?: emote.url3x ?: emote.url2x ?: emote.url1x ?: return@forEach
-            val hasProviderDimensions = emote.width?.let { it > 0 } == true &&
-                emote.height?.let { it > 0 } == true
-            val dimensions = ChatAssetDimensionsResolver.resolve(
-                ChatAssetKey(url), emote.width, emote.height,
-            )
-            put(name, ChatCatalogEmote(
-                id = emote.id?.takeIf { it.isNotBlank() } ?: return@forEach,
-                name = name,
-                asset = ChatAssetSpec(
-                    key = ChatAssetKey(url),
-                    sourceWidth = dimensions.width,
-                    sourceHeight = dimensions.height,
-                    targetHeight = 28,
-                    dimensionsAreAuthoritative = hasProviderDimensions,
-                    compactUrl = emote.url2x.takeIf { provider == ChatAssetProvider.SEVEN_TV },
-                    previewKey = emote.previewUrl?.let(::ChatAssetKey),
-                ),
-                provider = provider,
-                animated = emote.isAnimated,
-                scope = scope,
-                zeroWidth = emote.isOverlayEmote,
-                ffzModifierFlags = emote.ffzModifierFlags,
-                ffzUsers = emote.ffzUsers,
-                viewerCanUse = context.canUseFfzEffect(emote.ffzUsers),
-            ))
-        }
-    }
+    private fun emoteMap(emotes: List<Emote>, provider: ChatAssetProvider, scope: ChatEmoteScope): Map<String, ChatCatalogEmote> =
+        catalogEmotes(emotes, provider, scope, context::canUseFfzEffect)
 
     private fun twitchEmoteMap(emotes: List<TwitchEmote>): Map<String, ChatCatalogEmote> = buildMap {
         emotes.forEach { emote ->
@@ -1060,5 +1029,44 @@ class TwitchChatCatalogCache(
                 dimensionsAreAuthoritative
             },
         )
+    }
+}
+
+internal fun catalogEmotes(
+    emotes: List<Emote>,
+    provider: ChatAssetProvider,
+    scope: ChatEmoteScope,
+    canUseEffect: (Set<String>?) -> Boolean,
+): Map<String, ChatCatalogEmote> = buildMap {
+    // Provider response order is stable; first alias wins within a provider.
+    emotes.forEach { emote ->
+        val name = emote.name?.takeIf { it.isNotBlank() } ?: return@forEach
+        if (name in this) return@forEach
+        val url = emote.url4x ?: emote.url3x ?: emote.url2x ?: emote.url1x ?: return@forEach
+        val hasProviderDimensions = emote.width?.let { it > 0 } == true &&
+            emote.height?.let { it > 0 } == true
+        val dimensions = ChatAssetDimensionsResolver.resolve(
+            ChatAssetKey(url), emote.width, emote.height,
+        )
+        put(name, ChatCatalogEmote(
+            id = emote.id?.takeIf { it.isNotBlank() } ?: return@forEach,
+            name = name,
+            asset = ChatAssetSpec(
+                key = ChatAssetKey(url),
+                sourceWidth = dimensions.width,
+                sourceHeight = dimensions.height,
+                targetHeight = 28,
+                dimensionsAreAuthoritative = hasProviderDimensions,
+                compactUrl = emote.url2x.takeIf { provider == ChatAssetProvider.SEVEN_TV },
+                previewKey = emote.previewUrl?.let(::ChatAssetKey),
+            ),
+            provider = provider,
+            animated = emote.isAnimated,
+            scope = scope,
+            zeroWidth = emote.isOverlayEmote,
+            ffzModifierFlags = emote.ffzModifierFlags,
+            ffzUsers = emote.ffzUsers,
+            viewerCanUse = canUseEffect(emote.ffzUsers),
+        ))
     }
 }

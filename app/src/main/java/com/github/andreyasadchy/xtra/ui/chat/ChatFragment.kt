@@ -98,7 +98,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatReward
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
-import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot
+import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.replayCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.LiveChatSessionSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionHandle
@@ -1716,9 +1716,14 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     if (!useChatV2) {
                         viewLifecycleOwner.lifecycleScope.launch {
                             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                synchronizeV2ReplaySnapshot()
-                                viewModel.chatMutations.collect {
-                                    synchronizeV2ReplaySnapshot()
+                                combine(
+                                    viewModel.chatMutations.map { Unit }.onStart { emit(Unit) },
+                                    viewModel.replayCatalogRevision.map { revision ->
+                                        withContext(Dispatchers.Default) { replayCatalogSnapshot(revision) }
+                                    },
+                                ) { _, catalog -> catalog }.collect { catalog ->
+                                    val messages = viewModel.chatSnapshot().messages.map(::replayMessageToV2)
+                                    chatV2Renderer?.replaceExternalMessages(messages, catalog)
                                 }
                             }
                         }
@@ -3887,7 +3892,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             channelId = requireArguments().getString(KEY_CHANNEL_ID).orEmpty(),
         )
 
-    private fun replayCatalogSnapshot(): ChatCatalogSnapshot {
+    private fun replayCatalogSnapshot(revision: Long) = with(viewModel) {
         val badges = buildMap {
             synchronized(viewModel.globalBadges) {
                 viewModel.globalBadges.mapNotNull { it.toV2CatalogEntry() }.forEach { (key, value) -> put(key, value) }
@@ -3896,15 +3901,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 viewModel.channelBadges.mapNotNull { it.toV2CatalogEntry() }.forEach { (key, value) -> put(key, value) }
             }
         }
-        return ChatCatalogSnapshot(
-            revision = badges.hashCode().toLong(),
-            badges = badges,
-        )
-    }
-
-    private suspend fun synchronizeV2ReplaySnapshot() {
-        val messages = viewModel.chatSnapshot().messages.map(::replayMessageToV2)
-        chatV2Renderer?.replaceExternalMessages(messages, replayCatalogSnapshot())
+        val emotes = synchronized(thirdPartyEmotes) { thirdPartyEmotes.toList() }
+        replayCatalog(revision, badges, emotes)
     }
 
     private fun v2MessageToLegacy(message: V2ChatMessage): ChatMessage {

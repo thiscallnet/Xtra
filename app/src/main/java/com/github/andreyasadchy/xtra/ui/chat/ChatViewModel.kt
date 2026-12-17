@@ -873,6 +873,7 @@ class ChatViewModel(
     private val personalSTVEmoteSetIds = mutableSetOf<String>()
 
     private val pickerCatalogRevision = MutableStateFlow(0L)
+    val replayCatalogRevision = pickerCatalogRevision.asStateFlow()
     private val pickerCatalogUpdates: Flow<Unit> = merge(
         pickerCatalogRevision.map { Unit },
         v2ActiveSession.flatMapLatest { active ->
@@ -1428,6 +1429,7 @@ class ChatViewModel(
                 globalBadges.clear()
                 globalBadges.addAll(saved)
             }
+            markPickerCatalogChanged()
             if (!reloadMessages.value) {
                 reloadMessages.value = true
             }
@@ -1446,6 +1448,7 @@ class ChatViewModel(
                             globalBadges.clear()
                             globalBadges.addAll(badges)
                         }
+                        markPickerCatalogChanged()
                         if (!reloadMessages.value) {
                             reloadMessages.value = true
                         }
@@ -1849,6 +1852,7 @@ class ChatViewModel(
                             channelBadges.clear()
                             channelBadges.addAll(badges)
                         }
+                        markPickerCatalogChanged()
                         if (!reloadMessages.value) {
                             reloadMessages.value = true
                         }

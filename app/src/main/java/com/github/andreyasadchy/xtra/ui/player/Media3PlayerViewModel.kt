@@ -238,6 +238,7 @@ class Media3PlayerViewModel(
     val savedOfflineVideoPosition = MutableStateFlow<Long?>(null)
 
     var qualities: List<VideoQuality>? = null
+    internal var audioArchiveRecovery: AudioArchiveRecovery? = null
     internal var streamQualityCatalogIdentity: StreamQualityCatalogIdentity? = null
     var quality: VideoQuality? = null
     /** Restored quality arguments are a one-time startup fallback, never ongoing authority. */
@@ -326,7 +327,14 @@ class Media3PlayerViewModel(
                 }
             }
 
-    suspend fun isPlayableMediaPlaylist(networkLibrary: String?, url: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun isPlayableMediaPlaylist(networkLibrary: String?, url: String): Boolean =
+        loadMediaPlaylist(networkLibrary, url)?.segments?.isNotEmpty() == true
+
+    suspend fun archiveDurationMs(networkLibrary: String?, url: String): Long? = withContext(Dispatchers.IO) {
+        loadMediaPlaylist(networkLibrary, url, requireArchiveOrigin = true)?.archiveDurationMs()
+    }
+
+    private suspend fun loadMediaPlaylist(networkLibrary: String?, url: String, requireArchiveOrigin: Boolean = false) = withContext(Dispatchers.IO) {
         try {
             val body = when {
                 networkLibrary == C.HTTP_ENGINE && httpEngine.value != null -> @SuppressLint("NewApi") {
@@ -353,17 +361,18 @@ class Media3PlayerViewModel(
                 else -> okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
                     if (!response.isSuccessful) null else response.body.byteStream().use { it.readBytes() }
                 }
-            } ?: return@withContext false
+            } ?: return@withContext null
 
             val text = String(body, Charsets.UTF_8)
             if (text.lineSequence().firstOrNull()?.removePrefix("\uFEFF")?.trim() != "#EXTM3U") {
-                return@withContext false
+                return@withContext null
             }
-            PlaylistUtils.parseMediaPlaylist(body.inputStream()).segments.isNotEmpty()
+            if (requireArchiveOrigin && !retainsArchiveOrigin(text)) return@withContext null
+            PlaylistUtils.parseMediaPlaylist(body.inputStream())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            false
+            null
         }
     }
 
