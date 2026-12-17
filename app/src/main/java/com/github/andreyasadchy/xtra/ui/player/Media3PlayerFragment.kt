@@ -275,6 +275,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private val liveTapSeekFeedbackHideAction = Runnable { hideLiveTapSeekFeedback() }
     private val liveTapSeekDoubleTapState = LiveTapSeekDoubleTapState()
     private var renderedLiveRewindState: LiveRewindRenderState? = null
+    // Keep deferred clicks separate from rendering and retries. Fragment lint
+    // recursively follows the return-to-live path back into progress updates.
+    private val returnToLiveClickListener = View.OnClickListener {
+        showController(force = true)
+        goLive()
+    }
+    private val retryGoLiveClickListener = View.OnClickListener { goLive(force = true) }
     private var lastTvFocusedControl: View? = null
     private var pendingTvFocusRequest: Runnable? = null
 
@@ -4581,14 +4588,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         }
         if (previous?.timeActionable != next.timeActionable) {
             binding.playerControls.liveTimeGroup.setOnClickListener(
-                if (next.timeActionable) {
-                    View.OnClickListener {
-                        showController(force = true)
-                        goLive()
-                    }
-                } else {
-                    null
-                },
+                if (next.timeActionable) returnToLiveClickListener else null,
             )
             binding.playerControls.liveTimeGroup.isClickable = next.timeActionable
             binding.playerControls.liveTimeGroup.isFocusable = next.timeActionable
@@ -5034,9 +5034,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                         binding.playerBackground,
                         R.string.connection_error,
                         Snackbar.LENGTH_LONG,
-                    ).setAction(R.string.retry) {
-                        goLive(force = true)
-                    }.show()
+                    ).setAction(R.string.retry, retryGoLiveClickListener).show()
                 }
             }
             reapplyPendingNetworkDefaultQuality()
