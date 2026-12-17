@@ -61,15 +61,15 @@
         <item quantity="other">%d dnia aktywnej passy</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="one">Subscribed for %d month</item>
-        <item quantity="few">Subscribed for %d months</item>
-        <item quantity="many">Subscribed for %d months</item>
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="one">Subskrypcja: %d miesiąc</item>
+        <item quantity="few">Subskrypcja: %d miesiące</item>
+        <item quantity="many">Subskrypcja: %d miesięcy</item>
+        <item quantity="other">Subskrypcja: %d miesiąca</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="one">Previously subbed for %d month</item>
-        <item quantity="few">Previously subbed for %d months</item>
-        <item quantity="many">Previously subbed for %d months</item>
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="one">Poprzednia subskrypcja: %d miesiąc</item>
+        <item quantity="few">Poprzednia subskrypcja: %d miesiące</item>
+        <item quantity="many">Poprzednia subskrypcja: %d miesięcy</item>
+        <item quantity="other">Poprzednia subskrypcja: %d miesiąca</item>
     </plurals>
 </resources>

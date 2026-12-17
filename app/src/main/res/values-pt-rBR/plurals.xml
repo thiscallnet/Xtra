@@ -51,13 +51,13 @@
         <item quantity="other">Sequência de dias ativos: %d</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="one">Subscribed for %d month</item>
-        <item quantity="many">Subscribed for %d months</item>
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="one">Inscrição há %d mês</item>
+        <item quantity="many">Inscrição há %d meses</item>
+        <item quantity="other">Inscrição há %d meses</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="one">Previously subbed for %d month</item>
-        <item quantity="many">Previously subbed for %d months</item>
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="one">Inscrição anterior de %d mês</item>
+        <item quantity="many">Inscrição anterior de %d meses</item>
+        <item quantity="other">Inscrição anterior de %d meses</item>
     </plurals>
 </resources>

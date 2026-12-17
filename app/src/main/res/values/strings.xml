@@ -1290,6 +1290,7 @@ Tap to search everywhere</string>
     <string name="user_card_following_since">Following since %1$s</string>
     <string name="user_card_following_since_unavailable">Follow date unavailable</string>
     <string name="user_card_subscribed">Subscribed</string>
+    <string name="user_card_selection_hint">Tap a message to select it. Tap again to clear.</string>
     <string name="user_card_badges">Badges</string>
     <string name="user_card_view_all">View all (%1$d)</string>
     <string name="user_card_show_less">Show less</string>

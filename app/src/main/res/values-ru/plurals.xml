@@ -61,15 +61,15 @@
         <item quantity="other">Серия активных дней %d</item>
     </plurals>
     <plurals name="user_card_subscribed_months">
-        <item quantity="one">Subscribed for %d month</item>
-        <item quantity="few">Subscribed for %d months</item>
-        <item quantity="many">Subscribed for %d months</item>
-        <item quantity="other">Subscribed for %d months</item>
+        <item quantity="one">Подписка: %d месяц</item>
+        <item quantity="few">Подписка: %d месяца</item>
+        <item quantity="many">Подписка: %d месяцев</item>
+        <item quantity="other">Подписка: %d месяца</item>
     </plurals>
     <plurals name="user_card_previously_subbed_months">
-        <item quantity="one">Previously subbed for %d month</item>
-        <item quantity="few">Previously subbed for %d months</item>
-        <item quantity="many">Previously subbed for %d months</item>
-        <item quantity="other">Previously subbed for %d months</item>
+        <item quantity="one">Прежняя подписка: %d месяц</item>
+        <item quantity="few">Прежняя подписка: %d месяца</item>
+        <item quantity="many">Прежняя подписка: %d месяцев</item>
+        <item quantity="other">Прежняя подписка: %d месяца</item>
     </plurals>
 </resources>

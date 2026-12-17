@@ -1,11 +1,15 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import android.graphics.Color
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
+import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowBackground
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
 
@@ -14,6 +18,29 @@ internal fun isChatPopupMessageSelected(
     selectedMessageId: String?,
     selectedMessage: ChatMessage?,
 ): Boolean = selectedMessageId?.takeIf { it.isNotBlank() }?.let { message.id == it } ?: (message === selectedMessage)
+
+internal fun ChatMessage.matchesCardOwner(ownerId: String?, ownerLogin: String?): Boolean =
+    if (!ownerId.isNullOrBlank() && !userId.isNullOrBlank()) {
+        userId == ownerId
+    } else {
+        !ownerLogin.isNullOrBlank() && ownerLogin.equals(userLogin, ignoreCase = true)
+    }
+
+internal fun ChatRowUiModel.forUserCard(message: ChatMessage, ownerId: String?, ownerLogin: String?): ChatRowUiModel {
+    // Event headings can name other people. Only omit the ordinary author prefix.
+    if (eventPresentation != null) return this
+    val author = if (message.matchesCardOwner(ownerId, ownerLogin)) {
+        pieces.indexOfFirst { it is ChatPiece.Username && it.separator == ": " }
+    } else -1
+    val content = if (author < 0) pieces else pieces.toMutableList().apply {
+        // Preserve piece indices used by moderation spans, and space after badges.
+        this[author] = ChatPiece.Text(if (getOrNull(author - 1) is ChatPiece.Badge) " " else "")
+    }
+    return copy(
+        pieces = content,
+        background = if (backgroundStyle == ChatRowBackground.NORMAL) Color.TRANSPARENT else background,
+    )
+}
 
 /** Message popout adapter backed exclusively by compiled Chat v2 rows. */
 class MessageClickedChatAdapter(
@@ -25,10 +52,13 @@ class MessageClickedChatAdapter(
     private val v2Assets: ChatAssetRepository,
     private val v2EmoteClick: ((ChatEmoteInteraction) -> Unit)?,
     private val v2GifClick: ((ChatGifInteraction) -> Unit)?,
-    var selectedMessage: ChatMessage?,
+    selectedMessage: ChatMessage?,
 ) : RecyclerView.Adapter<MessageClickedChatAdapter.ViewHolder>() {
 
-    private var selectedMessageId = selectedMessage?.id?.takeIf { it.isNotBlank() }
+    var selectedMessage: ChatMessage? = selectedMessage
+        private set
+    private val selectedMessageId get() = selectedMessage?.id?.takeIf { it.isNotBlank() }
+    private var retainedNotice = selectedMessage?.takeIf { it.type == ChatMessage.SYSTEM_MESSAGE }
 
     val type = selectedMessage?.type
     val userId = selectedMessage?.userId
@@ -45,12 +75,13 @@ class MessageClickedChatAdapter(
         (filtered.ifEmpty { selectedMessage?.let(::listOf).orEmpty() }).toMutableList()
     }
 
-    var messageClickListener: ((ChatMessage, ChatMessage?) -> Unit)? = null
+    var messageClickListener: ((ChatMessage?, ChatMessage?) -> Unit)? = null
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder = ViewHolder(
         ChatMessageTextView(parent.context, v2Assets).apply {
             setMessageTextSizeSp(messageTextSize)
             setAnimateGifs(animateGifs)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.chat_history_selection, 0)
             layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
                 val gap = (parent.resources.displayMetrics.density * 3f + 0.5f).toInt()
                 setMargins(0, gap, 0, gap)
@@ -71,17 +102,16 @@ class MessageClickedChatAdapter(
         holder.textView.setReplyClickCallback { onReplyClick(chatMessage) }
         holder.textView.setMessageClickCallback {
             // Ordinary history-row taps only change selection; preview taps open the reply thread.
-            if (!isSelected(chatMessage)) {
-                val previous = selectedMessage
-                selectedMessage = chatMessage
-                selectedMessageId = chatMessage.id?.takeIf { it.isNotBlank() }
-                messageClickListener?.invoke(chatMessage, previous)
-                setChatInteractionSelection(holder.textView, true)
-            }
+            val previous = selectedMessage
+            selectedMessage = chatMessage.takeUnless(::isSelected)
+            if (selectedMessage?.type == ChatMessage.SYSTEM_MESSAGE) retainedNotice = selectedMessage
+            holder.textView.isSelected = selectedMessage != null
+            setChatInteractionSelection(holder.textView, selectedMessage != null)
+            messageClickListener?.invoke(selectedMessage, previous)
         }
         setChatInteractionSelection(holder.textView, isSelected(chatMessage))
-        holder.textView.bind(row)
-        setChatInteractionSelection(holder.textView, isSelected(chatMessage))
+        holder.textView.isSelected = isSelected(chatMessage)
+        holder.textView.bind(if (type == ChatMessage.USER_MESSAGE) row.forUserCard(chatMessage, userId, userLogin) else row)
     }
 
     override fun getItemCount(): Int = synchronized(messages) { messages.size }
@@ -90,9 +120,9 @@ class MessageClickedChatAdapter(
         val filteredMessages = sourceMessages.filterTo(ArrayList(), ::belongsToSelectedUser)
         val ids = filteredMessages.mapTo(HashSet()) { it.id }
         val nextRows = rows.filterTo(ArrayList()) { it.id.value in ids }
-        // Keep only the selected notice when it falls out of the live timeline.
-        val notice = selectedMessage
-        if (notice?.type == ChatMessage.SYSTEM_MESSAGE && notice.id !in ids) {
+        // Keep the notice available for re-selection after it leaves the live timeline.
+        val notice = retainedNotice
+        if (notice != null && notice.id !in ids) {
             v2Rows.firstOrNull { it.id.value == notice.id }?.let { row ->
                 filteredMessages.add(0, notice)
                 nextRows.add(0, row)
