@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">Vous avez été temporairement exclu du chat de cette chaîne. Vous pourrez écrire dans %1$s.</string>
     <string name="chat_viewer_banned">Vous avez été banni du chat de cette chaîne.</string>
     <string name="chat_viewer_countdown">Chat disponible dans %1$s · Vérifier à nouveau</string>
+    <string name="picker_scope_channel">%1$s · Chaîne</string>
+    <string name="picker_scope_global">%1$s · Global</string>
+    <string name="picker_scope_personal">%1$s · Personnel</string>
 </resources>

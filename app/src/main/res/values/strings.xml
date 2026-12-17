@@ -2797,4 +2797,7 @@ Tap to search everywhere</string>
     <string name="chat_viewer_timeout">You are timed out in this channel. You can chat again in %1$s.</string>
     <string name="chat_viewer_banned">You are banned from chatting in this channel.</string>
     <string name="chat_viewer_countdown">Chat available in %1$s · Check again</string>
+    <string name="picker_scope_channel">%1$s · Channel</string>
+    <string name="picker_scope_global">%1$s · Global</string>
+    <string name="picker_scope_personal">%1$s · Personal</string>
 </resources>

@@ -72,6 +72,7 @@ class EmotesFragment : Fragment() {
     private var favoriteDragActive = false
     private var favoriteEditMode = false
     private var pendingFavoriteItems: List<FavoritePickerItem>? = null
+    private var usesV2 = false
     private var thirdPartyPickerState: ChatViewModel.ThirdPartyPickerState? = null
     private var pickerCatalog: ChatViewModel.PickerCatalog? = null
     private var emojiAdapter: EmojiAdapter? = null
@@ -100,10 +101,11 @@ class EmotesFragment : Fragment() {
         val chatFragment = parentFragment as? ChatFragment
         val expectedChannelId = chatFragment?.arguments?.getString(ChatFragment.KEY_CHANNEL_ID)
         val expectedChannelLogin = chatFragment?.arguments?.getString(ChatFragment.KEY_CHANNEL_LOGIN)
-        val usesV2 = chatFragment?.isUsingChatV2 == true
+        usesV2 = chatFragment?.isUsingChatV2 == true
         binding.emptyState.setOnClickListener {
             if ((section == EmotePickerSection.TWITCH || section == EmotePickerSection.CHANNEL) &&
-                pickerCatalog?.twitchFailed == true
+                (pickerCatalog?.twitchFailed == true ||
+                    section == EmotePickerSection.CHANNEL && pickerCatalog?.thirdPartyFailed == true)
             ) {
                 viewModel.retryTwitchPicker(expectedChannelId, expectedChannelLogin)
             } else if (section == EmotePickerSection.CHANNEL) {
@@ -119,15 +121,11 @@ class EmotesFragment : Fragment() {
             "0",
             if (section.supportsFavoriteToggle) ::toggleFavorite else null,
         )
-        val twitchAdapter = if (section == EmotePickerSection.TWITCH) {
-            TwitchEmotesAdapter(
-                fragment = this,
-                clickListener = { (parentFragment as? ChatFragment)?.appendEmote(it) },
-                emoteQuality = "4",
-                imageLibrary = "0",
-                favoriteToggleListener = ::toggleFavorite,
-            )
-        } else null
+        val groupedAdapter = when (section) {
+            EmotePickerSection.TWITCH, EmotePickerSection.CHANNEL, EmotePickerSection.THIRD_PARTY ->
+                GroupedEmotesAdapter(emotesAdapter, section, binding.emotesRecyclerView, binding.pinnedHeader.title)
+            else -> null
+        }
         val preferences = requireContext().prefs()
 
         fun applyCompactEmoteSize() {
@@ -139,7 +137,7 @@ class EmotesFragment : Fragment() {
             )
         }
 
-        fun createGridLayoutManager(compactAdapter: TwitchEmotesAdapter?): GridAutofitLayoutManager {
+        fun createGridLayoutManager(compactAdapter: GroupedEmotesAdapter?): GridAutofitLayoutManager {
             val columnWidth = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 50f, resources.displayMetrics).toInt()
             val gridLayoutManager = GridAutofitLayoutManager(requireContext(), columnWidth)
             if (compactAdapter != null) {
@@ -151,91 +149,74 @@ class EmotesFragment : Fragment() {
             return gridLayoutManager
         }
 
-        fun setTwitchLayout(compactEnabled: Boolean) {
-            val compactAdapter = twitchAdapter ?: return
-            val recyclerView = binding.emotesRecyclerView
-            recyclerView.itemAnimator = null
-            if (compactEnabled) {
-                compactAdapter.setPickerVisualSizeDp(
-                    CompactPickerItemSize.fromPreference(
-                        preferences.getString(C.CHAT_COMPACT_PICKER_ITEM_SIZE, "medium"),
-                    ).assetSizeDp,
-                )
-                compactAdapter.setCompactEnabled(true)
-                recyclerView.adapter = compactAdapter
-                recyclerView.layoutManager = createGridLayoutManager(compactAdapter)
-            } else {
-                // Keep the original AsyncListDiffer-backed adapter attached when the option
-                // is off. This preserves the established picker behavior and update path.
-                recyclerView.adapter = emotesAdapter
-                recyclerView.layoutManager = createGridLayoutManager(null)
+        fun applyLayout() {
+            applyCompactEmoteSize()
+            val compact = preferences.getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false)
+            val grouped = groupedAdapter.takeIf { compact || section != EmotePickerSection.TWITCH }
+            val recycler = binding.emotesRecyclerView
+            val adapter = grouped ?: emotesAdapter
+            if (recycler.adapter !== adapter) {
+                recycler.adapter = adapter
+                recycler.layoutManager = createGridLayoutManager(grouped)
             }
         }
 
         binding.emotesRecyclerView.itemAnimator = null
-        if (twitchAdapter != null) {
-            setTwitchLayout(preferences.getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false))
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS || key == C.CHAT_COMPACT_PICKER_ITEM_SIZE) {
-                    val compactEnabled = preferences.getBoolean(C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS, false)
-                    setTwitchLayout(compactEnabled)
-                    updateList(section, emotesAdapter, twitchAdapter)
-                    if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS && compactEnabled) {
-                        (parentFragment as? ChatFragment)?.reloadEmotes()
-                    }
+        applyLayout()
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS || key == C.CHAT_COMPACT_PICKER_ITEM_SIZE) {
+                applyLayout()
+                updateList(section, emotesAdapter, groupedAdapter)
+                if (section == EmotePickerSection.TWITCH && key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS &&
+                    preferences.getBoolean(key, false)
+                ) {
+                    (parentFragment as? ChatFragment)?.reloadEmotes()
                 }
             }
-            compactLayoutPreferenceListener = listener
-            preferences.registerOnSharedPreferenceChangeListener(listener)
-        } else {
-            applyCompactEmoteSize()
-            binding.emotesRecyclerView.adapter = emotesAdapter
-            binding.emotesRecyclerView.layoutManager = createGridLayoutManager(null)
-            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == C.CHAT_COMPACT_TWITCH_EMOTE_GROUPS || key == C.CHAT_COMPACT_PICKER_ITEM_SIZE) {
-                    applyCompactEmoteSize()
-                }
-            }
-            compactLayoutPreferenceListener = listener
-            preferences.registerOnSharedPreferenceChangeListener(listener)
         }
+        compactLayoutPreferenceListener = listener
+        preferences.registerOnSharedPreferenceChangeListener(listener)
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 if (section == EmotePickerSection.RECENTS) launch {
                     viewModel.recentEmotes.collectLatest {
                         recentEmotes = it
-                        updateList(section, emotesAdapter, twitchAdapter)
+                        updateList(section, emotesAdapter, groupedAdapter)
+                    }
+                }
+                if (!usesV2 && (section == EmotePickerSection.CHANNEL || section == EmotePickerSection.THIRD_PARTY)) launch {
+                    viewModel.thirdPartyEmotesUpdated.collectLatest {
+                        updateList(section, emotesAdapter, groupedAdapter)
                     }
                 }
                 launch {
                     viewModel.userEmotesUpdated.collectLatest {
-                        updateList(section, emotesAdapter, twitchAdapter)
+                        updateList(section, emotesAdapter, groupedAdapter)
                     }
                 }
                 launch {
                     if (section == EmotePickerSection.THIRD_PARTY) {
                         viewModel.thirdPartyPickerStateFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
                             thirdPartyPickerState = it
-                            updateList(section, emotesAdapter)
+                            updateList(section, emotesAdapter, groupedAdapter)
                         }
                     } else {
                         viewModel.pickerCatalogFor(expectedChannelId, expectedChannelLogin, usesV2).collectLatest {
                             pickerCatalog = it
-                            updateList(section, emotesAdapter, twitchAdapter)
+                            updateList(section, emotesAdapter, groupedAdapter)
                         }
                     }
                 }
                 launch {
                     viewModel.favoriteKeys.collectLatest {
                         emotesAdapter.setFavoriteKeys(it)
-                        twitchAdapter?.setFavoriteKeys(it)
+                        groupedAdapter?.refreshFavorites()
                     }
                 }
             }
         }
         emotesAdapter.setFavoriteKeys(viewModel.favoriteKeys.value)
-        twitchAdapter?.setFavoriteKeys(viewModel.favoriteKeys.value)
-        updateList(section, emotesAdapter, twitchAdapter)
+        updateList(section, emotesAdapter, groupedAdapter)
     }
 
     private fun setupFavoritesPicker() {
@@ -534,7 +515,7 @@ class EmotesFragment : Fragment() {
     private fun updateList(
         section: EmotePickerSection,
         adapter: EmotesAdapter,
-        compactTwitchAdapter: TwitchEmotesAdapter? = null,
+        groupedAdapter: GroupedEmotesAdapter? = null,
     ) {
         val list = when (section) {
             EmotePickerSection.RECENTS -> {
@@ -542,17 +523,21 @@ class EmotesFragment : Fragment() {
                 recentEmotes.mapNotNull { recent -> current.find { it.name == recent.name } }
             }
             EmotePickerSection.TWITCH -> pickerCatalog?.twitchForDisplay ?: viewModel.twitchPickerEmotes()
-            EmotePickerSection.CHANNEL -> pickerCatalog?.channel ?: viewModel.channelEmotePickerItems()
+            EmotePickerSection.CHANNEL -> if (usesV2 && pickerCatalog == null) emptyList() else channelPickerItems(
+                pickerCatalog?.channel ?: viewModel.channelEmotePickerItems(),
+                pickerCatalog?.thirdParty ?: viewModel.thirdPartyPickerEmotes(),
+            )
             EmotePickerSection.THIRD_PARTY -> when (val state = thirdPartyPickerState) {
                 is ChatViewModel.ThirdPartyPickerState.Ready -> state.emotes
-                null -> viewModel.thirdPartyPickerEmotes()
+                null -> if (usesV2) emptyList() else viewModel.thirdPartyPickerEmotes()
                 else -> emptyList()
             }
             EmotePickerSection.EMOJI -> emptyList()
             EmotePickerSection.FAVORITES -> emptyList()
         }
-        if (compactTwitchAdapter != null && binding.emotesRecyclerView.adapter === compactTwitchAdapter) {
-            compactTwitchAdapter.submitList(list)
+        if (groupedAdapter != null && binding.emotesRecyclerView.adapter === groupedAdapter) {
+            binding.pinnedHeader.root.isVisible = section != EmotePickerSection.TWITCH && list.isNotEmpty()
+            groupedAdapter.submitList(list)
         } else {
             adapter.submitList(list)
         }
@@ -615,7 +600,8 @@ class EmotesFragment : Fragment() {
             binding.emptyState.setText(
                 when {
                     pickerCatalog?.twitchFailed == true -> R.string.twitch_emotes_error
-                    pickerCatalog?.twitchLoading == true -> R.string.twitch_emotes_loading
+                    pickerCatalog?.thirdPartyFailed == true -> R.string.third_party_emotes_error
+                    usesV2 && pickerCatalog?.twitchLoading != false -> R.string.third_party_emotes_loading
                     !requireContext().tokenPrefs().getString(C.USER_ID, null).isNullOrBlank() ->
                         R.string.channel_emotes_empty
                     else -> R.string.twitch_emotes_login_required
@@ -690,6 +676,8 @@ class EmotesFragment : Fragment() {
         if (emojiAdapter != null || compactEmojiAdapter != null || favoritePickerAdapter != null) {
             binding.emotesRecyclerView.adapter = null
         }
+        thirdPartyPickerState = null
+        pickerCatalog = null
         emojiAdapter?.dispose()
         emojiAdapter = null
         compactEmojiAdapter?.dispose()

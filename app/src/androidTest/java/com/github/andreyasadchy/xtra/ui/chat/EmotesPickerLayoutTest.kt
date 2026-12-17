@@ -8,6 +8,10 @@ import android.view.LayoutInflater
 import android.view.View
 import android.widget.ImageButton
 import android.widget.ImageView
+import android.widget.TextView
+import androidx.core.graphics.ColorUtils
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.tabs.TabLayout
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -20,6 +24,46 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class EmotesPickerLayoutTest {
+
+    @Test
+    fun narrowPickerLabelsFitAndContrastAcrossThemes() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            for (theme in listOf(
+                R.style.BaseLightTheme, R.style.BaseDarkTheme, R.style.BaseAmoledTheme, R.style.BaseBlueTheme,
+                R.style.ModernTheme, R.style.ModernAmoledTheme, R.style.ExpressiveLightTheme,
+                R.style.ExpressiveDarkTheme, R.style.ExpressiveAmoledTheme, R.style.ExpressiveBlueTheme,
+            )) {
+                val context = ContextThemeWrapper(instrumentation.targetContext, theme)
+                val inflater = LayoutInflater.from(context)
+                val bar = inflater.inflate(R.layout.view_compact_emote_tabs, null)
+                val tabs = bar.findViewById<TabLayout>(R.id.compactTabLayout)
+                repeat(6) { tabs.addTab(tabs.newTab().setIcon(R.drawable.ic_picker_grid_24)) }
+                val name = bar.findViewById<TextView>(R.id.compactTabName)
+                name.text = "7TV/BTTV/FFZ"
+                val header = inflater.inflate(R.layout.fragment_emotes_section_header, null)
+                val title = header.findViewById<TextView>(R.id.title)
+                title.text = context.getString(R.string.picker_scope_personal, "7TV")
+                val width = (288 * context.resources.displayMetrics.density).toInt()
+                for (view in listOf(bar, header)) {
+                    view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+                    view.layout(0, 0, width, view.measuredHeight)
+                }
+                for (label in listOf(title, name)) {
+                    val attr = if (label === title) com.google.android.material.R.attr.colorSurface
+                        else com.google.android.material.R.attr.colorSurfaceContainer
+                    val background = MaterialColors.getColor(label, attr)
+                    val ratio = ColorUtils.calculateContrast(label.currentTextColor, background)
+                    assertTrue("${context.resources.getResourceEntryName(theme)} ${label.text} contrast $ratio", ratio >= 4.5)
+                    assertEquals(1, label.lineCount)
+                    assertEquals(0, label.layout.getEllipsisCount(0))
+                }
+                assertEquals(bar.height, tabs.height)
+                assertTrue(tabs.getTabAt(5)!!.view.right <= width)
+            }
+        }
+    }
 
     @Test
     fun pickerImageScalesSmallEmotesToTheCell() {

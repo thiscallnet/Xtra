@@ -1703,4 +1703,7 @@
     <string name="chat_viewer_timeout">Masz tymczasową blokadę na tym kanale. Możesz znów pisać za %1$s.</string>
     <string name="chat_viewer_banned">Masz zakaz pisania na czacie tego kanału.</string>
     <string name="chat_viewer_countdown">Możesz znów pisać za %1$s · Sprawdź ponownie</string>
+    <string name="picker_scope_channel">%1$s · Kanał</string>
+    <string name="picker_scope_global">%1$s · Globalne</string>
+    <string name="picker_scope_personal">%1$s · Osobiste</string>
 </resources>

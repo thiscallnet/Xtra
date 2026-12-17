@@ -4,57 +4,62 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
-import androidx.fragment.app.Fragment
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.chat.Emote
 import com.github.andreyasadchy.xtra.model.chat.TwitchEmoteGroup
-import com.github.andreyasadchy.xtra.model.chat.FavoriteEmoteKey
+import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 
-/**
- * The Twitch tab keeps the same emote cells as the existing picker. When enabled, it inserts
- * lightweight full-width dividers before each non-empty availability group.
- */
-internal class TwitchEmotesAdapter(
-    fragment: Fragment,
-    clickListener: (Emote) -> Unit,
-    emoteQuality: String,
-    imageLibrary: String?,
-    favoriteToggleListener: ((Emote) -> Unit)?,
+internal class GroupedEmotesAdapter(
+    private val emoteAdapter: EmotesAdapter,
+    private val section: EmotePickerSection,
+    private val recycler: RecyclerView,
+    private val pinned: TextView,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
-    private val emoteAdapter = EmotesAdapter(
-        fragment = fragment,
-        clickListener = clickListener,
-        emoteQuality = emoteQuality,
-        imageLibrary = imageLibrary,
-        favoriteToggleListener = favoriteToggleListener,
-    )
-    private var compactEnabled = false
-    private var emotes = emptyList<Emote>()
     private var items: List<Item> = emptyList()
+    private val headings = java.util.TreeMap<Int, String>()
+    init {
+        if (section != EmotePickerSection.TWITCH) {
+            recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                    updateHeading()
+                }
+            })
+        }
+    }
 
-    fun submitList(newItems: List<Emote>) {
-        emotes = newItems.toList()
-        emoteAdapter.prefetch(emotes)
-        rebuildItems()
+    private fun updateHeading() {
+        val first = (recycler.layoutManager as? GridLayoutManager)?.findFirstVisibleItemPosition() ?: 0
+        val title = headings.floorEntry(first.coerceAtLeast(0))?.value
+        if (pinned.text != title) pinned.text = title
+    }
+
+    fun submitList(emotes: List<Emote>) {
+        headings.clear()
+        items = if (section == EmotePickerSection.TWITCH) twitchItems(emotes) else buildList {
+            for ((group, members) in providerGroups(emotes)) {
+                val scopeLabel = when (group.scope) {
+                    ChatEmoteScope.CHANNEL -> if (section == EmotePickerSection.CHANNEL) null else R.string.picker_scope_channel
+                    ChatEmoteScope.GLOBAL -> R.string.picker_scope_global
+                    ChatEmoteScope.PERSONAL -> R.string.picker_scope_personal
+                    else -> null
+                }
+                val title = scopeLabel?.let { recycler.context.getString(it, group.provider) } ?: group.provider
+                // The first heading lives above the grid. Subsequent dividers become
+                // the pinned heading when their first row reaches the top.
+                if (isNotEmpty()) add(Item.Header(title))
+                headings[size] = title
+                members.mapTo(this, Item::EmoteItem)
+            }
+        }
+        emoteAdapter.prefetch(items.asSequence().filterIsInstance<Item.EmoteItem>().map { it.emote }.asIterable())
+        updateHeading()
         notifyDataSetChanged()
     }
 
-    fun setCompactEnabled(enabled: Boolean) {
-        if (compactEnabled == enabled) return
-        compactEnabled = enabled
-        rebuildItems()
-        notifyDataSetChanged()
-    }
-
-    fun setFavoriteKeys(keys: Set<FavoriteEmoteKey>) {
-        emoteAdapter.setFavoriteKeys(keys)
-        if (itemCount > 0) notifyDataSetChanged()
-    }
-
-    fun setPickerVisualSizeDp(sizeDp: Float) {
-        emoteAdapter.setPickerVisualSizeDp(sizeDp)
+    fun refreshFavorites() {
         if (itemCount > 0) notifyDataSetChanged()
     }
 
@@ -78,12 +83,11 @@ internal class TwitchEmotesAdapter(
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         when (val item = items[position]) {
             is Item.Header -> (holder as SectionHeaderViewHolder).title.text =
-                holder.itemView.context.getString(item.group.titleRes)
+                item.title
             is Item.EmoteItem -> {
                 (holder as EmotesAdapter.ViewHolder).bind(item.emote)
                 emoteAdapter.prefetch(
-                    items.asSequence()
-                        .drop(position + 1)
+                    items.subList(position + 1, items.size).asSequence()
                         .mapNotNull { (it as? Item.EmoteItem)?.emote }
                         .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                         .asIterable(),
@@ -112,23 +116,19 @@ internal class TwitchEmotesAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
-    private fun rebuildItems() {
-        if (!compactEnabled) {
-            items = emotes.map(Item::EmoteItem)
-            return
-        }
+    private fun twitchItems(emotes: List<Emote>): List<Item> {
         val grouped = emotes
             .filter { !it.name.isNullOrBlank() }
             .groupBy { it.twitchGroup ?: TwitchEmoteGroup.GLOBAL }
-        items = TwitchEmoteGroup.entries.flatMap { group ->
+        return TwitchEmoteGroup.entries.flatMap { group ->
             val groupEmotes = grouped[group].orEmpty()
             if (groupEmotes.isEmpty()) emptyList()
-            else listOf(Item.Header(group)) + groupEmotes.map(Item::EmoteItem)
+            else listOf(Item.Header(recycler.context.getString(group.titleRes))) + groupEmotes.map(Item::EmoteItem)
         }
     }
 
     private sealed interface Item {
-        data class Header(val group: TwitchEmoteGroup) : Item
+        data class Header(val title: String) : Item
         data class EmoteItem(val emote: Emote) : Item
     }
 

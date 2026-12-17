@@ -1422,12 +1422,20 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         TabLayoutMediator(tabLayout, viewPager) { tab, position ->
                             configurePickerTab(tab, position, compact = false)
                         }.attach()
-                        TabLayoutMediator(compactTabLayout, viewPager) { tab, position ->
+                        compactTabBar.compactTabLayout.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                            override fun onTabSelected(tab: TabLayout.Tab) {
+                                compactTabBar.compactTabName.text = tab.contentDescription
+                            }
+
+                            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+                            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+                        })
+                        TabLayoutMediator(compactTabBar.compactTabLayout, viewPager) { tab, position ->
                             configurePickerTab(tab, position, compact = true)
                         }.attach()
                         fun updateCompactPickerChrome(enabled: Boolean) {
                             tabLayout.isVisible = !enabled
-                            compactTabLayout.isVisible = enabled
+                            compactTabBar.root.isVisible = enabled
                             if (emoteMenu.isVisible) {
                                 emoteMenu.post { updateEmotePickerHeight() }
                             }
@@ -3167,7 +3175,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             binding.emoteMenu,
             binding.tabLayout,
             binding.viewPager,
-            binding.compactTabLayout,
+            binding.compactTabBar.root,
             binding.messageView,
             binding.replyView,
             binding.channelPointRewardOverlay,
@@ -3183,8 +3191,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         if (!currentBinding.emoteMenu.isVisible) return
 
         val contentColumn = currentBinding.chatContentColumn
-        val pickerTabLayout = if (currentBinding.compactTabLayout.isVisible) {
-            currentBinding.compactTabLayout
+        val pickerTabLayout = if (currentBinding.compactTabBar.root.isVisible) {
+            currentBinding.compactTabBar.root
         } else {
             currentBinding.tabLayout
         }

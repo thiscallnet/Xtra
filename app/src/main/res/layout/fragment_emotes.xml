@@ -15,6 +15,11 @@
         app:tabIndicatorFullWidth="false"
         app:tabMode="scrollable" />
 
+    <include
+        android:id="@+id/pinnedHeader"
+        layout="@layout/fragment_emotes_section_header"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
