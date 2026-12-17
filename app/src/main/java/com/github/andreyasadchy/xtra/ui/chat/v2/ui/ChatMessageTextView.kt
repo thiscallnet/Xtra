@@ -159,6 +159,11 @@ open class ChatMessageTextView private constructor(
     private var animatedAssetKeys = emptySet<ChatAssetKey>()
     private var boundMessageId: ChatMessageId? = null
     private var longPressConsumed = false
+    internal var swipeReplyAction: ((ChatMessageId) -> (() -> Unit)?)? = null
+    private var replyOffset = 0f
+    private var draggingReply = false
+    private val replyThreshold = 56f * resources.displayMetrics.density
+    private val replyIcon by lazy { context.getDrawable(R.drawable.ic_chat_reply)!!.mutate() }
     private var touchDownX = 0f
     private var touchDownY = 0f
     /** True while TextView is dispatching a pointer gesture that belongs to a span. */
@@ -806,6 +811,20 @@ open class ChatMessageTextView private constructor(
             ChatRenderDiagnostics.recordDraw()
             Trace.beginSection("Xtra.ChatV2.onDraw")
         }
+        val swiping = replyOffset != 0f
+        if (swiping) {
+            val distance = kotlin.math.abs(replyOffset)
+            val size = minOf(height, (24 * resources.displayMetrics.density).toInt())
+            val center = if (replyOffset > 0) distance / 2 else width - distance / 2
+            val left = center.toInt() - size / 2
+            val top = (height - size) / 2
+            replyIcon.setBounds(left, top, left + size, top + size)
+            replyIcon.setTint(currentTextColor)
+            replyIcon.alpha = (255 * distance / replyThreshold).toInt()
+            replyIcon.draw(canvas)
+            canvas.save()
+            canvas.translate(replyOffset, 0f)
+        }
         try {
             super.onDraw(canvas)
             ensureClipDrawCache()
@@ -818,6 +837,7 @@ open class ChatMessageTextView private constructor(
                 top += clipPreviewBlockHeight() + clipPreviewGap()
             }
         } finally {
+            if (swiping) canvas.restore()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
         }
     }
@@ -1110,8 +1130,26 @@ open class ChatMessageTextView private constructor(
             MotionEvent.ACTION_MOVE -> {
                 if (!touchActive) return false
                 val slop = ViewConfiguration.get(context).scaledTouchSlop
-                if (kotlin.math.abs(event.x - touchDownX) > slop ||
-                    kotlin.math.abs(event.y - touchDownY) > slop
+                val dx = event.x - touchDownX
+                val dy = event.y - touchDownY
+                if (!touchMoved && !longPressConsumed && kotlin.math.abs(dx) > slop &&
+                    kotlin.math.abs(dx) > 1.5f * kotlin.math.abs(dy) &&
+                    event.eventTime - event.downTime < ViewConfiguration.getLongPressTimeout() &&
+                    boundMessageId?.let { swipeReplyAction?.invoke(it) } != null
+                ) {
+                    draggingReply = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (draggingReply) {
+                    val ready = kotlin.math.abs(replyOffset) >= replyThreshold
+                    replyOffset = dx.coerceIn(-replyThreshold, replyThreshold)
+                    if (!ready && kotlin.math.abs(replyOffset) >= replyThreshold) {
+                        performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                    invalidate()
+                }
+                if (kotlin.math.abs(dx) > slop ||
+                    kotlin.math.abs(dy) > slop
                 ) {
                     touchMoved = true
                     longPressRunnable?.let(mainHandler::removeCallbacks)
@@ -1123,6 +1161,14 @@ open class ChatMessageTextView private constructor(
                 if (!touchActive) return false
                 longPressRunnable?.let(mainHandler::removeCallbacks)
                 longPressRunnable = null
+                if (draggingReply) {
+                    // Resolve again in case moderation or a session change removed the row.
+                    val id = boundMessageId
+                    val commit = kotlin.math.abs(event.x - touchDownX) >= replyThreshold
+                    cancelTouchGesture()
+                    if (commit && id != null) swipeReplyAction?.invoke(id)?.invoke()
+                    return true
+                }
                 val held = event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout()
                 if (held && !touchMoved && !longPressConsumed) performLongClick()
                 // Only profile/emote policy suppresses an unassigned hold. Other spans
@@ -1171,6 +1217,12 @@ open class ChatMessageTextView private constructor(
     }
 
     private fun cancelTouchGesture() {
+        if (draggingReply) {
+            draggingReply = false
+            replyOffset = 0f
+            parent?.requestDisallowInterceptTouchEvent(false)
+            invalidate()
+        }
         longPressRunnable?.let(mainHandler::removeCallbacks)
         longPressRunnable = null
         touchActive = false

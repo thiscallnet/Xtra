@@ -119,6 +119,7 @@ class ChatV2RendererController(
     private val decorationCatalog: Flow<ChatDecorationSnapshot> = flowOf(ChatDecorationSnapshot()),
     private val onEmoteClick: (ChatEmoteInteraction) -> Unit = {},
     private val onGifClick: (ChatGifInteraction) -> Unit = {},
+    private val swipeReplyAction: ((ChatMessage) -> (() -> Unit)?)? = null,
     private val onPublicationChanged: (List<ChatMessage>, List<ChatRowUiModel>, Int?, Int?) -> Unit = { _, _, _, _ -> },
 ) {
     private var effectiveRowBackgroundColor = rowBackgroundColor
@@ -153,6 +154,9 @@ class ChatV2RendererController(
         onEmoteClick = onEmoteClick,
         onGifClick = onGifClick,
         useGesturePreferences = true,
+        swipeReplyAction = swipeReplyAction?.let { resolve ->
+            { id -> latestMessages.lastOrNull { it.id == id }?.let(resolve) }
+        },
         messageTextColor = messageTextColor,
     )
     private val viewport = ChatViewportController(recyclerView, initialState)

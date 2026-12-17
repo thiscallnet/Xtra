@@ -606,18 +606,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             }
             updatePinnedMessage(viewModel.pinnedChatMessage.value)
         }
-        binding.reopenPinnedMessage.setOnClickListener {
-            val pin = viewModel.pinnedChatMessage.value ?: return@setOnClickListener
-            if (!pin.isActiveAt(System.currentTimeMillis())) return@setOnClickListener
-            requireArguments().getString(KEY_CHANNEL_ID)?.let { channelId ->
-                PinnedMessageDismissalCache.restore(requireContext().prefs(), channelId, pin.id)
-            }
-            seenPinnedMessageId = null
-            displayedPinnedMessageId = pin.id
-            pinnedExpansionChangedByUser = true
-            pinnedMessageMinimized = false
-            updatePinnedMessage(pin)
-        }
         pinnedBinding.pinnedMessageMinimize.setOnClickListener {
             val currentlyMinimized = effectivePinnedMessageMinimized()
             pinnedExpansionChangedByUser = true
@@ -1002,6 +990,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             ).onStart { emit(Unit) }.map { viewModel.v2DecorationSnapshot() },
                             onMessageLongClick = ::onV2MessageLongClick,
                             onReplyClick = ::onV2ReplyClick,
+                            swipeReplyAction = ::swipeReplyAction,
                             onEmoteClick = ::onV2EmoteClick,
                             onGifClick = ::onV2GifClick,
                             onPublicationChanged = ::onV2PublicationChanged,
@@ -1859,7 +1848,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
 
     private fun updatePinnedMessage(message: PinnedChatMessage?) {
-        val currentBinding = _binding ?: return
         val pinnedBinding = pinnedMessageBinding ?: return
         val overlay = pinnedBinding.pinnedMessageOverlay
         val preferences = requireContext().prefs()
@@ -1872,9 +1860,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             !channelId.isNullOrBlank() &&
             PinnedMessageDismissalCache.isDismissed(preferences, channelId, message.id)
         val active = message?.isActiveAt(System.currentTimeMillis()) == true
-        currentBinding.reopenPinnedMessage.isVisible =
-            active && (message?.id == seenPinnedMessageId || isPersistentlyDismissed)
-        if (message == null || !active || currentBinding.reopenPinnedMessage.isVisible) {
+        if (message == null || !active || message.id == seenPinnedMessageId || isPersistentlyDismissed) {
             pinnedMessageTimerJob?.cancel()
             disposePinnedBadgeRequests()
             pinnedBinding.pinnedMessageProgress.isGone = true
@@ -3769,6 +3755,23 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         hideChatInputForDialog()
         if (childFragmentManager.findFragmentByTag("replyDialog") == null) {
             ReplyClickedDialog.newInstance(messagingEnabled).show(childFragmentManager, "replyDialog")
+        }
+    }
+
+    private fun swipeReplyAction(message: V2ChatMessage): (() -> Unit)? {
+        if (!messagingEnabled || _binding?.messageView?.isShown != true ||
+            composerOverlayState != null || pendingChatSubmission != null || pendingOverlaySubmission != null ||
+            message.profileAuthor == null || message.id.value.isBlank() ||
+            message.autoModStatus != null || message.moderation != null ||
+            (message.rewardRedemptionId != null && !message.rewardSourcesMerged)
+        ) return null
+        when (message.kind) {
+            ChatMessageKind.CHAT, ChatMessageKind.ACTION, ChatMessageKind.ANNOUNCEMENT, ChatMessageKind.REWARD -> Unit
+            else -> return null
+        }
+        return {
+            val reply = v2MessageToLegacy(message)
+            onReplyClicked(reply.id, reply.userLogin, reply.userName, reply.message.orEmpty())
         }
     }
 
