@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">你在此频道被暂时禁言。%1$s 后可再次发言。</string>
     <string name="chat_viewer_banned">你已被禁止在此频道的聊天室发言。</string>
     <string name="chat_viewer_countdown">%1$s 后可发言 · 重新检查</string>
+    <string name="picker_scope_channel">%1$s · 频道</string>
+    <string name="picker_scope_global">%1$s · 全局</string>
+    <string name="picker_scope_personal">%1$s · 个人</string>
 </resources>

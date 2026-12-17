@@ -1706,4 +1706,7 @@
     <string name="chat_viewer_timeout">Bu kanalda geçici olarak susturuldunuz. %1$s sonra tekrar yazabilirsiniz.</string>
     <string name="chat_viewer_banned">Bu kanalın sohbetinden yasaklandınız.</string>
     <string name="chat_viewer_countdown">%1$s sonra yazabilirsiniz · Tekrar kontrol et</string>
+    <string name="picker_scope_channel">%1$s · Kanal</string>
+    <string name="picker_scope_global">%1$s · Genel</string>
+    <string name="picker_scope_personal">%1$s · Kişisel</string>
 </resources>

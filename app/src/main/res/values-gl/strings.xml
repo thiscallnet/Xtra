@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">Silenciáronte temporalmente nesta canle. Poderás volver escribir en %1$s.</string>
     <string name="chat_viewer_banned">Bloqueáronte no chat desta canle.</string>
     <string name="chat_viewer_countdown">Poderás escribir en %1$s · Comprobar de novo</string>
+    <string name="picker_scope_channel">%1$s · Canle</string>
+    <string name="picker_scope_global">%1$s · Global</string>
+    <string name="picker_scope_personal">%1$s · Persoal</string>
 </resources>

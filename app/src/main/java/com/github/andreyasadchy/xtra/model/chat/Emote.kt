@@ -19,6 +19,7 @@ class Emote(
     val previewUrl: String? = null,
     val ffzModifierFlags: Int = 0,
     val ffzUsers: Set<String>? = null,
+    val hasUnknownScope: Boolean = false,
 ) {
     val thirdParty = source == PERSONAL_STV || source == CHANNEL_STV || source == CHANNEL_BTTV || source == CHANNEL_FFZ || source == GLOBAL_STV || source == GLOBAL_BTTV || source == GLOBAL_FFZ
 

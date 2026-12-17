@@ -1728,4 +1728,7 @@
     <string name="chat_viewer_timeout">V tomto kanáli máte dočasne zakázané písať. Znova môžete písať o %1$s.</string>
     <string name="chat_viewer_banned">V tomto kanáli máte zakázané písať do chatu.</string>
     <string name="chat_viewer_countdown">Znova môžete písať o %1$s · Skontrolovať znova</string>
+    <string name="picker_scope_channel">%1$s · Kanál</string>
+    <string name="picker_scope_global">%1$s · Globálne</string>
+    <string name="picker_scope_personal">%1$s · Osobné</string>
 </resources>

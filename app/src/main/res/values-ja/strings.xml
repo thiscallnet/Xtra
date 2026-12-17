@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">このチャンネルでタイムアウトになりました。%1$s後に再びチャットできます。</string>
     <string name="chat_viewer_banned">このチャンネルのチャットから追放されました。</string>
     <string name="chat_viewer_countdown">あと%1$sでチャットできます · 再確認</string>
+    <string name="picker_scope_channel">%1$s · チャンネル</string>
+    <string name="picker_scope_global">%1$s · グローバル</string>
+    <string name="picker_scope_personal">%1$s · 個人</string>
 </resources>

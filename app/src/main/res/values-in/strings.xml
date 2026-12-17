@@ -1706,4 +1706,7 @@
     <string name="chat_viewer_timeout">Anda dibisukan sementara di saluran ini. Anda dapat mengobrol lagi dalam %1$s.</string>
     <string name="chat_viewer_banned">Anda dilarang mengobrol di saluran ini.</string>
     <string name="chat_viewer_countdown">Obrolan tersedia dalam %1$s · Periksa lagi</string>
+    <string name="picker_scope_channel">%1$s · Kanal</string>
+    <string name="picker_scope_global">%1$s · Global</string>
+    <string name="picker_scope_personal">%1$s · Pribadi</string>
 </resources>

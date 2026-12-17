@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">تم إيقافك مؤقتًا عن الدردشة في هذه القناة. يمكنك الدردشة مجددًا بعد %1$s.</string>
     <string name="chat_viewer_banned">تم حظرك من الدردشة في هذه القناة.</string>
     <string name="chat_viewer_countdown">يمكنك الدردشة بعد %1$s · تحقق مجددًا</string>
+    <string name="picker_scope_channel">%1$s · القناة</string>
+    <string name="picker_scope_global">%1$s · عالمي</string>
+    <string name="picker_scope_personal">%1$s · شخصي</string>
 </resources>

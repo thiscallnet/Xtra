@@ -118,6 +118,7 @@ import com.github.andreyasadchy.xtra.util.watch.WatchCreditScheduler
 import com.github.andreyasadchy.xtra.util.watch.WatchCreditSession
 import kotlinx.coroutines.cancel
 import com.github.andreyasadchy.xtra.util.tokenPrefs
+import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogState
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot
@@ -455,7 +456,19 @@ class ChatViewModel(
             .sortedBy { it.name.orEmpty().lowercase() },
         val twitchLoading: Boolean = false,
         val twitchFailed: Boolean = false,
+        val thirdPartyFailed: Boolean = false,
     ) {
+        fun withRefreshState(state: ChatCatalogState): PickerCatalog {
+            if (state.structuralCatalogSettled && !state.twitchRefreshFailed && !state.thirdPartyRefreshFailed) {
+                return this
+            }
+            return copy(
+                twitchLoading = !state.structuralCatalogSettled,
+                twitchFailed = state.twitchRefreshFailed,
+                thirdPartyFailed = state.thirdPartyRefreshFailed,
+            )
+        }
+
         // Preserve the original catalog order for autocomplete, favorites and recents.
         val twitchForDisplay: List<Emote> by lazy {
             if (channel.isEmpty()) twitch
@@ -501,19 +514,14 @@ class ChatViewModel(
                     merge(userEmotesUpdated, thirdPartyEmotesUpdated).onStart { emit(Unit) },
                 ) { state, _ ->
                     if (!state.hydrated) PickerCatalog(emptyList(), emptyList(), twitchLoading = true)
-                    else pickerCatalogFor(state.snapshot).let { catalog ->
-                        if (state.structuralCatalogSettled && !state.twitchRefreshFailed) catalog
-                        else catalog.copy(
-                            twitchLoading = !state.structuralCatalogSettled,
-                            twitchFailed = state.twitchRefreshFailed,
-                        )
-                    }
+                    else pickerCatalogFor(state.snapshot).withRefreshState(state)
                 }.distinctUntilChanged { previous, next ->
                     // Emote.equals compares names only. A new catalog may change an
                     // emote's ID, image or group while retaining the same names.
                     previous.twitch === next.twitch && previous.thirdParty === next.thirdParty &&
                         previous.channel === next.channel &&
-                        previous.twitchLoading == next.twitchLoading && previous.twitchFailed == next.twitchFailed
+                        previous.twitchLoading == next.twitchLoading && previous.twitchFailed == next.twitchFailed &&
+                        previous.thirdPartyFailed == next.thirdPartyFailed
                 }
             }
         }
@@ -610,6 +618,7 @@ class ChatViewModel(
             url2x = emote.asset.compactUrl,
             url4x = emote.asset.key.value,
             previewUrl = emote.asset.previewKey?.value,
+            hasUnknownScope = emote.scope == ChatEmoteScope.LEGACY_COMBINED,
             isAnimated = emote.animated,
             isOverlayEmote = emote.zeroWidth,
             ffzModifierFlags = emote.ffzModifierFlags,

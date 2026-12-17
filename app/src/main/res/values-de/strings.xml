@@ -1705,4 +1705,7 @@
     <string name="chat_viewer_timeout">Du hast in diesem Kanal eine Auszeit. In %1$s kannst du wieder chatten.</string>
     <string name="chat_viewer_banned">Du wurdest im Chat dieses Kanals gesperrt.</string>
     <string name="chat_viewer_countdown">Chat wieder verfügbar in %1$s · Erneut prüfen</string>
+    <string name="picker_scope_channel">%1$s · Kanal</string>
+    <string name="picker_scope_global">%1$s · Global</string>
+    <string name="picker_scope_personal">%1$s · Persönlich</string>
 </resources>
