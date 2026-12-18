@@ -1708,4 +1708,7 @@
     <string name="picker_scope_channel">%1$s · Канал</string>
     <string name="picker_scope_global">%1$s · Глобальные</string>
     <string name="picker_scope_personal">%1$s · Личные</string>
+    <string name="settings_search_empty">Ищите по названию настройки, вкладки или параметра.</string>
+    <string name="settings_search_no_results">Подходящих настроек нет.</string>
+    <string name="search_navigation_terms">нижняя верхняя панель навигации вкладки меню главная закрепить порядок скрыть показать добавить настроить</string>
 </resources>

@@ -2,19 +2,23 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.content.res.XmlResourceParser
 import android.os.Build
 import androidx.navigation.NavDirections
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.SettingsNavGraphDirections
 import com.github.andreyasadchy.xtra.model.ui.SettingsSearchItem
+import com.github.andreyasadchy.xtra.ui.following.overview.FollowingOverviewSections
 import com.github.andreyasadchy.xtra.ui.player.ChatVisibilityPreferences
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PocketTouchGuard
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.rawPrefs
+import com.google.mlkit.nl.translate.TranslateLanguage
 import org.xmlpull.v1.XmlPullParser
+import java.util.Locale
 
 internal fun Context.searchScreens(developerVisible: Boolean): List<Triple<Int, NavDirections, String>> {
     fun breadcrumb(vararg labels: String): String = labels.joinToString(" / ")
@@ -26,6 +30,7 @@ internal fun Context.searchScreens(developerVisible: Boolean): List<Triple<Int, 
         Triple(R.xml.live_caption_preferences, SettingsNavDirections(R.id.liveCaptionsFragment), breadcrumb(getString(R.string.settings_section_playback), getString(R.string.live_caption_settings))),
         Triple(R.xml.system_media_notification_preferences, SettingsNavDirections(R.id.systemMediaNotificationSettingsFragment), breadcrumb(getString(R.string.settings_section_playback), getString(R.string.settings_background_playback))),
         Triple(R.xml.account_preferences, SettingsNavDirections(R.id.accountSettingsFragment), getString(R.string.settings_home_account_network)),
+        Triple(R.xml.app_preferences, SettingsNavDirections(R.id.appSettingsFragment), getString(R.string.settings_section_app)),
         Triple(R.xml.update_search_preferences, SettingsNavGraphDirections.actionGlobalUpdateSettingsFragment(), breadcrumb(getString(R.string.settings_section_app), getString(R.string.settings_general_updates))),
         Triple(R.xml.language_preferences, SettingsNavDirections(R.id.languageSettingsFragment), breadcrumb(getString(R.string.settings_section_app), getString(R.string.settings_language))),
         Triple(R.xml.cache_preferences, SettingsNavDirections(R.id.cacheSettingsFragment), breadcrumb(getString(R.string.settings_section_app), getString(R.string.settings_cached_images))),
@@ -72,13 +77,21 @@ internal fun Context.settingsSearchItems(
         values.getBoolean(C.SETTINGS_DEVELOPER_ENABLED, false)
     val enabled = getString(R.string.enabled_setting)
     val disabled = getString(R.string.disabled_setting)
+    val english = createConfigurationContext(Configuration(resources.configuration).apply { setLocale(Locale.ENGLISH) })
+    val englishLocations = english.searchScreens(developer).associate { it.first to it.third }
     for ((resource, destination, location) in searchScreens(developer)) {
         if (!translation && resource == R.xml.chat_translation_preferences) continue
         resources.getXml(resource).use { xml ->
+            var category = emptyList<String>()
+            var categoryRowDepth: Int? = null
             var hiddenDepth = Int.MAX_VALUE
             while (xml.next() != XmlPullParser.END_DOCUMENT) {
                 if (xml.eventType != XmlPullParser.START_TAG || xml.depth == 1) continue
                 if (xml.depth > hiddenDepth) continue
+                // Empty categories label following siblings. A category with children
+                // labels only those children, even if the first child is hidden.
+                if (categoryRowDepth == null) categoryRowDepth = xml.depth
+                if (xml.depth < categoryRowDepth) category = emptyList()
                 val key = xml.textAttribute(this@settingsSearchItems, "key")?.toString()
                 val visible = when (key) {
                     "chat_translation_page" -> translation
@@ -93,7 +106,15 @@ internal fun Context.settingsSearchItems(
                 }
                 hiddenDepth = Int.MAX_VALUE
                 val type = xml.name.substringAfterLast('.')
-                if (type == "PreferenceCategory" || type == "PreferenceScreen") continue
+                if (type == "PreferenceCategory") {
+                    category = listOfNotNull(
+                        xml.textAttribute(this@settingsSearchItems, "title")?.toString(),
+                        xml.textAttribute(english, "title")?.toString(),
+                    )
+                    categoryRowDepth = null
+                    continue
+                }
+                if (type == "PreferenceScreen") continue
                 val value = when (type) {
                     "SwitchPreferenceCompat" -> {
                         val default = xml.getAttributeBooleanValue(ANDROID, "defaultValue", false)
@@ -111,14 +132,76 @@ internal fun Context.settingsSearchItems(
                     }
                     else -> null
                 }
+                val keywords = xml.searchKeywords(
+                    this@settingsSearchItems, english, key, category, englishLocations.getValue(resource),
+                )
                 add(SettingsSearchItem(
                     destination, location, key, xml.textAttribute(this@settingsSearchItems, "title"),
-                    xml.summary(this@settingsSearchItems, summaries, type, key), value,
+                    if (key == "${C.UI_NAVIGATION_TAB_LIST}_dialog") navigationTabSummary()
+                    else xml.summary(this@settingsSearchItems, summaries, type, key),
+                    value, keywords,
                 ))
             }
         }
     }
 }
+
+// Include labels from nested editors that do not declare their choices in preference XML.
+private val relatedLabels = mapOf(
+    "customize_hud" to listOf(
+        R.string.player_buttons, R.string.player_play, R.string.player_pause_action, R.string.player_rewind,
+        R.string.player_fast_forward, R.string.player_lock_controls, R.string.player_quality, R.string.fullscreen,
+        R.string.settings_player_information, R.string.settings_hud_playback_timeline, R.string.settings_hud_share_setup,
+    ),
+    "player_swipe_controls" to listOf(R.string.settings_player_swipe_brightness, R.string.volume, R.string.playback_speed),
+    "live_caption_page" to listOf(R.string.subtitles, R.string.enable_live_captions),
+    "player_live_target_offset" to listOf(R.string.settings_low_latency),
+    "chat_points_collect" to listOf(R.string.channel_points),
+    "chat_text_size" to listOf(R.string.text_size),
+    "player_seek_controls" to listOf(R.string.player_rewind, R.string.player_fast_forward),
+    "player_speed_options" to listOf(R.string.playback_speed),
+    "account_action" to listOf(R.string.logout_title),
+)
+
+private fun XmlResourceParser.searchKeywords(
+    local: Context,
+    english: Context,
+    key: String?,
+    category: List<String>,
+    englishLocation: String,
+): List<String> = buildSet {
+    addAll(category)
+    add(englishLocation)
+    textAttribute(english, "title")?.let { add(it.toString()) }
+    textAttribute(english, "summary")?.let { add(it.toString()) }
+    val entries = getAttributeResourceValue(ANDROID, "entries", 0)
+    for (context in listOf(local, english)) {
+        if (entries != 0) addAll(context.resources.getStringArray(entries))
+        relatedLabels[key]?.forEach { add(context.getString(it)) }
+        if (key?.endsWith("_dialog") == true) {
+            val dialog = key.removeSuffix("_dialog")
+            addAll(context.tabLabels(dialog).values)
+            when (dialog) {
+                C.UI_NAVIGATION_TAB_LIST -> add(context.getString(R.string.search_navigation_terms))
+                C.UI_FOLLOWING_OVERVIEW_SECTIONS -> FollowingOverviewSections.resolve(null).forEach {
+                    add(context.getString(FollowingOverviewSections.titleRes(it.substringBefore(':'))))
+                }
+            }
+        }
+    }
+    val codes = when (key) {
+        "ui_language" -> local.resources.getStringArray(R.array.language).drop(1)
+        "chat_translate_target" -> TranslateLanguage.getAllLanguages()
+        else -> emptyList()
+    }
+    for (code in codes) {
+        val locale = Locale.forLanguageTag(code)
+        add(locale.getDisplayLanguage(locale))
+        add(locale.getDisplayLanguage(Locale.ENGLISH))
+        add(locale.getDisplayLanguage(local.resources.configuration.locales[0]))
+    }
+    searchAliases[key]?.let { add(it) }
+}.toList()
 
 private fun XmlResourceParser.textAttribute(context: Context, name: String): CharSequence? {
     val resource = getAttributeResourceValue(ANDROID, name, 0)

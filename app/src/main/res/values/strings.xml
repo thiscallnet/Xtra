@@ -179,8 +179,6 @@
     <string name="settings">Settings</string>
     <string name="general_settings">General</string>
     <string name="settings_search_prompt">Search settings</string>
-    <string name="settings_search_empty" translatable="false">Enter a setting name to search.</string>
-    <string name="settings_search_no_results" translatable="false">No matching settings.</string>
     <string name="settings_home_browsing">Browsing &amp; navigation</string>
     <string name="settings_home_controls">Player &amp; controls</string>
     <string name="settings_home_account_network">Account</string>
@@ -2800,4 +2798,7 @@ Tap to search everywhere</string>
     <string name="picker_scope_channel">%1$s · Channel</string>
     <string name="picker_scope_global">%1$s · Global</string>
     <string name="picker_scope_personal">%1$s · Personal</string>
+    <string name="settings_search_empty">Search by setting, tab or option name.</string>
+    <string name="settings_search_no_results">No matching settings.</string>
+    <string name="search_navigation_terms">bottom bar top bar tabs menu home screen pin reorder move hide show add enable customize navigation</string>
 </resources>

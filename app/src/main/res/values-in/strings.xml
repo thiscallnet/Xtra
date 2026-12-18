@@ -1709,4 +1709,7 @@
     <string name="picker_scope_channel">%1$s · Kanal</string>
     <string name="picker_scope_global">%1$s · Global</string>
     <string name="picker_scope_personal">%1$s · Pribadi</string>
+    <string name="settings_search_empty">Cari nama setelan, tab, atau opsi.</string>
+    <string name="settings_search_no_results">Tidak ada setelan yang cocok.</string>
+    <string name="search_navigation_terms">bilah navigasi bawah atas tab menu beranda sematkan urutan sembunyikan tampilkan tambah sesuaikan</string>
 </resources>

@@ -1708,4 +1708,7 @@
     <string name="picker_scope_channel">%1$s · Canal</string>
     <string name="picker_scope_global">%1$s · Global</string>
     <string name="picker_scope_personal">%1$s · Pessoal</string>
+    <string name="settings_search_empty">Pesquise pelo nome da configuração, aba ou opção.</string>
+    <string name="settings_search_no_results">Nenhuma configuração encontrada.</string>
+    <string name="search_navigation_terms">barra inferior superior de navegação abas guias menu início fixar reordenar ocultar mostrar adicionar personalizar</string>
 </resources>

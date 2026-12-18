@@ -17,7 +17,6 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
-import com.github.andreyasadchy.xtra.model.ui.SettingsSearchItem
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -25,7 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SettingsSearchFragment : Fragment() {
-    private var preferences: List<SettingsSearchItem>? = null
+    private var preferences: SettingsSearchIndex? = null
     private var indexing: Job? = null
     private var adapter: SettingsSearchAdapter? = null
     private var savedQuery: String? = null
@@ -96,25 +95,14 @@ class SettingsSearchFragment : Fragment() {
         val context = requireContext()
         indexing?.cancel()
         indexing = viewLifecycleOwner.lifecycleScope.launch {
-            preferences = withContext(Dispatchers.IO) { context.settingsSearchItems() }
+            preferences = withContext(Dispatchers.IO) { SettingsSearchIndex(context.settingsSearchItems()) }
             search(savedQuery.orEmpty())
         }
     }
 
     fun search(query: String) {
         savedQuery = query
-        val term = query.trim()
-        val matches = if (term.isNotEmpty()) {
-            preferences.orEmpty().filter {
-                it.location?.contains(term, true) == true ||
-                    it.key?.contains(term, true) == true ||
-                    it.title?.contains(term, true) == true ||
-                    it.summary?.contains(term, true) == true ||
-                    it.value?.contains(term, true) == true
-            }
-        } else {
-            emptyList()
-        }
+        val matches = preferences?.search(query).orEmpty()
         adapter?.submitList(matches)
         emptyState?.apply {
             text = if (query.isBlank()) {

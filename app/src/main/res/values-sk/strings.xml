@@ -1731,4 +1731,7 @@
     <string name="picker_scope_channel">%1$s · Kanál</string>
     <string name="picker_scope_global">%1$s · Globálne</string>
     <string name="picker_scope_personal">%1$s · Osobné</string>
+    <string name="settings_search_empty">Hľadajte podľa názvu nastavenia, karty alebo možnosti.</string>
+    <string name="settings_search_no_results">Žiadne zodpovedajúce nastavenia.</string>
+    <string name="search_navigation_terms">spodná horná lišta panel karty záložky ponuka domov pripnúť poradie skryť zobraziť pridať upraviť navigácia</string>
 </resources>

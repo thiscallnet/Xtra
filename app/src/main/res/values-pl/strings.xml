@@ -1706,4 +1706,7 @@
     <string name="picker_scope_channel">%1$s · Kanał</string>
     <string name="picker_scope_global">%1$s · Globalne</string>
     <string name="picker_scope_personal">%1$s · Osobiste</string>
+    <string name="settings_search_empty">Szukaj według nazwy ustawienia, karty lub opcji.</string>
+    <string name="settings_search_no_results">Brak pasujących ustawień.</string>
+    <string name="search_navigation_terms">dolny górny pasek nawigacji karty zakładki menu główne przypnij kolejność ukryj pokaż dodaj dostosuj</string>
 </resources>
