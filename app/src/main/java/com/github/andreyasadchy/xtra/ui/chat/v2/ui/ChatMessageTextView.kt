@@ -96,12 +96,14 @@ open class ChatMessageTextView private constructor(
     private val assets: ChatAssetRepository,
     private val clipPreviews: ChatClipPreviewRepository?,
     attrs: AttributeSet?,
+    private val displayOnly: Boolean = false,
 ) : AppCompatTextView(context, attrs) {
-    constructor(context: Context, assets: ChatAssetRepository) : this(
+    constructor(context: Context, assets: ChatAssetRepository, displayOnly: Boolean = false) : this(
         context,
         assets,
         (context.applicationContext as? XtraApp)?.xtraModule?.chatClipPreviewRepository,
         null,
+        displayOnly,
     )
 
     constructor(context: Context, assets: ChatAssetRepository, clipPreviews: ChatClipPreviewRepository?) : this(
@@ -518,7 +520,10 @@ open class ChatMessageTextView private constructor(
         // around badges, emotes, GIFs, and timestamp text.
         // Android WEB_URLS requires a dotted host or a scheme with //. Timestamps,
         // name separators and emoji alone should not run the URL regex on every rebind.
-        if (output.any { it == '.' || it == '/' } && Linkify.addLinks(output, Linkify.WEB_URLS)) {
+        if (displayOnly) {
+            // Accessibility can activate clickable spans without dispatching a touch.
+            output.getSpans(0, output.length, ClickableSpan::class.java).forEach(output::removeSpan)
+        } else if (output.any { it == '.' || it == '/' } && Linkify.addLinks(output, Linkify.WEB_URLS)) {
             redirectClipUrlSpans(output)
         }
         row.moderation?.let {
@@ -1110,6 +1115,8 @@ open class ChatMessageTextView private constructor(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // Leave the entire gesture to the scrolling quote, including holds on clip cards.
+        if (displayOnly) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancelTouchGesture()

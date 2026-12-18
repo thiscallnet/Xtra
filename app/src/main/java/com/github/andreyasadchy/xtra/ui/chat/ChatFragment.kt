@@ -102,6 +102,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.replayCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.LiveChatSessionSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatSessionHandle
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatV2RendererController
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatViewportState
 import com.github.andreyasadchy.xtra.ui.chat.v2.transport.TwitchChatEventParser
@@ -269,6 +270,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val userLogin: String?,
         val userName: String?,
         val message: String?,
+        val row: ChatRowUiModel?,
     )
 
     private var pendingChatSubmission: PendingChatSubmission? = null
@@ -2899,6 +2901,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     private fun resetMessageComposerAction() {
         replyComposerState = null
+        clearReplyPreview()
         with(binding) {
             replyView.visibility = View.GONE
             send.setOnClickListener { sendMessage() }
@@ -4130,28 +4133,49 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     override fun onReplyClicked(replyId: String?, userLogin: String?, userName: String?, message: String?) {
         if (replyId.isNullOrBlank()) return
         cancelComposerOverlay()
+        val row = chatV2Renderer?.currentRows()?.firstOrNull { it.id.value == replyId }
+            ?: replyDialog?.adapter?.replyRow(replyId)
+            ?: messageDialog?.adapter?.replyRow(replyId)
+            ?: selectedV2Message?.takeIf { it.id.value == replyId }?.let { chatV2Renderer?.compileForInteraction(it) }
         messageDialog?.dismiss()
-        replyComposerState = ReplyComposerState(replyId, userLogin, userName, message)
+        replyComposerState = ReplyComposerState(replyId, userLogin, userName, message, row)
         configureReplyComposer(replyComposerState!!)
     }
 
+    private fun clearReplyPreview() {
+        val content = _binding?.replyContent ?: return
+        (content.getChildAt(0) as? ChatMessageTextView)?.recycle()
+        content.removeAllViews()
+        content.scrollTo(0, 0)
+    }
+
     private fun configureReplyComposer(state: ReplyComposerState) {
+        clearReplyPreview()
         with(binding) {
             replyView.visibility = View.VISIBLE
-            replyText.text = state.message?.let { message ->
-                val name = if (state.userName != null && state.userLogin != null &&
-                    !state.userLogin.equals(state.userName, true)
-                ) {
-                    when (requireContext().prefs().getString(C.UI_NAME_DISPLAY, "0")) {
-                        "0" -> "${state.userName}(${state.userLogin})"
-                        "1" -> state.userName
-                        else -> state.userLogin
-                    }
+            val style = resolveCurrentChatRenderStyle()
+            val assets = (requireContext().applicationContext as XtraApp).xtraModule.chatAssetRepository
+            val preview = ChatMessageTextView(requireContext(), assets, displayOnly = true).apply {
+                setMessageTextSizeSp(style.textSizeSp)
+                setAnimateGifs(style.animateGifs)
+                if (state.row != null) {
+                    bind(state.row.copy(background = Color.TRANSPARENT))
                 } else {
-                    state.userName ?: state.userLogin
+                    val name = if (state.userName != null && state.userLogin != null &&
+                        !state.userLogin.equals(state.userName, true)
+                    ) {
+                        when (requireContext().prefs().getString(C.UI_NAME_DISPLAY, "0")) {
+                            "0" -> "${state.userName}(${state.userLogin})"
+                            "1" -> state.userName
+                            else -> state.userLogin
+                        }
+                    } else {
+                        state.userName ?: state.userLogin
+                    }
+                    text = getString(R.string.replying_to_message, name.orEmpty(), state.message.orEmpty())
                 }
-                getString(R.string.replying_to_message, name, message)
             }
+            replyContent.addView(preview, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             replyClose.setOnClickListener { resetMessageComposerAction() }
             send.setOnClickListener { sendMessage(state.replyId) }
             configureEnterToSendAction(editText) { sendMessage(state.replyId) }
@@ -4373,6 +4397,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onDestroyView() {
+        clearReplyPreview()
         usernameAutocompleteActive = false
         viewModel.setChatUsernameAutocompleteActive(false)
         pinnedMessageTimerJob?.cancel()

@@ -8,6 +8,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.TextView
 import androidx.core.widget.NestedScrollView
 import com.google.android.material.color.MaterialColors
 import kotlin.math.roundToInt
@@ -167,7 +168,16 @@ internal class ChatTopOverlayScrollView @JvmOverloads constructor(
     }
 
     private fun safeOverlayHeight(softLimit: Int, availableHeight: Int): Int {
-        val content = getChildAt(0) as? ViewGroup ?: return 0
+        val body = getChildAt(0)
+        if (body is TextView) {
+            // Keep the last visible line of a long reply intact, including tall emotes.
+            val layout = body.layout ?: return softLimit
+            val top = body.totalPaddingTop + paddingTop
+            val line = layout.getLineForVertical((softLimit - top).coerceAtLeast(0))
+            val bottom = if (line > 0) layout.getLineTop(line) else layout.getLineBottom(0)
+            return (top + bottom).coerceAtMost(availableHeight)
+        }
+        val content = body as? ViewGroup ?: return 0
         val rawBreakpoints = mutableListOf<Int>()
         var contentTop = content.paddingTop
 
