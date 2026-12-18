@@ -9,4 +9,5 @@ data class SettingsSearchItem(
     val title: CharSequence? = null,
     val summary: CharSequence? = null,
     val value: String? = null,
+    val keywords: List<String> = emptyList(),
 )

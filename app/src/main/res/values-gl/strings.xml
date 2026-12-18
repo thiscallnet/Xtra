@@ -1708,4 +1708,7 @@
     <string name="picker_scope_channel">%1$s · Canle</string>
     <string name="picker_scope_global">%1$s · Global</string>
     <string name="picker_scope_personal">%1$s · Persoal</string>
+    <string name="settings_search_empty">Busca polo nome do axuste, pestana ou opción.</string>
+    <string name="settings_search_no_results">Non se atoparon axustes.</string>
+    <string name="search_navigation_terms">barra inferior superior de navegación pestanas menú inicio fixar ordenar agochar mostrar engadir personalizar</string>
 </resources>

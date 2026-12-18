@@ -37,7 +37,6 @@ import com.github.andreyasadchy.xtra.repository.auth.AuthHealth
 import com.github.andreyasadchy.xtra.ui.appearance.ActivityBackgroundController
 import com.github.andreyasadchy.xtra.ui.appearance.AppearanceRepository
 import com.github.andreyasadchy.xtra.ui.appearance.makeBackdropAwareChrome
-import com.github.andreyasadchy.xtra.ui.following.FollowingTabs
 import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
 import com.github.andreyasadchy.xtra.util.applyAppOrientation
 import com.github.andreyasadchy.xtra.util.isTelevision
@@ -392,14 +391,7 @@ class SettingsActivity : AppCompatActivity() {
             C.UI_GAME_TABS -> C.DEFAULT_GAME_TABS
             else -> C.DEFAULT_SEARCH_TABS
         }
-        val labels = when (prefKey) {
-            C.UI_NAVIGATION_TAB_LIST -> mapOf("0" to getString(R.string.browse), "4" to getString(R.string.discover), "1" to getString(R.string.following_overview), "2" to getString(R.string.following), "3" to getString(R.string.saved), "5" to getString(R.string.statistics), "6" to getString(R.string.drops))
-            C.UI_FOLLOWING_TABS -> FollowingTabs.definitions.associate { it.key to getString(it.titleRes) }
-            C.UI_SAVED_TABS -> mapOf("0" to getString(R.string.bookmarks), "1" to getString(R.string.downloads), "2" to getString(R.string.filters), "3" to getString(R.string.clips))
-            C.UI_CHANNEL_TABS -> mapOf("0" to getString(R.string.suggestions), "1" to getString(R.string.videos), "2" to getString(R.string.clips), "3" to getString(R.string.chat), "4" to getString(R.string.about))
-            C.UI_GAME_TABS -> mapOf("0" to getString(R.string.videos), "1" to getString(R.string.live), "2" to getString(R.string.clips))
-            else -> mapOf("4" to getString(R.string.search_all), "0" to getString(R.string.videos), "1" to getString(R.string.streams), "2" to getString(R.string.channels), "3" to getString(R.string.games))
-        }
+        val labels = tabLabels(prefKey)
         val stored = if (prefKey == C.UI_SEARCH_TABS) {
             SearchTabs.resolve(prefs().getString(prefKey, null)).joinToString(",")
         } else {

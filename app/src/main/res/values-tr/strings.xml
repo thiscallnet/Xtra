@@ -1709,4 +1709,7 @@
     <string name="picker_scope_channel">%1$s · Kanal</string>
     <string name="picker_scope_global">%1$s · Genel</string>
     <string name="picker_scope_personal">%1$s · Kişisel</string>
+    <string name="settings_search_empty">Ayar, sekme veya seçenek adına göre arayın.</string>
+    <string name="settings_search_no_results">Eşleşen ayar yok.</string>
+    <string name="search_navigation_terms">alt üst çubuk gezinme çubuğu sekmeler menü ana ekran sabitle sırala gizle göster ekle özelleştir</string>
 </resources>

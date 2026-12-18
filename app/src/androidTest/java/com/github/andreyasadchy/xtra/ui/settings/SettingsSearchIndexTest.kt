@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.settings
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.os.Debug
 import android.util.Log
 import android.view.ContextThemeWrapper
@@ -19,10 +20,53 @@ import com.github.andreyasadchy.xtra.util.C
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SettingsSearchIndexTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context = ContextThemeWrapper(instrumentation.targetContext, R.style.DarkTheme)
+
+    @Test
+    fun findsOptionsInEveryAppLanguage() {
+        val name = "settings-options-${System.nanoTime()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            for (tag in context.resources.getStringArray(R.array.language).drop(1)) {
+                val local = context.createConfigurationContext(Configuration(context.resources.configuration).apply {
+                    setLocale(Locale.forLanguageTag(tag))
+                })
+                val index = SettingsSearchIndex(local.settingsSearchItems(prefs, prefs, translation = false, television = false))
+                val highlights = index.search("message highlights").map { it.key }
+                assertTrue("$tag nested category", "chat_highlight_replies" in highlights)
+                assertTrue("$tag sibling outside category", "chat_points_collect" !in highlights)
+                assertTrue("$tag flat heading", index.search("content").any { it.key == "ui_saved_tabs_dialog" })
+                val navigation = "ui_navigation_tab_list_dialog"
+                for (query in listOf(local.getString(R.string.discover), "Discover", "tabs discover", "bottom bar")) {
+                    val result = index.search(query).first()
+                    assertEquals("$tag $query", navigation, result.key)
+                    assertEquals(R.id.browsingTabsFragment, result.navDirections.actionId)
+                    assertTrue(result.summary.toString().contains(local.getString(R.string.discover)))
+                }
+                for (dialog in listOf(C.UI_FOLLOWING_TABS, C.UI_SAVED_TABS, C.UI_GAME_TABS, C.UI_SEARCH_TABS, C.UI_CHANNEL_TABS)) {
+                    for (label in local.tabLabels(dialog).values) {
+                        assertTrue("$tag $dialog $label", index.search(label).any { it.key == "${dialog}_dialog" })
+                    }
+                }
+                assertTrue(index.search(local.getString(R.string.fullscreen)).any { it.key == "customize_hud" })
+                assertTrue(index.search("quality 720p").any { it.key == "player_defaultquality" })
+                assertTrue(index.search("Français").any { it.key == "ui_language" })
+                val option = local.resources.getStringArray(R.array.playerQualityEntries).last()
+                assertTrue(index.search(option).any { it.key == "player_defaultquality" })
+                assertTrue(index.search("PiP").any { it.key == "player_picture_in_picture" })
+                assertTrue(index.search("chat_translate_target").isEmpty())
+                assertTrue(index.search("   ").isEmpty())
+                if (tag == "fr") assertEquals(navigation, index.search("decouvrir").first().key)
+            }
+            assertTrue(prefs.all.isEmpty())
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
 
     @Test
     fun matchesInflatedScreensWithoutWritingDefaults() {
@@ -54,7 +98,7 @@ class SettingsSearchIndexTest {
                     assertEquals(expected.map { it.key }, actual.map { it.key })
                     expected.zip(actual).forEach { (old, new) ->
                         assertEquals(old.key, old.copy(title = old.title?.toString(), summary = old.summary?.toString()),
-                            new.copy(title = new.title?.toString(), summary = new.summary?.toString()))
+                            new.copy(title = new.title?.toString(), summary = new.summary?.toString(), keywords = emptyList()))
                     }
                 }
             }
@@ -86,7 +130,7 @@ class SettingsSearchIndexTest {
                         is SeekBarPreference -> p.value.toString()
                         else -> null
                     }
-                    add(SettingsSearchItem(nav, location, p.key, p.title, p.summary, value))
+                    add(SettingsSearchItem(nav, location, p.key, p.title, if (p.key == "ui_navigation_tab_list_dialog") context.navigationTabSummary() else p.summary, value))
                 }
             }
             visit(manager.inflateFromResource(context, xml, null))

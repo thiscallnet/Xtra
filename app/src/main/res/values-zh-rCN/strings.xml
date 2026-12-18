@@ -1708,4 +1708,7 @@
     <string name="picker_scope_channel">%1$s · 频道</string>
     <string name="picker_scope_global">%1$s · 全局</string>
     <string name="picker_scope_personal">%1$s · 个人</string>
+    <string name="settings_search_empty">按设置、标签页或选项名称搜索。</string>
+    <string name="settings_search_no_results">没有匹配的设置。</string>
+    <string name="search_navigation_terms">底部导航栏 顶部导航栏 标签页 选项卡 菜单 首页 固定 排序 隐藏 显示 添加 自定义</string>
 </resources>

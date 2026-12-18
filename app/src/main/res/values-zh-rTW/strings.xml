@@ -1708,4 +1708,7 @@
     <string name="picker_scope_channel">%1$s · 頻道</string>
     <string name="picker_scope_global">%1$s · 全域</string>
     <string name="picker_scope_personal">%1$s · 個人</string>
+    <string name="settings_search_empty">依設定、分頁或選項名稱搜尋。</string>
+    <string name="settings_search_no_results">沒有符合的設定。</string>
+    <string name="search_navigation_terms">底部導覽列 頂部導覽列 分頁 索引標籤 選單 首頁 釘選 排序 隱藏 顯示 新增 自訂</string>
 </resources>

@@ -984,6 +984,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
             activity.openDiscord()
             true
         }
+        findPreference<Preference>("${C.UI_NAVIGATION_TAB_LIST}_dialog")?.summary = requireContext().navigationTabSummary()
         listOf(
             C.UI_NAVIGATION_TAB_LIST,
             C.UI_FOLLOWING_TABS,
