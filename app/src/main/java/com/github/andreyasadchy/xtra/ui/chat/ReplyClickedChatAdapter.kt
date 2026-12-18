@@ -31,6 +31,8 @@ class ReplyClickedChatAdapter(
 
     var messageClickListener: ((ChatMessage, ChatMessage?) -> Unit)? = null
 
+    internal fun replyRow(id: String) = v2Rows.firstOrNull { it.id.value == id }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder = ViewHolder(
         ChatMessageTextView(parent.context, v2Assets).apply {
             setMessageTextSizeSp(messageTextSize)
@@ -44,7 +46,7 @@ class ReplyClickedChatAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val chatMessage = synchronized(messages) { messages.getOrNull(position) } ?: return
-        val row = v2Rows.firstOrNull { it.id.value == chatMessage.id }
+        val row = chatMessage.id?.let(::replyRow)
             ?: v2Rows.getOrNull(position)
             ?: error("Missing Chat v2 row for message ${chatMessage.id}")
         holder.textView.setInteractionCallbacks(

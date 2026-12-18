@@ -1,8 +1,11 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
 import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.ClickableSpan
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -14,11 +17,14 @@ import com.github.andreyasadchy.xtra.model.ui.ChannelPointReward
 import com.github.andreyasadchy.xtra.model.ui.ChannelPointRewardInput
 import com.github.andreyasadchy.xtra.model.ui.WatchStreak
 import com.github.andreyasadchy.xtra.ui.chat.ChatFragment
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUser
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatV2RendererController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -39,9 +45,16 @@ class ChatSwipeComposerTest {
             }
             // Supply a local timeline and simulate messaging capability without an account or a send.
             fun field(name: String) = ChatFragment::class.java.getDeclaredField(name).apply { isAccessible = true }
+            val emote = ChatAssetSpec(ChatAssetKey("fixture-kappa"), 56, 56, 64)
             val message = ChatMessage(
-                ChatMessageId("test"), "", 1L, ChatUser("1", "river", "River", null),
-                emptyList(), listOf(ChatSegment.Text("Next game?")), kind = ChatMessageKind.CHAT,
+                ChatMessageId("test"), "", 1L, ChatUser("1", "river", "River", 0xffed769c.toInt()),
+                emptyList(), listOf(ChatSegment.Text("https://example.com ")) + List(20) {
+                    listOf(
+                        ChatSegment.Text("MIC MUTED "),
+                        ChatSegment.Emote(emote, "Kappa", false),
+                        ChatSegment.Text(" "),
+                    )
+                }.flatten(), kind = ChatMessageKind.CHAT,
             )
             runBlocking(Dispatchers.Main) {
                 val renderer = field("chatV2Renderer").get(chat) as ChatV2RendererController
@@ -90,6 +103,49 @@ class ChatSwipeComposerTest {
                 root.findViewById<View>(R.id.messageView).visibility = View.VISIBLE
                 swipe()
                 assertTrue(preview.isShown)
+                val content = root.findViewById<ViewGroup>(R.id.replyContent)
+                val quote = content.getChildAt(0) as ChatMessageTextView
+                assertEquals((row as TextView).text.toString(), quote.text.toString())
+                assertEquals(row.contentDescription, quote.contentDescription)
+                fun links(view: TextView) = (view.text as Spanned).getSpans(0, view.length(), ClickableSpan::class.java)
+                assertTrue(links(row).isNotEmpty())
+                assertTrue(links(quote).isEmpty())
+                // Simulate the smaller chat viewport above an open keyboard.
+                root.layoutParams = root.layoutParams.apply {
+                    height = (220 * root.resources.displayMetrics.density).toInt()
+                }
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity {
+                val root = chat.requireView()
+                val preview = root.findViewById<View>(R.id.replyView)
+                val input = root.findViewById<EditText>(R.id.editText)
+                val content = root.findViewById<ViewGroup>(R.id.replyContent)
+                val quote = content.getChildAt(0) as ChatMessageTextView
+                assertTrue(quote.lineCount > 1)
+                val offset = quote.text.indexOf("example.com")
+                assertTrue(offset >= 0)
+                val x = quote.totalPaddingLeft + quote.layout.getPrimaryHorizontal(offset)
+                val y = quote.totalPaddingTop + quote.layout.getLineBaseline(quote.layout.getLineForOffset(offset)).toFloat()
+                val down = SystemClock.uptimeMillis()
+                for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                    val time = if (action == MotionEvent.ACTION_DOWN) down else down + 1500L
+                    val event = MotionEvent.obtain(down, time, action, x, y, 0)
+                    try {
+                        assertFalse(quote.dispatchTouchEvent(event))
+                    } finally {
+                        event.recycle()
+                    }
+                }
+                assertTrue(content.canScrollVertically(1))
+                assertTrue(input.isShown)
+                content.scrollTo(0, quote.height)
+                assertTrue(content.canScrollVertically(-1))
+                assertFalse(content.canScrollVertically(1))
+                assertEquals(0, quote.layout.getEllipsisCount(quote.lineCount - 1))
+                root.findViewById<View>(R.id.replyClose).performClick()
+                assertFalse(preview.isShown)
+                assertEquals(0, content.childCount)
                 assertEquals("original", input.text.toString())
             }
         }
