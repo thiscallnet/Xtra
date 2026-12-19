@@ -19,6 +19,7 @@ import com.github.andreyasadchy.xtra.ui.chat.ChannelPointsDialog
 import com.github.andreyasadchy.xtra.ui.chat.HappeningNowKeys
 import com.github.andreyasadchy.xtra.ui.chat.HappeningNowGift
 import com.github.andreyasadchy.xtra.ui.chat.HappeningNowView
+import com.github.andreyasadchy.xtra.ui.chat.renderPinnedExpansion
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatCommunityGift
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatBadgeRef
@@ -199,7 +200,22 @@ class ChatEventFixtureActivity : AppCompatActivity() {
             pinnedMessageBy.text = "PinnedViewer"
             pinnedMessageText.text = "Community game night starts in ten minutes!"
             pinnedMessageSender.text = "Broadcaster"
-            pinnedMessageSentAt.text = "sent at 07:41 PM"
+            pinnedMessageSentAt.text = "7:41 PM"
+            if (intent.getBooleanExtra("narrow_pin", false)) {
+                pinnedMessageOverlay.layoutParams.width = dp(240)
+                pinnedMessageSender.text = "VeryLongBroadcasterName"
+                repeat(4) {
+                    val badge = android.widget.ImageView(this@ChatEventFixtureActivity).apply {
+                        setImageResource(R.drawable.ic_verified_partner)
+                    }
+                    pinnedMessageSenderBadges.addView(badge, dp(21), dp(18))
+                }
+            }
+            renderPinnedExpansion(minimized = false)
+            pinnedMessageMinimize.setOnClickListener {
+                renderPinnedExpansion(minimized = pinnedMessageText.isVisible)
+            }
+            pinnedMessageSeen.setOnClickListener { pinnedMessageOverlay.isVisible = false }
             pinnedMessageSentAt.isVisible = true
             pinnedMessageSeen.setImageResource(android.R.drawable.ic_menu_view)
             pinnedMessageSeen.imageTintList = ColorStateList.valueOf(
