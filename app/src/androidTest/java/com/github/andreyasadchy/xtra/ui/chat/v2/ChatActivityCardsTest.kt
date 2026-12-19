@@ -19,6 +19,54 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatActivityCardsTest {
     @Test
+    fun longPinnedSenderLeavesRoomForTimeAndControls() {
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val sender = activity.findViewById<TextView>(R.id.pinnedMessageSender)
+                sender.text = "LongDisplayName".repeat(4)
+                val badges = activity.findViewById<LinearLayout>(R.id.pinnedMessageSenderBadges)
+                val size = (21 * activity.resources.displayMetrics.density).toInt()
+                repeat(2) { badges.addView(View(activity), size, size) }
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val sender = activity.findViewById<TextView>(R.id.pinnedMessageSender)
+                val time = activity.findViewById<TextView>(R.id.pinnedMessageSentAt)
+                assertTrue(sender.width > 0)
+                assertTrue(time.width > 0)
+                assertEquals(0, time.layout.getEllipsisCount(0))
+                assertTrue(time.right <= (time.parent as View).width)
+                assertTrue(activity.findViewById<View>(R.id.pinnedMessageMinimize).isShown)
+            }
+        }
+    }
+
+    @Test
+    fun collapsedPinKeepsOnlyThePreviewAndControls() {
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val author = activity.findViewById<View>(R.id.pinnedMessageAuthor)
+                val footer = activity.findViewById<View>(R.id.pinnedMessageFooter)
+                val body = activity.findViewById<TextView>(R.id.pinnedMessageText)
+                val preview = activity.findViewById<TextView>(R.id.pinnedMessageCollapsedPreview)
+                val toggle = activity.findViewById<View>(R.id.pinnedMessageMinimize)
+                toggle.performClick()
+                assertFalse(author.isShown)
+                assertFalse(footer.isShown)
+                assertFalse(body.isShown)
+                assertTrue(preview.isShown)
+                assertEquals(body.text.toString(), preview.text.toString())
+                assertTrue(activity.findViewById<View>(R.id.pinnedMessageSeen).isShown)
+                toggle.performClick()
+                assertTrue(author.isShown)
+                assertTrue(footer.isShown)
+                assertTrue(body.isShown)
+                assertFalse(preview.isShown)
+            }
+        }
+    }
+
+    @Test
     fun giftAppearsOnceDirectlyUnderTheHeader() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val intent = Intent(context, ChatEventFixtureActivity::class.java).putExtra("gift_only", true)

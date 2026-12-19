@@ -1899,17 +1899,15 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         pinnedBinding.pinnedMessageSender.isClickable =
             !message.senderId.isNullOrBlank() || !message.senderLogin.isNullOrBlank()
         val sentAt = message.sentAt?.let { TwitchApiHelper.getTimestamp(it, "2") }
-        pinnedBinding.pinnedMessageSentAt.text = sentAt?.let { getString(R.string.pinned_message_sent_at, it) }.orEmpty()
+        pinnedBinding.pinnedMessageSentAt.text = sentAt.orEmpty()
+        pinnedBinding.pinnedMessageSentAt.contentDescription = sentAt?.let { getString(R.string.pinned_message_sent_at, it) }
         pinnedBinding.pinnedMessageSentAt.isVisible = sentAt != null
         val linkedMessage = SpannableStringBuilder(message.text)
         Linkify.addLinks(linkedMessage, Linkify.WEB_URLS)
         installLegacyClipLinkClicks(linkedMessage)
         pinnedBinding.pinnedMessageText.text = linkedMessage
         pinnedBinding.pinnedMessageText.movementMethod = LinkMovementMethod.getInstance()
-        pinnedBinding.pinnedMessageText.isVisible = !minimized
-        pinnedBinding.pinnedMessageCollapsedPreview.text = message.text
-        pinnedBinding.pinnedMessageCollapsedPreview.isVisible = minimized
-        pinnedBinding.pinnedMessageFooter.isVisible = !minimized
+        pinnedBinding.renderPinnedExpansion(minimized)
         disposePinnedBadgeRequests()
         renderPinnedMessageBadges(
             pinnedBinding.pinnedMessagePinnedByBadges,
@@ -1917,12 +1915,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         )
         renderPinnedMessageBadges(pinnedBinding.pinnedMessageSenderBadges, message.senderBadges)
         renderPinnedMessageListeningBadge()
-        pinnedBinding.pinnedMessageMinimize.setImageResource(
-            if (minimized) R.drawable.baseline_expand_more_black_24 else R.drawable.ic_expand_less,
-        )
-        pinnedBinding.pinnedMessageMinimize.contentDescription = getString(
-            if (minimized) R.string.pinned_message_expand else R.string.pinned_message_minimize,
-        )
         overlay.isVisible = true
         schedulePinnedMessageTimer(message)
     }
@@ -4689,5 +4681,19 @@ internal fun FragmentChatBinding.renderViewerTimeout(seconds: Int) {
     if (seconds > 0) viewerTimeout.text = root.context.getString(
         R.string.chat_viewer_countdown,
         android.text.format.DateUtils.formatElapsedTime(seconds.toLong()),
+    )
+}
+
+internal fun ViewPinnedChatMessageBinding.renderPinnedExpansion(minimized: Boolean) {
+    pinnedMessageAuthor.isVisible = !minimized
+    pinnedMessageText.isVisible = !minimized
+    pinnedMessageCollapsedPreview.text = pinnedMessageText.text.toString()
+    pinnedMessageCollapsedPreview.isVisible = minimized
+    pinnedMessageFooter.isVisible = !minimized
+    pinnedMessageMinimize.setImageResource(
+        if (minimized) R.drawable.baseline_expand_more_black_24 else R.drawable.ic_expand_less,
+    )
+    pinnedMessageMinimize.contentDescription = root.context.getString(
+        if (minimized) R.string.pinned_message_expand else R.string.pinned_message_minimize,
     )
 }
