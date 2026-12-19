@@ -68,7 +68,6 @@ internal class HappeningNowView @JvmOverloads constructor(
     private val newBadge: TextView
     private val cards: LinearLayout
 
-    private var historyExpanded = false
     private var expanded = true
     private var expandedCardKey: String? = null
     private var visibleNewCount = 0
@@ -84,6 +83,8 @@ internal class HappeningNowView @JvmOverloads constructor(
 
     init {
         orientation = VERTICAL
+        setBackgroundResource(R.drawable.bg_happening_now)
+        clipToOutline = true
         inflater.inflate(R.layout.view_happening_now, this, true)
 
         title = findViewById(R.id.happeningTitle)
@@ -226,7 +227,6 @@ internal class HappeningNowView @JvmOverloads constructor(
         isVisible = count > 0
 
         if (count == 0) {
-            historyExpanded = false
             visibleNewCount = 0
             updateExpandedState()
             overlayScrollView?.restoreScrollPosition(previousScrollY)
@@ -321,52 +321,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         }
         activePredictionId?.let { addRestore(HappeningNowKeys.prediction(it), R.string.happening_now_prediction) }
         state.activePoll?.id?.let { addRestore(HappeningNowKeys.poll(it), R.string.happening_now_poll) }
-        val summaries = buildList {
-            state.gift?.takeUnless { HappeningNowKeys.gift(it.stableId) in state.dismissedIds }?.let { gift ->
-                val name = gift.gifterDisplayName?.takeUnless { gift.isAnonymous || it.isBlank() }
-                    ?: context.getString(R.string.chat_event_anonymous)
-                add(name + " " + context.getString(R.string.happening_now_gift_count, gift.count))
-            }
-            state.recentPredictionResult?.id?.takeIf { it.isNotBlank() && it != activePredictionId }?.let {
-                val key = HappeningNowKeys.predictionResult(it)
-                if (key in state.dismissedIds) addRestore(key, R.string.happening_now_prediction_result)
-                else add(context.getString(R.string.happening_now_prediction_result))
-            }
-        }
-        if (summaries.isEmpty()) {
-            historyExpanded = false
-        } else {
-            cards.addView(summaryButton().apply {
-                text = summaries.joinToString("  \u00b7  ")
-                fun updateChevron() {
-                    setIconResource(
-                        if (historyExpanded) R.drawable.ic_happening_now_chevron_up
-                        else R.drawable.ic_happening_now_chevron_down,
-                    )
-                }
-                updateChevron()
-                setOnClickListener {
-                    historyExpanded = !historyExpanded
-                    updateChevron()
-                    val firstHistoryIndex = cards.indexOfChild(this) + 1
-                    if (historyExpanded) {
-                        addHistoryCards(state, actions)
-                        val overlay = this@HappeningNowView.parent?.parent as? ChatTopOverlayScrollView
-                        cards.getChildAt(firstHistoryIndex)?.let { overlay?.revealDescendant(it, this) }
-                    } else {
-                        cards.removeViews(firstHistoryIndex, cards.childCount - firstHistoryIndex)
-                    }
-                }
-            })
-        }
-        if (historyExpanded) addHistoryCards(state, actions)
-        renderedExpandedCardsKey = cardsKey
-    }
 
-    private fun summaryButton() =
-        inflater.inflate(R.layout.view_happening_now_summary, cards, false) as MaterialButton
-
-    private fun addHistoryCards(state: RenderState, actions: RenderActions) {
         state.gift?.let { gift ->
             val key = HappeningNowKeys.gift(gift.stableId)
             if (key !in state.dismissedIds) addGiftCard(gift, actions.onDismiss, actions.onOpenGiftProfile)
@@ -376,7 +331,9 @@ internal class HappeningNowView @JvmOverloads constructor(
             val id = prediction.id?.takeIf { it.isNotBlank() }
             if (id != null && id != state.activePrediction?.id) {
                 val key = HappeningNowKeys.predictionResult(id)
-                if (key !in state.dismissedIds) {
+                if (key in state.dismissedIds) {
+                    addRestore(key, R.string.happening_now_prediction_result)
+                } else {
                     addPredictionCard(
                         prediction = prediction,
                         stableKey = key,
@@ -391,7 +348,11 @@ internal class HappeningNowView @JvmOverloads constructor(
                 }
             }
         }
+        renderedExpandedCardsKey = cardsKey
     }
+
+    private fun summaryButton() =
+        inflater.inflate(R.layout.view_happening_now_summary, cards, false) as MaterialButton
 
     private fun clearActiveTimers() {
         activePredictionTimer = null
@@ -456,11 +417,8 @@ internal class HappeningNowView @JvmOverloads constructor(
         bindDismiss(view.findViewById(R.id.happeningMore), HappeningNowKeys.gift(gift.stableId), onDismiss)
         val giftText = view.findViewById<TextView>(R.id.happeningGiftText)
         val giftCount = view.findViewById<TextView>(R.id.happeningGiftCount)
-        val gifterDisplayName = if (gift.isAnonymous) {
-            context.getString(R.string.chat_event_anonymous)
-        } else {
-            gift.gifterDisplayName.orEmpty()
-        }
+        val gifterDisplayName = gift.gifterDisplayName?.takeUnless { gift.isAnonymous || it.isBlank() }
+            ?: context.getString(R.string.chat_event_anonymous)
         val text = context.getString(
             R.string.happening_now_gifted_subs,
             gifterDisplayName,
