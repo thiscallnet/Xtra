@@ -19,16 +19,35 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatActivityCardsTest {
     @Test
+    fun giftAppearsOnceDirectlyUnderTheHeader() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, ChatEventFixtureActivity::class.java).putExtra("gift_only", true)
+        ActivityScenario.launch<ChatEventFixtureActivity>(intent).use { scenario ->
+            scenario.onActivity { activity ->
+                val cards = activity.findViewById<LinearLayout>(R.id.happeningCards)
+                val header = activity.findViewById<View>(R.id.happeningHeader)
+                assertEquals(1, cards.childCount)
+                assertTrue(cards.findViewById<View>(R.id.happeningGiftText).isShown)
+                header.performClick()
+                assertFalse(cards.isShown)
+                header.performClick()
+                assertEquals(1, cards.childCount)
+                cards.findViewById<View>(R.id.happeningMore).performClick()
+                assertFalse(header.isShown)
+            }
+        }
+    }
+
+    @Test
     fun liveCardsStayFirstAndHistoryOpensReadOnly() {
         ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val cards = activity.findViewById<LinearLayout>(R.id.happeningCards)
-                assertEquals(3, cards.childCount)
+                assertEquals(4, cards.childCount)
                 assertTrue(cards.getChildAt(0).findViewById<View>(R.id.predictionTrackAction).isShown)
                 assertTrue(cards.getChildAt(1).findViewById<View>(R.id.happeningTimer).isShown)
-                cards.getChildAt(2).performClick()
-                assertEquals(5, cards.childCount)
-                cards.getChildAt(4).findViewById<View>(R.id.happeningAction).performClick()
+                assertTrue(cards.getChildAt(2).findViewById<View>(R.id.happeningGiftText).isShown)
+                cards.getChildAt(3).findViewById<View>(R.id.happeningAction).performClick()
             }
             scenario.checkDialog { root ->
                 assertTrue(root.findViewById<View>(R.id.predictionCard).isShown)
@@ -83,7 +102,6 @@ class ChatActivityCardsTest {
                 assertTrue(header.isShown)
                 assertFalse(cards.isShown)
                 header.performClick()
-                cards.getChildAt(2).performClick()
                 repeat(4) { index ->
                     cards.children.firstNotNullOf { it.findViewById<View>(R.id.happeningMore) }.performClick()
                     if (index < 3) {

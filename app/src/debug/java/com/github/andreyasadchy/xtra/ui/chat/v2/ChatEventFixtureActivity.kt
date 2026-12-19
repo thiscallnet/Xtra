@@ -160,6 +160,9 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         if (intent.getBooleanExtra("poll_only", false)) {
             state = state.copy(gift = null, activePrediction = null, recentPredictionResult = null)
         }
+        if (intent.getBooleanExtra("gift_only", false)) {
+            state = state.copy(activePrediction = null, recentPredictionResult = null, activePoll = null)
+        }
         var tracked = false
         fun refresh() {
             happeningNow.render(

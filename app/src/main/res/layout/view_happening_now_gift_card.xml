@@ -1,35 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView
-    xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
-    android:minHeight="64dp"
-    app:cardBackgroundColor="@color/twitchPurple"
-    app:cardCornerRadius="5dp"
-    app:cardElevation="0dp">
+    android:background="?attr/selectableItemBackground"
+    android:orientation="vertical">
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorOutlineVariant" />
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:minHeight="64dp"
+        android:minHeight="52dp"
         android:paddingStart="8dp"
         android:paddingEnd="0dp">
 
-        <FrameLayout
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/bg_happening_now_gift_circle">
-
-            <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
-                android:layout_gravity="center"
-                android:src="@drawable/ic_happening_now_gift" />
-        </FrameLayout>
+        <ImageView
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:src="@drawable/ic_happening_now_gift"
+            app:tint="@color/twitchPurple" />
 
         <TextView
             android:id="@+id/happeningGiftText"
@@ -38,8 +33,8 @@
             android:layout_marginStart="8dp"
             android:layout_weight="1"
             android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="@color/twitchOnPurple"
+            android:maxLines="2"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="14sp" />
 
         <TextView
@@ -47,7 +42,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:textColor="@color/twitchOnPurple"
+            android:textColor="?attr/colorOnSurface"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -57,8 +52,8 @@
             android:layout_height="48dp"
             android:background="?android:selectableItemBackgroundBorderless"
             android:contentDescription="@string/hide"
-            android:padding="12dp"
+            android:padding="14dp"
             android:src="@drawable/baseline_close_black_36"
-            app:tint="@color/twitchOnPurple" />
+            app:tint="?attr/colorOnSurface" />
     </LinearLayout>
-</com.google.android.material.card.MaterialCardView>
+</LinearLayout>
