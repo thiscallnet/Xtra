@@ -201,6 +201,16 @@ class ChatEventFixtureActivity : AppCompatActivity() {
             pinnedMessageText.text = "Community game night starts in ten minutes!"
             pinnedMessageSender.text = "Broadcaster"
             pinnedMessageSentAt.text = "7:41 PM"
+            if (intent.getBooleanExtra("narrow_pin", false)) {
+                pinnedMessageOverlay.layoutParams.width = dp(240)
+                pinnedMessageSender.text = "VeryLongBroadcasterName"
+                repeat(4) {
+                    val badge = android.widget.ImageView(this@ChatEventFixtureActivity).apply {
+                        setImageResource(R.drawable.ic_verified_partner)
+                    }
+                    pinnedMessageSenderBadges.addView(badge, dp(21), dp(18))
+                }
+            }
             renderPinnedExpansion(minimized = false)
             pinnedMessageMinimize.setOnClickListener {
                 renderPinnedExpansion(minimized = pinnedMessageText.isVisible)

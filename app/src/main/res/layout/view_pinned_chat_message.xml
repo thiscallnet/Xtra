@@ -35,7 +35,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1">
 
-            <LinearLayout
+            <com.github.andreyasadchy.xtra.ui.chat.PinnedMessageAuthorLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
@@ -63,14 +63,15 @@
                 <TextView
                     android:id="@+id/pinnedMessageSentAt"
                     android:layout_width="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="0dp"
                     android:maxLines="1"
                     android:ellipsize="end"
                     android:layout_height="wrap_content"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSurfaceVariant"
                     tools:text="7:41 PM" />
-            </LinearLayout>
+            </com.github.andreyasadchy.xtra.ui.chat.PinnedMessageAuthorLayout>
         </FrameLayout>
 
         <TextView

@@ -42,6 +42,25 @@ class ChatActivityCardsTest {
     }
 
     @Test
+    fun narrowPinKeepsSenderAndTimeVisibleWithFourBadges() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val intent = Intent(context, ChatEventFixtureActivity::class.java).putExtra("narrow_pin", true)
+        ActivityScenario.launch<ChatEventFixtureActivity>(intent).use { scenario ->
+            scenario.onActivity { activity ->
+                val sender = activity.findViewById<TextView>(R.id.pinnedMessageSender)
+                val time = activity.findViewById<TextView>(R.id.pinnedMessageSentAt)
+                val badges = activity.findViewById<LinearLayout>(R.id.pinnedMessageSenderBadges)
+                assertEquals(4, badges.childCount)
+                assertTrue(sender.width >= sender.paint.measureText("Very..."))
+                assertTrue(time.width >= time.paint.measureText(time.text.toString()))
+                assertEquals(0, time.layout.getEllipsisCount(0))
+                assertTrue(time.bottom <= (time.parent as View).height)
+                assertTrue(time.right <= (time.parent as View).width)
+            }
+        }
+    }
+
+    @Test
     fun collapsedPinKeepsOnlyThePreviewAndControls() {
         ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
