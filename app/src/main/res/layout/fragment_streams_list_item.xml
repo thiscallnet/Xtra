@@ -62,7 +62,7 @@
                 app:layout_constraintTop_toTopOf="@id/thumbnail"
                 tools:visibility="visible" />
 
-            <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
+            <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/uptime"
                 style="@style/ThumbnailItem"
                 android:layout_marginTop="6dp"
@@ -83,7 +83,7 @@
                 tools:text="4:39"
                 tools:visibility="visible" />
 
-            <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
+            <androidx.appcompat.widget.AppCompatTextView
                 android:id="@+id/viewers"
                 style="@style/ThumbnailItem"
                 android:layout_marginStart="6dp"

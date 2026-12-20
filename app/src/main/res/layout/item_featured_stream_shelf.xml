@@ -53,7 +53,7 @@
             android:textSize="11sp"
             android:textStyle="bold" />
 
-        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/uptime"
             style="@style/ThumbnailItem"
             android:layout_gravity="top|end"

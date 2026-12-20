@@ -34,7 +34,7 @@
             app:layout_constraintStart_toStartOf="@id/thumbnail"
             app:layout_constraintTop_toTopOf="@id/thumbnail" />
 
-        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/duration"
             style="@style/ThumbnailItem"
             android:layout_marginStart="5dp"
@@ -132,7 +132,7 @@
                 android:visibility="gone" />
         </LinearLayout>
 
-        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
+        <androidx.appcompat.widget.AppCompatTextView
             android:id="@+id/views"
             style="@style/ThumbnailItem"
             android:layout_marginStart="5dp"
