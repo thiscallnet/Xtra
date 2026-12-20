@@ -188,20 +188,32 @@ data class ChatCatalogSnapshot(
     val automaticChannelPointRewards: Map<String, ChatReward> = emptyMap(),
     /** Changes when runtime reward metadata changes without a provider catalog refresh. */
     val channelPointRewardsRevision: Int = 0,
-)
+) {
+    // Keep the index with this immutable snapshot. A copy with updated scopes
+    // or viewer entitlements must resolve names against its own catalog.
+    internal val sendableByName by lazy {
+        buildMap<String, ChatCatalogEmote> {
+            fun include(emotes: Collection<ChatCatalogEmote>) {
+                for (emote in emotes) {
+                    if (emote.name.isNotBlank() && emote.id.isNotBlank() && emote.name !in this) {
+                        put(emote.name, emote)
+                    }
+                }
+            }
+            include(twitch.values)
+            include(sevenTv.sendableValues())
+            include(bttv.sendableValues())
+            include(ffz.sendableValues())
+        }
+    }
+}
 
 /**
  * Resolves viewer-sendable textual names in the same order as successful chat sends:
  * Twitch, then 7TV, BTTV, and FFZ. Each provider projection already applies its
  * channel > viewer-personal > global > legacy precedence.
  */
-fun ChatCatalogSnapshot.viewerSendableValues(): List<ChatCatalogEmote> = buildList {
-    addAll(twitch.values)
-    addAll(sevenTv.sendableValues())
-    addAll(bttv.sendableValues())
-    addAll(ffz.sendableValues())
-}.filter { it.name.isNotBlank() && it.id.isNotBlank() }
-    .distinctBy(ChatCatalogEmote::name)
+fun ChatCatalogSnapshot.viewerSendableValues(): List<ChatCatalogEmote> = sendableByName.values.toList()
 
 /**
  * The catalog and its local-cache hydration status are one observable state transition.

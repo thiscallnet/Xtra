@@ -73,8 +73,10 @@ internal object EmojiPickerCatalog {
 
     fun findAliasMatches(text: CharSequence): List<EmojiAliasMatch> = buildList {
         val value = text.toString()
+        if (':' !in value) return@buildList
+        val urls = UrlCursor(value)
         rawAliasMatches(value).forEach { match ->
-            if (isEscaped(value, match.range.first) || isInsideUrl(value, match.range.first, match.range.last + 1)) {
+            if (isEscaped(value, match.range.first) || urls.contains(match.range.first, match.range.last + 1)) {
                 return@forEach
             }
             byAlias[match.value.lowercase(Locale.ROOT)]?.let { item ->
@@ -92,8 +94,10 @@ internal object EmojiPickerCatalog {
 
     fun replaceAliases(text: CharSequence): String {
         val value = text.toString()
-        val matches = rawAliasMatches(value).toList()
-        if (matches.isEmpty()) return value
+        if (':' !in value) return value
+        val matches = rawAliasMatches(value).iterator()
+        if (!matches.hasNext()) return value
+        val urls = UrlCursor(value)
         return buildString(value.length) {
             var cursor = 0
             matches.forEach { match ->
@@ -102,7 +106,7 @@ internal object EmojiPickerCatalog {
                 if (isEscaped(value, start)) {
                     append(value, cursor, start - 1)
                     append(value, start, end)
-                } else if (isInsideUrl(value, start, end)) {
+                } else if (urls.contains(start, end)) {
                     append(value, cursor, end)
                 } else {
                     byAlias[match.value.lowercase(Locale.ROOT)]?.let { item ->
@@ -140,7 +144,7 @@ internal object EmojiPickerCatalog {
         while (end < value.length && isAliasNameChar(value[end])) end++
         if (end == colon + 1) return null
         if (end < value.length && value[end] == ':') end++
-        if (end != scanEnd || isInsideUrl(value, colon, end)) return null
+        if (end != scanEnd || UrlCursor(value).contains(colon, end)) return null
         return EmojiAliasPrefix(value.substring(colon, end), colon, end)
     }
 
@@ -2082,7 +2086,18 @@ internal object EmojiPickerCatalog {
 
     private fun isEscaped(value: String, start: Int): Boolean = start > 0 && value[start - 1] == '\\'
 
-    private fun isInsideUrl(value: String, start: Int, end: Int): Boolean = URL_PATTERN.findAll(value).any {
-        it.range.first <= start && it.range.last + 1 >= end
+    // Alias matches arrive left to right. Keep the current URL for further
+    // aliases in the same link, and never search an earlier range again.
+    private class UrlCursor(value: String) {
+        private val urls = URL_PATTERN.findAll(value).iterator()
+        private var range = 0 until 0
+
+        fun contains(start: Int, endExclusive: Int): Boolean {
+            while (range.last < start) {
+                if (!urls.hasNext()) return false
+                range = urls.next().range
+            }
+            return range.first <= start && endExclusive <= range.last + 1
+        }
     }
 }
