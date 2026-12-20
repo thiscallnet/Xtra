@@ -1489,6 +1489,9 @@ class ChatMessageTextViewTest {
                     android.util.Log.i("RenderWork", "chat run=$run ns=$elapsed")
                 }
                 assertEquals(1, animated.boundsChangeCount)
+                val before = animated.runningChecks
+                view.draw(canvas)
+                assertEquals(1, animated.runningChecks - before)
                 view.recycle()
                 bitmap.recycle()
             }
@@ -2491,6 +2494,7 @@ class ChatMessageTextViewTest {
         var startCount = 0
         var stopCount = 0
         var callbackAtStop: Drawable.Callback? = null
+        var runningChecks = 0
         var boundsChangeCount = 0
 
         override fun onBoundsChange(bounds: android.graphics.Rect) { boundsChangeCount++ }
@@ -2504,7 +2508,10 @@ class ChatMessageTextViewTest {
             callbackAtStop = callback
             stopCount++
         }
-        override fun isRunning(): Boolean = stopCount < startCount
+        override fun isRunning(): Boolean {
+            runningChecks++
+            return stopCount < startCount
+        }
     }
 
     private class SolidDrawable(private val color: Int) : Drawable() {

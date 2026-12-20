@@ -53,6 +53,19 @@ class PlayerHudLayout @JvmOverloads constructor(
     private var availability: Set<HudElementId> = emptySet()
     private var resolved = emptyMap<HudElementId, ResolvedHudElement>()
     private var measuredSafeRect: HudRect? = null
+    private data class FrameInputs(
+        val safe: HudRect,
+        val orientation: HudOrientation,
+        val profile: HudProfile,
+        val playback: HudPlayback,
+        val availability: Set<HudElementId>,
+        val direction: Int,
+        val timelinePosition: HudTimelineTimePosition,
+        val goLive: Boolean,
+    )
+
+    private var lastFrameInputs: FrameInputs? = null
+    private var canonicalTimeRows: HudTimePresentations? = null
     private val refreshViewportLayout = Runnable { requestLayout() }
     private var canonicalMeasuredSizes = emptyMap<HudElementId, HudSize>()
     private val timeMeasurements = mutableMapOf<Float, HudTimePresentations>()
@@ -1234,40 +1247,13 @@ class PlayerHudLayout @JvmOverloads constructor(
                 MeasureSpec.EXACTLY,
             ),
         )
-        frames.values.forEach(HudElementFrame::resetPresentationMetrics)
-        if (compactMetricsApplied != compact) {
-            applyCompactMetrics(compact)
-            compactMetricsApplied = compact
-        }
-        applyMetadataWidth(safe)
-        frames.values.forEach(HudElementFrame::captureCanonicalPresentationMetrics)
-        val frameWidthSpec = MeasureSpec.makeMeasureSpec(safe.width.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
-        val frameHeightSpec = MeasureSpec.makeMeasureSpec(safe.height.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
-        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        val measuredSizes = frames.mapValues { (id, frame) ->
-            if (id == HudElementId.TIME_STATUS) {
-                frame.measureNatural(unspecified, unspecified)
-                measuredTimeRows(1f, frame.naturalVisualSize()).stacked.visualSize
-            } else {
-                frame.measureNatural(frameWidthSpec, frameHeightSpec)
-                frame.naturalVisualSize()
-            }
-        }
-        canonicalMeasuredSizes = measuredSizes
-        timeMeasurements.clear()
-        resolved = resolveMeasured(safe, profile, availability, measuredSizes, applyToView = true).associateBy { it.id }
-        frames.forEach { (id, frame) ->
-            val element = resolved[id]
-            frame.setGeometry(element)
-            frame.setActive(element != null)
-            frame.setInteractionBlocked(interactionLocked && id != HudElementId.INTERACTION_LOCK)
-            if (element != null) {
-                frame.applyPresentationScale(element.effectiveScale)
-                frame.measure(
-                    MeasureSpec.makeMeasureSpec(element.hitRect.width.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
-                    MeasureSpec.makeMeasureSpec(element.hitRect.height.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
-                )
-            }
+        val inputs = if (editing) null else FrameInputs(
+            safe, orientation, profile, playback, availability, layoutDirection,
+            store.loadTimelineTimePosition(), findViewById<TextView>(R.id.liveTimeGroup).isClickable,
+        )
+        if (inputs == null || inputs != lastFrameInputs || !reuseFrameGeometry(safe)) {
+            measureFrames(safe, compact)
+            lastFrameInputs = inputs
         }
         edgeMarker?.let { marker ->
             val radius = edgeMarkerBar?.edgeMarkerRadiusPx() ?: 0f
@@ -1290,6 +1276,69 @@ class PlayerHudLayout @JvmOverloads constructor(
             resolveSize(measuredWidth, widthMeasureSpec),
             resolveSize(measuredHeight, heightMeasureSpec),
         )
+    }
+
+    // Clock and buffer updates often replace digits without changing either row's size.
+    // Keep measuring the timeline and overlays independently, even on a geometry hit.
+    private fun reuseFrameGeometry(safe: HudRect): Boolean {
+        val id = HudElementId.TIME_STATUS
+        if (frames.any { (key, frame) -> key != id && frame.isLayoutRequested }) return false
+        val frame = frames[id] ?: return true
+        if (!frame.isLayoutRequested) return true
+        val status = resolved[id] ?: return false
+        val previous = timeMeasurements.entries.singleOrNull() ?: return false
+        if (previous.key != status.effectiveScale) return false
+        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        frame.resetPresentationMetrics()
+        frame.measureNatural(unspecified, unspecified)
+        if (measuredTimeRows(1f, frame.naturalVisualSize()) != canonicalTimeRows) return false
+        if (measureTimeStatusPresentation(frame, status, safe) != previous.value) return false
+        frame.applyPresentationScale(status.effectiveScale)
+        frame.measure(
+            MeasureSpec.makeMeasureSpec(status.hitRect.width.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(status.hitRect.height.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
+        )
+        return true
+    }
+
+    private fun measureFrames(safe: HudRect, compact: Boolean) {
+        frames.values.forEach(HudElementFrame::resetPresentationMetrics)
+        if (compactMetricsApplied != compact) {
+            applyCompactMetrics(compact)
+            compactMetricsApplied = compact
+        }
+        applyMetadataWidth(safe)
+        frames.values.forEach(HudElementFrame::captureCanonicalPresentationMetrics)
+        val frameWidthSpec = MeasureSpec.makeMeasureSpec(safe.width.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
+        val frameHeightSpec = MeasureSpec.makeMeasureSpec(safe.height.roundToInt().coerceAtLeast(1), MeasureSpec.AT_MOST)
+        val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val measuredSizes = frames.mapValues { (id, frame) ->
+            if (id == HudElementId.TIME_STATUS) {
+                frame.measureNatural(unspecified, unspecified)
+                val rows = measuredTimeRows(1f, frame.naturalVisualSize())
+                canonicalTimeRows = rows
+                rows.stacked.visualSize
+            } else {
+                frame.measureNatural(frameWidthSpec, frameHeightSpec)
+                frame.naturalVisualSize()
+            }
+        }
+        canonicalMeasuredSizes = measuredSizes
+        timeMeasurements.clear()
+        resolved = resolveMeasured(safe, profile, availability, measuredSizes, applyToView = true).associateBy { it.id }
+        frames.forEach { (id, frame) ->
+            val element = resolved[id]
+            frame.setGeometry(element)
+            frame.setActive(element != null)
+            frame.setInteractionBlocked(interactionLocked && id != HudElementId.INTERACTION_LOCK)
+            if (element != null) {
+                frame.applyPresentationScale(element.effectiveScale)
+                frame.measure(
+                    MeasureSpec.makeMeasureSpec(element.hitRect.width.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(element.hitRect.height.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
+                )
+            }
+        }
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
