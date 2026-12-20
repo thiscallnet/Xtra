@@ -15,7 +15,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.EmojiPickerCatalog
-import com.github.andreyasadchy.xtra.ui.chat.Twemoji
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -73,7 +72,7 @@ internal class ChatInputEmoteRenderer(
         val emojiMatches = EmojiPickerCatalog.findAliasMatches(spannable)
         emojiMatches.forEach { match ->
             val placement = SpanPlacement(match.start, match.end)
-            val spec = Twemoji.asset(match.item.value)
+            val spec = match.item.artwork
             val existing = existingSpans.remove(placement)
             if (existing == null || !existing.matches(spec, match.item.value)) {
                 existing?.let { span ->

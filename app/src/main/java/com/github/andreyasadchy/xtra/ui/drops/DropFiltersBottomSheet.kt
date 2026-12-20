@@ -33,6 +33,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     private lateinit var adapter: DropFilterAdapter
     private var campaigns = emptyList<TwitchDropCampaign>()
     private var inventory = emptyList<TwitchDrop>()
+    private var cachedOptions: DropFilterOptions? = null
     private var selectedKeys = emptySet<String>()
     private var pendingCampaignSelection = emptySet<String>()
     private var query = ""
@@ -110,6 +111,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
                 launch {
                     repository.dashboard.collect { value ->
                         campaigns = value
+                        cachedOptions = null
                         loading = false
                         render()
                     }
@@ -117,6 +119,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
                 launch {
                     repository.inventory.collect { state ->
                         inventory = state.drops
+                        cachedOptions = null
                         render()
                     }
                 }
@@ -156,52 +159,9 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun options(filterQuery: String = query): List<DropFilterOption> {
-        val normalizedQuery = filterQuery.lowercase()
-        return campaigns
-            .filter(::campaignCanFindLiveStreams)
-            .flatMap { campaign ->
-                if (campaign.drops.isEmpty()) {
-                    listOf(
-                        DropFilterOption(
-                            key = campaign.id,
-                            campaignId = campaign.id,
-                            campaignName = campaign.name ?: campaign.gameName.orEmpty(),
-                            gameId = campaign.gameId,
-                            gameName = campaign.gameName.orEmpty(),
-                            dropId = null,
-                            name = campaign.name ?: campaign.gameName,
-                            imageUrl = campaign.imageUrl,
-                            requiredMinutesWatched = 0,
-                            currentMinutesWatched = 0,
-                            progressPercent = 0,
-                        ),
-                    )
-                } else {
-                    campaign.drops.map { drop ->
-                        val accountDrop = inventory.firstOrNull { it.id == drop.id }
-                        DropFilterOption(
-                            key = optionKey(campaign.id, drop.id),
-                            campaignId = campaign.id,
-                            campaignName = campaign.name ?: campaign.gameName.orEmpty(),
-                            gameId = campaign.gameId,
-                            gameName = campaign.gameName.orEmpty(),
-                            dropId = drop.id,
-                            name = drop.name ?: drop.benefits.firstOrNull()?.name ?: getString(R.string.drops),
-                            imageUrl = drop.benefits.firstOrNull()?.imageUrl ?: campaign.imageUrl,
-                            requiredMinutesWatched = drop.requiredMinutesWatched,
-                            currentMinutesWatched = accountDrop?.currentMinutesWatched ?: 0,
-                            progressPercent = accountDrop?.progressPercent ?: 0,
-                        )
-                    }
-                }
-            }
-            .filter { option ->
-                normalizedQuery.isBlank() || listOfNotNull(
-                    option.name,
-                    option.campaignName,
-                    option.gameName,
-                ).any { it.contains(normalizedQuery, ignoreCase = true) }
-            }
+        val options = cachedOptions ?: DropFilterOptions(campaigns, inventory, getString(R.string.drops))
+            .also { cachedOptions = it }
+        return options.matching(filterQuery)
     }
 
     private fun selectedFilters(): List<DropStreamFilter> =
@@ -227,6 +187,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     }
 
     override fun onDestroyView() {
+        cachedOptions = null
         binding.list.adapter = null
         _binding = null
         super.onDestroyView()
@@ -251,20 +212,6 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     }
 }
 
-private data class DropFilterOption(
-    val key: String,
-    val campaignId: String,
-    val campaignName: String,
-    val gameId: String?,
-    val gameName: String,
-    val dropId: String?,
-    val name: String?,
-    val imageUrl: String?,
-    val requiredMinutesWatched: Int,
-    val currentMinutesWatched: Int,
-    val progressPercent: Int,
-)
-
 private class DropFilterAdapter(
     private val onToggle: (String) -> Unit,
 ) : RecyclerView.Adapter<DropFilterAdapter.ViewHolder>() {
@@ -272,9 +219,16 @@ private class DropFilterAdapter(
     private var selectedKeys = emptySet<String>()
 
     fun submitList(value: List<DropFilterOption>, selected: Set<String>) {
-        options = value
+        val previous = selectedKeys
         selectedKeys = selected
-        notifyDataSetChanged()
+        if (options != value) {
+            options = value
+            notifyDataSetChanged()
+        } else if (previous != selected) {
+            options.forEachIndexed { index, option ->
+                if ((option.key in previous) != (option.key in selected)) notifyItemChanged(index, SELECTION_CHANGED)
+            }
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder = ViewHolder(
@@ -285,7 +239,20 @@ private class DropFilterAdapter(
         holder.bind(options[position], options[position].key in selectedKeys, onToggle)
     }
 
+    override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === SELECTION_CHANGED }) {
+            val key = options[position].key
+            holder.bindSelection(key, key in selectedKeys, onToggle)
+        } else {
+            onBindViewHolder(holder, position)
+        }
+    }
+
     override fun getItemCount(): Int = options.size
+
+    private companion object {
+        val SELECTION_CHANGED = Any()
+    }
 
     class ViewHolder(private val binding: ItemDropFilterBinding) : RecyclerView.ViewHolder(binding.root) {
         fun bind(option: DropFilterOption, selected: Boolean, onToggle: (String) -> Unit) {
@@ -308,17 +275,19 @@ private class DropFilterAdapter(
             ).distinct().joinToString(" · ")
             binding.progress.isVisible = option.requiredMinutesWatched > 0 && option.currentMinutesWatched > 0
             binding.progress.progress = option.progressPercent
-            binding.selected.setOnCheckedChangeListener(null)
-            binding.selected.isChecked = selected
-            binding.selected.setOnCheckedChangeListener { _, _ -> onToggle(option.key) }
+            bindSelection(option.key, selected, onToggle)
             binding.card.setOnClickListener { onToggle(option.key) }
             binding.image.contentDescription = option.name
             binding.image.loadDropImage(option.imageUrl, com.github.andreyasadchy.xtra.model.ui.TwitchDropImageSource.ORIGINAL)
         }
+
+        fun bindSelection(key: String, selected: Boolean, onToggle: (String) -> Unit) {
+            binding.selected.setOnCheckedChangeListener(null)
+            binding.selected.isChecked = selected
+            binding.selected.setOnCheckedChangeListener { _, _ -> onToggle(key) }
+        }
     }
 }
-
-private fun optionKey(campaignId: String, dropId: String): String = "$campaignId:$dropId"
 
 private inline fun <reified T : Parcelable> Bundle.parcelableArrayList(key: String): ArrayList<T>? =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

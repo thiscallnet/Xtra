@@ -4362,10 +4362,14 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
         with(binding.playerControls) {
             if (!root.isVisible || progressBar.isPressed) return
-            val position = currentPlayer?.currentPosition ?: 0L
-            updatePositionTextIfNeeded(position)
-            progressBar.setPosition(position)
-            progressBar.setBufferedPosition(currentPlayer?.bufferedPosition ?: 0L)
+            // Live playback has no finite timeline. Keep sampling buffer health
+            // above, but leave the hidden labels and seek bar to the rewind renderer.
+            if (videoType != STREAM) {
+                val position = currentPlayer?.currentPosition ?: 0L
+                updatePositionTextIfNeeded(position)
+                progressBar.setPosition(position)
+                progressBar.setBufferedPosition(currentPlayer?.bufferedPosition ?: 0L)
+            }
             root.removeCallbacks(updateProgressAction)
             if (currentPlayer?.playWhenReady != true ||
                 (!currentPlayer.isPlaying && currentPlayer.playbackState != Player.STATE_BUFFERING)
@@ -4385,7 +4389,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val state = livePlayer?.playbackState
         // These endpoints are needed only for the live buffer HUD. MediaController extrapolates
         // position, so use the current window to keep its displayed live offset counting down.
-        val bufferMs = livePlayer?.let { (it.bufferedPosition - it.currentPosition).coerceAtLeast(0L) }
+        val positionMs = livePlayer?.currentPosition ?: 0L
+        val bufferedPositionMs = livePlayer?.bufferedPosition
+        val bufferMs = bufferedPositionMs?.let { (it - positionMs).coerceAtLeast(0L) }
         val currentOffsetMs = livePlayer?.let { playback ->
             val timeline = playback.currentTimeline
             val window = if (!timeline.isEmpty) {
@@ -4394,7 +4400,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 null
             }
             if (window != null && window.windowStartTimeMs != Media3C.TIME_UNSET) {
-                (window.currentUnixTimeMs - window.windowStartTimeMs - playback.currentPosition).coerceAtLeast(0L)
+                (window.currentUnixTimeMs - window.windowStartTimeMs - positionMs).coerceAtLeast(0L)
             } else playback.currentLiveOffset.takeIf { it != Media3C.TIME_UNSET && it >= 0L }
         }
         if (livePlayer != null && state == Player.STATE_READY) {
@@ -4430,7 +4436,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             if (BuildConfig.DEBUG && nowMs - lastLiveBufferHealthDiagnosticMs >= 1_000L) {
                 lastLiveBufferHealthDiagnosticMs = nowMs
                 Log.d("XtraBufferHealth", "alternate=${viewModel.controlledVaftActive} " +
-                    "positionMs=${currentPlayer?.currentPosition} bufferedPositionMs=${currentPlayer?.bufferedPosition} " +
+                    "positionMs=$positionMs bufferedPositionMs=$bufferedPositionMs " +
                     "bufferMs=$bufferMs cachedBufferMs=${currentPlayer?.totalBufferedDuration} " +
                     "offsetMs=$currentOffsetMs display=${reading.bufferSeconds}/${reading.liveOffsetSeconds}")
             }

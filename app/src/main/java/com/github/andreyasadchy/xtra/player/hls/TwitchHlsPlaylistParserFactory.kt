@@ -622,15 +622,17 @@ private object TwitchMultivariantPlaylistCompatibility {
     }
 
     private fun parseRawVariants(raw: String, playlistUri: Uri): List<RawVariant> {
-        val lines = raw.lineSequence().map(String::trim).toList()
         val result = ArrayList<RawVariant>()
-        lines.forEachIndexed { index, line ->
-            if (!line.startsWith(STREAM_INF)) return@forEachIndexed
-            val uriLine = lines.drop(index + 1).firstOrNull { it.isNotBlank() } ?: return@forEachIndexed
-            if (uriLine.startsWith("#")) return@forEachIndexed
+        var pending: String? = null
+        for (rawLine in raw.lineSequence()) {
+            val line = rawLine.trim()
+            if (line.isEmpty()) continue
+            val variant = pending
+            pending = line.takeIf { it.startsWith(STREAM_INF) }
+            if (variant == null || line.startsWith("#")) continue
             result += RawVariant(
-                uri = UriUtil.resolveToUri(playlistUri.toString(), uriLine),
-                label = quotedAttribute(line, IVS_NAME),
+                uri = UriUtil.resolveToUri(playlistUri.toString(), line),
+                label = quotedAttribute(variant, IVS_NAME),
             )
         }
         return result

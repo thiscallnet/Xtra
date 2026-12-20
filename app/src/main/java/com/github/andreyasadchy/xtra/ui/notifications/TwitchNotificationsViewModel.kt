@@ -255,10 +255,10 @@ internal fun restoreDismissedNotification(
     if (previousIndex < 0) return current + item
     val currentIndices = current.mapIndexed { index, notification -> notification.id to index }.toMap()
     // Keep concurrent refreshes and other dismissals; anchor the restored row to a surviving neighbor.
-    val nextIndex = previous.asSequence().drop(previousIndex + 1)
+    val insertionIndex = previous.subList(previousIndex + 1, previous.size)
         .firstNotNullOfOrNull { currentIndices[it.id] }
-    val precedingIndex = previous.asSequence().take(previousIndex).toList().asReversed()
-        .firstNotNullOfOrNull { currentIndices[it.id] }
-    val insertionIndex = nextIndex ?: precedingIndex?.plus(1) ?: previousIndex.coerceAtMost(current.size)
+        ?: previous.subList(0, previousIndex).asReversed()
+            .firstNotNullOfOrNull { currentIndices[it.id] }?.plus(1)
+        ?: previousIndex.coerceAtMost(current.size)
     return current.toMutableList().apply { add(insertionIndex, item) }
 }

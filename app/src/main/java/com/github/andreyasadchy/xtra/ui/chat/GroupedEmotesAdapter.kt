@@ -87,7 +87,7 @@ internal class GroupedEmotesAdapter(
             is Item.EmoteItem -> {
                 (holder as EmotesAdapter.ViewHolder).bind(item.emote)
                 emoteAdapter.prefetch(
-                    items.subList(position + 1, items.size).asSequence()
+                    items.pickerItemsAfter(position)
                         .mapNotNull { (it as? Item.EmoteItem)?.emote }
                         .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                         .asIterable(),

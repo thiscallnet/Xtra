@@ -12,8 +12,9 @@ class TextWithShadow : AppCompatTextView {
     constructor(context: Context, attrs: AttributeSet, defStyleAttr: Int) : super(context, attrs, defStyleAttr)
 
     override fun onDraw(canvas: Canvas) {
-        for (i in 0..6) {
-            super.onDraw(canvas)
-        }
+        // Dark thumbnail badges already provide contrast. Keep the stronger
+        // shadow only for labels drawn directly over unpredictable imagery.
+        val passes = if (background == null && shadowRadius > 0f) 7 else 1
+        repeat(passes) { super.onDraw(canvas) }
     }
 }

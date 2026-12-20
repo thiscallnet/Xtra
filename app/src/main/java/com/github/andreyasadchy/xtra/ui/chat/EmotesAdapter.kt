@@ -28,6 +28,11 @@ import com.github.andreyasadchy.xtra.model.chat.FavoriteEmoteKey
 import com.github.andreyasadchy.xtra.model.chat.favoriteKey
 import kotlin.math.roundToInt
 
+// Starting a sequence at zero and dropping the prefix visits every earlier
+// cell on every bind. Slice first, then let grouped grids skip headers lazily.
+internal fun <T> List<T>.pickerItemsAfter(position: Int): Sequence<T> =
+    subList(position + 1, size).asSequence()
+
 internal fun <T> moveListItem(items: MutableList<T>, from: Int, to: Int): Boolean {
     if (from !in items.indices || to !in items.indices || from == to) return false
     val item = items.removeAt(from)
@@ -84,13 +89,10 @@ class EmotesAdapter(
      * mutating a list owned by a caller or by RecyclerView.
      */
     fun submitList(newItems: List<Emote>) {
-        fragment.context?.let { EmotePickerImageLoader.prefetch(it, newItems, emoteQuality) }
+        prefetch(newItems)
         if (reorderable) {
-            // The favorites tab rebinds every item on notifyDataSetChanged,
-            // which reloads all visible images. Skip redundant submissions
-            // from coincident flows so the grid does not flicker. The check
-            // is binding-aware: Emote.equals only compares names, while a
-            // catalog refresh may keep the name and change the asset.
+            // Avoid reloading every visible image on duplicate submissions.
+            // Emote.equals only compares names, so compare the assets too.
             if (items.hasSamePickerBinding(newItems)) return
             items.clear()
             items.addAll(newItems)
@@ -158,8 +160,7 @@ class EmotesAdapter(
         val currentItems = if (reorderable) items else differ.currentList
         holder.bind(currentItems.getOrNull(position))
         prefetch(
-            currentItems.asSequence()
-                .drop(position + 1)
+            currentItems.pickerItemsAfter(position)
                 .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                 .asIterable(),
         )

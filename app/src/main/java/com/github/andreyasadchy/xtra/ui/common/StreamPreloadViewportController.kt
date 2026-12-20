@@ -4,8 +4,10 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.util.UnstableApi
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
@@ -16,6 +18,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** Reports actual visible stream cards without doing any network work itself. */
+@OptIn(UnstableApi::class)
 class StreamPreloadViewportController(
     private val fragment: Fragment,
     private val coordinator: StreamPreloadCoordinator?,
@@ -25,6 +28,8 @@ class StreamPreloadViewportController(
     private val isParentScrolling: () -> Boolean = { false },
     private val previewAtPosition: ((Int, FrameLayout) -> StreamPreviewCandidate?)? = null,
 ) {
+    private val viewportRect = Rect()
+    private val childRect = Rect()
     private var scrollState = RecyclerView.SCROLL_STATE_IDLE
     private var parentScrolling = false
     private var scrollingReported = false
@@ -135,17 +140,20 @@ class StreamPreloadViewportController(
             previewCoordinator.detachViewport(viewportKey)
             return
         }
-        val viewportRect = Rect()
+        val scrolling = isScrolling()
+        // Preloads are suspended during gestures. With no preview to track,
+        // leave card lookup and geometry to the mandatory idle publication.
+        if (scrolling && previewCoordinator.canDeferViewportScan(viewportKey)) return
         if (!recyclerView.getGlobalVisibleRect(viewportRect) || viewportRect.width() <= 0 || viewportRect.height() <= 0) {
-            coordinator?.updateViewport(viewportKey, emptyList(), scrolling = isScrolling())
-            previewCoordinator.updateViewport(viewportKey, emptyList(), scrolling = isScrolling())
+            coordinator?.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
+            previewCoordinator.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
             return
         }
         val horizontal = (recyclerView.layoutManager as? LinearLayoutManager)?.orientation == RecyclerView.HORIZONTAL
         val viewportCenter = if (horizontal) viewportRect.centerX() else viewportRect.centerY()
         val viewportSize = if (horizontal) viewportRect.width() else viewportRect.height()
-        val childRect = Rect()
-        val visibleCards = buildList {
+        val preloads = if (!scrolling && coordinator != null) ArrayList<StreamPreloadCandidate>(recyclerView.childCount) else null
+        val previews = buildList<StreamPreviewCandidate>(recyclerView.childCount) {
             repeat(recyclerView.childCount) { childIndex ->
                 val child = recyclerView.getChildAt(childIndex)
                 val position = recyclerView.getChildAdapterPosition(child)
@@ -161,68 +169,44 @@ class StreamPreloadViewportController(
                 val halfSpan = max(1, viewportSize / 2 + if (horizontal) child.width else child.height)
                 val centerProximity = 1f - (abs(childCenter - viewportCenter).toFloat() / halfSpan).coerceIn(0f, 1f)
                 val surface = child.findViewById<FrameLayout>(R.id.previewHost)
-                val previewCandidate = surface?.let {
-                    if (previewAtPosition != null) {
-                        previewAtPosition.invoke(position, it)?.copy(
-                            visibleFraction = visibleFraction,
-                            centerProximity = centerProximity,
-                            surface = surface,
-                        )
-                    } else {
-                        stream?.let { currentStream ->
-                            val channelLogin = currentStream.channelLogin?.trim().orEmpty()
-                            channelLogin.takeIf { it.isNotEmpty() }?.let { login ->
-                                StreamPreviewCandidate(
-                                    streamKey = streamKey(currentStream),
-                                    channelLogin = login,
-                                    visibleFraction = visibleFraction,
-                                    centerProximity = centerProximity,
-                                    title = currentStream.title,
-                                    channelName = currentStream.channelName,
-                                    channelLogo = currentStream.channelImage,
-                                    surface = it,
-                                )
-                            }
-                        }
-                    }
-                }
-                add(VisibleCard(stream, visibleFraction, centerProximity, previewCandidate))
-            }
-        }
-        if (!isScrolling()) {
-            coordinator?.updateViewport(
-                viewportKey,
-                visibleCards.mapNotNull { card ->
-                    val stream = card.stream ?: return@mapNotNull null
-                    val channelLogin = stream.channelLogin?.trim().orEmpty()
-                    channelLogin.takeIf { it.isNotEmpty() }?.let { login ->
+                val login = stream?.channelLogin?.trim().orEmpty()
+                if (preloads != null && stream != null && login.isNotEmpty()) {
+                    preloads.add(
                         StreamPreloadCandidate(
                             streamKey = streamKey(stream),
                             channelLogin = login,
-                            visibleFraction = card.visibleFraction,
-                            centerProximity = card.centerProximity,
+                            visibleFraction = visibleFraction,
+                            centerProximity = centerProximity,
                             title = stream.title,
                             channelName = stream.channelName,
                             channelLogo = stream.channelImage,
-                        )
+                        ),
+                    )
+                }
+                if (surface == null) return@repeat
+                if (previewAtPosition != null) {
+                    previewAtPosition.invoke(position, surface)?.let {
+                        add(it.copy(visibleFraction = visibleFraction, centerProximity = centerProximity, surface = surface))
                     }
-                },
-                scrolling = false,
-            )
+                } else if (stream != null && login.isNotEmpty()) {
+                    add(
+                        StreamPreviewCandidate(
+                            streamKey = streamKey(stream),
+                            channelLogin = login,
+                            visibleFraction = visibleFraction,
+                            centerProximity = centerProximity,
+                            title = stream.title,
+                            channelName = stream.channelName,
+                            channelLogo = stream.channelImage,
+                            surface = surface,
+                        ),
+                    )
+                }
+            }
         }
-        previewCoordinator.updateViewport(
-            viewportKey,
-            visibleCards.mapNotNull { it.previewCandidate },
-            scrolling = isScrolling(),
-        )
+        if (preloads != null) coordinator?.updateViewport(viewportKey, preloads, scrolling = false)
+        previewCoordinator.updateViewport(viewportKey, previews, scrolling)
     }
-
-    private data class VisibleCard(
-        val stream: Stream?,
-        val visibleFraction: Float,
-        val centerProximity: Float,
-        val previewCandidate: StreamPreviewCandidate?,
-    )
 
     private fun isScrolling(): Boolean =
         scrollState != RecyclerView.SCROLL_STATE_IDLE || parentScrolling || isParentScrolling()

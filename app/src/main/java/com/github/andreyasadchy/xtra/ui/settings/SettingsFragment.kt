@@ -631,6 +631,10 @@ class SettingsFragment : MaterialPreferenceFragment() {
             },
             rootKey,
         )
+        if (settingsScreen == SCREEN_APP) {
+            configureAppDestinations()
+            return
+        }
         if (BuildConfig.DEBUG && settingsScreen == SCREEN_DEVELOPER) {
             preferenceScreen.addPreference(Preference(requireContext()).apply {
                 title = "Preview chat events"
@@ -948,38 +952,22 @@ class SettingsFragment : MaterialPreferenceFragment() {
         }
     }
 
-    private fun configureRedesignedPreferences() {
-        val activity = requireActivity() as SettingsActivity
-        val destinations = mapOf(
-            "app_language_page" to R.id.languageSettingsFragment,
-            "app_updates_page" to R.id.updateSettingsFragment,
-            "app_cached_images_page" to R.id.cacheSettingsFragment,
-            "app_backup_page" to R.id.backupSettingsFragment,
-            "app_help_about_page" to R.id.aboutSettingsFragment,
-            "appearance_display_compatibility" to R.id.appearanceDisplayCompatibilityFragment,
-            "browsing_displayed_information" to R.id.browsingInformationFragment,
-            "browsing_customize_tabs" to R.id.browsingTabsFragment,
-            "browsing_search_history" to R.id.browsingSearchFragment,
-            "player_seek_controls" to R.id.playerSeekFragment,
-            "player_gestures" to R.id.playerGesturesFragment,
-            "player_information" to R.id.playerInformationFragment,
-            "chat_appearance_page" to R.id.chatAppearanceFragment,
-            "chat_username_page" to R.id.chatUsernameFragment,
-            "chat_emotes_page" to R.id.chatEmotesFragment,
-            "chat_features_page" to R.id.chatFeaturesFragment,
-            "chat_history_page" to R.id.chatHistoryFragment,
-            "chat_translation_page" to R.id.chatTranslationFragment,
-            "chat_visibility_page" to R.id.chatVisibilityFragment,
-            "download_live_page" to R.id.downloadLiveFragment,
-            "advanced_proxy" to R.id.proxySettingsFragment,
-            "developer_options" to R.id.developerSettingsFragment,
-        )
-        destinations.forEach { (key, destination) ->
+    private fun configureAppDestinations() {
+        fun link(key: String, destination: Int) {
             findPreference<Preference>(key)?.setOnPreferenceClickListener {
                 findNavController().navigate(destination)
                 true
             }
         }
+        link("app_language_page", R.id.languageSettingsFragment)
+        link("app_updates_page", R.id.updateSettingsFragment)
+        link("app_cached_images_page", R.id.cacheSettingsFragment)
+        link("app_backup_page", R.id.backupSettingsFragment)
+        link("app_help_about_page", R.id.aboutSettingsFragment)
+    }
+
+    private fun configureRedesignedPreferences() {
+        val activity = requireActivity() as SettingsActivity
         findPreference<Preference>("about_discord")?.setOnPreferenceClickListener {
             activity.openDiscord()
             true
@@ -1669,6 +1657,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
             requireActivity().window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
             updateStreamProxyPreferenceSummary()
         }
+        if (settingsScreen != SCREEN_LIVE_NOTIFICATIONS) return
         val preference = findPreference<SwitchPreferenceCompat>("live_notifications_enabled")
         if (preference?.isChecked == true && !LiveNotificationScheduler.canPostNotifications(requireContext())) {
             preference.isChecked = false

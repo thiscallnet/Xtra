@@ -22,12 +22,16 @@ class StreamPreviewLifecycle(
     fun observeVisible(visibleIdentities: Collection<String>, nowMs: Long, scrolling: Boolean = false) {
         val visible = visibleIdentities
             .mapTo(mutableSetOf(), StreamPreviewSelectionPolicy::normalizeIdentity)
-        entries.keys.toList().forEach { identity ->
-            val entry = entries[identity] ?: return@forEach
-            entries[identity] = if (identity in visible) {
-                entry.copy(lastVisibleAtMs = nowMs, offscreenSinceMs = null)
-            } else {
-                entry.copy(offscreenSinceMs = entry.offscreenSinceMs ?: nowMs)
+        observeVisibility(nowMs) { it in visible }
+    }
+
+    internal fun observeVisibility(nowMs: Long, isVisible: (String) -> Boolean) {
+        for ((identity, entry) in entries) {
+            if (isVisible(identity)) {
+                entry.lastVisibleAtMs = nowMs
+                entry.offscreenSinceMs = null
+            } else if (entry.offscreenSinceMs == null) {
+                entry.offscreenSinceMs = nowMs
             }
         }
     }
@@ -56,7 +60,7 @@ class StreamPreviewLifecycle(
     fun markOffscreen(identity: String, nowMs: Long) {
         val normalized = StreamPreviewSelectionPolicy.normalizeIdentity(identity)
         val entry = entries[normalized] ?: return
-        entries[normalized] = entry.copy(offscreenSinceMs = entry.offscreenSinceMs ?: nowMs)
+        if (entry.offscreenSinceMs == null) entry.offscreenSinceMs = nowMs
     }
 
     fun failed(identity: String) {
@@ -74,9 +78,9 @@ class StreamPreviewLifecycle(
 
     fun activeIdentities(): Set<String> = entries.keys.toSet()
 
-    private data class Entry(
-        val lastVisibleAtMs: Long,
-        val offscreenSinceMs: Long? = null,
+    private class Entry(
+        var lastVisibleAtMs: Long,
+        var offscreenSinceMs: Long? = null,
     )
 }
 

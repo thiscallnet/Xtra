@@ -956,8 +956,8 @@ class VideoDownloadService : LifecycleService() {
                         }
                     }
                     jobs.joinAll()
-                    emoteList.sortBy { it.source }
                 }
+                val emotesByName = indexDownloadEmotes(emoteList)
                 var position = downloadProgress.chatBytes
                 val startOffset = downloadProgress.chatOffsetSeconds
                 val resume = ChatDownloadResume(startOffset, resumed)
@@ -1216,7 +1216,7 @@ class VideoDownloadService : LifecycleService() {
                                                     savedEmotes.add(string)
                                                     cheerEmotes.add(cheerEmote)
                                                 } else {
-                                                    val emote = emoteList.find { it.name == string }
+                                                    val emote = emotesByName[string]
                                                     if (emote != null) {
                                                         savedEmotes.add(string)
                                                         emotes.add(emote)

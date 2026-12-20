@@ -140,7 +140,7 @@ class EmoteRecommendationEngine(
 
     private fun emojiAsCatalogEmote(emoji: EmojiPickerItem): ChatCatalogEmote = ChatCatalogEmote(
         name = emoji.name,
-        asset = com.github.andreyasadchy.xtra.ui.chat.Twemoji.asset(emoji.value),
+        asset = emoji.artwork,
         provider = ChatAssetProvider.UNICODE_EMOJI,
         animated = false,
         id = "emoji:${emoji.name}",
@@ -160,7 +160,7 @@ class EmoteRecommendationEngine(
     /** Resolves exactly what a whitespace-delimited sent token can refer to in this catalog. */
     fun resolveSentToken(snapshot: ChatCatalogSnapshot, token: String): ChatCatalogEmote? {
         if (token.isEmpty()) return null
-        return sendableEmotes(snapshot).firstOrNull { it.name == token }
+        return snapshot.sendableByName[token]
     }
 
     fun usageInMessage(

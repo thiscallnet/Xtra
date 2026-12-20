@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.view.HapticFeedbackConstants
 import android.view.Gravity
@@ -47,7 +48,7 @@ internal class EmojiAdapter(
     fun prefetch(items: Iterable<EmojiPickerItem>) {
         assets.prefetch(
             items.asSequence()
-                .map { Twemoji.asset(it.value).key }
+                .map { it.artwork.key }
                 .distinct()
                 .take(EmotePickerImageLoader.INITIAL_PREFETCH_LIMIT)
                 .asIterable(),
@@ -98,8 +99,7 @@ internal class EmojiAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         holder.bind(differ.currentList[position])
         prefetch(
-            differ.currentList.asSequence()
-                .drop(position + 1)
+            differ.currentList.pickerItemsAfter(position)
                 .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                 .asIterable(),
         )
@@ -114,6 +114,15 @@ internal class EmojiAdapter(
         private val reorderAccessibilityActionIds = mutableListOf<Int>()
         private var isDragging = false
 
+        private fun sizeArtwork(view: View, size: Int) {
+            val params = view.layoutParams as FrameLayout.LayoutParams
+            if (params.width == size && params.height == size && params.gravity == Gravity.CENTER) return
+            params.width = size
+            params.height = size
+            params.gravity = Gravity.CENTER
+            view.layoutParams = params
+        }
+
         fun bind(item: EmojiPickerItem) {
             unbind()
             activeHolders += this
@@ -123,18 +132,10 @@ internal class EmojiAdapter(
                 pickerVisualSizeDp,
                 itemView.resources.displayMetrics,
             ).roundToInt()
-            (binding.emoji.layoutParams as FrameLayout.LayoutParams).apply {
-                width = contentSizePx
-                height = contentSizePx
-                gravity = Gravity.CENTER
-            }.also { binding.emoji.layoutParams = it }
-            (binding.emojiFallback.layoutParams as FrameLayout.LayoutParams).apply {
-                width = contentSizePx
-                height = contentSizePx
-                gravity = Gravity.CENTER
-            }.also { binding.emojiFallback.layoutParams = it }
+            sizeArtwork(binding.emoji, contentSizePx)
+            sizeArtwork(binding.emojiFallback, contentSizePx)
             binding.emojiFallback.textSize = 26f * pickerVisualSizeDp / PICKER_CELL_SIZE_DP
-            val key = Twemoji.asset(item.value).key
+            val key = item.artwork.key
             observedKey = key
             binding.root.tag = key
             binding.emoji.setImageDrawable(null)

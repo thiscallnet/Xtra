@@ -66,15 +66,32 @@ internal class SettingsSearchIndex(items: List<SettingsSearchItem>) {
 
     private val entries = items.map(::Entry)
 
+    private var lastQuery = ""
+    private var matches = entries
+    private var ranked: List<SettingsSearchItem> = emptyList()
+
     fun search(text: String): List<SettingsSearchItem> {
         val query = text.normalized()
-        if (query.isEmpty()) return emptyList()
+        if (query == lastQuery) return ranked
+        if (query.isEmpty()) {
+            lastQuery = ""
+            matches = entries
+            ranked = emptyList()
+            return ranked
+        }
+
+        // Extending a normalized query can only narrow the matches. Keep them in
+        // screen order because a better title match can become a tie on the next key.
+        val candidates = if (query.startsWith(lastQuery)) matches else entries
         val words = query.split(' ').distinct()
         val results = List(6) { mutableListOf<SettingsSearchItem>() }
-        for (entry in entries) {
+        matches = candidates.filter { entry ->
             val rank = entry.rank(query, words)
             if (rank >= 0) results[rank].add(entry.item)
+            rank >= 0
         }
-        return results.flatten()
+        lastQuery = query
+        ranked = results.flatten()
+        return ranked
     }
 }

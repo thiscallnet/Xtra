@@ -24,8 +24,8 @@ class OfflineVideosRepository(
         offlineVideosDao.getById(id)
     }
 
-    suspend fun getByUrl(url: String) = withContext(Dispatchers.IO) {
-        offlineVideosDao.getByUrl(url)
+    suspend fun hasUrl(url: String) = withContext(Dispatchers.IO) {
+        offlineVideosDao.hasUrl(url)
     }
 
     suspend fun getActiveDownloads() = withContext(Dispatchers.IO) {

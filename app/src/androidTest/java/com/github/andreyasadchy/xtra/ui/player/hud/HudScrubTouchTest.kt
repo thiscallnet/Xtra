@@ -19,6 +19,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudScrubTouchTest {
     @Test
+    fun bufferUpdatesLeaveThePlayheadAlone() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val bar = HudTimeBar(activity)
+                bar.setDuration(100_000L)
+                bar.setPosition(25_000L)
+                var updates = 0
+                bar.setEdgeMarkerListener { updates++ }
+                val initial = updates
+                repeat(100) { bar.setBufferedPosition(30_000L + it * 100L) }
+                assertEquals(initial, updates)
+                assertEquals(0.25f, bar.edgeMarkerFraction())
+                bar.setPosition(50_000L)
+                assertEquals(initial + 1, updates)
+                assertEquals(0.5f, bar.edgeMarkerFraction())
+            }
+        }
+    }
+
+    @Test
     fun editorNudgesOneDpWithoutSnappingOrMovingNeighbours() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             lateinit var hud: PlayerHudLayout

@@ -132,8 +132,7 @@ internal class FavoritePickerAdapter(
             is FavoritePickerItem.EmoteItem -> {
                 (holder as EmotesAdapter.ViewHolder).bind(item.emote)
                 emoteAdapter.prefetch(
-                    items.asSequence()
-                        .drop(position + 1)
+                    items.pickerItemsAfter(position)
                         .mapNotNull { (it as? FavoritePickerItem.EmoteItem)?.emote }
                         .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                         .asIterable(),
@@ -142,8 +141,7 @@ internal class FavoritePickerAdapter(
             is FavoritePickerItem.EmojiItem -> {
                 (holder as EmojiAdapter.ViewHolder).bind(item.emoji)
                 emojiAdapter.prefetch(
-                    items.asSequence()
-                        .drop(position + 1)
+                    items.pickerItemsAfter(position)
                         .mapNotNull { (it as? FavoritePickerItem.EmojiItem)?.emoji }
                         .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                         .asIterable(),
