@@ -15,7 +15,7 @@ import androidx.navigation.ui.AppBarConfiguration
 import androidx.navigation.ui.setupWithNavController
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
-import com.github.andreyasadchy.xtra.databinding.FragmentMediaBinding
+import com.github.andreyasadchy.xtra.databinding.FragmentOverviewBinding
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.following.overview.FollowingOverviewFragment
@@ -31,7 +31,7 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 
 class OverviewFragment : Fragment(), Scrollable, FragmentHost {
 
-    private var _binding: FragmentMediaBinding? = null
+    private var _binding: FragmentOverviewBinding? = null
     private val binding get() = _binding!!
     private val configuredRecyclerViews = mutableSetOf<RecyclerView>()
     private val pageLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -47,7 +47,7 @@ class OverviewFragment : Fragment(), Scrollable, FragmentHost {
         }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
-        _binding = FragmentMediaBinding.inflate(inflater, container, false)
+        _binding = FragmentOverviewBinding.inflate(inflater, container, false)
         return binding.root
     }
 
@@ -68,8 +68,6 @@ class OverviewFragment : Fragment(), Scrollable, FragmentHost {
             )
             val isLoggedIn = TwitchApiHelper.hasLoginToken(requireContext())
 
-            spinner.visibility = View.GONE
-            sortBar.root.visibility = View.GONE
             toolbar.setupWithNavController(navController, appBarConfiguration)
             toolbar.menu.findItem(R.id.login).title = if (isLoggedIn) getString(R.string.log_out) else getString(R.string.log_in)
             toolbar.setOnMenuItemClickListener { menuItem ->
