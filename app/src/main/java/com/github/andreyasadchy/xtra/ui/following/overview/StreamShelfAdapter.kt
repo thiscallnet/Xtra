@@ -26,6 +26,7 @@ import com.github.andreyasadchy.xtra.ui.common.FeedUiPreferencesStore
 import com.github.andreyasadchy.xtra.ui.common.MAX_STREAM_TAGS
 import com.github.andreyasadchy.xtra.ui.common.StreamTagViews
 import com.github.andreyasadchy.xtra.ui.common.StreamViewerLabels
+import com.github.andreyasadchy.xtra.ui.common.bindLiveStatus
 import com.github.andreyasadchy.xtra.ui.common.displayName
 import com.github.andreyasadchy.xtra.ui.common.setVerifiedPartnerName
 import com.github.andreyasadchy.xtra.ui.common.StreamDropsBadgeBinder
@@ -75,15 +76,25 @@ class StreamShelfAdapter(
         return ViewHolder(binding)
     }
 
+    private var liveLabel = R.string.live
+
+    internal fun updateLiveLabel(label: Int) {
+        if (liveLabel == label) return
+        liveLabel = label
+        notifyItemRangeChanged(0, itemCount, StreamLiveStatsPayload)
+    }
+
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val item = getItem(position)
         holder.beginImageBind(item)
         holder.bind(item)
+        holder.applyLiveLabel()
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
             holder.updateLiveStats(getItem(position))
+            holder.applyLiveLabel()
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -240,6 +251,10 @@ class StreamShelfAdapter(
             boundImageStream = stream
             boundImageIdentity = stream?.streamIdentity()
             boundThumbnailKey = null
+        }
+
+        fun applyLiveLabel() = with(binding) {
+            bindLiveStatus(liveBadge, viewers, uptime, liveLabel)
         }
 
         fun updateLiveStats(item: Stream?) {

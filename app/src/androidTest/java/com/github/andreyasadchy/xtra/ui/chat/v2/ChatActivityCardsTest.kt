@@ -126,6 +126,40 @@ class ChatActivityCardsTest {
     }
 
     @Test
+    fun reopeningPredictionKeepsTheDraftWithoutSubmittingIt() {
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            fun openPrediction() {
+                scenario.onActivity { activity ->
+                    activity.findViewById<LinearLayout>(R.id.happeningCards)
+                        .getChildAt(0).findViewById<View>(R.id.happeningAction).performClick()
+                }
+            }
+            openPrediction()
+            scenario.checkDialog { root ->
+                val presets = root.findViewById<LinearLayout>(R.id.predictionPresets)
+                val amount = root.findViewById<TextView>(R.id.predictionBetAmount)
+                presets.getChildAt(presets.childCount - 1).performClick()
+                assertEquals("12480", amount.text.toString())
+                assertFalse(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
+                root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(1).performClick()
+                amount.text = "12481"
+                assertFalse(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
+                amount.text = "327"
+                root.findViewById<View>(R.id.close).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            openPrediction()
+            scenario.checkDialog { root ->
+                val outcomes = root.findViewById<LinearLayout>(R.id.predictionOutcomes)
+                assertTrue(outcomes.getChildAt(0).isEnabled)
+                assertTrue(outcomes.getChildAt(1).isSelected)
+                assertEquals("327", root.findViewById<TextView>(R.id.predictionBetAmount).text.toString())
+                assertTrue(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
+            }
+        }
+    }
+
+    @Test
     fun hidingAndRestoringThePollKeepsTheVote() {
         ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
             fun openPoll() {
@@ -186,17 +220,20 @@ class ChatActivityCardsTest {
                 assertFalse(root.findViewById<View>(R.id.pollDismiss).isShown)
                 assertTrue(root.findViewById<View>(R.id.predictionBetRow).isShown)
                 val amount = root.findViewById<TextView>(R.id.predictionBetAmount)
-                val choices = root.findViewById<LinearLayout>(R.id.predictionBetChoices)
+                val choices = root.findViewById<LinearLayout>(R.id.predictionOutcomes)
                 amount.text = "0"
                 choices.getChildAt(0).performClick()
-                assertTrue(amount.error != null)
+                val submit = root.findViewById<TextView>(R.id.predictionSubmit)
+                assertFalse(submit.isEnabled)
                 amount.text = "100"
                 assertTrue(choices.getChildAt(0).isEnabled)
-                choices.getChildAt(0).performClick()
+                assertTrue(submit.isEnabled)
+                assertTrue(submit.text.contains("100"))
+                submit.performClick()
             }
             scenario.checkDialog { root ->
                 assertTrue(root.findViewById<TextView>(R.id.predictionBetHint).text.contains("100"))
-                assertFalse(root.findViewById<LinearLayout>(R.id.predictionBetChoices).getChildAt(1).isEnabled)
+                assertFalse(root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(1).isEnabled)
                 root.findViewById<LinearLayout>(R.id.pollChoices).getChildAt(0).performClick()
             }
             scenario.checkDialog { root ->

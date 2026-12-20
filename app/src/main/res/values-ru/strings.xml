@@ -284,8 +284,8 @@
     <string name="lang_auto">Системный</string>
     <string name="save_default">Сохранить по умолчанию</string>
     <string name="most_watched">По моему времени просмотра</string>
-    <string name="viewers_high">Зрители (по убыванию)</string>
-    <string name="viewers_low">Зрители (по возрастанию)</string>
+    <string name="viewers_high">Больше зрителей</string>
+    <string name="viewers_low">Меньше зрителей</string>
     <string name="recommended">Рекомендации Twitch</string>
     <string name="points_earned">Собраны баллы канала: %d</string>
     <string name="points_notify">Уведомлять о сборе баллов канала</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">Неверный каталог</string>
     <string name="suggestions">Предлагаемые</string>
     <string name="languages">Языки</string>
-    <string name="recent">Недавно начался</string>
+    <string name="recent">Новые трансляции</string>
     <string name="filters">Фильтры</string>
     <string name="sort_by">Сортировать: %1$s</string>
     <string name="following_tabs">Вкладки подписок</string>
@@ -1711,4 +1711,13 @@
     <string name="settings_search_empty">Ищите по названию настройки, вкладки или параметра.</string>
     <string name="settings_search_no_results">Подходящих настроек нет.</string>
     <string name="search_navigation_terms">нижняя верхняя панель навигации вкладки меню главная закрепить порядок скрыть показать добавить настроить</string>
+    <string name="poll_tap_vote">Нажмите для голосования · осталось %s</string>
+    <string name="prediction_choose">Выберите исход</string>
+    <string name="prediction_commit">Поставить %1$s на %2$s</string>
+    <string name="prediction_increase">Добавить %1$s на %2$s</string>
+    <string name="prediction_left">Останется %1$s</string>
+    <string name="prediction_max">Макс.</string>
+    <string name="feed_checking">Проверка…</string>
+    <string name="feed_cached">Из кеша</string>
+    <string name="category_less">Свернуть</string>
 </resources>

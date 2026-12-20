@@ -284,8 +284,8 @@
     <string name="lang_auto">Predeterminado do sistema</string>
     <string name="save_default">Gardar como predeterminado</string>
     <string name="most_watched">Os que máis vexo</string>
-    <string name="viewers_high">Espectadores (descendente)</string>
-    <string name="viewers_low">Espectadores (ascendente)</string>
+    <string name="viewers_high">Máis espectadores</string>
+    <string name="viewers_low">Menos espectadores</string>
     <string name="recommended">Recomendacións de Twitch</string>
     <string name="points_earned">Recibiches %d puntos da canle</string>
     <string name="points_notify">Notificar ao gañar puntos da canle</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">Directorio non válido</string>
     <string name="suggestions">Suxerido</string>
     <string name="languages">Idiomas</string>
-    <string name="recent">Comezados recentemente</string>
+    <string name="recent">Emisións máis recentes</string>
     <string name="filters">Filtros</string>
     <string name="sort_by">Ordenar por: %1$s</string>
     <string name="following_tabs">Lapelas de Seguindo</string>
@@ -1711,4 +1711,13 @@
     <string name="settings_search_empty">Busca polo nome do axuste, pestana ou opción.</string>
     <string name="settings_search_no_results">Non se atoparon axustes.</string>
     <string name="search_navigation_terms">barra inferior superior de navegación pestanas menú inicio fixar ordenar agochar mostrar engadir personalizar</string>
+    <string name="poll_tap_vote">Toca para votar · quedan %s</string>
+    <string name="prediction_choose">Escolle un resultado</string>
+    <string name="prediction_commit">Apostar %1$s por %2$s</string>
+    <string name="prediction_increase">Engadir %1$s a %2$s</string>
+    <string name="prediction_left">Quedan %1$s</string>
+    <string name="prediction_max">Máx.</string>
+    <string name="feed_checking">Comprobando…</string>
+    <string name="feed_cached">Na caché</string>
+    <string name="category_less">Ver menos</string>
 </resources>

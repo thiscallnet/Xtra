@@ -263,6 +263,11 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
             FollowingOverviewSections.LIVE -> FollowingOverviewSection(
                 key, R.string.following_live_channels, R.string.following_no_live_channels,
                 streams = feed.live,
+                liveLabel = when (feed.status) {
+                    LiveStatus.CURRENT -> R.string.live
+                    LiveStatus.CHECKING -> R.string.feed_checking
+                    LiveStatus.CACHED -> R.string.feed_cached
+                },
             )
             FollowingOverviewSections.RECOMMENDED -> {
                 val streams = recommendation.streams.filterNot { it.channelId in feed.liveIds }

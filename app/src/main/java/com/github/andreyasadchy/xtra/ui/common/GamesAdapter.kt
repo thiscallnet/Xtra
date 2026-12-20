@@ -232,7 +232,7 @@ class GamesAdapter(
                 marginEnd = if (horizontal) dp(16) else dp(4)
             }
             binding.gameImageContainer.layoutParams = if (horizontal) {
-                LinearLayout.LayoutParams(dp(88), dp(118))
+                LinearLayout.LayoutParams(dp(72), dp(96))
             } else {
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             }
@@ -248,7 +248,7 @@ class GamesAdapter(
             binding.gameName.updateLayoutParams<LinearLayout.LayoutParams> {
                 topMargin = if (horizontal) 0 else dp(6)
             }
-            binding.audience.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            binding.audience.orientation = if (horizontal && root.resources.configuration.fontScale <= 1.15f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             binding.viewers.updateLayoutParams<LinearLayout.LayoutParams> {
                 width = ViewGroup.LayoutParams.WRAP_CONTENT
             }

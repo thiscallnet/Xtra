@@ -157,12 +157,7 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStateAwar
                     tags = args.tags ?: sortValues?.streamTags?.split(',')?.toTypedArray(),
                     languages = args.languages ?: sortValues?.streamLanguages?.split(',')?.toTypedArray(),
                 )
-                viewModel.sortText.value = getString(
-                    R.string.sort_by,
-                    getString(
-                        StreamsSortDialog.labelRes(viewModel.sort)
-                    )
-                )
+                viewModel.sortText.value = getString(StreamsSortDialog.labelRes(viewModel.sort))
                 viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {
                     buildString {
                         if (viewModel.tags.isNotEmpty()) {
@@ -271,7 +266,7 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStateAwar
             if (changed) {
                 viewModel.setFilter(sort, tags, languages)
                 streamFeedScreenController.onSpecChanged(force = true)
-                viewModel.sortText.value = getString(R.string.sort_by, sortText)
+                viewModel.sortText.value = sortText.toString()
                 viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {
                     buildString {
                         if (viewModel.tags.isNotEmpty()) {

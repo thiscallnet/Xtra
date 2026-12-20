@@ -44,6 +44,7 @@ data class FollowingOverviewSection(
     val isFeatured: Boolean = false,
     val status: SectionStatus? = null,
     val showingEarlierResults: Boolean = false,
+    val liveLabel: Int = R.string.live,
 )
 
 class FollowingOverviewAdapter(
@@ -298,6 +299,8 @@ class FollowingOverviewAdapter(
                 }
                 ShelfType.SKELETON -> skeletonShelfAdapter.setLoadingType(section.loadingType)
                 ShelfType.STREAM -> {
+                    if (usesFollowedStreamCardLayout) feedStreamShelfAdapter.updateLiveLabel(section.liveLabel)
+                    else shelfAdapter.updateLiveLabel(section.liveLabel)
                     if (submittedStreams == null || !streamListsSame(submittedStreams!!, section.streams)) {
                         if (usesFollowedStreamCardLayout) {
                             feedStreamShelfAdapter.submitData(fragment.lifecycle, PagingData.from(section.streams))
@@ -403,6 +406,7 @@ internal fun followingOverviewSectionContentsSame(
     new: FollowingOverviewSection,
 ): Boolean {
     if (old.titleRes != new.titleRes ||
+        old.liveLabel != new.liveLabel ||
         old.emptyRes != new.emptyRes ||
         old.title != new.title ||
         old.isLoading != new.isLoading ||

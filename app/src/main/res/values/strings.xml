@@ -1454,8 +1454,8 @@ Tap to search everywhere</string>
     <string name="lang_auto">System default</string>
     <string name="save_default">Save as default</string>
     <string name="most_watched">Most watched by me</string>
-    <string name="viewers_high">Viewers (descending)</string>
-    <string name="viewers_low">Viewers (ascending)</string>
+    <string name="viewers_high">Most viewers</string>
+    <string name="viewers_low">Fewest viewers</string>
     <string name="recommended">Twitch recommendations</string>
     <string name="points_earned">Received %d channel points</string>
     <string name="channel_points">Channel points</string>
@@ -2435,7 +2435,7 @@ Tap to search everywhere</string>
     <string name="invalid_directory">Invalid directory</string>
     <string name="suggestions">Suggestions</string>
     <string name="languages">Languages</string>
-    <string name="recent">Recently started</string>
+    <string name="recent">Newest streams</string>
     <string name="filters">Filters</string>
     <string name="sort_by">Sort by: %1$s</string>
     <string name="following_tabs">Following tabs</string>
@@ -2801,4 +2801,13 @@ Tap to search everywhere</string>
     <string name="settings_search_empty">Search by setting, tab or option name.</string>
     <string name="settings_search_no_results">No matching settings.</string>
     <string name="search_navigation_terms">bottom bar top bar tabs menu home screen pin reorder move hide show add enable customize navigation</string>
+    <string name="poll_tap_vote">Tap to vote · %s left</string>
+    <string name="prediction_choose">Choose an outcome</string>
+    <string name="prediction_commit">Predict %1$s on %2$s</string>
+    <string name="prediction_increase">Add %1$s to %2$s</string>
+    <string name="prediction_left">%1$s left</string>
+    <string name="prediction_max">Max</string>
+    <string name="feed_checking">Checking…</string>
+    <string name="feed_cached">Cached</string>
+    <string name="category_less">Show less</string>
 </resources>

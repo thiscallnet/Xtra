@@ -197,18 +197,40 @@
                                 android:layout_marginStart="6dp"
                                 android:layout_marginEnd="6dp"
                                 android:gravity="center"
-                                android:hint="10"
+                                android:saveEnabled="false"
+                            android:hint="10"
                                 android:inputType="number"
                                 android:maxLines="1"
                                 android:selectAllOnFocus="true"
                                 android:textSize="16sp" />
                         </LinearLayout>
 
-                        <LinearLayout
-                            android:id="@+id/predictionBetChoices"
+                        <HorizontalScrollView
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:orientation="vertical" />
+                            android:fillViewport="true"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/predictionPresets"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
+                        <TextView
+                            android:id="@+id/predictionRemaining"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:textAppearance="?attr/textAppearanceBodySmall" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/predictionSubmit"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:minHeight="48dp"
+                            android:textAllCaps="false" />
                     </LinearLayout>
 
                     <TextView

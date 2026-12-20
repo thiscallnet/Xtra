@@ -289,8 +289,8 @@
     <string name="lang_auto">Por defecto del sistema</string>
     <string name="save_default">Guardar como predeterminado</string>
     <string name="most_watched">Los que más veo</string>
-    <string name="viewers_high">Espectadores (de alto a bajo)</string>
-    <string name="viewers_low">Espectadores (de menor a mayor)</string>
+    <string name="viewers_high">Más espectadores</string>
+    <string name="viewers_low">Menos espectadores</string>
     <string name="recommended">Recomendaciones de Twitch</string>
     <string name="points_earned">Recibió %d puntos de canal</string>
     <string name="points_notify">Notificar cuando se ganan puntos del canal</string>
@@ -537,7 +537,7 @@
     <string name="invalid_directory">Directorio inválido</string>
     <string name="suggestions">Sugeridos</string>
     <string name="languages">Idiomas</string>
-    <string name="recent">Más recientes</string>
+    <string name="recent">Emisiones más recientes</string>
     <string name="filters">Filtros</string>
     <string name="sort_by">Ordenar por: %1$s</string>
     <string name="following_tabs">Pestañas en "Siguiendo"</string>
@@ -1716,4 +1716,13 @@
     <string name="settings_search_empty">Busca por nombre de ajuste, pestaña u opción.</string>
     <string name="settings_search_no_results">No se encontraron ajustes.</string>
     <string name="search_navigation_terms">barra inferior superior de navegación pestañas menú inicio fijar ordenar ocultar mostrar añadir personalizar</string>
+    <string name="poll_tap_vote">Toca para votar · quedan %s</string>
+    <string name="prediction_choose">Elige un resultado</string>
+    <string name="prediction_commit">Apostar %1$s por %2$s</string>
+    <string name="prediction_increase">Añadir %1$s a %2$s</string>
+    <string name="prediction_left">Quedan %1$s</string>
+    <string name="prediction_max">Máx.</string>
+    <string name="feed_checking">Comprobando…</string>
+    <string name="feed_cached">En caché</string>
+    <string name="category_less">Ver menos</string>
 </resources>

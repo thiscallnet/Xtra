@@ -23,19 +23,34 @@
                 android:textStyle="bold" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/time_followed"
+                android:drawableStart="@drawable/ic_sort_history"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/time_followed" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/alphabetically"
+                android:drawableStart="@drawable/ic_sort_abc"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/alphabetically" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/last_broadcast"
+                android:drawableStart="@drawable/ic_sort_time"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/last_broadcast" />
@@ -55,32 +70,49 @@
                 android:textStyle="bold" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/newest_first"
+                android:drawableStart="@drawable/ic_sort_high"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/descending" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/oldest_first"
+                android:drawableStart="@drawable/ic_sort_low"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/ascending" />
 
         </RadioGroup>
 
-        <Button
-            android:id="@+id/saveDefault"
-            style="?attr/bottomSheetButtonStyle"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/save_default" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/apply"
-            style="?attr/bottomSheetButtonStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/apply" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/saveDefault"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/save_default" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/apply"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/apply" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

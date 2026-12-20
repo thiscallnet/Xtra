@@ -28,6 +28,22 @@ internal fun Stream.displayName(preferences: FeedUiPreferences): String? {
     }
 }
 
+internal fun bindLiveStatus(badge: TextView, viewers: View, uptime: View, label: Int) {
+    val current = label == R.string.live
+    badge.setText(label)
+    if (current) {
+        badge.background?.clearColorFilter()
+    } else {
+        badge.background?.mutate()?.colorFilter = android.graphics.PorterDuffColorFilter(
+            0xDD303036.toInt(), android.graphics.PorterDuff.Mode.SRC_IN,
+        )
+    }
+    // Preserve space and respect elements hidden by the user's display settings.
+    val visibility = if (current) View.VISIBLE else View.INVISIBLE
+    if (viewers.visibility != View.GONE) viewers.visibility = visibility
+    if (uptime.visibility != View.GONE) uptime.visibility = visibility
+}
+
 // Only localized viewer labels need background formatting. A completion must
 // never rebind the title, reset horizontal scrolling or recreate tag views.
 internal object StreamViewerLabels {

@@ -201,6 +201,7 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
             val appBarConfiguration = AppBarConfiguration(setOf(R.id.rootGamesFragment, R.id.rootTopFragment, R.id.followPagerFragment, R.id.followMediaFragment, R.id.savedPagerFragment, R.id.savedMediaFragment))
             toolbar.setupWithNavController(navController, appBarConfiguration)
             toolbar.menu.findItem(R.id.login).title = if (isLoggedIn) getString(R.string.log_out) else getString(R.string.log_in)
+            channelAlerts.setOnClickListener { toolbar.menu.performIdentifierAction(R.id.toggleNotifications, 0) }
             profileShare.setOnClickListener { toolbar.menu.performIdentifierAction(R.id.share, 0) }
             profileFollow.setOnClickListener { toolbar.menu.performIdentifierAction(R.id.followButton, 0) }
             toolbar.setOnMenuItemClickListener { menuItem ->
@@ -353,6 +354,8 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                                     icon = ContextCompat.getDrawable(requireContext(), R.drawable.baseline_notifications_none_black_24)
                                     title = getString(R.string.enable_notifications)
                                 }
+                                channelAlerts.icon = icon
+                                channelAlerts.contentDescription = title
                             }
                         }
                     }
@@ -756,15 +759,6 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                 bannerImage.visibility = View.VISIBLE
                 bannerImage.setImageDrawable(null)
             }
-            if (user.createdAt != null) {
-                val text = Instant.parseOrNull(user.createdAt)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.let {
-                    TwitchApiHelper.formatDate(requireContext(), it)
-                }
-                userCreated.isVisible = text != null
-                userCreated.text = getString(R.string.created_at, text)
-            } else {
-                userCreated.visibility = View.GONE
-            }
             if (user.followerCount != null) {
                 val count = user.followerCount
                 userFollowers.visibility = View.VISIBLE
@@ -817,17 +811,16 @@ class ChannelPagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
         val density = resources.displayMetrics.density
         with(binding) {
             bannerImage.isVisible = !compact
-            bannerImage.updateLayoutParams { height = ((if (compact) 0 else if (resources.configuration.screenWidthDp < 360) 72 else 88) * density).toInt() }
+            bannerImage.updateLayoutParams { height = ((if (compact) 0 else if (resources.configuration.screenWidthDp < 360) 52 else 60) * density).toInt() }
             userImage.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                width = ((if (compact) 48 else 72) * density).toInt()
+                width = ((if (compact) 44 else 52) * density).toInt()
                 height = width
-                topMargin = ((if (compact) 0 else -24) * density).toInt()
+                topMargin = ((if (compact) 0 else 6) * density).toInt()
             }
             creatorIdentity.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = ((if (compact) 0 else 12) * density).toInt()
+                topMargin = ((if (compact) 0 else 6) * density).toInt()
             }
-            userName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 20f else 24f)
-            userCreated.isVisible = !compact && viewModel.user.value?.createdAt?.let { Instant.parseOrNull(it)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 } } != null
+            userName.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (compact) 18f else 20f)
             title.maxLines = if (compact) 1 else 2
             watchLive.setIconResource(if (compact || resources.configuration.screenWidthDp < 360) 0 else R.drawable.baseline_play_arrow_black_48)
         }

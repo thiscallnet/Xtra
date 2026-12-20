@@ -190,6 +190,14 @@ class StreamsAdapter(
         return PagingViewHolder(binding, fragment, showGame, tagViews, shelfCardSizing)
     }
 
+    private var liveLabel = R.string.live
+
+    internal fun updateLiveLabel(label: Int) {
+        if (liveLabel == label) return
+        liveLabel = label
+        notifyItemRangeChanged(0, itemCount, StreamLiveStatsPayload)
+    }
+
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
         if (shelfCardSizing) {
             (holder.itemView.parent as? RecyclerView)?.let { recyclerView ->
@@ -204,11 +212,13 @@ class StreamsAdapter(
         val item = getItem(position)
         holder.beginImageBind(item)
         holder.bind(item)
+        holder.applyLiveLabel()
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
             holder.updateLiveStats(getItem(position))
+            holder.applyLiveLabel()
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -293,6 +303,10 @@ class StreamsAdapter(
             imageRequests.cancel()
             boundImageIdentity = item?.streamIdentity()
             boundThumbnailKey = null
+        }
+
+        fun applyLiveLabel() = with(binding) {
+            bindLiveStatus(liveBadge, viewers, uptime, liveLabel)
         }
 
         fun updateLiveStats(item: Stream?) {

@@ -841,8 +841,8 @@
     <string name="lang_auto">Predvolené nastavenie systému</string>
     <string name="save_default">Uložiť ako predvolené</string>
     <string name="most_watched">Moje najsledovanejšie</string>
-    <string name="viewers_high">Diváci (zostupne)</string>
-    <string name="viewers_low">Diváci (vzostupne)</string>
+    <string name="viewers_high">Najviac divákov</string>
+    <string name="viewers_low">Najmenej divákov</string>
     <string name="recommended">Odporúčania Twitchu</string>
     <string name="points_earned">Prijatých %d kanálových bodov</string>
     <string name="channel_points">Kanálové body</string>
@@ -1338,7 +1338,7 @@
     <string name="invalid_directory">Neplatný adresár</string>
     <string name="suggestions">Návrhy</string>
     <string name="languages">Jazyky</string>
-    <string name="recent">Nedávno začaté</string>
+    <string name="recent">Najnovšie vysielania</string>
     <string name="filters">Filtre</string>
     <string name="sort_by">Zoradiť podľa: %1$s</string>
     <string name="following_tabs">Nasledujúce karty</string>
@@ -1734,4 +1734,13 @@
     <string name="settings_search_empty">Hľadajte podľa názvu nastavenia, karty alebo možnosti.</string>
     <string name="settings_search_no_results">Žiadne zodpovedajúce nastavenia.</string>
     <string name="search_navigation_terms">spodná horná lišta panel karty záložky ponuka domov pripnúť poradie skryť zobraziť pridať upraviť navigácia</string>
+    <string name="poll_tap_vote">Ťuknutím hlasujte · zostáva %s</string>
+    <string name="prediction_choose">Vyberte výsledok</string>
+    <string name="prediction_commit">Staviť %1$s na %2$s</string>
+    <string name="prediction_increase">Pridať %1$s na %2$s</string>
+    <string name="prediction_left">Zostane %1$s</string>
+    <string name="prediction_max">Max.</string>
+    <string name="feed_checking">Overujem…</string>
+    <string name="feed_cached">Uložené</string>
+    <string name="category_less">Zobraziť menej</string>
 </resources>

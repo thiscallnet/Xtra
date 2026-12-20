@@ -164,8 +164,16 @@ class ChannelPointsDialog : DialogFragment() {
         Section.entries.firstOrNull { it.name == arguments?.getString(ARG_SECTION) } ?: Section.REWARDS
     }
     private var historicalPrediction: Prediction? = null
-    private var predictionDraftId: String? = null
-    private var predictionAmountDraft = MIN_PREDICTION_POINTS.toString()
+    class PredictionDraft : androidx.lifecycle.ViewModel() {
+        var id: String? = null
+        var outcome: String? = null
+        var amount = MIN_PREDICTION_POINTS.toString()
+        var confirmed = 0
+    }
+
+    private val draft by lazy {
+        androidx.lifecycle.ViewModelProvider(requireParentFragment())[PredictionDraft::class.java]
+    }
     private var predictionAmountWatcher: TextWatcher? = null
     private var channelPointsBalanceAnimator: ChannelPointsBalanceAnimator? = null
     private var lastChannelPointsBalance: Int? = null
@@ -237,13 +245,17 @@ class ChannelPointsDialog : DialogFragment() {
             )
         }
         predictionAmountWatcher = binding.predictionBetAmount.addTextChangedListener { text ->
-            if (predictionDraftId != null) {
-                predictionAmountDraft = text?.toString().orEmpty()
+            draft.amount = text?.toString().orEmpty()
+            updatePredictionSubmit()
+        }
+        val dialog = if (section == Section.REWARDS) {
+            requireContext().getAlertDialogBuilder().setView(binding.root).create()
+        } else {
+            com.google.android.material.bottomsheet.BottomSheetDialog(requireContext()).apply {
+                setContentView(binding.root)
+                behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
             }
         }
-        val dialog = requireContext().getAlertDialogBuilder()
-            .setView(binding.root)
-            .create()
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 val basicState = combine(
@@ -297,6 +309,7 @@ class ChannelPointsDialog : DialogFragment() {
 
     override fun onStart() {
         super.onStart()
+        if (section != Section.REWARDS) return
         dialog?.window?.let { window ->
             val density = resources.displayMetrics.density
             val maxWidth = (640 * density).roundToInt()
@@ -834,9 +847,12 @@ class ChannelPointsDialog : DialogFragment() {
             "COMPLETED"
         } else status
         val totalVotes = (poll.totalVotes ?: poll.choices.orEmpty().sumOf { it.totalVotes ?: 0 }).coerceAtLeast(0)
+        val voteStateMatches = pollId != null && pollVoteState.pollId == pollId
+        val canVote = isActive && listener.canVotePoll() && voteStateMatches &&
+                pollVoteState.pendingChoiceId == null && pollVoteState.selectedChoiceId == null
         val statusText = if (isActive) {
             getString(
-                R.string.channel_points_poll_active_with_time,
+                if (canVote) R.string.poll_tap_vote else R.string.channel_points_poll_active_with_time,
                 pollSecondsLeft?.let { android.text.format.DateUtils.formatElapsedTime(it.toLong()) } ?: "—",
             )
         } else if (displayStatus.isBlank()) {
@@ -859,9 +875,6 @@ class ChannelPointsDialog : DialogFragment() {
         binding.pollCardStatus.text = details.joinToString(" · ")
         val maxVotes = poll.choices.orEmpty().mapNotNull { it.totalVotes }.maxOrNull()
         val winners = poll.choices.orEmpty().filter { maxVotes != null && it.totalVotes == maxVotes }
-        val voteStateMatches = pollId != null && pollVoteState.pollId == pollId
-        val canVote = isActive && listener.canVotePoll() && voteStateMatches &&
-                pollVoteState.pendingChoiceId == null && pollVoteState.selectedChoiceId == null
         val choices = PollChoices(poll, isActive, canVote, pollVoteState)
         if (lastPollChoices == choices) return
         lastPollChoices = choices
@@ -881,7 +894,7 @@ class ChannelPointsDialog : DialogFragment() {
             val selected = voteStateMatches && choiceId != null && pollVoteState.selectedChoiceId == choiceId
             val pending = voteStateMatches && choiceId != null && pollVoteState.pendingChoiceId == choiceId
             val showButton = isActive && choiceId != null &&
-                    (canVote || selected || pending || (voteStateMatches && pollVoteState.inFlight))
+                    (canVote || (voteStateMatches && (pollVoteState.selectedChoiceId != null || pollVoteState.inFlight)))
             if (showButton) {
                 binding.pollChoices.addView(
                     MaterialButton(requireContext()).apply {
@@ -943,12 +956,10 @@ class ChannelPointsDialog : DialogFragment() {
         if (prediction == null) {
             lastPredictionContent = null
             binding.predictionOutcomes.removeAllViews()
-            resetPredictionDraftIfNeeded(null)
             binding.predictionBetRow.isVisible = false
             binding.predictionBetHint.isVisible = false
             return
         }
-        resetPredictionDraftIfNeeded(prediction.id)
 
         binding.predictionCardTitle.text = prediction.title
         binding.predictionCardTitle.isVisible = !prediction.title.isNullOrBlank()
@@ -1061,100 +1072,123 @@ class ChannelPointsDialog : DialogFragment() {
                 }
                 setSelectAllOnFocus(true)
             }
-            renderPredictionBetChoices(
-                prediction = prediction,
-                enabled = !betInFlight,
-                confirmedAmount = confirmedViewerAmount ?: 0,
-            )
-            for (i in 0 until binding.predictionBetChoices.childCount) {
-                val button = binding.predictionBetChoices.getChildAt(i) as? MaterialButton ?: continue
-                val candidateOutcomeId = button.tag as? String
-                button.isEnabled = PredictionBetPolicy.canBetOutcome(
-                    selectedOutcomeId = selectedOutcomeId,
-                    candidateOutcomeId = candidateOutcomeId,
-                    inFlight = betInFlight,
-                    confirmedAmount = confirmedViewerAmount ?: 0,
-                    minimumPoints = MIN_PREDICTION_POINTS,
-                    maximumPoints = MAX_PREDICTION_POINTS,
-                )
-            }
-        } else {
-            binding.predictionBetChoices.removeAllViews()
+            bindPredictionDraft(content, confirmedViewerAmount ?: 0)
         }
         if (BuildConfig.DEBUG) {
             Log.d(
                 "PredictionRender",
                 "[DEBUG-PREDICTION] id=${prediction.id} modelOutcomes=${outcomes.size} " +
                     "resultRows=${binding.predictionOutcomes.childCount} " +
-                    "betButtons=${binding.predictionBetChoices.childCount}",
+                    "betButtons=${binding.predictionOutcomes.childCount}",
             )
         }
     }
 
-    private fun renderPredictionBetChoices(
-        prediction: Prediction,
-        enabled: Boolean,
-        confirmedAmount: Int,
-    ) {
-        val container = binding.predictionBetChoices
-        container.removeAllViews()
-        val outcomes = prediction.outcomes.orEmpty()
-        val paired = outcomes.size == 2 && outcomes.all { it.title.orEmpty().length <= 12 } &&
-            resources.configuration.fontScale <= 1.3f
-        container.orientation = if (paired) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        outcomes.forEachIndexed { index, outcome ->
-            val outcomeId = outcome.id ?: return@forEachIndexed
-            val buttonColor = if (outcomes.size > 2) {
-                BLUE_PREDICTION_COLOR
-            } else {
-                when {
-                    outcome.color.equals("PINK", true) -> PINK_PREDICTION_COLOR
-                    outcome.color.equals("BLUE", true) -> BLUE_PREDICTION_COLOR
-                    else -> BLUE_PREDICTION_COLOR
-                }
-            }
-            val label = predictionOutcomeLabel(outcome, index, outcomes.size)
-            val button = MaterialButton(requireContext()).apply {
-                text = label
-                tag = outcomeId
-                isEnabled = enabled
-                minHeight = dp(48)
-                contentDescription = outcomeDescription(outcome, index, outcomes.size)
-                stylePredictionButton(this, buttonColor)
-                setOnClickListener {
-                    placePredictionBet(
-                        input = binding.predictionBetAmount,
-                        outcomeId = outcomeId,
-                        confirmedAmount = confirmedAmount,
-                    )
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    if (paired) 0 else LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    if (paired) {
-                        weight = 1f
-                        if (index > 0) marginStart = dp(8)
-                    }
-                    bottomMargin = dp(4)
-                }
-            }
-            container.addView(button)
+    private fun bindPredictionDraft(content: PredictionContent, confirmed: Int) = with(binding) {
+        val prediction = content.prediction
+        val bet = content.bet.takeIf { it.predictionId == prediction.id }
+        if (draft.id != prediction.id || draft.confirmed != confirmed) {
+            draft.id = prediction.id
+            draft.confirmed = confirmed
+            draft.outcome = bet?.outcomeId
+            draft.amount = MIN_PREDICTION_POINTS.toString()
         }
+        if (confirmed > 0) draft.outcome = bet?.outcomeId
+        val pending = bet?.inFlight == true
+        predictionBetAmount.isEnabled = !pending
+        if (predictionBetAmount.text.toString() != draft.amount) {
+            predictionBetAmount.setText(draft.amount)
+            predictionBetAmount.selectAll()
+        }
+        prediction.outcomes.orEmpty().forEachIndexed { index, outcome ->
+            val card = predictionOutcomes.getChildAt(index)
+            card.tag = outcome.id
+            card.isFocusable = true
+            card.setOnClickListener {
+                draft.outcome = outcome.id
+                updatePredictionSubmit()
+            }
+            card.isEnabled = PredictionBetPolicy.canBetOutcome(
+                selectedOutcomeId = bet?.outcomeId,
+                candidateOutcomeId = outcome.id,
+                inFlight = pending,
+                confirmedAmount = confirmed,
+                minimumPoints = MIN_PREDICTION_POINTS,
+                maximumPoints = MAX_PREDICTION_POINTS,
+            )
+        }
+        if (predictionPresets.childCount == 0) {
+            listOf(10, 100, 500, 1000, null).forEach { amount ->
+                predictionPresets.addView(MaterialButton(requireContext(), null,
+                    com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                    text = amount?.let { NumberFormat.getInstance().format(it) } ?: getString(R.string.prediction_max)
+                    tag = amount
+                    minWidth = dp(48)
+                    minimumWidth = dp(48)
+                    setPaddingRelative(dp(4), 0, dp(4), 0)
+                    setOnClickListener {
+                        val value = amount ?: availablePoints() ?: return@setOnClickListener
+                        predictionBetAmount.setText(value.toString())
+                        predictionBetAmount.selectAll()
+                    }
+                }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48), 1f).apply {
+                    if (amount != null) marginEnd = dp(4)
+                })
+            }
+        }
+        predictionSubmit.setOnClickListener {
+            val current = listener.ongoingPredictionFlow().value ?: return@setOnClickListener
+            val latest = listener.predictionBetStateFlow().value
+            if (current.id != prediction.id || !PredictionState.isBettingOpen(current) ||
+                !listener.canBetPrediction() || latest.inFlight ||
+                (latest.predictionId == current.id && (latest.amount ?: 0) != confirmed) ||
+                current.outcomes.orEmpty().none { it.id == draft.outcome }
+            ) return@setOnClickListener
+            placePredictionBet(predictionBetAmount, draft.outcome, confirmed)
+        }
+        updatePredictionSubmit()
     }
 
-    private fun resetPredictionDraftIfNeeded(predictionId: String?) {
-        if (predictionId == null) {
-            predictionDraftId = null
-            predictionAmountDraft = MIN_PREDICTION_POINTS.toString()
-            return
+    private fun availablePoints(): Int? {
+        val remaining = PredictionBetPolicy.remainingPoints(draft.confirmed, MAX_PREDICTION_POINTS)
+        return lastPredictionContent?.balance?.coerceAtMost(remaining)
+    }
+
+    private fun updatePredictionSubmit() = with(binding) {
+        val content = lastPredictionContent ?: return@with
+        val format = NumberFormat.getInstance()
+        val points = draft.amount.toIntOrNull()
+        val limit = availablePoints() ?: (MAX_PREDICTION_POINTS - draft.confirmed)
+        val pending = content.bet.predictionId == draft.id && content.bet.inFlight
+        val primary = MaterialColors.getColor(predictionCard, androidx.appcompat.R.attr.colorPrimary)
+        var label: String? = null
+        content.prediction.outcomes.orEmpty().forEachIndexed { index, outcome ->
+            val card = predictionOutcomes.getChildAt(index) ?: return@forEachIndexed
+            val selected = outcome.id != null && outcome.id == draft.outcome
+            card.isSelected = selected
+            (card.background as? GradientDrawable)?.setStroke(if (selected) dp(2) else 0, primary)
+            if (selected && card.isEnabled) {
+                label = predictionOutcomeLabel(outcome, index, predictionOutcomes.childCount)
+            }
         }
-        if (predictionDraftId == predictionId) return
-        predictionDraftId = predictionId
-        predictionAmountDraft = MIN_PREDICTION_POINTS.toString()
-        if (binding.predictionBetAmount.text?.toString() != predictionAmountDraft) {
-            binding.predictionBetAmount.setText(predictionAmountDraft)
-            binding.predictionBetAmount.setSelection(binding.predictionBetAmount.length())
+        for (i in 0 until predictionPresets.childCount) {
+            val button = predictionPresets.getChildAt(i)
+            val preset = button.tag as? Int ?: availablePoints()
+            button.isEnabled = !pending && preset != null && preset in MIN_PREDICTION_POINTS..limit
+        }
+        val valid = points != null && points in MIN_PREDICTION_POINTS..limit
+        predictionRemaining.text = when {
+            limit < MIN_PREDICTION_POINTS -> getString(R.string.channel_points_prediction_bet_unavailable)
+            !valid -> getString(R.string.channel_points_prediction_bet_range, MIN_PREDICTION_POINTS, limit)
+            content.balance == null -> ""
+            else -> getString(R.string.prediction_left, format.format(content.balance - points!!))
+        }
+        predictionSubmit.isEnabled = !pending && valid && label != null
+        predictionSubmit.text = when {
+            pending -> getString(R.string.channel_points_prediction_bet_pending)
+            label == null || points == null -> getString(R.string.prediction_choose)
+            else -> getString(if (draft.confirmed > 0) R.string.prediction_increase else R.string.prediction_commit,
+                format.format(points), label)
         }
     }
 
@@ -1317,22 +1351,14 @@ class ChannelPointsDialog : DialogFragment() {
         }
         content.addView(TextView(requireContext()).apply {
             text = buildList {
-                outcome.totalPoints?.let { add(numberFormat.format(it) + " points") }
-                outcome.totalUsers?.let { add(numberFormat.format(it) + " voters") }
+                outcome.totalPoints?.let { add(getString(R.string.channel_points_prediction_total_points, numberFormat.format(it))) }
+                outcome.totalUsers?.let { add(getString(R.string.channel_points_prediction_total_users, numberFormat.format(it))) }
             }.ifEmpty { listOf(getString(R.string.channel_points_prediction_no_votes)) }.joinToString(" · ")
             gravity = Gravity.CENTER
             setTextColor(MaterialColors.getColor(binding.predictionCard, androidx.appcompat.R.attr.colorControlNormal))
             textSize = 12f
         })
         container.addView(content)
-    }
-
-    private fun stylePredictionButton(button: MaterialButton, color: Int) {
-        button.setTextColor(Color.WHITE)
-        button.backgroundTintList = ColorStateList.valueOf(color)
-        button.isAllCaps = false
-        button.maxLines = 2
-        button.ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
     private fun outcomeDescription(
@@ -1425,7 +1451,6 @@ class ChannelPointsDialog : DialogFragment() {
         channelPointsBalanceAnimator?.cancel()
         channelPointsBalanceAnimator = null
         lastChannelPointsBalance = null
-        predictionDraftId = null
         super.onDestroyView()
         _binding = null
     }

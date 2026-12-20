@@ -98,10 +98,7 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
 
     override fun initialize() {
         viewModel.syncCurrentAccount()
-        viewModel.sortText.value = getString(
-            R.string.sort_by,
-            getString(StreamsSortDialog.labelRes(viewModel.sort)),
-        )
+        viewModel.sortText.value = getString(StreamsSortDialog.labelRes(viewModel.sort))
         streamFeedScreenController.onSpecChanged(force = false, reason = RefreshReason.SCREEN_VISIBLE)
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
@@ -168,7 +165,7 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
         if (changed) {
             viewModel.setSort(sort)
             streamFeedScreenController.onSpecChanged(force = true)
-            viewModel.sortText.value = getString(R.string.sort_by, sortText)
+            viewModel.sortText.value = sortText.toString()
         }
         if (saveDefault) {
             requireContext().prefs().edit { putString(C.UI_STREAM_SORT, sort) }

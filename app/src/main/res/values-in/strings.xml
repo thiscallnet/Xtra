@@ -284,8 +284,8 @@
     <string name="lang_auto">Standar sistem</string>
     <string name="save_default">Simpan sebagai default</string>
     <string name="most_watched">Paling sering saya tonton</string>
-    <string name="viewers_high">Penonton (tertinggi ke terendah)</string>
-    <string name="viewers_low">Penonton (terendah ke tertinggi)</string>
+    <string name="viewers_high">Penonton terbanyak</string>
+    <string name="viewers_low">Penonton tersedikit</string>
     <string name="recommended">Rekomendasi Twitch</string>
     <string name="points_earned">Mendapat %d channel point</string>
     <string name="points_notify">Beri tahu saat mendapatkan channel poin</string>
@@ -533,7 +533,7 @@
     <string name="invalid_directory">Direktori tidak valid</string>
     <string name="suggestions">Saran</string>
     <string name="languages">Bahasa</string>
-    <string name="recent">Baru dimulai</string>
+    <string name="recent">Siaran terbaru</string>
     <string name="filters">Filter</string>
     <string name="sort_by">Urutkan berdasarkan: %1$s</string>
     <string name="following_tabs">Tab berikut</string>
@@ -1712,4 +1712,13 @@
     <string name="settings_search_empty">Cari nama setelan, tab, atau opsi.</string>
     <string name="settings_search_no_results">Tidak ada setelan yang cocok.</string>
     <string name="search_navigation_terms">bilah navigasi bawah atas tab menu beranda sematkan urutan sembunyikan tampilkan tambah sesuaikan</string>
+    <string name="poll_tap_vote">Ketuk untuk memilih · tersisa %s</string>
+    <string name="prediction_choose">Pilih hasil</string>
+    <string name="prediction_commit">Pasang %1$s pada %2$s</string>
+    <string name="prediction_increase">Tambah %1$s pada %2$s</string>
+    <string name="prediction_left">Sisa %1$s</string>
+    <string name="prediction_max">Maks.</string>
+    <string name="feed_checking">Memeriksa…</string>
+    <string name="feed_cached">Tersimpan</string>
+    <string name="category_less">Lihat lebih sedikit</string>
 </resources>

@@ -12,11 +12,18 @@ import com.github.andreyasadchy.xtra.model.ui.Tag
 internal class GameTagViews(
     private val tagsLayout: ConstraintLayout,
     private val tagViews: List<TextView>,
+    private val toggle: TextView,
 ) {
     private val boundTags = arrayOfNulls<Tag>(MAX_TAGS)
     private var onTagClick: ((Tag) -> Unit)? = null
 
+    private var expanded = false
+
     init {
+        toggle.setOnClickListener {
+            expanded = !expanded
+            updateVisibility()
+        }
         tagViews.forEachIndexed { index, view ->
             view.setOnClickListener {
                 boundTags[index]?.takeIf { tag -> tag.id != null }?.let { tag ->
@@ -27,19 +34,31 @@ internal class GameTagViews(
     }
 
     fun bind(tags: List<Tag>, onTagClick: (Tag) -> Unit) {
+        if (boundTags.indices.any { boundTags[it] != tags.getOrNull(it) }) expanded = false
         this.onTagClick = onTagClick
         tagViews.forEachIndexed { index, view ->
             val tag = tags.getOrNull(index)
             boundTags[index] = tag
             view.text = tag?.name.orEmpty()
-            view.visibility = if (tag == null) View.GONE else View.VISIBLE
             view.isFocusable = tag?.id != null
             view.isClickable = tag?.id != null
         }
+        updateVisibility()
         tagsLayout.visibility = if (tags.isEmpty()) View.GONE else View.VISIBLE
     }
 
+    private fun updateVisibility() {
+        val remaining = boundTags.count { it != null } - PREVIEW_COUNT
+        tagViews.forEachIndexed { index, view ->
+            view.visibility = if (boundTags[index] != null && (index < PREVIEW_COUNT || expanded)) View.VISIBLE else View.GONE
+        }
+        toggle.visibility = if (remaining > 0) View.VISIBLE else View.GONE
+        toggle.text = if (expanded) toggle.context.getString(R.string.category_less) else "+$remaining"
+    }
+
     fun clear() {
+        expanded = false
+        toggle.visibility = View.GONE
         boundTags.fill(null)
         onTagClick = null
         tagViews.forEach { view ->
@@ -53,6 +72,7 @@ internal class GameTagViews(
 
     private companion object {
         const val MAX_TAGS = 10
+        const val PREVIEW_COUNT = 2
     }
 }
 
@@ -88,8 +108,14 @@ internal fun createGameTagViews(tagsLayout: ConstraintLayout): GameTagViews {
             tagsLayout.addView(this)
         }
     }
-    flow.referencedIds = tagViews.map(TextView::getId).toIntArray()
-    return GameTagViews(tagsLayout, tagViews)
+    val toggle = (inflater.inflate(R.layout.item_stream_tag, tagsLayout, false) as TextView).apply {
+        id = View.generateViewId()
+        setTextColor(com.google.android.material.color.MaterialColors.getColor(tagsLayout, androidx.appcompat.R.attr.colorPrimary))
+        isFocusable = true
+        tagsLayout.addView(this)
+    }
+    flow.referencedIds = (tagViews + toggle).map(TextView::getId).toIntArray()
+    return GameTagViews(tagsLayout, tagViews, toggle)
 }
 
 internal fun bindGameTags(
