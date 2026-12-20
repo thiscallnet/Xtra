@@ -32,6 +32,23 @@ class ChannelPointsLoadTest {
     }
 
     @Test
+    fun headerAndRewardCardsShareRetriesAndLateBindingsReuseTheResult() = runTest {
+        var attempts = 0
+        val icon = SharedPointsIcon(this) {
+            if (++attempts < 3) null else "custom"
+        }
+        val displayed = MutableList(31) { "fallback" }
+        val bindings = displayed.indices.map { index -> icon.bind { displayed[index] = it } }
+        bindings.forEach { it.join() }
+        assertEquals(List(31) { "custom" }, displayed)
+
+        var rebuiltCard = "fallback"
+        icon.bind { rebuiltCard = it }.join()
+        assertEquals("custom", rebuiltCard)
+        assertEquals(3, attempts)
+    }
+
+    @Test
     fun cancellingDuringBackoffPreventsStaleRetry() = runTest {
         var attempts = 0
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
