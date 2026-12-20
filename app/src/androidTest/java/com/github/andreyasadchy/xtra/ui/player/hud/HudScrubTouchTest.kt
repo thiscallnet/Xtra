@@ -20,6 +20,41 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudScrubTouchTest {
     @Test
+    fun portraitPlayerMeasuresOverlayOnlyAtItsFinalHeight() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val player = PlayerLayout(activity).apply { isPortrait = true }
+                val heights = mutableListOf<Int>()
+                val overlay = object : View(activity) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        heights += MeasureSpec.getSize(heightMeasureSpec)
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    }
+                }
+                player.addView(overlay, -1, -1)
+                fun measure(height: Int, widthMode: Int = View.MeasureSpec.EXACTLY) {
+                    heights.clear()
+                    overlay.requestLayout()
+                    player.measure(
+                        View.MeasureSpec.makeMeasureSpec(1080, widthMode),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                    )
+                    player.layout(0, 0, player.measuredWidth, player.measuredHeight)
+                }
+                measure(2204)
+                assertEquals(listOf(607), heights)
+                measure(400)
+                assertEquals(listOf(400), heights)
+                measure(2204, View.MeasureSpec.AT_MOST)
+                assertEquals(607, player.measuredHeight)
+                player.isPortrait = false
+                measure(980)
+                assertEquals(listOf(980), heights)
+            }
+        }
+    }
+
+    @Test
     fun clockTicksKeepControlGeometryStable() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
