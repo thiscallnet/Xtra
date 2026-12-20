@@ -1,9 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.common
 
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
 import android.widget.FrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreviewLifecycle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -12,6 +16,22 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StreamPreviewSurfaceTest {
+
+    @Test
+    fun compactVideoRowsSupportTheRegularVideoBinding() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val context = ContextThemeWrapper(instrumentation.targetContext, R.style.DarkTheme)
+            val inflater = LayoutInflater.from(context)
+            val parent = FrameLayout(context)
+            val compact = FragmentVideosListItemBinding.bind(
+                inflater.inflate(R.layout.fragment_videos_list_item_compact, parent, false),
+            )
+            val regular = FragmentVideosListItemBinding.inflate(inflater, parent, false)
+            assertEquals(regular.duration.javaClass, compact.duration.javaClass)
+            assertEquals(regular.views.javaClass, compact.views.javaClass)
+        }
+    }
 
     @Test
     fun deferOnlyAfterScrollWasReportedAndNothingNeedsGeometry() {

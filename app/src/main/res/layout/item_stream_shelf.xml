@@ -56,7 +56,7 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent" />
 
-        <androidx.appcompat.widget.AppCompatTextView
+        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
             android:id="@+id/uptime"
             style="@style/ThumbnailItem"
             android:layout_marginTop="6dp"
@@ -74,7 +74,7 @@
             tools:text="3:12"
             tools:visibility="visible" />
 
-        <androidx.appcompat.widget.AppCompatTextView
+        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
             android:id="@+id/viewers"
             style="@style/ThumbnailItem"
             android:layout_marginStart="6dp"

@@ -41,7 +41,7 @@
             app:layout_constraintTop_toTopOf="@id/thumbnail"
             />
 
-        <androidx.appcompat.widget.AppCompatTextView
+        <com.github.andreyasadchy.xtra.ui.view.TextWithShadow
             android:id="@+id/duration"
             style="@style/ThumbnailItem"
             android:layout_marginStart="6dp"
