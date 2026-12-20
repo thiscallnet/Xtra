@@ -19,11 +19,28 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.isReadyForChatPublication as isPresentationReady
+import com.github.andreyasadchy.xtra.ui.chat.hydratedRecommendationSnapshots
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ChatV2PublicationSemanticsTest {
+    @Test
+    fun composerSkipsStatusChangesButPublishesClearsAndReplacements() = runBlocking {
+        val snapshot = ChatCatalogSnapshot(1)
+        val ready = ChatCatalogState(snapshot, hydrated = true)
+        val replacement = snapshot.copy()
+        val updates = flowOf(
+            ready, ready.copy(refreshFailed = true), ready.copy(hydrated = false),
+            ready, ready.copy(snapshot = replacement),
+        ).hydratedRecommendationSnapshots().toList()
+        assertEquals(listOf(snapshot, null, snapshot, replacement), updates)
+        assertTrue(updates.last() === replacement)
+    }
+
     @Test
     fun badgeSettlementGatesOnlyBadgeEnabledPublication() {
         val unsettled = ChatCatalogState(

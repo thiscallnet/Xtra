@@ -188,6 +188,10 @@ private const val MODERATOR_REASON_MAX_LENGTH = 500
 private val MODERATOR_TIMEOUT_DURATIONS = setOf("10s", "1m", "10m", "1h", "1d")
 private val DIAGNOSTIC_CHAT_REJECTION_CODE = Regex("[A-Za-z0-9_.:-]{1,64}")
 
+internal fun Flow<ChatCatalogState>.hydratedRecommendationSnapshots(): Flow<ChatCatalogSnapshot?> =
+    map { state -> state.snapshot.takeIf { state.hydrated } }
+        .distinctUntilChanged { previous, next -> previous === next }
+
 internal fun resolveCurrentLiveStreamId(currentStreamId: String?, initialStreamId: String?): String? =
     currentStreamId ?: initialStreamId
 
@@ -551,9 +555,9 @@ class ChatViewModel(
                     flowOf(null)
                 } else {
                     // Index each hydrated snapshot off the UI thread. Usage changes only affect ranking.
-                    val catalogs = session.catalog.state.map { state ->
-                        if (!state.hydrated) null else withContext(Dispatchers.Default) {
-                            emoteRecommendationEngine.catalog(state.snapshot).also { it.emotesByName }
+                    val catalogs = session.catalog.state.hydratedRecommendationSnapshots().map { snapshot ->
+                        if (snapshot == null) null else withContext(Dispatchers.Default) {
+                            emoteRecommendationEngine.catalog(snapshot).also { it.emotesByName }
                         }
                     }
                     emoteUsageViewerId.flatMapLatest { viewerId ->
