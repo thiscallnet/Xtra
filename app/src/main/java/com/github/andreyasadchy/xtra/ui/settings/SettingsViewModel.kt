@@ -97,8 +97,7 @@ class SettingsViewModel(
                         files.filter { !it.name.endsWith(".json") }.forEach { file ->
                             if (file.isDirectory) {
                                 file.listFiles()?.filter { it.name.endsWith(".m3u8") }?.forEach { playlistFile ->
-                                        val existingVideo = offlineVideosRepository.getByUrl(playlistFile.path)
-                                        if (existingVideo == null) {
+                                        if (!offlineVideosRepository.hasUrl(playlistFile.path)) {
                                             val playlist = FileInputStream(playlistFile).use {
                                                 PlaylistUtils.parseMediaPlaylist(it)
                                             }
@@ -183,8 +182,7 @@ class SettingsViewModel(
                                         }
                                     }
                             } else if (file.isFile && (file.name.endsWith(".mp4") || file.name.endsWith(".ts"))) {
-                                val existingVideo = offlineVideosRepository.getByUrl(file.path)
-                                if (existingVideo == null) {
+                                if (!offlineVideosRepository.hasUrl(file.path)) {
                                     val fileName = file.name.removeSuffix(".mp4").removeSuffix(".ts")
                                     val chatFile = chatFiles[fileName]
                                     var id: String? = null

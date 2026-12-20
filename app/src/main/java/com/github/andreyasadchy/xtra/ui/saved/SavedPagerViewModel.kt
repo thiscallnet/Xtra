@@ -87,9 +87,9 @@ class SavedPagerViewModel(
                     }
                 }
             }
+            val saved = offlineVideosRepository.prefetchExistingUrls(playlistFileUris.map { it.toString() })
             playlistFileUris.forEach { uri ->
-                val existingVideo = offlineVideosRepository.getByUrl(uri.toString())
-                if (existingVideo == null) {
+                if (uri.toString() !in saved && !offlineVideosRepository.hasUrl(uri.toString())) {
                     val videoDirectoryPath = uri.toString().substringBeforeLast("%2F")
                     val videoDirectoryName = videoDirectoryPath.substringAfterLast("%2F").substringAfterLast("%3A")
                     val playlist = openInputStream(uri).use {
@@ -199,9 +199,10 @@ class SavedPagerViewModel(
                 val fileName = url.substringAfterLast("%2F").substringAfterLast("%3A").removeSuffix(".json").removeSuffix("_chat")
                 chatFiles[fileName] = url
             }
-            list.filter { !it.endsWith(".json") }.forEach { url ->
-                val existingVideo = offlineVideosRepository.getByUrl(url)
-                if (existingVideo == null) {
+            val videos = list.filterNot { it.endsWith(".json") }
+            val saved = offlineVideosRepository.prefetchExistingUrls(videos)
+            videos.forEach { url ->
+                if (url !in saved && !offlineVideosRepository.hasUrl(url)) {
                     val fileName = url.substringAfterLast("%2F").substringAfterLast("%3A").removeSuffix(".mp4").removeSuffix(".ts")
                     val chatFile = chatFiles[fileName]
                     var id: String? = null

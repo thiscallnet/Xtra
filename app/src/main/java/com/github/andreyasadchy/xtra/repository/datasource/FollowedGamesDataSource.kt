@@ -49,18 +49,7 @@ class FollowedGamesDataSource(
                 }
             }?.let {
                 it as? LoadResult.Page
-            }?.data?.forEach { game ->
-                val item = list.find { it.id == game.id }
-                if (item == null) {
-                    game.accountFollow = true
-                    list.add(game)
-                } else {
-                    item.accountFollow = true
-                    item.viewerCount = game.viewerCount
-                    item.broadcasterCount = game.broadcasterCount
-                    item.tags = game.tags
-                }
-            }
+            }?.data?.let { games -> mergeFollowedGames(list, games) }
         }
         list.sortBy { it.name }
         return LoadResult.Page(
@@ -126,6 +115,24 @@ class FollowedGamesDataSource(
         return state.anchorPosition?.let { anchorPosition ->
             val anchorPage = state.closestPageToPosition(anchorPosition)
             anchorPage?.prevKey?.plus(1) ?: anchorPage?.nextKey?.minus(1)
+        }
+    }
+}
+
+internal fun mergeFollowedGames(list: MutableList<Game>, games: List<Game>) {
+    if (games.isEmpty()) return
+    val firstById = list.asReversed().associateByTo(HashMap()) { it.id }
+    for (game in games) {
+        val item = firstById[game.id]
+        if (item == null) {
+            game.accountFollow = true
+            list.add(game)
+            firstById[game.id] = game
+        } else {
+            item.accountFollow = true
+            item.viewerCount = game.viewerCount
+            item.broadcasterCount = game.broadcasterCount
+            item.tags = game.tags
         }
     }
 }

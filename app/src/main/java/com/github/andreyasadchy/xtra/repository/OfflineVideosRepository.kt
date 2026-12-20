@@ -24,8 +24,19 @@ class OfflineVideosRepository(
         offlineVideosDao.getById(id)
     }
 
-    suspend fun getByUrl(url: String) = withContext(Dispatchers.IO) {
-        offlineVideosDao.getByUrl(url)
+    suspend fun hasUrl(url: String) = withContext(Dispatchers.IO) {
+        offlineVideosDao.hasUrl(url)
+    }
+
+    // Keep batches below SQLite's parameter limit. New files are checked again
+    // individually before import, including duplicates in the same selection.
+    suspend fun prefetchExistingUrls(urls: List<String>): Set<String> {
+        if (urls.size < 2) return emptySet()
+        return withContext(Dispatchers.IO) {
+            buildSet {
+                urls.chunked(500) { batch -> addAll(offlineVideosDao.existingUrls(batch)) }
+            }
+        }
     }
 
     suspend fun getActiveDownloads() = withContext(Dispatchers.IO) {

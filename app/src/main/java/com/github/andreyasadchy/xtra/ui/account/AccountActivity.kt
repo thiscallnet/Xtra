@@ -90,6 +90,17 @@ class AccountActivity : AppCompatActivity() {
     private var lastActionError: String? = null
     private var blockedUsersRequested = false
     private var blockedUsersQuery = ""
+    private var blockedUsersSource: List<BlockedUser>? = null
+    private var blockedRows = emptyList<BlockedRow>()
+
+    private class BlockedRow(val user: BlockedUser) {
+        private val displayName = user.displayName?.lowercase()
+        private val login = user.login?.lowercase()
+        var item: ItemAccountBlockedUserBinding? = null
+
+        fun matches(query: String) = query.isEmpty() ||
+            displayName?.contains(query) == true || login?.contains(query) == true
+    }
     private var logoutPending = false
     private var authHealth = AuthHealth.UNKNOWN
     private var selectedSection = R.id.profileTab
@@ -712,17 +723,32 @@ class AccountActivity : AppCompatActivity() {
     }
 
     private fun renderBlockedUsers(state: AccountUiState) {
-        binding.blockedUsersRows.removeAllViews()
+        if (blockedUsersSource !== state.blockedUsers) {
+            binding.blockedUsersRows.removeAllViews()
+            blockedUsersSource = state.blockedUsers
+            blockedRows = state.blockedUsers.map(::BlockedRow)
+        }
         val query = blockedUsersQuery.trim().lowercase()
-        val visibleUsers = state.blockedUsers.filter { user ->
-            query.isBlank() || listOfNotNull(user.displayName, user.login).any { it.lowercase().contains(query) }
+        var childIndex = 0
+        var lastVisible: ItemAccountBlockedUserBinding? = null
+        for (row in blockedRows) {
+            val visible = row.matches(query)
+            val item = row.item ?: if (visible) {
+                ItemAccountBlockedUserBinding.inflate(layoutInflater, binding.blockedUsersRows, false).also {
+                    row.item = it
+                    bindBlockedUser(it, row.user)
+                    binding.blockedUsersRows.addView(it.root, childIndex)
+                }
+            } else continue
+            childIndex++
+            item.root.isVisible = visible
+            if (visible) {
+                item.unblock.isVisible = state.capabilities.manageBlockedUsers
+                lastVisible?.divider?.isVisible = true
+                lastVisible = item
+            }
         }
-        visibleUsers.forEachIndexed { index, user ->
-            val item = ItemAccountBlockedUserBinding.inflate(LayoutInflater.from(this), binding.blockedUsersRows, false)
-            bindBlockedUser(item, user, state.capabilities.manageBlockedUsers)
-            if (index == visibleUsers.lastIndex) item.root.findViewById<View>(R.id.divider)?.isGone = true
-            binding.blockedUsersRows.addView(item.root)
-        }
+        lastVisible?.divider?.isGone = true
         binding.blockedUsersProgress.isVisible = state.blockedUsersLoading
         val loadError = state.blockedUsersLoadError
         binding.blockedUsersEmpty.text = loadError ?: if (query.isBlank()) {
@@ -731,7 +757,7 @@ class AccountActivity : AppCompatActivity() {
             getString(R.string.account_blocked_users_no_match)
         }
         binding.blockedUsersEmpty.isVisible = !state.blockedUsersLoading &&
-            (loadError != null || (visibleUsers.isEmpty() && state.error.isNullOrBlank()))
+            (loadError != null || (lastVisible == null && state.error.isNullOrBlank()))
         binding.loadMoreBlockedUsers.text = getString(
             if (loadError != null) R.string.account_retry else R.string.account_load_more,
         )
@@ -742,10 +768,9 @@ class AccountActivity : AppCompatActivity() {
         }
     }
 
-    private fun bindBlockedUser(binding: ItemAccountBlockedUserBinding, user: BlockedUser, canUnblock: Boolean) {
+    private fun bindBlockedUser(binding: ItemAccountBlockedUserBinding, user: BlockedUser) {
         binding.displayName.text = user.displayName ?: user.login ?: getString(R.string.account_unknown_user)
         binding.login.text = user.login?.let { "@$it" }.orEmpty()
-        binding.unblock.isVisible = canUnblock
         binding.unblock.setOnClickListener { viewModel.unblockUser(user) }
     }
 
