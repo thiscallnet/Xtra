@@ -21,7 +21,6 @@ import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
-import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
@@ -131,11 +130,7 @@ class VideosAdapter(
         }
     }
 
-    private var bookmarks: List<Bookmark>? = null
-
-    fun setBookmarksList(list: List<Bookmark>) {
-        this.bookmarks = list
-    }
+    var bookmarkedVideoIds: Set<String?> = emptySet()
 
     inner class PagingViewHolder(
         private val binding: FragmentVideosListItemBinding,
@@ -441,7 +436,7 @@ class VideosAdapter(
                 inflate(R.menu.media_item)
                 if (!video.id.isNullOrBlank()) {
                     menu.findItem(R.id.bookmark).isVisible = true
-                    menu.findItem(R.id.bookmark).title = if (bookmarks?.any { it.videoId == video.id } == true) {
+                    menu.findItem(R.id.bookmark).title = if (video.id in bookmarkedVideoIds) {
                         context.getString(R.string.remove_bookmark)
                     } else {
                         context.getString(R.string.add_bookmark)

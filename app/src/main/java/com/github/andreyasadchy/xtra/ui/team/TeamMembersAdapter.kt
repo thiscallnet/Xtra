@@ -79,6 +79,8 @@ class TeamMembersAdapter(
         private val binding: FragmentTeamMemberBinding,
         private val fragment: Fragment,
     ) : RecyclerView.ViewHolder(binding.root) {
+        private val tags = TeamTagViews(binding.tagsLayout, selectTag)
+
         fun bind(item: Stream?) {
             with(binding) {
                 if (item != null) {
@@ -180,42 +182,7 @@ class TeamMembersAdapter(
                             uptime.visibility = View.GONE
                         }
                         if (!item.tags.isNullOrEmpty() && context.prefs().getBoolean(C.UI_TAGS, true)) {
-                            tagsLayout.removeAllViews()
-                            tagsLayout.visibility = View.VISIBLE
-                            val tagsFlowLayout = Flow(context).apply {
-                                layoutParams = ConstraintLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply {
-                                    topToTop = tagsLayout.id
-                                    bottomToBottom = tagsLayout.id
-                                    startToStart = tagsLayout.id
-                                    endToEnd = tagsLayout.id
-                                }
-                                setWrapMode(Flow.WRAP_CHAIN)
-                            }
-                            tagsLayout.addView(tagsFlowLayout)
-                            val ids = mutableListOf<Int>()
-                            for (tag in item.tags) {
-                                val text = TextView(context)
-                                val id = View.generateViewId()
-                                text.id = id
-                                ids.add(id)
-                                text.text = tag
-                                text.gravity = Gravity.CENTER_VERTICAL
-                                text.setMinHeight(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, context.resources.displayMetrics).toInt())
-                                text.isFocusable = true
-                                context.obtainStyledAttributes(intArrayOf(com.google.android.material.R.attr.textAppearanceBodyMedium)).use {
-                                    TextViewCompat.setTextAppearance(text, it.getResourceId(0, 0))
-                                }
-                                text.setOnClickListener {
-                                    selectTag(tag)
-                                }
-                                val padding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 5f, context.resources.displayMetrics).toInt()
-                                text.setPadding(padding, 0, padding, 0)
-                                tagsLayout.addView(text)
-                            }
-                            tagsFlowLayout.referencedIds = ids.toIntArray()
+                            tags.bind(item.tags)
                         } else {
                             tagsLayout.visibility = View.GONE
                         }
@@ -227,8 +194,69 @@ class TeamMembersAdapter(
                         uptime.visibility = View.GONE
                         tagsLayout.visibility = View.GONE
                     }
+                } else {
+                    tagsLayout.visibility = View.GONE
                 }
             }
+        }
+    }
+}
+
+internal class TeamTagViews(
+    private val container: ConstraintLayout,
+    private val selectTag: (String) -> Unit,
+) {
+    private val tagViews = mutableListOf<TextView>()
+    private val tagFlow by lazy(LazyThreadSafetyMode.NONE) {
+        Flow(container.context).apply {
+            layoutParams = ConstraintLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topToTop = container.id
+                bottomToBottom = container.id
+                startToStart = container.id
+                endToEnd = container.id
+            }
+            setWrapMode(Flow.WRAP_CHAIN)
+            container.addView(this)
+        }
+    }
+
+    private var tagCount = 0
+
+    fun bind(tags: List<String>) {
+        if (tags.isEmpty()) {
+            container.visibility = View.GONE
+            return
+        }
+        val flow = tagFlow
+        container.visibility = View.VISIBLE
+        while (tagViews.size < tags.size) {
+            val text = TextView(container.context).apply {
+                id = View.generateViewId()
+                gravity = Gravity.CENTER_VERTICAL
+                val metrics = resources.displayMetrics
+                setMinHeight(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 48f, metrics).toInt())
+                isFocusable = true
+                context.obtainStyledAttributes(intArrayOf(com.google.android.material.R.attr.textAppearanceBodyMedium)).use {
+                    TextViewCompat.setTextAppearance(this, it.getResourceId(0, 0))
+                }
+                val padding = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 5f, metrics).toInt()
+                setPadding(padding, 0, padding, 0)
+                setOnClickListener { selectTag(this.text.toString()) }
+            }
+            container.addView(text)
+            tagViews.add(text)
+        }
+        tagViews.forEachIndexed { index, view ->
+            val tag = tags.getOrNull(index)
+            view.visibility = if (tag == null) View.GONE else View.VISIBLE
+            if (tag != null && view.text != tag) view.text = tag
+        }
+        if (tagCount != tags.size) {
+            tagCount = tags.size
+            flow.referencedIds = IntArray(tags.size) { tagViews[it].id }
         }
     }
 }

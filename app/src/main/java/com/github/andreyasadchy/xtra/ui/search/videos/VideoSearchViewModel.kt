@@ -53,7 +53,7 @@ class VideoSearchViewModel(
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
     val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
-    val bookmarks = bookmarksRepository.getAllFlow()
+    val bookmarkedVideoIds = bookmarksRepository.videoIds()
 
     init {
         viewModelScope.launch {
