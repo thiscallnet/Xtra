@@ -25,6 +25,9 @@ data class EmojiPickerItem(
     val aliases: List<String> = listOf(name),
     val matchedAlias: String? = null,
 ) {
+    // Prefetch, binding and suggestions all use the same immutable artwork.
+    internal val artwork by lazy { Twemoji.asset(value) }
+
     val alias: String get() = ":${matchedAlias ?: name}:"
 
     override fun toString(): String = alias
@@ -47,17 +50,19 @@ internal object EmojiPickerCatalog {
     val categories: List<EmojiPickerCategory> = EmojiPickerCategory.entries
 
     val items: List<EmojiPickerItem> by lazy {
-        smileys + people + animals + food + travel + activities + objects + symbols + flags
+        listOf(smileys, people, animals, food, travel, activities, objects, symbols, flags).flatten()
     }
 
     private val itemsByCategory by lazy { items.groupBy(EmojiPickerItem::category) }
     private val byAlias by lazy {
         buildMap {
-            items.flatMap { item -> item.aliases.map { alias -> ":${alias.lowercase(Locale.ROOT)}:" to item } }
-                .forEach { (alias, item) ->
+            for (item in items) {
+                for (name in item.aliases) {
+                    val alias = ":${name.lowercase(Locale.ROOT)}:"
                     val previous = put(alias, item)
                     check(previous == null || previous == item) { "Duplicate emoji alias: $alias" }
                 }
+            }
         }
     }
 

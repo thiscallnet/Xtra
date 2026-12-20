@@ -1052,12 +1052,19 @@ class PlayerHudLayout @JvmOverloads constructor(
                 (affectedIds == null || element.id !in affectedIds ||
                     (!editorViolatesBottomChrome(element) && !editorViolatesChatGesture(element)))
         } &&
-            elements.withIndex().none { (index, element) ->
-                elements.drop(index + 1).any { other ->
-                    (affectedIds == null || element.id in affectedIds || other.id in affectedIds) &&
-                        element.visualRect.overlaps(other.visualRect)
-                }
+            !hasOverlappingElements(elements, affectedIds)
+    }
+
+    private fun hasOverlappingElements(elements: List<ResolvedHudElement>, affectedIds: Set<HudElementId>? = null): Boolean {
+        for (i in elements.indices) {
+            val first = elements[i]
+            for (j in i + 1 until elements.size) {
+                val second = elements[j]
+                if (affectedIds != null && first.id !in affectedIds && second.id !in affectedIds) continue
+                if (first.visualRect.overlaps(second.visualRect)) return true
             }
+        }
+        return false
     }
 
     private fun editorViolatesBottomChrome(element: ResolvedHudElement): Boolean =
@@ -1167,11 +1174,7 @@ class PlayerHudLayout @JvmOverloads constructor(
 
     fun editorProfileHasCollision(candidateProfile: HudProfile): Boolean {
         val elements = editorElements(candidateProfile)
-        return elements.any(::editorViolatesChatGesture) || elements.withIndex().any { (index, element) ->
-            elements.drop(index + 1).any { other ->
-                element.visualRect.overlaps(other.visualRect)
-            }
-        }
+        return elements.any(::editorViolatesChatGesture) || hasOverlappingElements(elements)
     }
 
     fun collisionFreeEditorPlacement(id: HudElementId, placement: HudPlacement): HudPlacement? {

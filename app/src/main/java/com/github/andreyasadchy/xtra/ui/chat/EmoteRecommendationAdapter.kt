@@ -65,7 +65,7 @@ class EmoteRecommendationAdapter(
                 binding.root.contentDescription = binding.root.context.getString(R.string.use_emoji, emoji.alias)
                 binding.root.setOnClickListener { clickListener(item) }
                 bindFavoriteAction(item)
-                val key = Twemoji.asset(emoji.value).key
+                val key = emoji.artwork.key
                 observedKey = key
                 binding.image.tag = key
                 val updateImage: () -> Unit = {

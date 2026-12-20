@@ -140,7 +140,7 @@ class EmoteRecommendationEngine(
 
     private fun emojiAsCatalogEmote(emoji: EmojiPickerItem): ChatCatalogEmote = ChatCatalogEmote(
         name = emoji.name,
-        asset = com.github.andreyasadchy.xtra.ui.chat.Twemoji.asset(emoji.value),
+        asset = emoji.artwork,
         provider = ChatAssetProvider.UNICODE_EMOJI,
         animated = false,
         id = "emoji:${emoji.name}",

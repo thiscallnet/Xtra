@@ -49,12 +49,15 @@ internal object EmotePickerImageLoader {
      * than needed. Downloading and decoding those is what makes a fast scroll crawl.
      */
     fun urlFor(context: Context, item: Emote, quality: String): String? =
+        urlFor(item, quality, pickerRequestSizePx(context))
+
+    private fun urlFor(item: Emote, quality: String, sizePx: Int): String? =
         item.url2x?.takeIf { quality != "1" && (item.previewUrl != null || item.url1x == null) }
-            ?: urlFor(item, minOf(quality.toIntOrNull() ?: 1, pickerQualityCap(context)).toString())
+            ?: urlFor(item, minOf(quality.toIntOrNull() ?: 1, pickerQualityCap(sizePx)).toString())
             ?: urlFor(item, quality)
 
-    private fun pickerQualityCap(context: Context): Int =
-        (pickerRequestSizePx(context) / 42f).roundToInt().coerceIn(1, 4)
+    private fun pickerQualityCap(sizePx: Int): Int =
+        (sizePx / 42f).roundToInt().coerceIn(1, 4)
 
     private fun urlFor(item: Emote, quality: String): String? = when (quality) {
         "4" -> item.url4x ?: item.url3x ?: item.url2x ?: item.url1x
@@ -63,13 +66,10 @@ internal object EmotePickerImageLoader {
         else -> item.url1x
     }
 
-    private fun animated(context: Context): Boolean =
+    private fun animationsEnabled(context: Context): Boolean =
         context.prefs().getBoolean(C.CHAT_ANIMATE_PICKER_EMOTES, true)
 
-    fun request(context: Context, item: Emote, quality: String): ImageRequest.Builder? {
-        val url = urlFor(context, item, quality) ?: return null
-        val sizePx = pickerRequestSizePx(context)
-        val animated = animated(context)
+    private fun request(context: Context, item: Emote, url: String, sizePx: Int, animated: Boolean): ImageRequest.Builder {
         return ImageRequest.Builder(context)
             .data(url)
             .apply {
@@ -106,11 +106,13 @@ internal object EmotePickerImageLoader {
         loadInto(context, item, quality, target, attempt = 0)
 
     private fun loadInto(context: Context, item: Emote, quality: String, target: android.widget.ImageView, attempt: Int) {
-        val url = urlFor(context, item, quality) ?: return
-        prefetchKey(context, item, quality)?.let(::removeQueuedPrefetch)
-        request(context, item, quality)
-            ?.target(target)
-            ?.listener(object : Listener {
+        val sizePx = pickerRequestSizePx(context)
+        val url = urlFor(item, quality, sizePx) ?: return
+        val animated = animationsEnabled(context)
+        removeQueuedPrefetch(item.previewUrl ?: prefetchKey(url, sizePx, animated))
+        request(context, item, url, sizePx, animated)
+            .target(target)
+            .listener(object : Listener {
                 private var preview: Disposable? = null
                 private val showPreview = Runnable {
                     val still = item.previewUrl ?: return@Runnable
@@ -152,8 +154,8 @@ internal object EmotePickerImageLoader {
                     }, RETRY_DELAYS_MS[attempt])
                 }
             })
-            ?.build()
-            ?.let(context.imageLoader::enqueue)
+            .build()
+            .let(context.imageLoader::enqueue)
     }
 
     /**
@@ -173,11 +175,12 @@ internal object EmotePickerImageLoader {
                 warming.remove(key)
                 pending[key] = request
             }
-            older.forEach { (key, request) -> if (!pending.containsKey(key)) pending[key] = request }
-            while (pending.size > PREFETCH_PENDING_LIMIT) {
-                val last = pending.keys.last()
-                pending.remove(last)
-                dropped += last
+            // The new batch already fits. Keep the previous queue's leading
+            // entries in order without repeatedly walking to the last key.
+            older.forEach { (key, request) ->
+                if (key !in pending) {
+                    if (pending.size < PREFETCH_PENDING_LIMIT) pending[key] = request else dropped += key
+                }
             }
         }
         dropped.forEach(::forgetPrefetch)
@@ -218,16 +221,21 @@ internal object EmotePickerImageLoader {
         if (limit <= 0) return emptyList()
         val result = ArrayList<Pair<String, ImageRequest>>(limit)
         val seenUrls = HashSet<String>()
+        val sizePx = pickerRequestSizePx(appContext)
+        var batchAnimation: Boolean? = null
         for (item in items) {
             // Background work is limited to provider stills. Lookahead may also fetch
             // items without a preview, but never start a full animation when a still exists.
             val still = item.previewUrl
-            val url = still ?: quality?.let { urlFor(appContext, item, it) } ?: continue
+            val url = still ?: quality?.let { urlFor(item, it, sizePx) } ?: continue
             if (!seenUrls.add(url)) continue
-            val key = prefetchKey(appContext, item, quality) ?: continue
+            val animated = if (still != null) false else {
+                batchAnimation ?: animationsEnabled(appContext).also { batchAnimation = it }
+            }
+            val key = still ?: prefetchKey(url, sizePx, animated)
             if (!markForPrefetch(key)) continue
             val imageRequest = if (still != null) previewRequest(appContext, still)
-                else request(appContext, item, requireNotNull(quality)) ?: continue
+                else request(appContext, item, url, sizePx, animated)
             val built = imageRequest
                 .listener(object : Listener {
                     override fun onCancel(request: ImageRequest) = finishPrefetch(appContext, key, retry = true)
@@ -281,8 +289,8 @@ internal object EmotePickerImageLoader {
         }
     }
 
-    private fun prefetchKey(context: Context, item: Emote, quality: String?): String? =
-        item.previewUrl ?: quality?.let { urlFor(context, item, it) }?.let { "$it@${pickerRequestSizePx(context)}${if (animated(context)) "" else ":still"}" }
+    private fun prefetchKey(url: String, sizePx: Int, animated: Boolean): String =
+        "$url@$sizePx${if (animated) "" else ":still"}"
 
     private fun removeQueuedPrefetch(key: String) {
         // A running fetch can satisfy the visible request through Coil's disk cache.

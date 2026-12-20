@@ -77,8 +77,7 @@ internal class CompactEmojiAdapter(
             is Item.EmojiItem -> {
                 (holder as EmojiAdapter.ViewHolder).bind(item.emoji)
                 emojiAdapter.prefetch(
-                    items.asSequence()
-                        .drop(position + 1)
+                    items.pickerItemsAfter(position)
                         .mapNotNull { (it as? Item.EmojiItem)?.emoji }
                         .take(EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT)
                         .asIterable(),
