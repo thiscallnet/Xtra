@@ -21,7 +21,7 @@ import kotlin.math.max
 @OptIn(UnstableApi::class)
 class StreamPreloadViewportController(
     private val fragment: Fragment,
-    private val coordinator: StreamPreloadCoordinator?,
+    private val coordinator: Lazy<StreamPreloadCoordinator>?,
     private val viewportKey: String,
     private val recyclerView: RecyclerView,
     private val streamAtPosition: ((Int) -> Stream?)? = null,
@@ -59,8 +59,7 @@ class StreamPreloadViewportController(
         }
 
         override fun onViewDetachedFromWindow(view: View) {
-            coordinator?.detachViewport(viewportKey)
-            previewCoordinator.detachViewport(viewportKey)
+            detachViewport()
         }
     }
 
@@ -88,8 +87,7 @@ class StreamPreloadViewportController(
         recyclerView.removeCallbacks(publishRunnable)
         publishPosted = false
         scrollingReported = false
-        coordinator?.detachViewport(viewportKey)
-        previewCoordinator.detachViewport(viewportKey)
+        detachViewport()
     }
 
     fun onResume() {
@@ -104,8 +102,7 @@ class StreamPreloadViewportController(
         recyclerView.removeCallbacks(publishRunnable)
         publishPosted = false
         scrollingReported = false
-        coordinator?.detachViewport(viewportKey)
-        previewCoordinator.detachViewport(viewportKey)
+        detachViewport()
     }
 
     fun onParentScrollStateChanged() {
@@ -136,8 +133,7 @@ class StreamPreloadViewportController(
             !fragment.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
             !recyclerView.isAttachedToWindow
         ) {
-            coordinator?.detachViewport(viewportKey)
-            previewCoordinator.detachViewport(viewportKey)
+            detachViewport()
             return
         }
         val scrolling = isScrolling()
@@ -145,7 +141,7 @@ class StreamPreloadViewportController(
         // leave card lookup and geometry to the mandatory idle publication.
         if (scrolling && previewCoordinator.canDeferViewportScan(viewportKey)) return
         if (!recyclerView.getGlobalVisibleRect(viewportRect) || viewportRect.width() <= 0 || viewportRect.height() <= 0) {
-            coordinator?.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
+            coordinator?.value?.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
             previewCoordinator.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
             return
         }
@@ -204,7 +200,7 @@ class StreamPreloadViewportController(
                 }
             }
         }
-        if (preloads != null) coordinator?.updateViewport(viewportKey, preloads, scrolling = false)
+        if (preloads != null) coordinator?.value?.updateViewport(viewportKey, preloads, scrolling = false)
         previewCoordinator.updateViewport(viewportKey, previews, scrolling)
     }
 
@@ -217,7 +213,7 @@ class StreamPreloadViewportController(
         if (scrolling == scrollingReported) return
         scrollingReported = scrolling
         if (scrolling) {
-            coordinator?.setViewportScrolling(viewportKey, true)
+            coordinator?.value?.setViewportScrolling(viewportKey, true)
             previewCoordinator.onScrolling(viewportKey)
         }
     }
@@ -228,8 +224,16 @@ class StreamPreloadViewportController(
             ?: stream.id?.takeIf { it.isNotBlank() }?.let { "stream:$it" }
             ?: "unknown"
 
-    private val previewCoordinator: StreamPreviewCoordinator by lazy {
-        (fragment.requireContext().applicationContext as com.github.andreyasadchy.xtra.XtraApp)
+    // A shelf can disappear before its first posted viewport publication.
+    // Cleanup must not instantiate the media stack just to remove an unused key.
+    private fun detachViewport() {
+        if (coordinator?.isInitialized() == true) coordinator.value.detachViewport(viewportKey)
+        if (preview.isInitialized()) preview.value.detachViewport(viewportKey)
+    }
+
+    private val preview = lazy {
+        (recyclerView.context.applicationContext as com.github.andreyasadchy.xtra.XtraApp)
             .xtraModule.streamPreviewCoordinator
     }
+    private val previewCoordinator: StreamPreviewCoordinator by preview
 }

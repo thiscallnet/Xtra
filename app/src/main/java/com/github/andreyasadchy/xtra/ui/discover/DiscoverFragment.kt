@@ -142,7 +142,7 @@ class DiscoverFragment : BaseNetworkFragment(), Scrollable {
                 streamShelfPreloadControllers.remove(key)?.stop()
                 StreamPreloadViewportController(
                     fragment = this,
-                    coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinator,
+                    coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinatorLazy,
                     viewportKey = "discover:$key",
                     recyclerView = recyclerView,
                     streamAtPosition = streamAtPosition,

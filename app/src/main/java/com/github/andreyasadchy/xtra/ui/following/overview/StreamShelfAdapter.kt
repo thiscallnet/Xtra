@@ -355,8 +355,10 @@ class StreamShelfAdapter(
             uptimeBinder.bind(stream.createdAt, uiPreferences.showUptime)
             val nextPreviewIdentity = stream.streamIdentity()
             if (boundPreviewIdentity != nextPreviewIdentity) {
-                (context.applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
-                    .detachSurface(previewSurface)
+                if (boundPreviewIdentity != null) {
+                    (context.applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
+                        .detachSurface(previewSurface)
+                }
                 boundPreviewIdentity = nextPreviewIdentity
             }
             with(binding) {

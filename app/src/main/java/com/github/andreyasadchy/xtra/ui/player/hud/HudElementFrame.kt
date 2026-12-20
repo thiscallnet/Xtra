@@ -406,15 +406,23 @@ class HudElementFrame @JvmOverloads constructor(
         if (metrics != null) {
             (view as? TextView)?.let { text ->
                 metrics.textSize?.let { text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, it) }
-                metrics.maxWidth?.let { text.maxWidth = it }
+                metrics.maxWidth?.let { if (text.maxWidth != it) text.maxWidth = it }
             }
             view.layoutParams?.let { params ->
-                metrics.layoutWidth?.let { params.width = it }
-                metrics.layoutHeight?.let { params.height = it }
-                view.layoutParams = params
+                val width = metrics.layoutWidth ?: params.width
+                val height = metrics.layoutHeight ?: params.height
+                val sizeChanged = params.width != width || params.height != height
+                val margins = metrics.margin
+                val marginsChanged = params is MarginLayoutParams && margins != null &&
+                    params.updateMargins(margins[0], margins[1], margins[2], margins[3])
+                if (sizeChanged || marginsChanged) {
+                    params.width = width
+                    params.height = height
+                    view.layoutParams = params
+                }
             }
-            view.minimumWidth = metrics.minimumWidth
-            view.minimumHeight = metrics.minimumHeight
+            if (view.minimumWidth != metrics.minimumWidth) view.minimumWidth = metrics.minimumWidth
+            if (view.minimumHeight != metrics.minimumHeight) view.minimumHeight = metrics.minimumHeight
             view.setPadding(
                 metrics.padding[0],
                 metrics.padding[1],
@@ -424,12 +432,6 @@ class HudElementFrame @JvmOverloads constructor(
             (view as? MaterialButton)?.let { button ->
                 metrics.iconSize?.let { button.iconSize = it }
                 metrics.iconPadding?.let { button.iconPadding = it }
-            }
-            metrics.margin?.let { margin ->
-                (view.layoutParams as? MarginLayoutParams)?.let { params ->
-                    params.setMargins(margin[0], margin[1], margin[2], margin[3])
-                    view.layoutParams = params
-                }
             }
         }
         restoreCompoundDrawableMetrics(view)
@@ -465,17 +467,26 @@ class HudElementFrame @JvmOverloads constructor(
         )
     }
 
+    private fun MarginLayoutParams.updateMargins(left: Int, top: Int, right: Int, bottom: Int): Boolean {
+        if (leftMargin == left && topMargin == top && rightMargin == right && bottomMargin == bottom) return false
+        setMargins(left, top, right, bottom)
+        return true
+    }
+
     private fun applyScale(view: View, scale: Float) {
         val metrics = canonicalMetrics[view] ?: baselineMetrics[view]
         if (metrics != null) {
-            view.minimumWidth = (metrics.minimumWidth * scale).roundToInt().coerceAtLeast(0)
-            view.minimumHeight = (metrics.minimumHeight * scale).roundToInt().coerceAtLeast(0)
+            val width = (metrics.minimumWidth * scale).roundToInt().coerceAtLeast(0)
+            val height = (metrics.minimumHeight * scale).roundToInt().coerceAtLeast(0)
+            if (view.minimumWidth != width) view.minimumWidth = width
+            if (view.minimumHeight != height) view.minimumHeight = height
         }
         val text = view as? TextView
         if (text != null) {
             text.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, text.textSize * scale)
             if (text.maxWidth != Int.MAX_VALUE) {
-                text.maxWidth = (text.maxWidth * scale).roundToInt().coerceAtLeast(1)
+                val width = (text.maxWidth * scale).roundToInt().coerceAtLeast(1)
+                if (text.maxWidth != width) text.maxWidth = width
             }
             val compoundMetrics = canonicalCompoundDrawableMetrics[text]
             val drawables = text.compoundDrawablesRelative
@@ -515,21 +526,21 @@ class HudElementFrame @JvmOverloads constructor(
             button.iconSize = (button.iconSize * scale).roundToInt().coerceAtLeast(1)
             button.iconPadding = (button.iconPadding * scale).roundToInt().coerceAtLeast(0)
         }
-        if (view.id == com.github.andreyasadchy.xtra.R.id.channelAvatar) {
-            (view.layoutParams as? MarginLayoutParams)?.let { params ->
-                params.width = (params.width * scale).roundToInt().coerceAtLeast(1)
-                params.height = (params.height * scale).roundToInt().coerceAtLeast(1)
-                view.layoutParams = params
-            }
-        }
         (view.layoutParams as? MarginLayoutParams)?.let { params ->
-            params.setMargins(
+            var changed = params.updateMargins(
                 (params.leftMargin * scale).roundToInt(),
                 (params.topMargin * scale).roundToInt(),
                 (params.rightMargin * scale).roundToInt(),
                 (params.bottomMargin * scale).roundToInt(),
             )
-            view.layoutParams = params
+            if (view.id == com.github.andreyasadchy.xtra.R.id.channelAvatar) {
+                val width = (params.width * scale).roundToInt().coerceAtLeast(1)
+                val height = (params.height * scale).roundToInt().coerceAtLeast(1)
+                changed = changed || width != params.width || height != params.height
+                params.width = width
+                params.height = height
+            }
+            if (changed) view.layoutParams = params
         }
         if (view is ViewGroup) {
             for (index in 0 until view.childCount) applyScale(view.getChildAt(index), scale)

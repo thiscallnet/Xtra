@@ -966,8 +966,6 @@ class ChannelPointsDialog : DialogFragment() {
             return
         }
 
-        binding.predictionCardTitle.text = prediction.title
-        binding.predictionCardTitle.isVisible = !prediction.title.isNullOrBlank()
         val status = PredictionState.status(prediction)
         val isBettingOpen = ongoingPrediction != null && ongoingPrediction.id == prediction.id && PredictionState.isBettingOpen(prediction)
         binding.predictionCardStatus.text = when {
@@ -989,6 +987,8 @@ class ChannelPointsDialog : DialogFragment() {
         val content = PredictionContent(prediction, isBettingOpen, canBetAvailable, predictionBetState, channelPoints?.balance)
         if (lastPredictionContent == content) return
         lastPredictionContent = content
+        binding.predictionCardTitle.text = prediction.title
+        binding.predictionCardTitle.isVisible = !prediction.title.isNullOrBlank()
         binding.predictionOutcomes.removeAllViews()
         val outcomes = prediction.outcomes.orEmpty()
         val betStateMatches = predictionBetState.predictionId == prediction.id

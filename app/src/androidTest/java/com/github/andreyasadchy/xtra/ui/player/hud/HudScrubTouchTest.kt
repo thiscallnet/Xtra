@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.view.PlayerLayout
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -18,6 +19,96 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HudScrubTouchTest {
+    @Test
+    fun portraitPlayerMeasuresOverlayOnlyAtItsFinalHeight() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val player = PlayerLayout(activity).apply { isPortrait = true }
+                val heights = mutableListOf<Int>()
+                val overlay = object : View(activity) {
+                    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                        heights += MeasureSpec.getSize(heightMeasureSpec)
+                        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                    }
+                }
+                player.addView(overlay, -1, -1)
+                fun measure(height: Int, widthMode: Int = View.MeasureSpec.EXACTLY) {
+                    heights.clear()
+                    overlay.requestLayout()
+                    player.measure(
+                        View.MeasureSpec.makeMeasureSpec(1080, widthMode),
+                        View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+                    )
+                    player.layout(0, 0, player.measuredWidth, player.measuredHeight)
+                }
+                measure(2204)
+                assertEquals(listOf(607), heights)
+                measure(400)
+                assertEquals(listOf(400), heights)
+                measure(2204, View.MeasureSpec.AT_MOST)
+                assertEquals(607, player.measuredHeight)
+                player.isPortrait = false
+                measure(980)
+                assertEquals(listOf(980), heights)
+            }
+        }
+    }
+
+    @Test
+    fun clockTicksKeepControlGeometryStable() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                hud.visibility = View.VISIBLE
+                hud.setSafeInsetsOverride(Rect())
+                hud.setPreviewPlayback(HudPlayback.LIVE)
+                hud.setHudProfile(PlayerHudDefaults.config().portrait)
+                val player = PlayerLayout(activity).apply {
+                    isPortrait = true
+                    addView(hud, -1, -1)
+                }
+                val clock = hud.findViewById<TextView>(R.id.liveTimeGroup)
+                fun tick(i: Int, width: Int = 1080, label: String = "32:2${i % 10} \u00b7 LIVE") {
+                    clock.text = label
+                    hud.requestLayout()
+                    player.measure(
+                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(2204, View.MeasureSpec.EXACTLY),
+                    )
+                    player.layout(0, 0, width, player.measuredHeight)
+                }
+                tick(0)
+                val initial = hud.resolvedElements()
+                assertTrue(initial.any { it.id == HudElementId.TIME_STATUS })
+                repeat(7) { run ->
+                    val elapsed = kotlin.system.measureNanoTime { repeat(20) { tick(it) } }
+                    android.util.Log.i("RenderWork", "clock run=$run ns=$elapsed")
+                }
+                tick(0)
+                assertEquals(initial, hud.resolvedElements())
+                tick(0, label = "123:45:00 \u00b7 LIVE")
+                val longer = hud.resolvedElements()
+                assertTrue(initial != longer)
+                tick(0, 1570)
+                assertTrue(initial != hud.resolvedElements())
+                tick(0, label = "123:45:00 \u00b7 LIVE")
+                assertEquals(longer, hud.resolvedElements())
+                tick(0)
+                assertEquals(initial, hud.resolvedElements())
+                hud.setHudProfile(hud.hudProfile().copy(globalScale = 0.8f))
+                tick(1)
+                val scaled = hud.resolvedElements()
+                assertTrue(scaled != initial)
+                tick(2)
+                tick(1)
+                assertEquals(scaled, hud.resolvedElements())
+                hud.setPreviewPlayback(HudPlayback.VOD)
+                tick(3)
+                assertTrue(hud.resolvedElements().none { it.id == HudElementId.TIME_STATUS })
+            }
+        }
+    }
+
     @Test
     fun bufferUpdatesLeaveThePlayheadAlone() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->

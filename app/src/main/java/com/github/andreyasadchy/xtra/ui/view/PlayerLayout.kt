@@ -94,14 +94,20 @@ class PlayerLayout : FrameLayout {
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        if (isPortrait) {
-            val desiredHeight = (measuredWidth / (16f / 9f)).toInt()
-            val playerHeight = boundedDesiredSize(desiredHeight, heightMeasureSpec)
-            super.onMeasure(
-                widthMeasureSpec,
-                MeasureSpec.makeMeasureSpec(playerHeight, MeasureSpec.EXACTLY)
-            )
+        if (!isPortrait) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            return
         }
+        // Measuring at full screen height first makes every clock tick lay out
+        // the video, controls and overlays for two different viewports.
+        val playerWidth = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY) {
+            MeasureSpec.getSize(widthMeasureSpec)
+        } else {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            measuredWidth
+        }
+        val desiredHeight = (playerWidth / (16f / 9f)).toInt()
+        val playerHeight = boundedDesiredSize(desiredHeight, heightMeasureSpec)
+        super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(playerHeight, MeasureSpec.EXACTLY))
     }
 }

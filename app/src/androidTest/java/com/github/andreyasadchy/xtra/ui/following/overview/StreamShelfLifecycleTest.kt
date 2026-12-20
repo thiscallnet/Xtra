@@ -17,6 +17,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamThumbnailRefreshSignal
+import com.github.andreyasadchy.xtra.ui.common.OverviewStreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.StreamLiveStatsPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -28,6 +29,42 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StreamShelfLifecycleTest {
+
+    @Test
+    fun completeShelfPublishesImmediatelyAndDetachesCarouselBeforeReuse() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch<StreamShelfLifecycleTestActivity>(
+            Intent(context, StreamShelfLifecycleTestActivity::class.java),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = TestHostFragment()
+                activity.supportFragmentManager.commitNow { add(activity.root.id, host) }
+                val list = RecyclerView(activity).apply {
+                    layoutManager = LinearLayoutManager(activity, RecyclerView.HORIZONTAL, false)
+                }
+                for (featured in listOf(true, false)) {
+                    val adapter = OverviewStreamsAdapter(host, {}, featuredCarousel = featured)
+                    list.adapter = adapter
+                    val first = testStream(activity, "first")
+                    adapter.submitList(listOf(first))
+                    assertSame(first, adapter.currentList.single())
+                    assertEquals(featured, list.onFlingListener != null)
+                    val holder = adapter.createViewHolder(list, 0)
+                    adapter.bindViewHolder(holder, 0)
+                    assertEquals(first.title, holder.itemView.findViewById<TextView>(R.id.title).text.toString())
+                    adapter.onViewRecycled(holder)
+                    adapter.submitList(listOf(first, testStream(activity, "queued")))
+                    adapter.clearSection()
+                    assertEquals(0, adapter.itemCount)
+                    val next = testStream(activity, "next")
+                    adapter.submitList(listOf(next))
+                    assertSame(next, adapter.currentList.single())
+                    list.adapter = null
+                    assertTrue(list.onFlingListener == null)
+                }
+            }
+        }
+    }
 
     @Test
     fun emptyOverviewDoesNotInflateAShelfAndCanRecover() {

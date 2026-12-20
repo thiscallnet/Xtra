@@ -54,8 +54,8 @@ internal class ChatInputEmoteRenderer(
     private val observers = LinkedHashMap<ChatAssetKey, () -> Unit>()
 
     fun setCatalog(catalog: EmoteRecommendationCatalog?) {
-        val next = catalog?.emotes.orEmpty().associateBy(ChatCatalogEmote::name)
-        if (next == emotesByName) return
+        val next = catalog?.emotesByName.orEmpty()
+        if (next === emotesByName) return
         emotesByName = next
         render()
     }

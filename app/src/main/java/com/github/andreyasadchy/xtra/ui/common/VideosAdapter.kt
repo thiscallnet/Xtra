@@ -246,7 +246,9 @@ class VideosAdapter(
             val nextPreviewIdentity = item?.id?.trim()?.takeIf { it.isNotEmpty() }?.let { "vod:$it" }
             with(binding) {
                 if (boundPreviewIdentity != nextPreviewIdentity) {
-                    streamPreviewCoordinator.detachSurface(previewHost)
+                    if (boundPreviewIdentity != null) {
+                        streamPreviewCoordinator.detachSurface(previewHost)
+                    }
                     boundPreviewIdentity = nextPreviewIdentity
                 }
                 if (item != null) {

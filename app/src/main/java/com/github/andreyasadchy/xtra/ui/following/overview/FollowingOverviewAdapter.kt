@@ -8,7 +8,6 @@ import android.text.Spanned
 import android.text.style.StyleSpan
 import android.view.LayoutInflater
 import android.view.ViewGroup
-import androidx.paging.PagingData
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -22,7 +21,7 @@ import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.UpcomingStream
 import com.github.andreyasadchy.xtra.ui.common.streamContentsSame
 import com.github.andreyasadchy.xtra.ui.common.ExpressiveShapeStyling
-import com.github.andreyasadchy.xtra.ui.common.StreamsAdapter
+import com.github.andreyasadchy.xtra.ui.common.OverviewStreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.usesExpressiveInterface
 import com.github.andreyasadchy.xtra.ui.common.SectionStatus
 import com.github.andreyasadchy.xtra.ui.common.bindStatus
@@ -110,10 +109,10 @@ class FollowingOverviewAdapter(
         private val gameShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { GameShelfAdapter(onGameClick) }
         private val featuredShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { FeaturedStreamShelfAdapter(fragment, onStreamClick, onStreamTagClick) }
         private val feedStreamShelfAdapter by lazy {
-            StreamsAdapter(fragment, onStreamTagClick, shelfCardSizing = true)
+            OverviewStreamsAdapter(fragment, onStreamTagClick)
         }
         private val feedFeaturedShelfAdapter by lazy {
-            StreamsAdapter(fragment, onStreamTagClick, shelfCardSizing = true, featuredCarousel = true)
+            OverviewStreamsAdapter(fragment, onStreamTagClick, featuredCarousel = true)
         }
         private val skeletonShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { ShelfSkeletonAdapter() }
         private var shelfType: ShelfType? = null
@@ -161,6 +160,7 @@ class FollowingOverviewAdapter(
             binding.sectionDivider.visibility = if (showDivider) android.view.View.VISIBLE else android.view.View.GONE
             if (boundSectionKey != section.key) {
                 saveShelfState()
+                clearFeedSection()
                 boundSectionKey = section.key
                 submittedStreams = null
                 submittedGames = null
@@ -205,11 +205,12 @@ class FollowingOverviewAdapter(
             binding.shelfRecyclerView.visibility = if (hasItems || showSkeleton) android.view.View.VISIBLE else android.view.View.GONE
             binding.seeAll.visibility = if (hasItems && section.showSeeAll) android.view.View.VISIBLE else android.view.View.GONE
             // An empty or failed section has no horizontal content. In particular,
-            // don't initialize Paging and the preview machinery for a hidden shelf.
+            // don't initialize adapters and the preview machinery for a hidden shelf.
             if (!hasItems && !showSkeleton) {
                 detachStreamShelf()
                 detachVideoShelf()
                 if (shelfType != null) {
+                    clearFeedSection()
                     binding.shelfRecyclerView.adapter = null
                     shelfType = null
                 }
@@ -232,6 +233,7 @@ class FollowingOverviewAdapter(
                 detachVideoShelf()
             }
             if (shelfType != nextShelfType) {
+                clearFeedSection()
                 when (nextShelfType) {
                     ShelfType.STREAM, ShelfType.FEATURED -> submittedStreams = null
                     ShelfType.VIDEO -> submittedVideos = null
@@ -286,7 +288,7 @@ class FollowingOverviewAdapter(
                 ShelfType.FEATURED -> {
                     if (submittedStreams == null || !streamListsSame(submittedStreams!!, section.streams)) {
                         if (usesFollowedStreamCardLayout) {
-                            feedFeaturedShelfAdapter.submitData(fragment.lifecycle, PagingData.from(section.streams))
+                            feedFeaturedShelfAdapter.submitList(section.streams)
                         } else {
                             featuredShelfAdapter.submitList(section.streams)
                         }
@@ -304,7 +306,7 @@ class FollowingOverviewAdapter(
                         detachStreamShelf()
                         boundStreamShelfKey = section.key
                         onStreamShelfAttached?.invoke(section.key, binding.shelfRecyclerView, { position ->
-                            if (usesFollowedStreamCardLayout) feedFeaturedShelfAdapter.peek(position)
+                            if (usesFollowedStreamCardLayout) feedFeaturedShelfAdapter.currentList.getOrNull(position)
                             else featuredShelfAdapter.currentList.getOrNull(position)
                         }, true)
                     }
@@ -315,7 +317,7 @@ class FollowingOverviewAdapter(
                     else shelfAdapter.updateLiveLabel(section.liveLabel)
                     if (submittedStreams == null || !streamListsSame(submittedStreams!!, section.streams)) {
                         if (usesFollowedStreamCardLayout) {
-                            feedStreamShelfAdapter.submitData(fragment.lifecycle, PagingData.from(section.streams))
+                            feedStreamShelfAdapter.submitList(section.streams)
                         } else {
                             shelfAdapter.submitList(section.streams)
                         }
@@ -327,7 +329,7 @@ class FollowingOverviewAdapter(
                         detachStreamShelf()
                         boundStreamShelfKey = section.key
                         onStreamShelfAttached?.invoke(section.key, binding.shelfRecyclerView, { position ->
-                            if (usesFollowedStreamCardLayout) feedStreamShelfAdapter.peek(position)
+                            if (usesFollowedStreamCardLayout) feedStreamShelfAdapter.currentList.getOrNull(position)
                             else shelfAdapter.currentList.getOrNull(position)
                         }, false)
                     }
@@ -384,6 +386,11 @@ class FollowingOverviewAdapter(
         fun detachVideoShelf() {
             boundVideoShelfKey?.let(onVideoShelfDetached ?: {})
             boundVideoShelfKey = null
+        }
+
+        private fun clearFeedSection() {
+            // Cancel pending diffs before a recycled shelf can expose another section's cards.
+            (binding.shelfRecyclerView.adapter as? OverviewStreamsAdapter)?.clearSection()
         }
 
         fun clearBoundSection() {

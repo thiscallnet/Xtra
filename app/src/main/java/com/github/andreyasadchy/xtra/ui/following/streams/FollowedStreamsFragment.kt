@@ -77,7 +77,7 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
         binding.recyclerView.usePageGrid(GridPage.FOLLOWED_STREAMS)
         streamPreloadViewportController = StreamPreloadViewportController(
             fragment = this,
-            coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinator,
+            coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinatorLazy,
             viewportKey = "followed-streams",
             recyclerView = binding.recyclerView,
             streamAtPosition = streamsAdapter::itemAt,

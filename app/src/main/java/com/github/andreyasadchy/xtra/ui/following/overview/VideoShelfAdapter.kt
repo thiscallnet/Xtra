@@ -132,7 +132,9 @@ class VideoShelfAdapter(
                 }
             val nextPreviewIdentity = "vod:${item.id}"
             if (boundPreviewIdentity != nextPreviewIdentity) {
-                streamPreviewCoordinator.detachSurface(previewSurface)
+                if (boundPreviewIdentity != null) {
+                    streamPreviewCoordinator.detachSurface(previewSurface)
+                }
                 boundPreviewIdentity = nextPreviewIdentity
             }
             val identity = "vod:${item.id}"

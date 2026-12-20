@@ -1,5 +1,9 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
+import android.widget.EditText
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.ChatInputEmoteRenderer
 import android.os.Process
 import android.util.Log
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.*
@@ -12,6 +16,36 @@ import org.junit.Test
 import kotlin.system.measureNanoTime
 
 class ChatInteractionWorkloadTest {
+    @Test
+    fun repeatComposerCatalog() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext as XtraApp
+        val asset = ChatAssetSpec(ChatAssetKey("emote"), 28, 28, 28)
+        val catalog = EmoteRecommendationCatalog(List(2500) {
+            ChatCatalogEmote("Kappa$it", asset, ChatAssetProvider.SEVEN_TV, animated = true)
+        })
+        instrumentation.runOnMainSync {
+            val input = EditText(app)
+            val renderer = ChatInputEmoteRenderer(input, app.xtraModule.chatAssetRepository, false)
+            input.setText("Kappa1")
+            val first = measureNanoTime { renderer.setCatalog(catalog) }
+            repeat(7) { run ->
+                val elapsed = measureNanoTime { repeat(40) { renderer.setCatalog(catalog) } }
+                Log.i("ChatWorkload", "pid=${Process.myPid()} run=$run firstNs=$first repeatNs=$elapsed")
+            }
+            fun spanCount() = input.text.getSpans(0, input.length(), android.text.style.ReplacementSpan::class.java).size
+            assertEquals(1, spanCount())
+            renderer.setCatalog(catalog.copy(emotes = catalog.emotes.take(1)))
+            assertEquals(0, spanCount())
+            renderer.setCatalog(catalog)
+            assertEquals(1, spanCount())
+            renderer.setCatalog(null)
+            assertEquals(0, spanCount())
+            assertEquals("Kappa1", input.text.toString())
+            renderer.dispose()
+        }
+    }
+
     @Test
     fun compileAndSuggest() {
         val asset = ChatAssetSpec(ChatAssetKey("emote"), 28, 28, 28)

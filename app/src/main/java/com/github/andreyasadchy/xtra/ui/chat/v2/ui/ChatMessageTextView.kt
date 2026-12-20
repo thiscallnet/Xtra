@@ -809,6 +809,11 @@ open class ChatMessageTextView private constructor(
     }
 
     private var effectFrameTime: Long? = null
+    // Repeated emotes share a drawable. Only reuse a successful lookup inside one
+    // draw pass so eviction, retries and animation visibility are checked next frame.
+    private var drawingRow = false
+    private var lastDrawKey: ChatAssetKey? = null
+    private var lastDrawable: Drawable? = null
 
     override fun onDraw(canvas: Canvas) {
         effectFrameTime = null
@@ -831,6 +836,7 @@ open class ChatMessageTextView private constructor(
             canvas.translate(replyOffset, 0f)
         }
         try {
+            drawingRow = true
             super.onDraw(canvas)
             ensureClipDrawCache()
             if (clipDrawCards.isEmpty()) return
@@ -842,6 +848,9 @@ open class ChatMessageTextView private constructor(
                 top += clipPreviewBlockHeight() + clipPreviewGap()
             }
         } finally {
+            drawingRow = false
+            lastDrawKey = null
+            lastDrawable = null
             if (swiping) canvas.restore()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
         }
@@ -1543,6 +1552,7 @@ open class ChatMessageTextView private constructor(
         previewKey != null && assets.peek(previewKey) is ChatAssetState.Ready
 
     private fun drawableFor(key: ChatAssetKey): Drawable? {
+        if (key == lastDrawKey) return lastDrawable
         val handle = (assets.peek(key) as? ChatAssetState.Ready)?.image ?: return null
         val drawable = if (drawableHandles[key] !== handle) {
             drawables.remove(key)?.also(Drawable::disconnectAndStopIfNeeded)
@@ -1558,6 +1568,10 @@ open class ChatMessageTextView private constructor(
             drawables[key] ?: return null
         }
         updateAnimationState(key, drawable)
+        if (drawingRow) {
+            lastDrawKey = key
+            lastDrawable = drawable
+        }
         return drawable
     }
 
@@ -1612,6 +1626,7 @@ open class ChatMessageTextView private constructor(
         flattened: List<ChatAssetSpec>,
     ): ChatAssetRenderState {
         for (layer in flattened) {
+            if (layer.key == lastDrawKey) continue
             val state = assets.peek(layer.key)
             if (state is ChatAssetState.Ready || layer.hasPreview()) continue
             if (compositionKey in latchedFailedCompositionKeys ||

@@ -136,7 +136,7 @@ class TopStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStateAwar
         setAdapter(binding.recyclerViewLayout.recyclerView, pagingAdapter)
         streamPreloadViewportController = StreamPreloadViewportController(
             fragment = this,
-            coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinator,
+            coordinator = (requireActivity().application as XtraApp).xtraModule.streamPreloadCoordinatorLazy,
             viewportKey = "top-streams",
             recyclerView = binding.recyclerViewLayout.recyclerView,
             streamAtPosition = pagingAdapter::peek,
