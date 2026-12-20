@@ -12,6 +12,7 @@ import android.net.NetworkRequest
 import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.Trace
 import android.util.Log
 import android.view.LayoutInflater
 import android.view.MotionEvent
@@ -65,9 +66,20 @@ data class StreamPreviewCandidate(
     val surface: FrameLayout,
 ) {
     /** Live previews share a channel slot; VOD previews get their own slot. */
-    val previewIdentity: String?
-        get() = videoId?.trim()?.takeIf { it.isNotEmpty() }?.let { "vod:$it" }
-            ?: channelLogin.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "live:$it" }
+    val previewIdentity: String? = videoId?.trim()?.takeIf { it.isNotEmpty() }?.let { "vod:$it" }
+        ?: channelLogin.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "live:$it" }
+}
+
+internal fun StreamPreviewLifecycle.observeScrollingCards(
+    cards: List<StreamPreviewCandidate>,
+    nowMs: Long,
+) {
+    observeVisibility(nowMs) { identity ->
+        cards.any { card ->
+            card.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION &&
+                card.previewIdentity?.let(StreamPreviewSelectionPolicy::normalizeIdentity) == identity
+        }
+    }
 }
 
 internal fun revealPreviewSurface(playerView: PlayerView, surface: View?) {
@@ -178,8 +190,25 @@ class StreamPreviewCoordinator(
             stopPreview()
             return
         }
-        viewports[viewportKey] = Viewport(candidates.toList(), scrolling)
-        scheduleSelection()
+        val next = Viewport(candidates.toList(), scrolling)
+        val previous = viewports.put(viewportKey, next)
+        // The scroll transition already cancels starts. For a single moving feed,
+        // only the grace period needs fresh geometry. Shelves still reconcile together.
+        val moving = scrolling && previous?.scrolling == true && viewports.size == 1 &&
+            observesPolicyChanges && pendingStarts.isEmpty() && canStartPreview(checkNetwork = false)
+        if (BuildConfig.PERF_DIAGNOSTICS) {
+            Trace.beginSection(if (moving) "Xtra.Preview.visibility" else "Xtra.Preview.select")
+        }
+        try {
+            if (moving) {
+                lifecycleReconciler.cancel()
+                previewLifecycle.observeScrollingCards(next.candidates, SystemClock.elapsedRealtime())
+            } else {
+                scheduleSelection()
+            }
+        } finally {
+            if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
+        }
     }
 
     fun detachViewport(viewportKey: String) {
@@ -368,8 +397,9 @@ class StreamPreviewCoordinator(
             previewLifecycle.expire(now)
             lifecycleReconciler.reconcile(now, additionalDeadlines = failedUntil.values)
         }
+        val tracked = previewLifecycle.activeIdentities()
         activePreviews.keys.toList()
-            .filter { it !in previewLifecycle.activeIdentities() && it != handoffLogin }
+            .filter { it !in tracked && it != handoffLogin }
             .forEach(::releasePreview)
 
         if (scrolling || pagerResumePending) return

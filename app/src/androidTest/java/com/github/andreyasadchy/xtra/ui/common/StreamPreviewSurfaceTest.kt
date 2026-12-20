@@ -4,12 +4,40 @@ import android.widget.FrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreviewLifecycle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class StreamPreviewSurfaceTest {
+
+    @Test
+    fun movingCardsPreserveGraceAcrossThresholdsRecyclingAndDuplicateChannels() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val host = FrameLayout(instrumentation.targetContext)
+            val card = StreamPreviewCandidate("a", "Alice", 0.12f, 0.2f, surface = host)
+            val lifecycle = StreamPreviewLifecycle(offscreenGraceMs = 650)
+            lifecycle.track("live:alice", 0)
+            lifecycle.observeScrollingCards(listOf(card), 10)
+            assertNull(lifecycle.nextExpiryAtMs())
+            val edge = card.copy(visibleFraction = 0.119f)
+            lifecycle.observeScrollingCards(listOf(edge), 20)
+            lifecycle.observeScrollingCards(emptyList(), 40)
+            assertEquals(670L, lifecycle.nextExpiryAtMs())
+            lifecycle.observeScrollingCards(listOf(edge, card.copy(surface = FrameLayout(host.context))), 50)
+            assertNull(lifecycle.nextExpiryAtMs())
+            val vod = card.copy(videoId = "42")
+            lifecycle.track("vod:42", 60)
+            lifecycle.observeScrollingCards(listOf(vod), 70)
+            lifecycle.expire(800, scrolling = true)
+            assertEquals(setOf("live:alice", "vod:42"), lifecycle.activeIdentities())
+            lifecycle.expire(800)
+            assertEquals(setOf("vod:42"), lifecycle.activeIdentities())
+        }
+    }
 
     @Test
     fun firstFrameRevealsThePlayerAndItsHost() {
