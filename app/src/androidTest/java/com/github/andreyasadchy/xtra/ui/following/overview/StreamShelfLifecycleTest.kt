@@ -30,6 +30,32 @@ import org.junit.runner.RunWith
 class StreamShelfLifecycleTest {
 
     @Test
+    fun emptyOverviewDoesNotInflateAShelfAndCanRecover() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        ActivityScenario.launch<StreamShelfLifecycleTestActivity>(
+            Intent(context, StreamShelfLifecycleTestActivity::class.java),
+        ).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = TestHostFragment()
+                activity.supportFragmentManager.commitNow { add(activity.root.id, host) }
+                val adapter = FollowingOverviewAdapter(host, {}, {}, {}, {})
+                val holder = adapter.onCreateViewHolder(RecyclerView(activity), 0)
+                val list = holder.itemView.findViewById<RecyclerView>(R.id.shelfRecyclerView)
+                val empty = FollowingOverviewSection("test", R.string.live, R.string.live)
+                val loaded = empty.copy(streams = listOf(testStream(activity, "loaded")))
+                holder.bind(empty, false)
+                assertTrue(list.adapter == null && list.layoutManager == null)
+                repeat(2) {
+                    holder.bind(loaded, false)
+                    assertNotNull(list.adapter)
+                    holder.bind(empty, false)
+                    assertTrue(list.adapter == null)
+                }
+            }
+        }
+    }
+
+    @Test
     fun viewerRefreshKeepsTheImageRequestAndUsesTheCurrentClickModel() {
         withShelf(StreamShelfType.NORMAL, "viewers") { shelf ->
             val holder = awaitFirstHolder(shelf.recyclerView)

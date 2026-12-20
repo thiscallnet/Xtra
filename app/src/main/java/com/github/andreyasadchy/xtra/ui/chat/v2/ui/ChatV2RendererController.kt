@@ -158,6 +158,7 @@ class ChatV2RendererController(
             { id -> latestMessages.lastOrNull { it.id == id }?.let(resolve) }
         },
         messageTextColor = messageTextColor,
+        edgePaddingDp = renderStyle.edgePaddingDp,
     )
     private val viewport = ChatViewportController(recyclerView, initialState)
     private var highlightSettings = resolveChatHighlightSettings(recyclerView.context)
@@ -362,16 +363,11 @@ class ChatV2RendererController(
         val nextHighlightSettings = resolveChatHighlightSettings(recyclerView.context)
         val nextTranslationAppearance = resolveChatTranslationAppearance(recyclerView.context)
         if (style == renderStyle && nextHighlightSettings == highlightSettings && nextTranslationAppearance == translationAppearance) return
-        val edgePaddingChanged = style.edgePaddingDp != renderStyle.edgePaddingDp
         renderStyle = style
-        adapter.setEdgePaddingDp(style.edgePaddingDp)
         highlightSettings = nextHighlightSettings
         translationAppearance = nextTranslationAppearance
         presentation.replaceCompiler(createPresentationCompiler(style))
-        adapter.setMessageTextSizeSp(style.textSizeSp)
-        adapter.setAnimateGifs(style.animateGifs)
-        adapter.setMessageTextColor(messageTextColor)
-        if (edgePaddingChanged) adapter.rebindAll()
+        adapter.updateStyle(style.textSizeSp, style.animateGifs, style.edgePaddingDp)
         for (index in 0 until recyclerView.childCount) {
             (recyclerView.getChildAt(index) as? ChatMessageTextView)?.apply {
                 setEdgePaddingDp(style.edgePaddingDp)

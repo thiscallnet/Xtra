@@ -23,6 +23,20 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 @RunWith(AndroidJUnit4::class)
 class ChatTimelineAdapterTest {
     @Test
+    fun styleChangesNotifyOnceAndIgnoreRepeats() = withAdapter { adapter ->
+        adapter.replaceAll(List(100) { row(it.toString()) })
+        val ranges = mutableListOf<Pair<Int, Int>>()
+        adapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {
+            override fun onItemRangeChanged(positionStart: Int, itemCount: Int) {
+                ranges += positionStart to itemCount
+            }
+        })
+        adapter.updateStyle(16f, true, 8)
+        adapter.updateStyle(16f, true, 8)
+        assertEquals(listOf(0 to 100), ranges)
+    }
+
+    @Test
     fun replySwipesTrackBoundMessageAndRespectCancellation() = withAdapter { adapter ->
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val view = adapter.onCreateViewHolder(RecyclerView(context), 0).view

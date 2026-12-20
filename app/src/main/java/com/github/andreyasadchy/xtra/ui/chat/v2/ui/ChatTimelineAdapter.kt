@@ -21,11 +21,11 @@ class ChatTimelineAdapter(
     private val onEmoteLongClick: ((ChatEmoteInteraction) -> Unit)? = null,
     private val onEmoteMessageClick: ((ChatMessageId) -> Unit)? = null,
     private val onEmoteMessageLongClick: ((ChatMessageId) -> Unit)? = null,
-    private var messageTextColor: Int? = null,
+    private val messageTextColor: Int? = null,
     private val useGesturePreferences: Boolean = false,
     private val swipeReplyAction: ((ChatMessageId) -> (() -> Unit)?)? = null,
+    private var edgePaddingDp: Int? = null,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
-    private var edgePaddingDp: Int? = null
     private val rows = ArrayDeque<ChatRowUiModel>()
     var renderingActive = true
 
@@ -135,32 +135,20 @@ class ChatTimelineAdapter(
         clear()
     }
 
-    fun setMessageTextSizeSp(value: Float) {
-        if (textSizeSp == value) return
-        textSizeSp = value
+    /** Publish one range change even when a style update touches several fields. */
+    internal fun updateStyle(
+        sizeSp: Float = textSizeSp,
+        gifs: Boolean = animateGifs,
+        paddingDp: Int? = edgePaddingDp,
+    ) {
+        if (textSizeSp == sizeSp && animateGifs == gifs && edgePaddingDp == paddingDp) return
+        textSizeSp = sizeSp
+        animateGifs = gifs
+        edgePaddingDp = paddingDp
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
-    fun setEdgePaddingDp(value: Int) {
-        edgePaddingDp = value
-    }
-
-    /** Rebinds every row, e.g. after the chat edge padding setting changed. */
-    fun rebindAll() {
-        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
-    }
-
-    fun setAnimateGifs(value: Boolean) {
-        if (animateGifs == value) return
-        animateGifs = value
-        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
-    }
-
-    fun setMessageTextColor(value: Int?) {
-        if (messageTextColor == value) return
-        messageTextColor = value
-        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
-    }
+    fun setAnimateGifs(value: Boolean) = updateStyle(gifs = value)
 
     override fun onViewRecycled(holder: Holder) {
         holder.view.recycle()
