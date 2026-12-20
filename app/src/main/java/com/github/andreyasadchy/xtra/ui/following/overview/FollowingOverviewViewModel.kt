@@ -251,12 +251,14 @@ class FollowingOverviewViewModel(
         refreshOverviewContent(
             reloadRecentVideos = recentVideosDue,
             reloadUpcomingStreams = upcomingStreamsDue,
+            force = force,
         )
     }
 
     private fun refreshOverviewContent(
         reloadRecentVideos: Boolean,
         reloadUpcomingStreams: Boolean,
+        force: Boolean,
     ) {
         val keys = _overviewSectionKeys.value
         val shouldLoadRecentVideos = FollowingOverviewSections.CONTINUE in keys
@@ -325,13 +327,26 @@ class FollowingOverviewViewModel(
                         }
                         videos
                     } else null
-                    val loadedUpcomingStreams = followedChannels?.await()?.let { channels ->
-                        withContext(Dispatchers.IO) {
+                    val channels = followedChannels?.await()
+                    val channelIds = channels?.mapTo(mutableSetOf(), FollowedChannel::id).orEmpty()
+                    val now = System.currentTimeMillis()
+                    val validatedAt = if (force || channels == null) null else {
+                        cachedOverview?.validScheduleTimestamp(channelIds, now, UPCOMING_STREAMS_TTL_MS)
+                    }
+                    val loadedUpcomingStreams = when {
+                        channels == null -> null
+                        validatedAt != null -> {
+                            if (isCurrentOverviewRequest(generation, requestAccountId)) {
+                                lastUpcomingStreamsRefreshAt = validatedAt
+                            }
+                            null
+                        }
+                        else -> withContext(Dispatchers.IO) {
                             loadUpcomingStreams(channels, _upcomingStreams.value, UpcomingRequests(requests, recentVideos))
                         }
                     }
                     if (loadUpcomingStreams && isCurrentOverviewRequest(generation, requestAccountId)) {
-                        if (loadedUpcomingStreams != null) _upcomingStreams.value = loadedUpcomingStreams
+                        if (loadedUpcomingStreams != null) _upcomingStreams.value = loadedUpcomingStreams.streams
                         _upcomingStreamsResolved.value = true
                         _upcomingStreamsLoading.value = false
                     }
@@ -344,6 +359,8 @@ class FollowingOverviewViewModel(
                                     snapshot = FollowingOverviewCacheSnapshot(
                                         recentVideos = recentFollowedVideos.value,
                                         upcomingStreams = _upcomingStreams.value,
+                                        scheduleChannelIds = channelIds,
+                                        schedulesValidatedAt = now.takeIf { loadedUpcomingStreams?.complete == true },
                                     ),
                                     replaceRecentVideos = loadedRecentVideos != null,
                                     replaceUpcomingStreams = loadedUpcomingStreams != null,
@@ -593,17 +610,19 @@ class FollowingOverviewViewModel(
         combineChannelItems(results)
     }
 
+    private data class ScheduleResult(val streams: List<UpcomingStream>, val complete: Boolean)
+
     private suspend fun loadUpcomingStreams(
         channels: List<FollowedChannel>,
         cachedStreams: List<UpcomingStream>,
         requestSemaphore: UpcomingRequests,
-    ): List<UpcomingStream>? {
+    ): ScheduleResult? {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
         val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
         val nowMs = Clock.System.now().toEpochMilliseconds()
         return coroutineScope {
-            if (channels.isEmpty()) return@coroutineScope emptyList()
+            if (channels.isEmpty()) return@coroutineScope ScheduleResult(emptyList(), complete = true)
             val results = channels.map { channel ->
                 async {
                     requestSemaphore.withPermit {
@@ -628,7 +647,12 @@ class FollowingOverviewViewModel(
                 cachedStreams = cachedStreams,
                 nowMs = nowMs,
             )
-                ?.take(UPCOMING_STREAM_LIMIT)
+                ?.let { streams ->
+                    ScheduleResult(
+                        streams.take(UPCOMING_STREAM_LIMIT),
+                        complete = results.none { it is ChannelItemsResult.Failure },
+                    )
+                }
         }
     }
 

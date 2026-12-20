@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
+import android.content.SharedPreferences
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -18,6 +20,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.google.android.material.color.MaterialColors
+import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -30,6 +33,20 @@ class SettingsSearchFragment : Fragment() {
     private var savedQuery: String? = null
     private var searchList: RecyclerView? = null
     private var emptyState: TextView? = null
+    private var indexedConfiguration: Configuration? = null
+    private var preferenceVersion = 0L
+    private var indexedVersion = -1L
+    private val changes = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preferenceVersion++ }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        requireContext().prefs().registerOnSharedPreferenceChangeListener(changes)
+    }
+
+    override fun onDestroy() {
+        requireContext().prefs().unregisterOnSharedPreferenceChangeListener(changes)
+        super.onDestroy()
+    }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         val context = requireContext()
@@ -93,9 +110,14 @@ class SettingsSearchFragment : Fragment() {
     override fun onResume() {
         super.onResume()
         val context = requireContext()
+        if (indexedVersion == preferenceVersion && indexedConfiguration == resources.configuration) return
+        val configuration = Configuration(resources.configuration)
+        val version = preferenceVersion
         indexing?.cancel()
         indexing = viewLifecycleOwner.lifecycleScope.launch {
             preferences = withContext(Dispatchers.IO) { SettingsSearchIndex(context.settingsSearchItems()) }
+            indexedConfiguration = configuration
+            indexedVersion = version
             search(savedQuery.orEmpty())
         }
     }

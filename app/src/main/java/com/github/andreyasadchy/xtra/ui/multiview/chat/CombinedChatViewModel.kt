@@ -42,6 +42,7 @@ class CombinedChatViewModel(
     private val messages = TreeMap<CombinedChatMessage, CombinedChatMessage>(
         compareBy<CombinedChatMessage> { it.message.timestampMs }.thenBy { it.sequence },
     )
+    private val filteredRows = FilteredChatRows()
     private var sequence = 0L
     private var lifecycleStarted = false
     private val _updates = MutableSharedFlow<Unit>(
@@ -62,6 +63,7 @@ class CombinedChatViewModel(
             sessions.remove(identity)?.release()
             _streamInfoUpdates.update { it - identity }
             synchronized(messages) {
+                filteredRows.invalidate(identity)
                 messages.keys.removeAll { it.identity == identity }
             }
         }
@@ -114,7 +116,12 @@ class CombinedChatViewModel(
 
     fun snapshot(filterIdentity: String? = null): List<CombinedChatMessage> {
         return synchronized(messages) {
-            messages.snapshotRows(filterIdentity) { sessions[it]?.renderGeneration }
+            if (filterIdentity == null) {
+                filteredRows.clear()
+                messages.snapshotRows(null) { sessions[it]?.renderGeneration }
+            } else {
+                filteredRows.snapshot(messages, filterIdentity, sessions[filterIdentity]?.renderGeneration)
+            }
         }
     }
 
@@ -179,6 +186,7 @@ class CombinedChatViewModel(
         if (sessions[session.identity] !== session) return
         synchronized(messages) {
             if (sessions[session.identity] !== session) return
+            filteredRows.invalidate(session.identity)
             repeat(delta.evictedCount) {
                 val id = session.renderedMessages.keys.firstOrNull() ?: return
                 messages.remove(session.renderedMessages.remove(id))
@@ -195,7 +203,7 @@ class CombinedChatViewModel(
                 messages[added] = added
             }
             session.timelineVersion = version
-            while (messages.size > MAX_MESSAGES) messages.pollFirstEntry()
+            trimMessages()
         }
         _updates.tryEmit(Unit)
     }
@@ -206,6 +214,7 @@ class CombinedChatViewModel(
         if (sessions[session.identity] !== session) return
         synchronized(messages) {
             if (sessions[session.identity] !== session) return
+            filteredRows.invalidate(session.identity)
             // Session snapshots are complete, but most publications are a one-message append.
             // Keep the channel index and mutate only IDs that changed so Multiview does not
             // remove/reinsert and globally sort every retained row on each message.
@@ -233,15 +242,18 @@ class CombinedChatViewModel(
                     if (wasVisible) messages[updated] = updated
                 }
             }
-            while (messages.size > MAX_MESSAGES) {
-                // Keep the complete per-channel snapshot indexed. The row may still be present
-                // in that session's 600-message timeline and must not be rediscovered as new on
-                // every subsequent publication.
-                messages.pollFirstEntry()
-            }
+            trimMessages()
             session.timelineVersion = version
         }
         _updates.tryEmit(Unit)
+    }
+
+    private fun trimMessages() {
+        // Keep the complete per-channel snapshot indexed so evicted rows are not
+        // rediscovered as new. Another channel's append can evict a filtered row.
+        while (messages.size > MAX_MESSAGES) {
+            messages.pollFirstEntry()?.value?.let { filteredRows.invalidate(it.identity) }
+        }
     }
 
     private fun sessionFor(identity: String): ChannelSession? = sessions[identity]
@@ -324,16 +336,46 @@ class CombinedChatViewModel(
     }
 }
 
+/** Access under the same lock as the combined timeline. */
+internal class FilteredChatRows {
+    private var identity: String? = null
+    private var generation: Long? = null
+    private var rows: List<CombinedChatMessage> = emptyList()
+
+    fun clear() {
+        identity = null
+        rows = emptyList()
+    }
+
+    fun invalidate(channel: String) {
+        if (channel == identity) clear()
+    }
+
+    fun snapshot(
+        messages: MutableMap<CombinedChatMessage, CombinedChatMessage>,
+        channel: String,
+        renderGeneration: Long?,
+    ): List<CombinedChatMessage> {
+        if (identity != channel || generation != renderGeneration) {
+            rows = messages.snapshotRows(channel) { renderGeneration }
+            identity = channel
+            generation = renderGeneration
+        }
+        return rows
+    }
+}
+
 /** A published row is immutable. A render invalidation must never mutate a list
  * that ListAdapter is still comparing on its worker thread. */
 internal inline fun MutableMap<CombinedChatMessage, CombinedChatMessage>.snapshotRows(
     filterIdentity: String?,
     generationFor: (String) -> Long?,
-): List<CombinedChatMessage> = buildList(size) {
+): List<CombinedChatMessage> = buildList(if (filterIdentity == null) size else minOf(size, 32)) {
+    val filteredGeneration = filterIdentity?.let(generationFor)
     for (entry in this@snapshotRows.entries) {
         val row = entry.value
         if (filterIdentity != null && row.identity != filterIdentity) continue
-        val generation = generationFor(row.identity) ?: row.renderGeneration
+        val generation = (if (filterIdentity == null) generationFor(row.identity) else filteredGeneration) ?: row.renderGeneration
         // Keep the original sort key and replace only the published value.
         if (generation != row.renderGeneration) entry.setValue(row.copy(renderGeneration = generation))
         add(entry.value)

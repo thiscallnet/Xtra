@@ -136,7 +136,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                 kotlin.system.exitProcess(1)
             }
         }
-        restoreMigrationPending = SettingsRestoreCoordinator.hasPendingSettingsMigration(this)
+        restoreMigrationPending = pendingSettingsRestore && SettingsRestoreCoordinator.hasPendingSettingsMigration(this)
         applicationScope.launch(Dispatchers.IO) {
             // Start rescheduling in parallel with activity inflation. Earlier callers
             // can still initialize the same singleton through Configuration.Provider.

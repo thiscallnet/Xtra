@@ -119,6 +119,7 @@ class BookmarksAdapter(
     fun setVideoPositions(positions: List<VideoPosition>) {
         val oldPositions = this.positions
         val newPositions = positions.associate { it.id to it.position }
+        if (oldPositions == newPositions) return
         this.positions = newPositions
         for (index in 0 until itemCount) {
             val id = getItem(index)?.videoId?.toLongOrNull() ?: continue

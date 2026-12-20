@@ -209,6 +209,9 @@ class StreamMedia3Runtime(
     fun reconcile(candidates: List<LiveMediaPreloadCandidate>) {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 preload reconciliation must run on the main looper" }
         desiredCandidates = candidates
+        // The first viewport often has no resolved URLs yet. There is nothing to evict
+        // until a generation exists, so avoid initializing Media3 and captions for it.
+        if (candidates.isEmpty() && currentGeneration == null) return
         val generation = ensureGeneration()
         val desired = candidates
             .filter { it.channelLogin.isNotBlank() && it.url.isNotBlank() }

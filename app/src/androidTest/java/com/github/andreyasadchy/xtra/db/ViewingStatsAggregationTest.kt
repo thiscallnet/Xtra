@@ -264,6 +264,20 @@ class ViewingStatsAggregationTest {
     }
 
     @Test
+    fun longIntervalContributesOnBothSidesOfEveryChunkBoundary() = runBlocking {
+        val zone = TimeZone.getTimeZone("UTC")
+        val start = timestamp(2024, Calendar.JANUARY, 1, 0, 0, zone)
+        val end = start + 95 * 24 * 60 * MINUTE
+        val id = insertSession("channel-a", start, end, end - start)
+        database.viewingStats().insertInterval(interval(id, start, end, "A"))
+        val stats = repository.loadStatistics(ViewingStatsRange.ALL_TIME, end, zone)
+        assertEquals(95, stats.activeDays)
+        assertEquals(end - start, stats.timeline.sumOf { it.watchedMs })
+        assertTrue(stats.timeline.filter { it.watchedMs > 0 }.all { it.sessionCount == 1 && it.channelCount == 1 })
+        assertEquals(end - start, repository.loadPatternTotals(start, end, zone).sumOf { it.watchedMs })
+    }
+
+    @Test
     fun patternAggregationSplitsLongIntervalsAcrossLocalBuckets() = runBlocking {
         val zone = TimeZone.getTimeZone("UTC")
         val start = timestamp(2024, Calendar.JANUARY, 1, 20, 50, zone)

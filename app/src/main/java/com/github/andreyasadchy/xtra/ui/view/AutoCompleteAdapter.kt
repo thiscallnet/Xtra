@@ -26,15 +26,15 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import java.util.Collections
 import java.util.WeakHashMap
 
-class AutoCompleteAdapter<T>(
+internal class AutoCompleteAdapter(
     context: Context,
     resource: Int,
     textViewResourceId: Int,
-    private val originalValues: MutableList<T?>,
+    private val suggestions: ChatSuggestions,
     private val chatAssets: ChatAssetRepository,
-): ArrayAdapter<T?>(context, resource, textViewResourceId) {
+): ArrayAdapter<Any?>(context, resource, textViewResourceId) {
 
-    private var objects: List<T?> = originalValues
+    private var objects: List<Any?> = suggestions.items
     private val emojiSubscriptions = LinkedHashSet<EmojiAssetSubscription>()
     private val activeImageViews = Collections.newSetFromMap(WeakHashMap<ImageView, Boolean>())
 
@@ -150,8 +150,8 @@ class AutoCompleteAdapter<T>(
             return if (constraint.isNullOrBlank()) {
                 FilterResults()
             } else {
-                val list = synchronized(originalValues) { originalValues.toList() }
-                val results = filterChatSuggestions(list, constraint.toString())
+                val token = constraint.toString()
+                val results = filterChatSuggestions(suggestions.candidates(token), token)
                 FilterResults().apply {
                     values = results
                     count = results.size
@@ -161,7 +161,7 @@ class AutoCompleteAdapter<T>(
 
         @Suppress("UNCHECKED_CAST")
         override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
-            objects = (results?.values as? List<T?>).orEmpty()
+            objects = (results?.values as? List<Any?>).orEmpty()
             if (results != null && results.count > 0) {
                 notifyDataSetChanged()
             } else {
@@ -172,7 +172,7 @@ class AutoCompleteAdapter<T>(
 
     override fun getCount(): Int = objects.size
 
-    override fun getItem(position: Int): T? = objects[position]
+    override fun getItem(position: Int): Any? = objects[position]
 
     private fun clearEmojiSubscription(image: ImageView) {
         (image.tag as? EmojiAssetSubscription)?.let { subscription ->

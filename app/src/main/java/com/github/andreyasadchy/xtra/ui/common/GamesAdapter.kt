@@ -56,11 +56,10 @@ class GamesAdapter(
         presentationPrewarmJob = presentationScope.launch {
             onPagesUpdatedFlow.collectLatest {
                 val context = fragment.context ?: return@collectLatest
-                GameCardPresentationCache.prewarm(
-                    context = context,
-                    games = snapshot().items.filterNotNull(),
-                    preferences = FeedUiPreferencesStore.current(context),
-                )
+                val preferences = FeedUiPreferencesStore.current(context)
+                prewarmVisiblePage(recyclerView) { item ->
+                    GameCardPresentationCache.request(context, item, preferences)
+                }
             }
         }
     }
@@ -78,8 +77,9 @@ class GamesAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
-        holder.beginImageBind(getItem(position))
-        holder.bind(getItem(position))
+        val item = getItem(position)
+        holder.beginImageBind(item)
+        holder.bind(item)
     }
 
     override fun onViewRecycled(holder: PagingViewHolder) {

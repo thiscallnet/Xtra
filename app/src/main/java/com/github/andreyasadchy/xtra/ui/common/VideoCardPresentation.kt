@@ -42,7 +42,6 @@ internal data class VideoCardPresentationKey(
 /** Prepares immutable video-card labels away from RecyclerView binding. */
 internal object VideoCardPresentationCache {
     private const val MAX_ENTRIES = 512
-    private const val PREWARM_LIMIT = 32
 
     private val scope = FeedPresentationDispatcher.scope
     private val lock = Any()
@@ -66,12 +65,6 @@ internal object VideoCardPresentationCache {
 
     fun get(video: Video, preferences: FeedUiPreferences): VideoCardPresentation? =
         synchronized(lock) { cache.get(key(video, preferences)) }
-
-    fun prewarm(context: Context, videos: List<Video>, preferences: FeedUiPreferences) {
-        videos.take(PREWARM_LIMIT).forEach { video ->
-            request(context, video, preferences)
-        }
-    }
 
     internal fun request(
         context: Context,

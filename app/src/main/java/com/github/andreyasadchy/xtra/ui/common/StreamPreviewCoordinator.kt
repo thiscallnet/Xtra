@@ -95,6 +95,8 @@ class StreamPreviewCoordinator(
     private val activePreviews = linkedMapOf<String, ActivePreview>()
     private var sharedPreviewPlayer: ExoPlayer? = null
     private var sharedPreviewView: PlayerView? = null
+    private var sparePreviewView: PlayerView? = null
+    private val observesPolicyChanges: Boolean
     private val previewTargetGenerations = PreviewTargetGeneration<FrameLayout>()
     private val previewLifecycle = StreamPreviewLifecycle()
     private val pendingStarts = mutableMapOf<String, Job>()
@@ -149,7 +151,7 @@ class StreamPreviewCoordinator(
 
     init {
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
-        runCatching {
+        observesPolicyChanges = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 connectivityManager?.registerDefaultNetworkCallback(networkCallback)
             } else {
@@ -166,7 +168,7 @@ class StreamPreviewCoordinator(
                 IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
-        }
+        }.isSuccess && connectivityManager != null
     }
 
     fun updateViewport(viewportKey: String, candidates: Collection<StreamPreviewCandidate>, scrolling: Boolean) {
@@ -181,11 +183,8 @@ class StreamPreviewCoordinator(
     }
 
     fun detachViewport(viewportKey: String) {
-        val viewport = viewports.remove(viewportKey)
-        viewport?.candidates
-            ?.map { it.surface }
-            ?.distinct()
-            ?.forEach(::detachSurface)
+        val viewport = viewports.remove(viewportKey) ?: return
+        viewport.candidates.map { it.surface }.distinct().forEach(::detachSurface)
         scheduleSelection()
     }
 
@@ -272,9 +271,8 @@ class StreamPreviewCoordinator(
     fun detachSurface(surface: FrameLayout) {
         previewTargetGenerations.invalidate(surface)
         viewports.entries.forEach { (key, viewport) ->
-            val remainingCandidates = viewport.candidates.filterNot { it.surface === surface }
-            if (remainingCandidates.size != viewport.candidates.size) {
-                viewports[key] = viewport.copy(candidates = remainingCandidates)
+            if (viewport.candidates.any { it.surface === surface }) {
+                viewports[key] = viewport.copy(candidates = viewport.candidates.filterNot { it.surface === surface })
             }
         }
         val active = activePreviews.values.firstOrNull { it.surface === surface }
@@ -326,7 +324,12 @@ class StreamPreviewCoordinator(
     }
 
     private fun reconcileSelection() {
-        if (!canStartPreview()) {
+        val scrolling = pagerScrolling || viewports.values.any { it.scrolling }
+        // While moving we only maintain existing surfaces. Policy callbacks stop playback
+        // on network/power changes. Recheck synchronously at rest and before every start.
+        val needsPolicy = activePreviews.isNotEmpty() || viewports.values.any { it.candidates.isNotEmpty() }
+        val checkNetwork = needsPolicy && (!scrolling || !observesPolicyChanges)
+        if (!canStartPreview(checkNetwork)) {
             cancelPendingStarts()
             lifecycleReconciler.cancel()
             if (handoffLogin == null) {
@@ -350,7 +353,6 @@ class StreamPreviewCoordinator(
         val reasonablyVisible = candidates
             .filter { it.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION }
             .mapNotNull { it.previewIdentity }
-        val scrolling = pagerScrolling || viewports.values.any { it.scrolling }
         if (scrolling) {
             // A gesture changes which cards are visible, not whether an existing
             // preview should play. Keep tracking geometry, but defer grace-period
@@ -373,6 +375,7 @@ class StreamPreviewCoordinator(
         if (scrolling || pagerResumePending) return
 
         val activeIdentities = activePreviews.keys.toSet()
+        val maxActive = maxActivePreviews(candidates)
         val selected = StreamPreviewSelectionPolicy.select(
             candidates = candidates.mapIndexed { index, candidate ->
                 StreamPreviewSelectionCandidate(
@@ -383,7 +386,7 @@ class StreamPreviewCoordinator(
                 )
             },
             activeIdentities = activeIdentities,
-            maxActivePreviews = maxActivePreviews(candidates),
+            maxActivePreviews = maxActive,
         )
         val selectedSet = selected.toSet()
         val bestCandidates = bestCandidatesByIdentity(candidates)
@@ -395,7 +398,6 @@ class StreamPreviewCoordinator(
             handoffIdentity = handoffLogin,
         ).forEach(::releasePreview)
 
-        val maxActive = maxActivePreviews(candidates)
         if (activePreviews.size > maxActive) {
             activePreviews.keys.toList()
                 .filter { it !in selectedSet && it != handoffLogin }
@@ -427,7 +429,7 @@ class StreamPreviewCoordinator(
         }
     }
 
-    private fun canStartPreview(): Boolean {
+    private fun canStartPreview(checkNetwork: Boolean = true): Boolean {
         if (playbackSuppressesPreviews) return false
 
         val isPlayerFullscreen = streamFeedRefreshCoordinator.isPlayerFullscreen
@@ -437,7 +439,7 @@ class StreamPreviewCoordinator(
             !isPlayerFullscreen &&
                 !isPlayerActive &&
                 !handoffPending &&
-                StreamPreviewPolicy.allowsNetwork(context)
+                (!checkNetwork || StreamPreviewPolicy.allowsNetwork(context))
 
         return StreamPreviewPolicy.canStartPreview(
             isPlayerFullscreen = isPlayerFullscreen,
@@ -519,7 +521,7 @@ class StreamPreviewCoordinator(
             val playerView = if (builtPlayer === sharedPreviewPlayer) {
                 ensureSharedPreviewView()
             } else {
-                createPreviewView()
+                sparePreviewView?.also { sparePreviewView = null } ?: createPreviewView()
             }
             val mediaItem = if (latestCandidate.videoId.isNullOrBlank()) {
                 mediaRuntime.createLiveMediaItem(
@@ -785,7 +787,13 @@ class StreamPreviewCoordinator(
             runCatching { active.player.stop() }
             runCatching { active.player.clearMediaItems() }
             mediaId?.let(mediaRuntime::releaseTransientMediaItem)
-            if (active.player !== sharedPreviewPlayer) runCatching { active.player.release() }
+            if (active.player !== sharedPreviewPlayer) {
+                runCatching { active.player.release() }
+                // Reuse only detached, player-free chrome. Never retain a second decoder.
+                if (active.playerView.parent == null && active.playerView.player == null) {
+                    sparePreviewView = active.playerView
+                }
+            }
         }
         urlCoordinator.setPreviewActive(activePreviews.isNotEmpty())
     }
@@ -803,6 +811,7 @@ class StreamPreviewCoordinator(
             runCatching { player.stop() }
             runCatching { player.release() }
         }
+        sparePreviewView = null
         sharedPreviewView = null
         sharedPreviewPlayer = null
     }

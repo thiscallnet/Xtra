@@ -986,7 +986,7 @@ class ChatViewModel(
     private var messageLimit = 600
     val chatMessages = mutableListOf<ChatMessage>()
     private var chatRevision = 0L
-    val autoCompleteList = mutableListOf<Any?>()
+    internal val autoCompleteList = com.github.andreyasadchy.xtra.ui.view.ChatSuggestions()
     private val chatters = ConcurrentHashMap<String, Chatter>()
     private val _chatUserSuggestions = MutableStateFlow<List<ChatUserSuggestion>>(emptyList())
     val chatUserSuggestions: StateFlow<List<ChatUserSuggestion>> = _chatUserSuggestions.asStateFlow()
@@ -1410,10 +1410,10 @@ class ChatViewModel(
     }
 
     private fun addThirdPartySuggestions(emotes: List<Emote>) {
-        synchronized(autoCompleteList) {
+        autoCompleteList.updateCatalog {
             // Compare against earlier providers only, retaining the incoming order and variants.
-            val existing = autoCompleteList.filterIsInstanceTo(HashSet<Emote>())
-            emotes.filterNotTo(autoCompleteList) { it in existing }
+            val existing = filterIsInstanceTo(HashSet<Emote>())
+            emotes.filterNotTo(this) { it in existing }
         }
         synchronized(allEmotes) {
             emotes.mapNotNullTo(allEmotes) { it.name }
@@ -3976,23 +3976,23 @@ class ChatViewModel(
     }
 
     fun refreshV2AutoCompleteList(catalog: PickerCatalog, includeEmojis: Boolean = true) {
-        synchronized(autoCompleteList) {
-            val nonEmotes = autoCompleteList.filterNot { it is Emote || it is EmojiPickerItem }
-            autoCompleteList.clear()
-            autoCompleteList.addAll(nonEmotes)
-            if (includeEmojis) autoCompleteList.addAll(EmojiPickerCatalog.items)
-            autoCompleteList.addAll(catalog.all)
+        autoCompleteList.updateCatalog {
+            val nonEmotes = filterNot { it is Emote || it is EmojiPickerItem }
+            clear()
+            addAll(nonEmotes)
+            if (includeEmojis) addAll(EmojiPickerCatalog.items)
+            addAll(catalog.all)
         }
     }
 
     fun setQuickEmojiAutocompleteEnabled(enabled: Boolean) {
-        synchronized(autoCompleteList) {
-            autoCompleteList.removeAll { it is EmojiPickerItem }
+        autoCompleteList.updateCatalog {
+            removeAll { it is EmojiPickerItem }
             if (enabled) {
-                val firstEmoteIndex = autoCompleteList.indexOfFirst { it is Emote }
+                val firstEmoteIndex = indexOfFirst { it is Emote }
                     .takeIf { it >= 0 }
-                    ?: autoCompleteList.size
-                autoCompleteList.addAll(firstEmoteIndex, EmojiPickerCatalog.items)
+                    ?: size
+                addAll(firstEmoteIndex, EmojiPickerCatalog.items)
             }
         }
     }
@@ -6962,9 +6962,7 @@ class ChatViewModel(
         if (displayName != null && !chatters.containsKey(displayName)) {
             val chatter = Chatter(displayName)
             chatters[displayName] = chatter
-            synchronized(autoCompleteList) {
-                autoCompleteList.add(chatter)
-            }
+            autoCompleteList.add(chatter)
         }
     }
 

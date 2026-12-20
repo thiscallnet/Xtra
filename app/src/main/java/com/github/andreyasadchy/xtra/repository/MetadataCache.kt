@@ -165,7 +165,15 @@ data class GamePageCacheSnapshot(
 data class FollowingOverviewCacheSnapshot(
     val recentVideos: List<Video> = emptyList(),
     val upcomingStreams: List<UpcomingStream> = emptyList(),
-)
+    val scheduleChannelIds: Set<String> = emptySet(),
+    val schedulesValidatedAt: Long? = null,
+) {
+    internal fun validScheduleTimestamp(channelIds: Set<String>, now: Long, ttl: Long): Long? =
+        schedulesValidatedAt?.takeIf {
+            scheduleChannelIds == channelIds && now - it in 0 until ttl &&
+                upcomingStreams.none { stream -> stream.startTimeMillis <= now }
+        }
+}
 
 data class DropsCacheSnapshot(
     val drops: List<TwitchDrop> = emptyList(),
@@ -660,6 +668,11 @@ class MetadataCache(
         ) ?: return@withContext null
         FollowingOverviewCacheSnapshot(
             recentVideos = hit.payload.recentVideos.map(CachedFollowingVideo::toVideo),
+            scheduleChannelIds = hit.payload.scheduleChannelIds,
+            schedulesValidatedAt = hit.payload.schedulesValidatedAt?.takeIf {
+                // A started event can expose a new next segment outside the cached top 20.
+                hit.payload.upcomingStreams.none { stream -> stream.startTimeMillis <= hit.readAtMs }
+            },
             upcomingStreams = hit.payload.upcomingStreams
                 .map(CachedUpcomingStream::toUpcomingStream)
                 .filter { it.startTimeMillis > hit.readAtMs }
@@ -678,6 +691,8 @@ class MetadataCache(
             freshnessVersion = METADATA_CACHE_FRESHNESS_VERSION,
             userId = userId,
             recentVideos = snapshot.recentVideos.map(Video::toCachedFollowingVideo),
+            scheduleChannelIds = snapshot.scheduleChannelIds,
+            schedulesValidatedAt = snapshot.schedulesValidatedAt,
             upcomingStreams = snapshot.upcomingStreams.map(UpcomingStream::toCachedUpcomingStream),
         )
         writePayload(
@@ -690,6 +705,8 @@ class MetadataCache(
             mergePayload = { previous, _ ->
                 payload.copy(
                     recentVideos = if (replaceRecentVideos) payload.recentVideos else previous?.recentVideos.orEmpty(),
+                    scheduleChannelIds = if (replaceUpcomingStreams) payload.scheduleChannelIds else previous?.scheduleChannelIds.orEmpty(),
+                    schedulesValidatedAt = if (replaceUpcomingStreams) payload.schedulesValidatedAt else previous?.schedulesValidatedAt,
                     upcomingStreams = if (replaceUpcomingStreams) payload.upcomingStreams else previous?.upcomingStreams.orEmpty(),
                 )
             },
@@ -1440,6 +1457,8 @@ private data class FollowingOverviewCachePayload(
     val userId: String? = null,
     val recentVideos: List<CachedFollowingVideo> = emptyList(),
     val upcomingStreams: List<CachedUpcomingStream> = emptyList(),
+    val scheduleChannelIds: Set<String> = emptySet(),
+    val schedulesValidatedAt: Long? = null,
 )
 
 @Serializable

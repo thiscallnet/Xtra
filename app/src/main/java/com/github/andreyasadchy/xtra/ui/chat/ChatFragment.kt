@@ -295,7 +295,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var dropCalloutMinimized = false
     private var userGestureActive = false
 
-    private var autoCompleteAdapter: AutoCompleteAdapter<Any>? = null
+    private var autoCompleteAdapter: AutoCompleteAdapter? = null
     private var recommendationAdapter: EmoteRecommendationAdapter? = null
     private var userRecommendationAdapter: ChatUserRecommendationAdapter? = null
     private var commandRecommendationAdapter: ChatCommandSuggestionAdapter? = null

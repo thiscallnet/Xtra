@@ -103,6 +103,8 @@ class MetadataCacheTest {
     @Test
     fun followingOverviewPayloadRoundTripsThroughRoom() = runBlocking {
         val snapshot = FollowingOverviewCacheSnapshot(
+            scheduleChannelIds = setOf("channel-1", "channel-2"),
+            schedulesValidatedAt = System.currentTimeMillis(),
             recentVideos = listOf(
                 Video(id = "video-1", channelName = "Channel", title = "Recent video"),
             ),
@@ -130,6 +132,20 @@ class MetadataCacheTest {
         assertEquals(snapshot.recentVideos.single().channelName, cached?.recentVideos?.single()?.channelName)
         assertEquals(snapshot.recentVideos.single().title, cached?.recentVideos?.single()?.title)
         assertEquals(snapshot.upcomingStreams, cached?.upcomingStreams)
+
+        cache.writeFollowingOverview("42", FollowingOverviewCacheSnapshot(), replaceUpcomingStreams = false)
+        val preserved = cache.readFollowingOverview("42")
+        assertEquals(snapshot.scheduleChannelIds, preserved?.scheduleChannelIds)
+        assertEquals(snapshot.schedulesValidatedAt, preserved?.schedulesValidatedAt)
+        val checkedAt = requireNotNull(snapshot.schedulesValidatedAt)
+        val ids = snapshot.scheduleChannelIds
+        assertEquals(checkedAt, preserved?.validScheduleTimestamp(ids, checkedAt + 99, 100))
+        assertNull(preserved?.validScheduleTimestamp(ids, checkedAt + 100, 100))
+        assertNull(preserved?.validScheduleTimestamp(ids, checkedAt - 1, 100))
+        assertNull(preserved?.validScheduleTimestamp(ids - "channel-1", checkedAt, 100))
+        val started = snapshot.upcomingStreams.single().copy(startTimeMillis = System.currentTimeMillis() - 1)
+        cache.writeFollowingOverview("42", snapshot.copy(upcomingStreams = listOf(started)))
+        assertNull(cache.readFollowingOverview("42")?.schedulesValidatedAt)
 
         cache.writeFollowingOverview(null, snapshot)
 

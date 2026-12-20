@@ -456,14 +456,15 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
 
     private fun refreshInteractionDialogs(identity: String?) {
         if (identity == null || identity != interactionIdentity) return
+        val messageDialog = childFragmentManager.findFragmentByTag(COMBINED_MESSAGE_DIALOG_TAG) as? MessageClickedDialog
+        val replyDialog = childFragmentManager.findFragmentByTag(COMBINED_REPLY_DIALOG_TAG) as? ReplyClickedDialog
+        if (messageDialog == null && replyDialog == null) return
         val renderer = adapter.renderer(identity) ?: return
         val snapshot = viewModel.snapshot(identity)
         val messages = snapshot.map { renderer.toLegacy(it.message) }
         val rows = snapshot.map { renderer.compile(it.message) }
-        (childFragmentManager.findFragmentByTag(COMBINED_MESSAGE_DIALOG_TAG) as? MessageClickedDialog)
-            ?.updateV2Messages(messages, rows)
-        (childFragmentManager.findFragmentByTag(COMBINED_REPLY_DIALOG_TAG) as? ReplyClickedDialog)
-            ?.updateV2Messages(messages, rows)
+        messageDialog?.updateV2Messages(messages, rows)
+        replyDialog?.updateV2Messages(messages, rows)
     }
 
     private fun syncV2Translation(chatMessage: LegacyChatMessage) {

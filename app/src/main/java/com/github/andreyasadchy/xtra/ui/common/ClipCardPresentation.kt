@@ -42,7 +42,6 @@ internal data class ClipCardPresentationKey(
 /** Prepares immutable clip-card labels away from RecyclerView binding. */
 internal object ClipCardPresentationCache {
     private const val MAX_ENTRIES = 512
-    private const val PREWARM_LIMIT = 32
 
     private val scope = FeedPresentationDispatcher.scope
     private val lock = Any()
@@ -66,10 +65,6 @@ internal object ClipCardPresentationCache {
 
     fun get(clip: Clip, preferences: FeedUiPreferences): ClipCardPresentation? =
         synchronized(lock) { cache.get(key(clip, preferences)) }
-
-    fun prewarm(context: Context, clips: List<Clip>, preferences: FeedUiPreferences) {
-        clips.take(PREWARM_LIMIT).forEach { clip -> request(context, clip, preferences) }
-    }
 
     internal fun request(
         context: Context,

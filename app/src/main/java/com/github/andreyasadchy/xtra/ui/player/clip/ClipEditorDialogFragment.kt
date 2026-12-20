@@ -129,6 +129,21 @@ class ClipEditorDialogFragment : Fragment() {
             binding.previewControls.visibility = View.INVISIBLE
         }
     }
+    private var previewStarted = false
+    private var displayedPositionSeconds = -1L
+    private var displayedDurationSeconds = -1L
+    private var displayedPlaying: Boolean? = null
+
+    private fun schedulePreviewTick() {
+        previewHandler.removeCallbacks(previewLoop)
+        val current = player ?: return
+        if (!previewStarted || _binding == null) return
+        when {
+            current.isPlaying -> previewHandler.postDelayed(previewLoop, PREVIEW_POLL_MS)
+            current.isLoading -> previewHandler.postDelayed(previewLoop, 1_000L)
+        }
+    }
+
     private val previewLoop = object : Runnable {
         override fun run() {
             val previewPlayer = player
@@ -139,7 +154,7 @@ class ClipEditorDialogFragment : Fragment() {
                 }
                 updatePreviewControls()
             }
-            if (_binding != null) previewHandler.postDelayed(this, PREVIEW_POLL_MS)
+            schedulePreviewTick()
         }
     }
 
@@ -347,11 +362,14 @@ class ClipEditorDialogFragment : Fragment() {
             clipDebug("editor PlayerView attach retained player")
             attachExistingPreviewPlayer()
         }
-        previewHandler.post(previewLoop)
+        updatePreviewControls()
     }
 
     override fun onStart() {
         super.onStart()
+        previewStarted = true
+        updatePreviewControls()
+        schedulePreviewTick()
         if (previewStoppedForLifecycle) {
             val shouldResume = previewPlayWhenReadyBeforeStop
             previewStoppedForLifecycle = false
@@ -365,6 +383,8 @@ class ClipEditorDialogFragment : Fragment() {
     }
 
     override fun onStop() {
+        previewStarted = false
+        previewHandler.removeCallbacks(previewLoop)
         previewPlayWhenReadyBeforeStop = player?.playWhenReady == true
         previewStoppedForLifecycle = player != null
         player?.playWhenReady = false
@@ -399,7 +419,13 @@ class ClipEditorDialogFragment : Fragment() {
                     clipDebug("preview state=$playbackState")
                 }
 
+                override fun onIsLoadingChanged(isLoading: Boolean) {
+                    if (_binding != null) updatePreviewControls()
+                    if (!exoPlayer.isPlaying) schedulePreviewTick()
+                }
+
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    schedulePreviewTick()
                     if (_binding != null) {
                         updatePreviewControls()
                         showPreviewControls()
@@ -728,8 +754,14 @@ class ClipEditorDialogFragment : Fragment() {
             .coerceIn(0L, durationMs)
         if (!binding.previewProgress.isPressed) binding.previewProgress.setPosition(positionMs)
         binding.previewProgress.setBufferedPosition(bufferedMs)
-        binding.previewPosition.text = "${formatDuration(positionMs)} / ${formatDuration(durationMs)}"
+        if (displayedPositionSeconds != positionMs / 1000 || displayedDurationSeconds != durationMs / 1000) {
+            displayedPositionSeconds = positionMs / 1000
+            displayedDurationSeconds = durationMs / 1000
+            binding.previewPosition.text = "${formatDuration(positionMs)} / ${formatDuration(durationMs)}"
+        }
         val playing = previewPlayer.isPlaying
+        if (displayedPlaying == playing) return
+        displayedPlaying = playing
         binding.previewPlayPause.setImageResource(
             if (playing) R.drawable.baseline_pause_black_48 else R.drawable.baseline_play_arrow_black_48,
         )
@@ -963,6 +995,10 @@ class ClipEditorDialogFragment : Fragment() {
             (parentFragment as? Host)?.cancelVodClipPreparation()
         }
         previewHovered = false
+        previewStarted = false
+        displayedPositionSeconds = -1L
+        displayedDurationSeconds = -1L
+        displayedPlaying = null
         previewHandler.removeCallbacks(previewLoop)
         previewHandler.removeCallbacks(hidePreviewControls)
         previewPlayWhenReadyAfterViewRecreation =
