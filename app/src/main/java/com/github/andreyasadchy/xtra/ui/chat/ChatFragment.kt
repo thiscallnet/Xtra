@@ -1318,9 +1318,14 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 }
                             }
                         }
+                        var hasDraft = !editText.text.isNullOrEmpty()
                         updateChatComposerTextLayout()
                         editText.addTextChangedListener(onTextChanged = { text, _, _, _ ->
-                            updateChatComposerTextLayout()
+                            val nowHasDraft = !text.isNullOrEmpty()
+                            if (hasDraft != nowHasDraft) {
+                                hasDraft = nowHasDraft
+                                updateChatComposerTextLayout()
+                            }
                             updateCommandRecommendations()
                             if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                             chatInputEmoteRenderer?.render()
@@ -2777,7 +2782,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private fun updateCommandRecommendations() {
         val currentBinding = _binding ?: return
         val input = currentBinding.editText.text
-        val token = ChatInputToken.aroundCursor(input, currentBinding.editText.selectionStart)
+        val token = if (input?.firstOrNull() == '/') {
+            ChatInputToken.aroundCursor(input, currentBinding.editText.selectionStart)
+        } else null
         val commandToken = token?.takeIf { it.start == 0 && it.text.startsWith('/') }
         currentBinding.editText.suppressAutocomplete = commandToken != null
         if (commandToken != null) currentBinding.editText.dismissDropDown()
@@ -2792,8 +2799,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 ),
             )
         }.orEmpty()
-        currentCommandRecommendations = recommendations
-        commandRecommendationAdapter?.submitList(recommendations)
+        if (recommendations != currentCommandRecommendations) {
+            currentCommandRecommendations = recommendations
+            commandRecommendationAdapter?.submitList(recommendations)
+        }
         updateRecommendationVisibility()
     }
 

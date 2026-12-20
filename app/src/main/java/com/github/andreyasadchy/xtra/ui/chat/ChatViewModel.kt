@@ -550,17 +550,18 @@ class ChatViewModel(
                 if (!matchesV2PickerSession(session.spec, expectedChannelId, expectedChannelLogin)) {
                     flowOf(null)
                 } else {
+                    // Index each hydrated snapshot off the UI thread. Usage changes only affect ranking.
+                    val catalogs = session.catalog.state.map { state ->
+                        if (!state.hydrated) null else withContext(Dispatchers.Default) {
+                            emoteRecommendationEngine.catalog(state.snapshot).also { it.emotesByName }
+                        }
+                    }
                     emoteUsageViewerId.flatMapLatest { viewerId ->
                         combine(
-                            session.catalog.state,
+                            catalogs,
                             emoteUsageRepository.observeForChannel(viewerId, session.spec.channelId),
-                        ) { state, usage ->
-                            if (!state.hydrated) null
-                            else EmoteRecommendationState(
-                                viewerId = viewerId,
-                                catalog = emoteRecommendationEngine.catalog(state.snapshot),
-                                usage = usage,
-                            )
+                        ) { catalog, usage ->
+                            catalog?.let { EmoteRecommendationState(viewerId, it, usage) }
                         }
                     }
                 }

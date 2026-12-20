@@ -15,6 +15,7 @@ data class EmoteRecommendationCatalog(
     val emotes: List<ChatCatalogEmote>,
     val emojis: List<EmojiPickerItem> = emptyList(),
 ) {
+    internal val emotesByName by lazy { emotes.associateBy(ChatCatalogEmote::name) }
     internal val searchNames by lazy { emotes.map { it.name.lowercase(Locale.ROOT) } }
 }
 
