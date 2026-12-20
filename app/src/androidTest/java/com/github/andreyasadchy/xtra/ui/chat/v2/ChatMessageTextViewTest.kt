@@ -1468,6 +1468,36 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun drawRepeatedEmoteRow() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        lateinit var animated: RecordingAnimatedDrawable
+        val repository = ChatAssetRepository(scope, ChatAssetLoader {
+            ChatImageHandle { RecordingAnimatedDrawable().also { animated = it } }
+        })
+        val view = TestTextView(context, repository)
+        val spec = ChatAssetSpec(ChatAssetKey("repeated-animation"), 20, 20, 28)
+        try {
+            runOnMain {
+                view.layoutParams = android.view.ViewGroup.LayoutParams(600, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+                view.bind(emoteSpamRow(ChatMessageId("spam"), List(16) { spec }))
+                layoutForTouch(view)
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                repeat(7) { run ->
+                    val elapsed = kotlin.system.measureNanoTime { repeat(100) { view.draw(canvas) } }
+                    android.util.Log.i("RenderWork", "chat run=$run ns=$elapsed")
+                }
+                assertEquals(1, animated.boundsChangeCount)
+                view.recycle()
+                bitmap.recycle()
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun repeatedEmotesDoNotChangeDrawableBoundsEveryFrame() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

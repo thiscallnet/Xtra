@@ -19,6 +19,42 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudScrubTouchTest {
     @Test
+    fun clockTicksKeepControlGeometryStable() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                hud.visibility = View.VISIBLE
+                hud.setSafeInsetsOverride(Rect())
+                hud.setPreviewPlayback(HudPlayback.LIVE)
+                hud.setHudProfile(PlayerHudDefaults.config().portrait)
+                val clock = hud.findViewById<TextView>(R.id.liveTimeGroup)
+                fun tick(i: Int, width: Int = 1080) {
+                    clock.text = "32:2${i % 10} ? LIVE"
+                    hud.requestLayout()
+                    hud.measure(
+                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(608, View.MeasureSpec.EXACTLY),
+                    )
+                    hud.layout(0, 0, width, 608)
+                }
+                tick(0)
+                val initial = hud.resolvedElements()
+                assertTrue(initial.any { it.id == HudElementId.TIME_STATUS })
+                repeat(7) { run ->
+                    val elapsed = kotlin.system.measureNanoTime { repeat(20) { tick(it) } }
+                    android.util.Log.i("RenderWork", "clock run=$run ns=$elapsed")
+                }
+                tick(0)
+                assertEquals(initial, hud.resolvedElements())
+                tick(0, 1570)
+                assertTrue(initial != hud.resolvedElements())
+                tick(0)
+                assertEquals(initial, hud.resolvedElements())
+            }
+        }
+    }
+
+    @Test
     fun bufferUpdatesLeaveThePlayheadAlone() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
