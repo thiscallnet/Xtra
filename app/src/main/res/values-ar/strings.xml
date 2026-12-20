@@ -284,8 +284,8 @@
     <string name="lang_auto">النظام الافتراضي</string>
     <string name="save_default">حفظ كإعداد افتراضي</string>
     <string name="most_watched">الأكثر مشاهدة لديّ</string>
-    <string name="viewers_high">المشاهدون (من الأعلى إلى الأقل)</string>
-    <string name="viewers_low">المشاهدون (من الأقل إلى الأعلى)</string>
+    <string name="viewers_high">الأكثر مشاهدة</string>
+    <string name="viewers_low">الأقل مشاهدة</string>
     <string name="recommended">توصيات Twitch</string>
     <string name="points_earned">نقاط قناة%dالمستلمة</string>
     <string name="points_notify">قم بالإخطار عند كسب نقاط القناة</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">دليل غير صالح</string>
     <string name="suggestions">الاقتراحات</string>
     <string name="languages">اللغات</string>
-    <string name="recent">بدأت مؤخرًا</string>
+    <string name="recent">أحدث البثوث</string>
     <string name="filters">المرشحات</string>
     <string name="sort_by">الترتيب حسب:%1$s</string>
     <string name="following_tabs">علامات التبويب التالية</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">ابحث باسم الإعداد أو علامة التبويب أو الخيار.</string>
     <string name="settings_search_no_results">لا توجد إعدادات مطابقة.</string>
     <string name="search_navigation_terms">الشريط السفلي العلوي علامات التبويب القائمة الرئيسية تثبيت ترتيب إخفاء إظهار إضافة تخصيص التنقل</string>
+    <string name="poll_tap_vote">اضغط للتصويت · تبقى %s</string>
+    <string name="prediction_add_points">أدخل عدد النقاط</string>
+    <string name="prediction_choose">اختر نتيجة</string>
+    <string name="prediction_commit">توقع %2$s بـ %1$s</string>
+    <string name="prediction_increase">أضف %1$s إلى %2$s</string>
+    <string name="prediction_left">المتبقي %1$s</string>
+    <string name="prediction_max">الحد الأقصى</string>
+    <string name="feed_checking">جارٍ التحقق…</string>
+    <string name="feed_cached">محفوظ</string>
+    <string name="category_less">عرض أقل</string>
 </resources>

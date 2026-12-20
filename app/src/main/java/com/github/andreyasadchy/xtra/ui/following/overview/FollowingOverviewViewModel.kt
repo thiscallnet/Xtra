@@ -25,6 +25,8 @@ import com.github.andreyasadchy.xtra.repository.RecommendationSource
 import com.github.andreyasadchy.xtra.repository.datasource.withHelixBroadcasterTypes
 import com.github.andreyasadchy.xtra.repository.PlayerRepository
 import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
+import com.github.andreyasadchy.xtra.db.StreamFeedState
+import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedFreshnessPolicy
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCache
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoordinator
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedSpec
@@ -43,6 +45,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -62,7 +66,26 @@ import kotlin.time.Instant
 private const val OVERVIEW_REQUEST_CONCURRENCY = 6
 private const val LIVE_SHELF_LIMIT = 12
 
-internal class OverviewFeed(val keys: List<String>, streams: List<Stream>) {
+internal enum class LiveStatus { CURRENT, CHECKING, CACHED }
+
+internal fun liveStatus(state: StreamFeedState?, now: Long, refreshing: Boolean): LiveStatus = when {
+    StreamFeedFreshnessPolicy.isFresh(now, state?.lastSuccessAt) -> LiveStatus.CURRENT
+    refreshing -> LiveStatus.CHECKING
+    else -> LiveStatus.CACHED
+}
+
+private fun observeLiveStatus(state: StreamFeedState?, refreshing: Boolean) = flow {
+    val now = System.currentTimeMillis()
+    val status = liveStatus(state, now, refreshing)
+    emit(status)
+    if (status == LiveStatus.CURRENT) {
+        val expiresAt = requireNotNull(state?.lastSuccessAt) + StreamFeedFreshnessPolicy.LIVE_STREAM_SOFT_TTL_MS
+        delay(expiresAt - now)
+        emit(liveStatus(state, System.currentTimeMillis(), refreshing))
+    }
+}
+
+internal class OverviewFeed(val keys: List<String>, streams: List<Stream>, val status: LiveStatus = LiveStatus.CURRENT) {
     val live = streams.take(LIVE_SHELF_LIMIT)
     val liveIds: Set<String> = if (overviewFeedLimit(keys) == Int.MAX_VALUE) {
         streams.mapNotNullTo(hashSetOf()) { it.channelId }
@@ -129,7 +152,12 @@ class FollowingOverviewViewModel(
     internal val overviewFeed = combine(feedKey, _overviewSectionKeys, ::Pair).flatMapLatest { (key, keys) ->
         val limit = overviewFeedLimit(keys)
         if (limit == 0) flowOf(OverviewFeed(keys, emptyList()))
-        else streamFeedCache.activeItemsFlow(key, limit).map { streams -> OverviewFeed(keys, streams) }
+        else combine(
+            streamFeedCache.activeItemsFlow(key, limit),
+            combine(streamFeedCache.observeState(key), refreshCoordinator.isRefreshing(key), ::Pair)
+                .flatMapLatest { (state, refreshing) -> observeLiveStatus(state, refreshing) }
+                .distinctUntilChanged(),
+        ) { streams, status -> OverviewFeed(keys, streams, status) }
     }
 
     private val recentFollowedVideos = MutableStateFlow<List<Video>>(emptyList())

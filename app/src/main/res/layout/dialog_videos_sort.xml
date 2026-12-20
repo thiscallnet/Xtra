@@ -24,13 +24,23 @@
                 android:textStyle="bold" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/time"
+                android:drawableStart="@drawable/ic_sort_time"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/upload_date" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/views"
+                android:drawableStart="@drawable/ic_sort_eye"
+                android:drawablePadding="12dp"
+                android:paddingHorizontal="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/view_count" />
@@ -50,24 +60,32 @@
                 android:textStyle="bold" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/typeArchive"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/video_type_archive" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/typeHighlight"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/video_type_highlight" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/typeUpload"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/video_type_upload" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/typeAll"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -88,24 +106,32 @@
                 android:textStyle="bold" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/today"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/today" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/week"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/this_week" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/month"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="@string/this_month" />
 
             <RadioButton
+                android:minHeight="48dp"
+                android:gravity="center_vertical"
                 android:id="@+id/all"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -119,13 +145,6 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/languages" />
-
-        <Button
-            android:id="@+id/saveDefault"
-            style="?attr/bottomSheetButtonStyle"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:text="@string/save_default" />
 
         <LinearLayout
             android:id="@+id/saveSortLayout"
@@ -155,12 +174,26 @@
 
         </LinearLayout>
 
-        <Button
-            android:id="@+id/apply"
-            style="?attr/bottomSheetButtonStyle"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/apply" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/saveDefault"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/save_default" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/apply"
+                style="@style/Widget.Material3.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/apply" />
+        </LinearLayout>
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>

@@ -24,9 +24,9 @@ class PointsFixtureHost : Fragment(), ChannelPointsDialog.Listener {
         ChannelPointsDialog.newInstance(section, prediction).show(childFragmentManager, ChannelPointsDialog.TAG)
     }
 
-    override fun channelPointsFlow() = MutableStateFlow(
+    private val wallet = MutableStateFlow(
         ChannelPoints(
-            12480,
+            1_000_000,
             rewards = listOf(
                 ChannelPointReward("1", "Hydrate", 420, backgroundColor = "#008b85"),
                 ChannelPointReward("2", "Highlight My Message", 2000, backgroundColor = "#9147ff"),
@@ -36,6 +36,7 @@ class PointsFixtureHost : Fragment(), ChannelPointsDialog.Listener {
             watchStreakRewards = listOf(WatchStreakReward(5, 500), WatchStreakReward(10, 1000)),
         ),
     )
+    override fun channelPointsFlow() = wallet
     override fun watchStreakFlow() = MutableStateFlow(WatchStreak(7, 10, 1000))
     override fun pollFlow() = MutableStateFlow(data.activePoll)
     override fun activePollFlow() = pollFlow()
@@ -58,7 +59,8 @@ class PointsFixtureHost : Fragment(), ChannelPointsDialog.Listener {
     override fun votePoll(choiceId: String) { vote.value = vote.value.copy(selectedChoiceId = choiceId) }
     override fun hidePoll(id: String) = hide(id)
     override fun betPrediction(outcomeId: String, points: Int) {
-        bet.value = bet.value.copy(outcomeId = outcomeId, amount = points)
+        wallet.value = wallet.value.copy(balance = wallet.value.balance - points)
+        bet.value = bet.value.copy(outcomeId = outcomeId, amount = (bet.value.amount ?: 0) + points)
     }
     override fun channelName() = "Mira"
     override fun channelEmotePickerItems() = emptyList<Emote>()

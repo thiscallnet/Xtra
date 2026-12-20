@@ -6,6 +6,8 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import androidx.core.text.bold
+import androidx.core.text.color
 import androidx.core.view.isVisible
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.ViewPinnedMentionItemBinding
@@ -27,6 +29,7 @@ internal class PinnedChatMentionsController(
     private var restored = false
     private var enabled = true
     private var expanded = false
+    private var collapsed = false
     private var lastObservedMessageId: String? = null
     private var lastObservedMessageTimestampMs: Long? = null
     private var hasObservedMessages = false
@@ -52,7 +55,8 @@ internal class PinnedChatMentionsController(
         restored = true
         if (savedState != null) {
             hasObservedMessages = savedState.getBoolean(KEY_HAS_OBSERVED_MESSAGES, false)
-            expanded = savedState.getBoolean(KEY_EXPANDED, false)
+            collapsed = savedState.getBoolean(KEY_COLLAPSED)
+        expanded = savedState.getBoolean(KEY_EXPANDED, false)
             lastObservedMessageId = savedState.getString(KEY_LAST_OBSERVED_MESSAGE_ID)
             lastObservedMessageTimestampMs = savedState
                 .takeIf { it.containsKey(KEY_LAST_OBSERVED_MESSAGE_TIMESTAMP) }
@@ -82,6 +86,7 @@ internal class PinnedChatMentionsController(
         outState.putStringArrayList(KEY_TEXTS, ArrayList(savedMentions.map { it.text }))
         outState.putLongArray(KEY_TIMESTAMPS, savedMentions.map { it.timestampMs }.toLongArray())
         outState.putBoolean(KEY_HAS_OBSERVED_MESSAGES, hasObservedMessages)
+        outState.putBoolean(KEY_COLLAPSED, collapsed)
         outState.putBoolean(KEY_EXPANDED, expanded)
         outState.putString(KEY_LAST_OBSERVED_MESSAGE_ID, lastObservedMessageId)
         lastObservedMessageTimestampMs?.let { outState.putLong(KEY_LAST_OBSERVED_MESSAGE_TIMESTAMP, it) }
@@ -150,6 +155,16 @@ internal class PinnedChatMentionsController(
             orderedMentions.size,
             orderedMentions.size,
         )
+        currentBinding.mentionsToggle.apply {
+            setImageResource(if (collapsed) R.drawable.ic_happening_now_chevron_down else R.drawable.ic_happening_now_chevron_up)
+            contentDescription = currentBinding.pinnedMentionsTitle.text
+            setOnClickListener {
+                collapsed = !collapsed
+                if (collapsed) expanded = false
+                render()
+            }
+        }
+        currentBinding.mentionsScroll.isVisible = !collapsed
         val visibleMentions = orderedMentions.take(
             if (expanded) MAX_MENTIONS else MAX_VISIBLE_MENTIONS,
         )
@@ -159,8 +174,14 @@ internal class PinnedChatMentionsController(
                 currentBinding.pinnedMentionsList,
                 false,
             )
-            item.pinnedMentionSender.text = mention.sender
-            item.pinnedMentionText.text = mention.text
+            item.pinnedMentionText.setOnClickListener {
+                with(item.pinnedMentionText) { maxLines = if (maxLines == 2) Int.MAX_VALUE else 2 }
+            }
+            item.pinnedMentionText.text = androidx.core.text.buildSpannedString {
+                bold { color(MaterialColors.getColor(item.root, androidx.appcompat.R.attr.colorPrimary)) { append(mention.sender) } }
+                append(": ")
+                append(mention.text)
+            }
             item.pinnedMentionDismiss.contentDescription = currentContext.getString(
                 R.string.chat_pinned_mention_dismiss_from,
                 mention.sender,
@@ -195,6 +216,7 @@ internal class PinnedChatMentionsController(
             }
             currentBinding.pinnedMentionsMore.setOnClickListener {
                 expanded = !expanded
+                collapsed = false
                 render()
             }
         } else {
@@ -242,12 +264,13 @@ internal class PinnedChatMentionsController(
 
     private companion object {
         const val MAX_MENTIONS = 50
-        const val MAX_VISIBLE_MENTIONS = 3
+        const val MAX_VISIBLE_MENTIONS = 1
         const val KEY_IDS = "pinnedMentionIds"
         const val KEY_SENDERS = "pinnedMentionSenders"
         const val KEY_TEXTS = "pinnedMentionTexts"
         const val KEY_TIMESTAMPS = "pinnedMentionTimestamps"
         const val KEY_HAS_OBSERVED_MESSAGES = "hasObservedChatMessages"
+        const val KEY_COLLAPSED = "mentionsCollapsed"
         const val KEY_EXPANDED = "pinnedMentionsExpanded"
         const val KEY_LAST_OBSERVED_MESSAGE_ID = "lastObservedChatMessageId"
         const val KEY_LAST_OBSERVED_MESSAGE_TIMESTAMP = "lastObservedChatMessageTimestamp"

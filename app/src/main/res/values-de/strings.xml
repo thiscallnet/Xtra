@@ -284,8 +284,8 @@
     <string name="lang_auto">Systemstandard</string>
     <string name="save_default">Als Standard speichern</string>
     <string name="most_watched">Von mir am meisten angesehen</string>
-    <string name="viewers_high">Zuschauer (absteigend)</string>
-    <string name="viewers_low">Zuschauer (aufsteigend)</string>
+    <string name="viewers_high">Meiste Zuschauer</string>
+    <string name="viewers_low">Wenigste Zuschauer</string>
     <string name="recommended">Twitch-Empfehlungen</string>
     <string name="points_earned">%d Kanalpunkte verdient</string>
     <string name="points_notify">Benachrichtigen, wenn Kanalpunkte gesammelt werden</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">Ungültiges Verzeichnis</string>
     <string name="suggestions">Empfohlen</string>
     <string name="languages">Sprachen</string>
-    <string name="recent">Kürzlich begonnen</string>
+    <string name="recent">Neueste Streams</string>
     <string name="filters">Filter</string>
     <string name="sort_by">Sortieren nach: %1$s</string>
     <string name="following_tabs">Tabs für „Folgen“</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">Nach Einstellung, Tab oder Option suchen.</string>
     <string name="settings_search_no_results">Keine passenden Einstellungen.</string>
     <string name="search_navigation_terms">untere obere Leiste Navigationsleiste unten oben Tabs Registerkarten Menü Startseite anheften Reihenfolge ausblenden anzeigen hinzufügen anpassen</string>
+    <string name="poll_tap_vote">Zum Abstimmen tippen · noch %s</string>
+    <string name="prediction_add_points">Punkte eingeben</string>
+    <string name="prediction_choose">Ergebnis wählen</string>
+    <string name="prediction_commit">%1$s auf %2$s setzen</string>
+    <string name="prediction_increase">Weitere %1$s auf %2$s setzen</string>
+    <string name="prediction_left">%1$s übrig</string>
+    <string name="prediction_max">Max.</string>
+    <string name="feed_checking">Prüfe…</string>
+    <string name="feed_cached">Gespeichert</string>
+    <string name="category_less">Weniger anzeigen</string>
 </resources>

@@ -284,8 +284,8 @@
     <string name="lang_auto">Padrão do sistema</string>
     <string name="save_default">Salvar como padrão</string>
     <string name="most_watched">Os que mais assisto</string>
-    <string name="viewers_high">Telespectadores (alto para baixo)</string>
-    <string name="viewers_low">Telespectadores (baixo para alto)</string>
+    <string name="viewers_high">Mais espectadores</string>
+    <string name="viewers_low">Menos espectadores</string>
     <string name="recommended">Recomendações da Twitch</string>
     <string name="points_earned">%d pontos de canal recebidos</string>
     <string name="points_notify">Notificar ao ganhar pontos de canal</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">Diretório inválido</string>
     <string name="suggestions">Sugestões</string>
     <string name="languages">Idiomas</string>
-    <string name="recent">Iniciados recentemente</string>
+    <string name="recent">Transmissões mais recentes</string>
     <string name="filters">Filtros</string>
     <string name="sort_by">Classificar por: %1$s</string>
     <string name="following_tabs">Guias seguintes</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">Pesquise pelo nome da configuração, aba ou opção.</string>
     <string name="settings_search_no_results">Nenhuma configuração encontrada.</string>
     <string name="search_navigation_terms">barra inferior superior de navegação abas guias menu início fixar reordenar ocultar mostrar adicionar personalizar</string>
+    <string name="poll_tap_vote">Toque para votar · restam %s</string>
+    <string name="prediction_add_points">Insira os pontos</string>
+    <string name="prediction_choose">Escolha um resultado</string>
+    <string name="prediction_commit">Apostar %1$s em %2$s</string>
+    <string name="prediction_increase">Adicionar %1$s a %2$s</string>
+    <string name="prediction_left">Restam %1$s</string>
+    <string name="prediction_max">Máx.</string>
+    <string name="feed_checking">Verificando…</string>
+    <string name="feed_cached">Em cache</string>
+    <string name="category_less">Mostrar menos</string>
 </resources>

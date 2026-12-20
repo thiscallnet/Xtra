@@ -284,8 +284,8 @@
     <string name="lang_auto">Predefinito di sistema</string>
     <string name="save_default">Salva come predefinito</string>
     <string name="most_watched">I più guardati da me</string>
-    <string name="viewers_high">Spettatori (da alto a basso)</string>
-    <string name="viewers_low">Spettatori (da basso a alto)</string>
+    <string name="viewers_high">Più spettatori</string>
+    <string name="viewers_low">Meno spettatori</string>
     <string name="recommended">Raccomandazioni di Twitch</string>
     <string name="points_earned">Ricevuti %d punti canale</string>
     <string name="points_notify">Notifica quando guadagni punti canale</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">Directory non valida</string>
     <string name="suggestions">Suggerimenti</string>
     <string name="languages">Lingue</string>
-    <string name="recent">Avviati di recente</string>
+    <string name="recent">Dirette più recenti</string>
     <string name="filters">Filtri</string>
     <string name="sort_by">Ordina per: %1$s</string>
     <string name="following_tabs">Schede successive</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">Cerca per nome di impostazione, scheda o opzione.</string>
     <string name="settings_search_no_results">Nessuna impostazione corrispondente.</string>
     <string name="search_navigation_terms">barra di navigazione inferiore superiore schede menu home fissa riordina nascondi mostra aggiungi personalizza</string>
+    <string name="poll_tap_vote">Tocca per votare · restano %s</string>
+    <string name="prediction_add_points">Inserisci i punti</string>
+    <string name="prediction_choose">Scegli un esito</string>
+    <string name="prediction_commit">Punta %1$s su %2$s</string>
+    <string name="prediction_increase">Aggiungi %1$s su %2$s</string>
+    <string name="prediction_left">Restano %1$s</string>
+    <string name="prediction_max">Max</string>
+    <string name="feed_checking">Verifica…</string>
+    <string name="feed_cached">In cache</string>
+    <string name="category_less">Mostra meno</string>
 </resources>

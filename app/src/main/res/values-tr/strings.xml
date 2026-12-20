@@ -285,8 +285,8 @@
     <string name="lang_auto">Sistem varsayılanı</string>
     <string name="save_default">Varsayılan olarak kaydet</string>
     <string name="most_watched">En çok izlediklerim</string>
-    <string name="viewers_high">İzleyiciler (çoktan aza)</string>
-    <string name="viewers_low">İzleyiciler (azdan çoğa)</string>
+    <string name="viewers_high">En çok izleyici</string>
+    <string name="viewers_low">En az izleyici</string>
     <string name="recommended">Twitch önerileri</string>
     <string name="points_earned">%d kanal puanı kazanıldı</string>
     <string name="points_notify">Kanal puanı kazanıldığında bildir</string>
@@ -533,7 +533,7 @@
     <string name="invalid_directory">Geçersiz dizin</string>
     <string name="suggestions">Öneriler</string>
     <string name="languages">Diller</string>
-    <string name="recent">Son başlatılan</string>
+    <string name="recent">En yeni yayınlar</string>
     <string name="filters">Filtreler</string>
     <string name="sort_by">Sıralama ölçütü: %1$s</string>
     <string name="following_tabs">Takip edilen sekmeler</string>
@@ -1712,4 +1712,14 @@
     <string name="settings_search_empty">Ayar, sekme veya seçenek adına göre arayın.</string>
     <string name="settings_search_no_results">Eşleşen ayar yok.</string>
     <string name="search_navigation_terms">alt üst çubuk gezinme çubuğu sekmeler menü ana ekran sabitle sırala gizle göster ekle özelleştir</string>
+    <string name="poll_tap_vote">Oy vermek için dokun · kalan %s</string>
+    <string name="prediction_add_points">Puan gir</string>
+    <string name="prediction_choose">Sonuç seç</string>
+    <string name="prediction_commit">%2$s için %1$s yatır</string>
+    <string name="prediction_increase">%2$s için %1$s ekle</string>
+    <string name="prediction_left">Kalan %1$s</string>
+    <string name="prediction_max">Maks.</string>
+    <string name="feed_checking">Kontrol ediliyor…</string>
+    <string name="feed_cached">Önbellekte</string>
+    <string name="category_less">Daha az göster</string>
 </resources>

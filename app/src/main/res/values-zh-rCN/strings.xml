@@ -284,8 +284,8 @@
     <string name="lang_auto">系统默认</string>
     <string name="save_default">储存为默认</string>
     <string name="most_watched">我的观看时长（从长到短）</string>
-    <string name="viewers_high">观众数（高至低）</string>
-    <string name="viewers_low">观众数（低至高）</string>
+    <string name="viewers_high">观众最多</string>
+    <string name="viewers_low">观众最少</string>
     <string name="recommended">Twitch 推荐</string>
     <string name="points_earned">已收到 %d 忠诚点数</string>
     <string name="points_notify">当赚取忠诚点数时通知</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">无效目录</string>
     <string name="suggestions">建议</string>
     <string name="languages">语言</string>
-    <string name="recent">最近启动</string>
+    <string name="recent">最新开播</string>
     <string name="filters">过滤器</string>
     <string name="sort_by">排序方式： %1$s</string>
     <string name="following_tabs">以下选项卡</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">按设置、标签页或选项名称搜索。</string>
     <string name="settings_search_no_results">没有匹配的设置。</string>
     <string name="search_navigation_terms">底部导航栏 顶部导航栏 标签页 选项卡 菜单 首页 固定 排序 隐藏 显示 添加 自定义</string>
+    <string name="poll_tap_vote">点按投票 · 剩余 %s</string>
+    <string name="prediction_add_points">输入点数</string>
+    <string name="prediction_choose">选择结果</string>
+    <string name="prediction_commit">为%2$s投入%1$s</string>
+    <string name="prediction_increase">为%2$s追加%1$s</string>
+    <string name="prediction_left">剩余%1$s</string>
+    <string name="prediction_max">最大</string>
+    <string name="feed_checking">检查中…</string>
+    <string name="feed_cached">已缓存</string>
+    <string name="category_less">收起</string>
 </resources>

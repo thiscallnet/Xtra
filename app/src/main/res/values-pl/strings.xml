@@ -818,8 +818,8 @@
     <string name="lang_auto">Domyślne systemowe</string>
     <string name="save_default">Zapisz jako domyślne</string>
     <string name="most_watched">Najdłużej oglądane przeze mnie</string>
-    <string name="viewers_high">Widzowie (malejąco)</string>
-    <string name="viewers_low">Widzowie (rosnąco)</string>
+    <string name="viewers_high">Najwięcej widzów</string>
+    <string name="viewers_low">Najmniej widzów</string>
     <string name="recommended">Polecane przez Twitcha</string>
     <string name="points_earned">Otrzymano %d punktów kanału</string>
     <string name="channel_points">Punkty na kanale</string>
@@ -1313,7 +1313,7 @@
     <string name="invalid_directory">Nieprawidłowy katalog</string>
     <string name="suggestions">Sugestie</string>
     <string name="languages">Języki</string>
-    <string name="recent">Ostatnio uruchomione</string>
+    <string name="recent">Najnowsze transmisje</string>
     <string name="filters">Filtry</string>
     <string name="sort_by">Sortuj według: %1$s</string>
     <string name="following_tabs">Następujące karty</string>
@@ -1709,4 +1709,14 @@
     <string name="settings_search_empty">Szukaj według nazwy ustawienia, karty lub opcji.</string>
     <string name="settings_search_no_results">Brak pasujących ustawień.</string>
     <string name="search_navigation_terms">dolny górny pasek nawigacji karty zakładki menu główne przypnij kolejność ukryj pokaż dodaj dostosuj</string>
+    <string name="poll_tap_vote">Dotknij, aby zagłosować · pozostało %s</string>
+    <string name="prediction_add_points">Wpisz liczbę punktów</string>
+    <string name="prediction_choose">Wybierz wynik</string>
+    <string name="prediction_commit">Postaw %1$s na %2$s</string>
+    <string name="prediction_increase">Dodaj %1$s do %2$s</string>
+    <string name="prediction_left">Pozostanie %1$s</string>
+    <string name="prediction_max">Maks.</string>
+    <string name="feed_checking">Sprawdzanie…</string>
+    <string name="feed_cached">Zapisane</string>
+    <string name="category_less">Pokaż mniej</string>
 </resources>

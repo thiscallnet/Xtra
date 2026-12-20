@@ -284,8 +284,8 @@
     <string name="lang_auto">システムのデフォルト</string>
     <string name="save_default">デフォルトとして保存</string>
     <string name="most_watched">自分の視聴時間が長い順</string>
-    <string name="viewers_high">視聴者数 (多い順)</string>
-    <string name="viewers_low">視聴者数 (少ない順)</string>
+    <string name="viewers_high">視聴者が多い順</string>
+    <string name="viewers_low">視聴者が少ない順</string>
     <string name="recommended">Twitch のおすすめ</string>
     <string name="points_earned">%d チャンネルポイントを獲得しました</string>
     <string name="points_notify">チャンネルポイント獲得時に通知</string>
@@ -532,7 +532,7 @@
     <string name="invalid_directory">無効なディレクトリ</string>
     <string name="suggestions">提案</string>
     <string name="languages">言語</string>
-    <string name="recent">最近開始</string>
+    <string name="recent">配信開始が新しい順</string>
     <string name="filters">フィルター</string>
     <string name="sort_by">並べ替え基準: %1$s</string>
     <string name="following_tabs">フォロー中のタブ</string>
@@ -1711,4 +1711,14 @@
     <string name="settings_search_empty">設定名、タブ名、オプション名で検索できます。</string>
     <string name="settings_search_no_results">一致する設定はありません。</string>
     <string name="search_navigation_terms">下部バー 上部バー ナビゲーションバー タブ メニュー ホーム ピン留め 並べ替え 非表示 表示 追加 カスタマイズ</string>
+    <string name="poll_tap_vote">タップして投票 · 残り%s</string>
+    <string name="prediction_add_points">ポイントを入力</string>
+    <string name="prediction_choose">結果を選択</string>
+    <string name="prediction_commit">%2$s に %1$s を賭ける</string>
+    <string name="prediction_increase">%2$s に %1$s を追加</string>
+    <string name="prediction_left">残り %1$s</string>
+    <string name="prediction_max">最大</string>
+    <string name="feed_checking">確認中…</string>
+    <string name="feed_cached">保存済み</string>
+    <string name="category_less">折りたたむ</string>
 </resources>

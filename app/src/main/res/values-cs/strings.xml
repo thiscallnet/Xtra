@@ -841,8 +841,8 @@
     <string name="lang_auto">Výchozí nastavení systému</string>
     <string name="save_default">Uložit jako výchozí</string>
     <string name="most_watched">Mé nejsledovanější</string>
-    <string name="viewers_high">Diváci (sestupně)</string>
-    <string name="viewers_low">Diváci (vzestupně)</string>
+    <string name="viewers_high">Nejvíce diváků</string>
+    <string name="viewers_low">Nejméně diváků</string>
     <string name="recommended">Doporučení Twitch</string>
     <string name="points_earned">Obdrženo %d kanálových bodů</string>
     <string name="channel_points">Kanálové body</string>
@@ -1338,7 +1338,7 @@
     <string name="invalid_directory">Neplatný adresář</string>
     <string name="suggestions">Návrhy</string>
     <string name="languages">Jazyky</string>
-    <string name="recent">Nedávno zahájeno</string>
+    <string name="recent">Nejnovější vysílání</string>
     <string name="filters">Filtry</string>
     <string name="sort_by">Řadit podle: %1$s</string>
     <string name="following_tabs">Následující karty</string>
@@ -1734,4 +1734,14 @@
     <string name="settings_search_empty">Hledejte podle názvu nastavení, karty nebo možnosti.</string>
     <string name="settings_search_no_results">Žádná odpovídající nastavení.</string>
     <string name="search_navigation_terms">spodní horní lišta panel karty záložky nabídka domů připnout pořadí skrýt zobrazit přidat upravit navigace</string>
+    <string name="poll_tap_vote">Klepnutím hlasujte · zbývá %s</string>
+    <string name="prediction_add_points">Zadejte počet bodů</string>
+    <string name="prediction_choose">Vyberte výsledek</string>
+    <string name="prediction_commit">Vsadit %1$s na %2$s</string>
+    <string name="prediction_increase">Přidat %1$s na %2$s</string>
+    <string name="prediction_left">Zbývá %1$s</string>
+    <string name="prediction_max">Max.</string>
+    <string name="feed_checking">Ověřuji…</string>
+    <string name="feed_cached">Uloženo</string>
+    <string name="category_less">Zobrazit méně</string>
 </resources>

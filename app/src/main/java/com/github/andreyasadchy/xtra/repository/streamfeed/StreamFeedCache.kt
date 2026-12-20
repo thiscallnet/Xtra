@@ -126,6 +126,8 @@ class StreamFeedCache(
     override fun pagingSource(feedKey: StreamFeedKey) =
         if (feedKey.byWatchTime) dao.mostWatchedPagingSource(feedKey.value) else dao.pagingSource(feedKey.value)
 
+    fun observeState(feedKey: StreamFeedKey) = dao.observeState(feedKey.value).distinctUntilChanged()
+
     fun activeItemsFlow(feedKey: StreamFeedKey, limit: Int): Flow<List<Stream>> {
         if (feedKey.byWatchTime) {
             return dao.mostWatchedItems(feedKey.value, limit).distinctUntilChanged().map { rows ->

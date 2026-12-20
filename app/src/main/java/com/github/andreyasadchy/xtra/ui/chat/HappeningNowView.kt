@@ -468,7 +468,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         val outcomes = prediction.outcomes.orEmpty()
 
         if (historicalResult) {
-            kicker.isVisible = false
+            kicker.setText(R.string.happening_now_prediction_result)
             cardTitle.text = prediction.title
                 ?.takeIf { it.isNotBlank() }
                 ?: context.getString(R.string.happening_now_prediction_result)

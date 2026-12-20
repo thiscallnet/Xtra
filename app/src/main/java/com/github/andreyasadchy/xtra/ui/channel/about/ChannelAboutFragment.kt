@@ -73,6 +73,18 @@ class ChannelAboutFragment : BaseNetworkFragment(), com.github.andreyasadchy.xtr
     }
 
     override fun initialize() {
+        viewLifecycleOwner.lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                channelViewModel.user.collectLatest { user ->
+                    val date = user?.createdAt?.let { kotlin.time.Instant.parseOrNull(it) }
+                        ?.toEpochMilliseconds()?.takeIf { it > 0 }
+                    binding.userCreated.isVisible = date != null
+                    if (date != null) binding.userCreated.text = getString(
+                        R.string.created_at, TwitchApiHelper.formatDate(requireContext(), date),
+                    )
+                }
+            }
+        }
         with(binding) {
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {

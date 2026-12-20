@@ -85,6 +85,9 @@ interface StreamFeedDao {
     @Query("SELECT * FROM stream_feed_states WHERE feedKey = :feedKey")
     fun state(feedKey: String): StreamFeedState?
 
+    @Query("SELECT * FROM stream_feed_states WHERE feedKey = :feedKey")
+    fun observeState(feedKey: String): Flow<StreamFeedState?>
+
     @Query("SELECT * FROM stream_feed_states ORDER BY lastAccessAt DESC")
     fun allStates(): List<StreamFeedState>
 

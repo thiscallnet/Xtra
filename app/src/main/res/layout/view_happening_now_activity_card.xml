@@ -4,18 +4,23 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginTop="4dp"
+    android:layout_marginTop="1dp"
     android:minHeight="72dp"
-    app:cardBackgroundColor="?attr/colorSurfaceContainer"
-    app:cardCornerRadius="5dp"
+    app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+    app:cardCornerRadius="0dp"
     app:cardElevation="0dp"
     app:strokeColor="?attr/colorOutline"
-    app:strokeWidth="1dp">
+    app:strokeWidth="0dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical">
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="?attr/colorOutlineVariant" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -90,6 +95,7 @@
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/happeningAction"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="48dp"
                 android:layout_marginStart="6dp"
@@ -98,12 +104,12 @@
                 android:minWidth="0dp"
                 android:minHeight="48dp"
                 android:maxWidth="116dp"
-                android:paddingStart="10dp"
-                android:paddingEnd="10dp"
-                android:textColor="@color/twitchOnPurple"
+                android:paddingStart="6dp"
+                android:paddingEnd="6dp"
+                android:textColor="?attr/colorPrimary"
                 android:textSize="14sp"
                 android:textStyle="bold"
-                app:backgroundTint="@color/twitchPurple"
+                app:backgroundTint="@android:color/transparent"
                 app:cornerRadius="18dp" />
 
             <ImageButton
@@ -120,7 +126,7 @@
                 android:layout_height="48dp"
                 android:background="?android:selectableItemBackgroundBorderless"
                 android:contentDescription="@string/hide"
-                android:padding="12dp"
+                android:padding="15dp"
                 android:src="@drawable/baseline_close_black_36"
                 app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
