@@ -3054,12 +3054,17 @@ class ChatViewModel(
     ) {
         val channel = response.data?.community?.channel ?: return
         val settings = channel.communityPointsSettings
-        settings?.isEnabled?.let { channelPointsEnabled.value = it }
+        if (settings == null || !response.errors.isNullOrEmpty()) {
+            // A balance-only response must not clear the last valid catalog or emotes.
+            channel.self.communityPoints?.balance?.let { applyPointsSnapshot(it, requestRevision, null) }
+            return
+        }
+        settings.isEnabled?.let { channelPointsEnabled.value = it }
         updateChannelPointEmotes(settings)
         val hasModifiedEmotes = synchronized(channelPointModifiedEmotes) {
             channelPointModifiedEmotes.isNotEmpty()
         }
-        val customRewards = settings?.customRewards.orEmpty()
+        val customRewards = settings.customRewards
             .asSequence()
             .filter {
                 it.isEnabled != false &&
@@ -3089,7 +3094,7 @@ class ChatViewModel(
                     )
                 } else null
             }
-        val automaticRewards = settings?.automaticRewards.orEmpty()
+        val automaticRewards = settings.automaticRewards
             .asSequence()
             .filter {
                 val type = it.type
@@ -3132,33 +3137,20 @@ class ChatViewModel(
         val rewards = (customRewards + automaticRewards)
             .sortedWith(compareBy<ChannelPointRewardInfo> { it.cost }.thenBy { it.title })
             .toList()
-        val iconUrl = settings?.image?.url4x
-            ?: settings?.image?.url2x
-            ?: settings?.image?.url1x
-            ?: settings?.image?.url
-        val watchStreakRewards = settings?.earning?.watchStreakPoints.orEmpty()
+        val iconUrl = settings.image?.let { image ->
+            listOf(image.url4x, image.url2x, image.url1x, image.url).firstOrNull { !it.isNullOrBlank() }
+        }
+        val watchStreakRewards = settings.earning?.watchStreakPoints.orEmpty()
             .mapIndexedNotNull { index, reward ->
                 reward.points?.takeIf { it > 0 }?.let { points ->
                     WatchStreakReward(streakLength = reward.streakLength ?: index + 2, points = points)
                 }
             }
-        synchronized(channelPointsBalanceLock) {
-            channelPointsBalanceState = channelPointsBalanceReducer.applySnapshot(
-                state = channelPointsBalanceState,
-                snapshotBalance = snapshotBalance,
-                nowMs = System.currentTimeMillis(),
-                requestRevision = requestRevision,
-            )
-            val balance = channelPointsBalanceState.balance ?: channelPoints.value?.balance
-            if (balance != null) {
-                channelPoints.value = ChannelPoints(
-                    balance = balance,
-                    iconUrl = iconUrl,
-                    rewards = rewards,
-                    watchStreakRewards = watchStreakRewards,
-                )
-            }
-        }
+        applyPointsSnapshot(
+            snapshotBalance,
+            requestRevision,
+            ChannelPoints(snapshotBalance, iconUrl, rewards, watchStreakRewards),
+        )
         if (diagnosticsLogger?.isEnabled == true) {
             diagnosticsLogger.event(
                 category = DiagnosticsCategory.CHANNEL_POINTS,
@@ -3170,6 +3162,21 @@ class ChatViewModel(
                     DiagnosticsField(DiagnosticsFieldKey.COUNT, rewards.size.toString()),
                 ),
             )
+        }
+    }
+
+    private fun applyPointsSnapshot(snapshotBalance: Int, requestRevision: Long?, catalog: ChannelPoints?) {
+        synchronized(channelPointsBalanceLock) {
+            channelPointsBalanceState = channelPointsBalanceReducer.applySnapshot(
+                state = channelPointsBalanceState,
+                snapshotBalance = snapshotBalance,
+                nowMs = System.currentTimeMillis(),
+                requestRevision = requestRevision,
+            )
+            val balance = channelPointsBalanceState.balance ?: channelPoints.value?.balance
+            if (balance != null) {
+                channelPoints.value = mergePointsSnapshot(channelPoints.value, catalog, balance)
+            }
         }
     }
 
@@ -3587,23 +3594,23 @@ class ChatViewModel(
             return
         }
         val expectedChannelId = activeChannelId
-        val requestRevision = channelPointsBalanceRevision()
         channelPointsJob?.cancel()
         channelPointsJob = viewModelScope.launch {
-            try {
-                if (delayMillis > 0L) delay(delayMillis)
-                val response = graphQLRepository.loadChannelPointsContext(networkLibrary, gqlHeaders, channelLogin)
-                if (activeChannelId != expectedChannelId || activeChannelLogin != channelLogin) {
-                    return@launch
+            if (delayMillis > 0L) delay(delayMillis)
+            retryPointsLoad {
+                if (activeChannelId != expectedChannelId || activeChannelLogin != channelLogin) return@launch
+                val requestRevision = channelPointsBalanceRevision()
+                val response = try {
+                    graphQLRepository.loadChannelPointsContext(networkLibrary, gqlHeaders, channelLogin)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
                 }
-                updateChannelPoints(response, requestRevision)
+                if (activeChannelId != expectedChannelId || activeChannelLogin != channelLogin) return@launch
+                response?.let { updateChannelPoints(it, requestRevision) }
                 channelPointCatalogSettled.value = true
-            } catch (error: CancellationException) {
-                throw error
-            } catch (_: Exception) {
-                if (activeChannelId == expectedChannelId && activeChannelLogin == channelLogin) {
-                    channelPointCatalogSettled.value = true
-                }
+                response?.data?.community?.channel?.communityPointsSettings != null && response.errors.isNullOrEmpty()
             }
         }
     }

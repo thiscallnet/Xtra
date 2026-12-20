@@ -212,8 +212,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var messagingEnabled = false
     private var messageViewWasVisibleBeforeReplay: Boolean? = null
     private var channelPointsIconUrl: String? = null
-    private var channelPointsIconRequest: Disposable? = null
-    private var channelPointsIconRequestGeneration = 0
+    private var channelPointsIconRequest: Job? = null
     private var channelPointsIconLoaded = false
     private var channelPointsIconForeground: Int? = null
     private var channelPointsBalanceAnimator: ChannelPointsBalanceAnimator? = null
@@ -4461,11 +4460,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         currentUserRecommendations = emptyList()
         currentUsernameQuery = null
         usernameAutocompleteActive = false
-        disposeChannelPointsIconRequest()
+        channelPointsIconRequest?.cancel()
+        channelPointsIconRequest = null
         channelPointsBalanceAnimator?.cancel()
         channelPointsBalanceAnimator = null
         lastChannelPointsBalance = null
-        channelPointsIconRequestGeneration++
         channelPointsIconUrl = null
         channelPointsIconLoaded = false
         channelPointsIconForeground = null
@@ -4491,49 +4490,18 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     private fun updateChannelPointsIcon(url: String?) {
         val icon = binding.channelPointsIcon
-        if (channelPointsIconUrl == url) return
-        disposeChannelPointsIconRequest()
+        if (channelPointsIconUrl == url &&
+            (url.isNullOrBlank() || channelPointsIconLoaded || channelPointsIconRequest?.isActive == true)
+        ) return
+        channelPointsIconRequest?.cancel()
         channelPointsIconUrl = url
         channelPointsIconLoaded = false
-        val requestGeneration = ++channelPointsIconRequestGeneration
         icon.setImageResource(R.drawable.ic_channel_points_default)
         updateChannelPointsIconTint()
-        if (url.isNullOrBlank()) return
-
-        val context = requireContext()
-        channelPointsIconRequest = context.imageLoader.enqueue(
-            ImageRequest.Builder(context)
-                .data(url)
-                .diskCachePolicy(CachePolicy.ENABLED)
-                .crossfade(true)
-                .error(R.drawable.ic_channel_points_default)
-                .target(icon)
-                .listener(object : ImageRequest.Listener {
-                    override fun onError(request: ImageRequest, result: coil3.request.ErrorResult) {
-                        if (!isCurrentChannelPointsIconRequest(url, requestGeneration)) return
-                        channelPointsIconLoaded = false
-                        updateChannelPointsIconTint()
-                    }
-
-                    override fun onSuccess(request: ImageRequest, result: coil3.request.SuccessResult) {
-                        if (!isCurrentChannelPointsIconRequest(url, requestGeneration)) return
-                        channelPointsIconLoaded = true
-                        updateChannelPointsIconTint()
-                    }
-                })
-                .build(),
-        )
-    }
-
-    private fun disposeChannelPointsIconRequest() {
-        channelPointsIconRequest?.dispose()
-        channelPointsIconRequest = null
-    }
-
-    private fun isCurrentChannelPointsIconRequest(url: String, requestGeneration: Int): Boolean {
-        return _binding != null &&
-            channelPointsIconUrl == url &&
-            channelPointsIconRequestGeneration == requestGeneration
+        channelPointsIconRequest = viewLifecycleOwner.lifecycleScope.loadPointsIcon(icon, url) {
+            channelPointsIconLoaded = true
+            updateChannelPointsIconTint()
+        }
     }
 
     private fun updateChannelPointsIconTint() {

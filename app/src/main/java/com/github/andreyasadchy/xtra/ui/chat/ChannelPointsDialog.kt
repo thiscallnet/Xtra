@@ -28,8 +28,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.RecyclerView
+import coil3.Image
+import coil3.asDrawable
 import coil3.imageLoader
-import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.CachePolicy
 import coil3.request.crossfade
@@ -204,8 +205,9 @@ class ChannelPointsDialog : DialogFragment() {
     private var balanceIconBound = false
     private var lastBalanceIconUrl: String? = null
     private var lastBalanceIconTint = 0
-    private var balanceIconRequest: Disposable? = null
-    private val rewardImageRequests = mutableListOf<Disposable>()
+    private var sharedIcon: SharedPointsIcon<Image>? = null
+    private var balanceIconRequest: Job? = null
+    private val rewardImageRequests = mutableListOf<Job>()
 
     private data class RewardCatalog(val rewards: List<ChannelPointReward>, val iconUrl: String?)
     private data class StreakContent(val streak: WatchStreak?, val rewards: List<WatchStreakReward>)
@@ -352,8 +354,12 @@ class ChannelPointsDialog : DialogFragment() {
         val iconUrl = points?.iconUrl
         val iconTint = MaterialColors.getColor(binding.balanceIcon, androidx.appcompat.R.attr.colorControlNormal)
         if (!balanceIconBound || lastBalanceIconUrl != iconUrl || lastBalanceIconTint != iconTint) {
-            balanceIconRequest?.dispose()
-            balanceIconRequest = setChannelPointsIcon(binding.balanceIcon, iconUrl, iconTint)
+            if (lastBalanceIconUrl != iconUrl) {
+                sharedIcon?.cancel()
+                sharedIcon = lifecycleScope.sharedPointsIcon(binding.balanceIcon, iconUrl)
+            }
+            balanceIconRequest?.cancel()
+            balanceIconRequest = bindPointsIcon(binding.balanceIcon, iconTint)
             balanceIconBound = true
             lastBalanceIconUrl = iconUrl
             lastBalanceIconTint = iconTint
@@ -549,13 +555,13 @@ class ChannelPointsDialog : DialogFragment() {
         lastRewardCatalog?.let {
             if (it.rewards == rewards && it.iconUrl == points?.iconUrl) return
         }
-        rewardImageRequests.forEach(Disposable::dispose)
+        rewardImageRequests.forEach { it.cancel() }
         rewardImageRequests.clear()
         binding.rewardsTitle.isVisible = rewards.isNotEmpty()
         binding.rewardsList.isVisible = rewards.isNotEmpty()
         binding.rewardsList.removeAllViews()
         rewards.forEachIndexed { index, reward ->
-            addRewardCard(index, reward, numberFormat, points?.iconUrl)
+            addRewardCard(index, reward, numberFormat)
         }
         lastRewardCatalog = RewardCatalog(rewards.toList(), points?.iconUrl)
     }
@@ -564,7 +570,6 @@ class ChannelPointsDialog : DialogFragment() {
         index: Int,
         reward: ChannelPointReward,
         numberFormat: NumberFormat,
-        pointsIconUrl: String?,
     ) {
         val density = resources.displayMetrics.density
         val card = MaterialCardView(requireContext()).apply {
@@ -598,20 +603,9 @@ class ChannelPointsDialog : DialogFragment() {
         val image = ImageView(requireContext()).apply {
             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42))
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setImageResource(R.drawable.ic_channel_points_default)
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
         }
-        reward.imageUrl?.let { imageUrl ->
-            image.imageTintList = null
-            requireContext().imageLoader.enqueue(
-                ImageRequest.Builder(requireContext())
-                    .data(imageUrl)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(true)
-                    .target(image)
-                    .build(),
-            ).let(rewardImageRequests::add)
-        }
+        setPointsFallback(image, Color.WHITE)
+        lifecycleScope.loadPointsIcon(image, reward.imageUrl) { image.imageTintList = null }?.let(rewardImageRequests::add)
         content.addView(image)
         content.addView(TextView(requireContext()).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -634,7 +628,7 @@ class ChannelPointsDialog : DialogFragment() {
         }
         cost.addView(ImageView(requireContext()).apply {
             layoutParams = LinearLayout.LayoutParams(dp(14), dp(14))
-            setChannelPointsIcon(this, pointsIconUrl, Color.WHITE)?.let(rewardImageRequests::add)
+            bindPointsIcon(this, Color.WHITE)?.let(rewardImageRequests::add)
         })
         cost.addView(TextView(requireContext()).apply {
             layoutParams = LinearLayout.LayoutParams(
@@ -801,20 +795,17 @@ class ChannelPointsDialog : DialogFragment() {
         }
     }
 
-    private fun setChannelPointsIcon(image: ImageView, imageUrl: String?, fallbackTint: Int): Disposable? {
+    private fun bindPointsIcon(image: ImageView, fallbackTint: Int): Job? {
+        setPointsFallback(image, fallbackTint)
+        return sharedIcon?.bind { icon ->
+            image.setImageDrawable(icon.asDrawable(image.resources))
+            image.imageTintList = null
+        }
+    }
+
+    private fun setPointsFallback(image: ImageView, fallbackTint: Int) {
         image.setImageResource(R.drawable.ic_channel_points_default)
         image.imageTintList = ColorStateList.valueOf(fallbackTint)
-        return if (!imageUrl.isNullOrBlank()) {
-            image.imageTintList = null
-            requireContext().imageLoader.enqueue(
-                ImageRequest.Builder(requireContext())
-                    .data(imageUrl)
-                    .diskCachePolicy(CachePolicy.ENABLED)
-                    .crossfade(true)
-                    .target(image)
-                    .build(),
-            )
-        } else null
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).roundToInt()
@@ -1449,10 +1440,12 @@ class ChannelPointsDialog : DialogFragment() {
     }
 
     override fun onDestroyView() {
-        rewardImageRequests.forEach(Disposable::dispose)
+        rewardImageRequests.forEach { it.cancel() }
         rewardImageRequests.clear()
-        balanceIconRequest?.dispose()
+        balanceIconRequest?.cancel()
         balanceIconRequest = null
+        sharedIcon?.cancel()
+        sharedIcon = null
         balanceIconBound = false
         lastBalanceIconUrl = null
         lastPredictionContent = null
