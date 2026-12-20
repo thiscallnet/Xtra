@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
+import com.github.andreyasadchy.xtra.model.chat.EmoteUsage
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.ui.chat.cardReplyName
 import com.github.andreyasadchy.xtra.ui.chat.forUserCard
@@ -10,6 +11,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationEngine
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteUsageKeys
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.recentEmoteKeys
 import com.github.andreyasadchy.xtra.model.misc.FFZGlobalResponse
 import com.github.andreyasadchy.xtra.repository.globalEmotes
@@ -62,6 +64,22 @@ class ChatInteractionTest {
                 bounded.recommend(query, "2", catalog, emptyList(), "1"),
             )
         }
+    }
+
+    @Test
+    fun usedFuzzyMatchesKeepUsageRecencyAndHighlightsAcrossHundredsOfHits() {
+        val emotes = List(300) { emote("Kappa$it") }
+        val usage = emotes.take(10).mapIndexed { index, item ->
+            EmoteUsage(
+                "1", EmoteUsageKeys.forEmote(item, "2", "1"), item.provider.name, item.id,
+                item.scope.name, null, if (index == 3) 2L else 1L, index.toLong(),
+            )
+        }
+        val results = EmoteRecommendationEngine().recommend(
+            "kp", "2", EmoteRecommendationCatalog(emotes), usage, "1",
+        )
+        assertEquals(listOf(3, 9, 8, 7, 6, 5, 4, 2, 1, 0).map(emotes::get), results.map { it.emote })
+        results.forEach { assertEquals(listOf(0, 2), it.match.matchedIndexes) }
     }
 
     private fun emote(name: String) = ChatCatalogEmote(
