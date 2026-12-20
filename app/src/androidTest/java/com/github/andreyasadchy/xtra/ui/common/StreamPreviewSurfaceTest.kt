@@ -14,15 +14,15 @@ import org.junit.runner.RunWith
 class StreamPreviewSurfaceTest {
 
     @Test
-    fun onlyContinuousScrollingInOneObservedViewportCanSkipSelection() {
-        val states = listOf(false, true, true, false, false)
-        val decisions = states.zipWithNext { previous, current ->
-            canTrackScrollingCards(current, previous, 1, observesPolicyChanges = true, hasPendingStarts = false)
-        }
-        assertEquals(listOf(false, true, false, false), decisions)
-        assertEquals(false, canTrackScrollingCards(true, true, 2, observesPolicyChanges = true, hasPendingStarts = false))
-        assertEquals(false, canTrackScrollingCards(true, true, 1, observesPolicyChanges = false, hasPendingStarts = false))
-        assertEquals(false, canTrackScrollingCards(true, true, 1, observesPolicyChanges = true, hasPendingStarts = true))
+    fun deferOnlyAfterScrollWasReportedAndNothingNeedsGeometry() {
+        fun defer(scrolling: Boolean = true, count: Int = 1, active: Boolean = false, pending: Boolean = false) =
+            canDeferViewportScan(scrolling, count, active, pending)
+
+        assertEquals(true, defer())
+        assertEquals(false, defer(scrolling = false))
+        assertEquals(false, defer(count = 2))
+        assertEquals(false, defer(active = true))
+        assertEquals(false, defer(pending = true))
     }
 
     @Test

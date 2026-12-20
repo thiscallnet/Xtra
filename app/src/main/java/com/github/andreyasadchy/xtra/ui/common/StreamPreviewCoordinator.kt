@@ -70,13 +70,12 @@ data class StreamPreviewCandidate(
         ?: channelLogin.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "live:$it" }
 }
 
-internal fun canTrackScrollingCards(
-    scrolling: Boolean,
-    wasScrolling: Boolean,
+internal fun canDeferViewportScan(
+    scrollingReported: Boolean,
     viewportCount: Int,
-    observesPolicyChanges: Boolean,
+    hasActivePreviews: Boolean,
     hasPendingStarts: Boolean,
-): Boolean = scrolling && wasScrolling && viewportCount == 1 && observesPolicyChanges && !hasPendingStarts
+): Boolean = scrollingReported && viewportCount == 1 && !hasActivePreviews && !hasPendingStarts
 
 internal fun StreamPreviewLifecycle.observeScrollingCards(
     cards: List<StreamPreviewCandidate>,
@@ -198,27 +197,18 @@ class StreamPreviewCoordinator(
             stopPreview()
             return
         }
-        val next = Viewport(candidates.toList(), scrolling)
-        val previous = viewports.put(viewportKey, next)
-        // The scroll transition already cancels starts. For a single moving feed,
-        // only the grace period needs fresh geometry. Shelves still reconcile together.
-        val moving = canTrackScrollingCards(
-            scrolling, previous?.scrolling == true, viewports.size, observesPolicyChanges, pendingStarts.isNotEmpty(),
-        ) && canStartPreview(checkNetwork = false)
-        if (BuildConfig.PERF_DIAGNOSTICS) {
-            Trace.beginSection(if (moving) "Xtra.Preview.visibility" else "Xtra.Preview.select")
-        }
-        try {
-            if (moving) {
-                lifecycleReconciler.cancel()
-                previewLifecycle.observeScrollingCards(next.candidates, SystemClock.elapsedRealtime())
-            } else {
-                scheduleSelection()
-            }
-        } finally {
-            if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
-        }
+        viewports[viewportKey] = Viewport(candidates.toList(), scrolling)
+        scheduleSelection()
     }
+
+    // onScrolling already queued cancellation. No new preview can start until
+    // the idle publication replaces the moving viewport with fresh geometry.
+    internal fun canDeferViewportScan(viewportKey: String): Boolean = canDeferViewportScan(
+        scrollingReported = viewports[viewportKey]?.scrolling == true,
+        viewportCount = viewports.size,
+        hasActivePreviews = activePreviews.isNotEmpty(),
+        hasPendingStarts = pendingStarts.isNotEmpty(),
+    )
 
     fun detachViewport(viewportKey: String) {
         val viewport = viewports.remove(viewportKey) ?: return
@@ -386,37 +376,35 @@ class StreamPreviewCoordinator(
         }
 
         val now = SystemClock.elapsedRealtime()
+        // Coalesce moving updates with detach and policy events. Dwell starts
+        // are cleared during a gesture, so only existing previews need geometry.
+        if (scrolling) {
+            cancelPendingStarts()
+            lifecycleReconciler.cancel()
+            if (activePreviews.isNotEmpty()) {
+                val cards = viewports.values.singleOrNull()?.candidates ?: currentCandidates()
+                previewLifecycle.observeScrollingCards(cards, now)
+            }
+            return
+        }
+
         val candidates = currentCandidates()
         val candidateIdentities = candidates.mapNotNullTo(mutableSetOf(), StreamPreviewCandidate::previewIdentity)
         dwellStarts.keys.retainAll(candidateIdentities)
-        failedUntil.entries.toList().forEach { (identity, retryAt) ->
-            if (retryAt <= now) failedUntil.remove(identity)
-        }
+        failedUntil.entries.removeAll { it.value <= now }
 
         val reasonablyVisible = candidates
             .filter { it.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION }
             .mapNotNull { it.previewIdentity }
-        if (scrolling) {
-            // A gesture changes which cards are visible, not whether an existing
-            // preview should play. Keep tracking geometry, but defer grace-period
-            // expiry until the viewport settles.
-            cancelPendingStarts()
-        }
-        previewLifecycle.observeVisible(reasonablyVisible, now, scrolling = scrolling)
-        if (scrolling) {
-            // Keep an active player reusable while a card is moving. Surface recycling still
-            // calls detachSurface(), which invalidates the target and releases its binding.
-            lifecycleReconciler.cancel()
-        } else {
-            previewLifecycle.expire(now)
-            lifecycleReconciler.reconcile(now, additionalDeadlines = failedUntil.values)
-        }
+        previewLifecycle.observeVisible(reasonablyVisible, now)
+        previewLifecycle.expire(now)
+        lifecycleReconciler.reconcile(now, additionalDeadlines = failedUntil.values)
         val tracked = previewLifecycle.activeIdentities()
         activePreviews.keys.toList()
             .filter { it !in tracked && it != handoffLogin }
             .forEach(::releasePreview)
 
-        if (scrolling || pagerResumePending) return
+        if (pagerResumePending) return
 
         val activeIdentities = activePreviews.keys.toSet()
         val maxActive = maxActivePreviews(candidates)
@@ -804,6 +792,10 @@ class StreamPreviewCoordinator(
     }
 
     private fun cancelPendingStarts() {
+        if (pendingStarts.isEmpty()) {
+            dwellStarts.clear()
+            return
+        }
         val jobs = pendingStarts.values.toList()
         pendingStarts.clear()
         // Cancellation runs the job's finally block synchronously on the main

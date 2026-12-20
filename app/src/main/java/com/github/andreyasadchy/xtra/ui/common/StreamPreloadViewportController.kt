@@ -138,6 +138,9 @@ class StreamPreloadViewportController(
             return
         }
         val scrolling = isScrolling()
+        // Preloads are suspended during gestures. With no preview to track,
+        // leave card lookup and geometry to the mandatory idle publication.
+        if (scrolling && previewCoordinator.canDeferViewportScan(viewportKey)) return
         if (!recyclerView.getGlobalVisibleRect(viewportRect) || viewportRect.width() <= 0 || viewportRect.height() <= 0) {
             coordinator?.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
             previewCoordinator.updateViewport(viewportKey, emptyList(), scrolling = scrolling)
