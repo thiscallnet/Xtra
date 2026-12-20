@@ -20,9 +20,6 @@ interface OfflineVideosDao {
     @Query("SELECT EXISTS(SELECT 1 FROM videos WHERE url = :url)")
     fun hasUrl(url: String): Boolean
 
-    @Query("SELECT url FROM videos WHERE url IN (:urls)")
-    fun existingUrls(urls: List<String>): List<String>
-
     @Query("SELECT * FROM videos WHERE status = ${OfflineVideo.STATUS_DOWNLOADING} OR status = ${OfflineVideo.STATUS_WAITING_FOR_STREAM}")
     fun getActiveDownloads(): List<OfflineVideo>
 
