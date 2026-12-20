@@ -31,6 +31,18 @@ class DropsInventoryTest {
     """.trimIndent()
     private val ready get() = GqlDropsParser.parseInventory(response)!!.first()
 
+    @Test fun overlappingDashboardPagesUseTheFirstCampaignAndKeepInventoryOrder() {
+        val campaign = com.github.andreyasadchy.xtra.model.ui.TwitchDropCampaign(
+            "camp", "First", null, null, null, null, false, emptyList(),
+        )
+        val inventory = listOf(ready.copy(campaignName = null), ready.copy(campaignId = "missing"))
+        val merged = com.github.andreyasadchy.xtra.repository.mergeDropsWithDashboard(
+            inventory, listOf(campaign, campaign.copy(name = "Later")),
+        )
+        assertEquals("First", merged.first().campaignName)
+        assertEquals(inventory.last(), merged.last())
+    }
+
     @Test fun historyKeepsItsOwnArtworkAndNeverGrantsClaimRights() {
         val drops = GqlDropsParser.parseInventory(response.replace("false", "true"))!!
         assertEquals(listOf("hat", "boat"), drops.map { it.imageUrl })

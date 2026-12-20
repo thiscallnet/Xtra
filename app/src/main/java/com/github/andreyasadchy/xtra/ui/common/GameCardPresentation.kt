@@ -35,7 +35,6 @@ internal data class GameCardPresentationKey(
 /** Prepares immutable game-card labels away from RecyclerView binding. */
 internal object GameCardPresentationCache {
     private const val MAX_ENTRIES = 512
-    private const val PREWARM_LIMIT = 32
 
     private val scope = FeedPresentationDispatcher.scope
     private val lock = Any()
@@ -56,12 +55,6 @@ internal object GameCardPresentationCache {
 
     fun get(game: Game, preferences: FeedUiPreferences): GameCardPresentation? =
         synchronized(lock) { cache.get(key(game, preferences)) }
-
-    fun prewarm(context: Context, games: List<Game>, preferences: FeedUiPreferences) {
-        games.take(PREWARM_LIMIT).forEach { game ->
-            request(context, game, preferences)
-        }
-    }
 
     internal fun request(
         context: Context,

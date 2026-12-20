@@ -138,7 +138,7 @@ class StreamPreloadCoordinator(
 
     fun detachViewport(viewportKey: String) {
         val wasScrolling = viewports.values.any { it.scrolling }
-        viewports.remove(viewportKey)
+        if (viewports.remove(viewportKey) == null) return
         val isScrolling = viewports.values.any { it.scrolling }
         val activeKeys = viewports.values.flatMap { it.candidates.keys }.toSet()
         scheduledJobs.keys.filter { it !in activeKeys }.forEach { key ->

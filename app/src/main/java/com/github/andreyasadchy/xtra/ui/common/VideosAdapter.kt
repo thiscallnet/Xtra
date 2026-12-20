@@ -68,11 +68,10 @@ class VideosAdapter(
         presentationPrewarmJob = presentationScope.launch {
             onPagesUpdatedFlow.collectLatest {
                 val context = fragment.context ?: return@collectLatest
-                VideoCardPresentationCache.prewarm(
-                    context = context,
-                    videos = snapshot().items.filterNotNull(),
-                    preferences = FeedUiPreferencesStore.current(context),
-                )
+                val preferences = FeedUiPreferencesStore.current(context)
+                prewarmVisiblePage(recyclerView) { item ->
+                    VideoCardPresentationCache.request(context, item, preferences)
+                }
             }
         }
     }
@@ -95,13 +94,14 @@ class VideosAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
-        holder.beginImageBind(getItem(position))
-        holder.bind(getItem(position))
+        val item = getItem(position)
+        holder.beginImageBind(item)
+        holder.bind(item)
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
         if (payloads.isNotEmpty() && payloads.all { it === VIDEO_POSITION_CHANGED_PAYLOAD }) {
-            holder.bindPosition(getItem(position))
+            holder.bindPosition(peek(position))
         } else {
             super.onBindViewHolder(holder, position, payloads)
         }
@@ -119,11 +119,12 @@ class VideosAdapter(
     fun setVideoPositions(positions: List<VideoPosition>) {
         val oldPositions = this.positions
         val newPositions = positions.associate { it.id to it.position }
+        if (oldPositions == newPositions) return
         this.positions = newPositions
         if (itemCount == 0) return
 
         for (index in 0 until itemCount) {
-            val id = getItem(index)?.id?.toLongOrNull() ?: continue
+            val id = peek(index)?.id?.toLongOrNull() ?: continue
             if (oldPositions[id] != newPositions[id]) {
                 notifyItemChanged(index, VIDEO_POSITION_CHANGED_PAYLOAD)
             }

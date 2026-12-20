@@ -61,11 +61,10 @@ class ClipsAdapter(
         presentationPrewarmJob = presentationScope.launch {
             onPagesUpdatedFlow.collectLatest {
                 val context = fragment.context ?: return@collectLatest
-                ClipCardPresentationCache.prewarm(
-                    context = context,
-                    clips = snapshot().items.filterNotNull(),
-                    preferences = FeedUiPreferencesStore.current(context),
-                )
+                val preferences = FeedUiPreferencesStore.current(context)
+                prewarmVisiblePage(recyclerView) { item ->
+                    ClipCardPresentationCache.request(context, item, preferences)
+                }
             }
         }
     }
@@ -88,8 +87,9 @@ class ClipsAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
-        holder.beginImageBind(getItem(position))
-        holder.bind(getItem(position))
+        val item = getItem(position)
+        holder.beginImageBind(item)
+        holder.bind(item)
     }
 
     override fun onViewRecycled(holder: PagingViewHolder) {

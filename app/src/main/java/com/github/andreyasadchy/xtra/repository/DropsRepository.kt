@@ -843,25 +843,30 @@ internal fun projectDropsForChannel(
 internal fun mergeDropsWithDashboard(
     drops: List<TwitchDrop>,
     campaigns: List<TwitchDropCampaign>,
-): List<TwitchDrop> = drops.map { drop ->
-    val campaign = campaigns.firstOrNull { it.id == drop.campaignId }
-    val catalog = campaign?.drops?.firstOrNull { it.id == drop.id }
-    val catalogImage = catalog?.benefits?.firstNotNullOfOrNull { it.imageUrl }
-    val useCatalogImage = drop.imageSource == TwitchDropImageSource.GAME_BOX_ART && catalogImage != null
-    val dashboardImage = if (useCatalogImage) catalogImage else drop.imageUrl ?: catalogImage
-    drop.copy(
-        campaignName = drop.campaignName ?: campaign?.name,
-        gameName = drop.gameName ?: campaign?.gameName,
-        imageUrl = dashboardImage,
-        imageSource = when {
-            drop.imageUrl != null && !useCatalogImage -> drop.imageSource
-            catalogImage != null -> TwitchDropImageSource.ORIGINAL
-            else -> drop.imageSource
-        },
-        benefits = drop.benefits.ifEmpty { catalog?.benefits.orEmpty() },
-        campaignStartTime = drop.campaignStartTime ?: campaign?.startTime,
-        campaignEndTime = drop.campaignEndTime ?: campaign?.endTime,
-    )
+): List<TwitchDrop> {
+    if (drops.isEmpty()) return emptyList()
+    // Preserve first-match behavior when dashboard pages overlap.
+    val byId = campaigns.asReversed().associateBy { it.id }
+    return drops.map { drop ->
+        val campaign = byId[drop.campaignId]
+        val catalog = campaign?.drops?.firstOrNull { it.id == drop.id }
+        val catalogImage = catalog?.benefits?.firstNotNullOfOrNull { it.imageUrl }
+        val useCatalogImage = drop.imageSource == TwitchDropImageSource.GAME_BOX_ART && catalogImage != null
+        val dashboardImage = if (useCatalogImage) catalogImage else drop.imageUrl ?: catalogImage
+        drop.copy(
+            campaignName = drop.campaignName ?: campaign?.name,
+            gameName = drop.gameName ?: campaign?.gameName,
+            imageUrl = dashboardImage,
+            imageSource = when {
+                drop.imageUrl != null && !useCatalogImage -> drop.imageSource
+                catalogImage != null -> TwitchDropImageSource.ORIGINAL
+                else -> drop.imageSource
+            },
+            benefits = drop.benefits.ifEmpty { catalog?.benefits.orEmpty() },
+            campaignStartTime = drop.campaignStartTime ?: campaign?.startTime,
+            campaignEndTime = drop.campaignEndTime ?: campaign?.endTime,
+        )
+    }
 }
 
 internal fun dropsCacheMustReload(

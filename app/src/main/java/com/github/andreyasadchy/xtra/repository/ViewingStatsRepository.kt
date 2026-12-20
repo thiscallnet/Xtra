@@ -385,15 +385,20 @@ class ViewingStatsRepository(
     private fun buildTimelineQuery(
         filter: StatsFilter,
         buckets: List<StatsTimelineBucketBounds>,
+        includeCounts: Boolean = true,
     ): SimpleSQLiteQuery {
         val values = buckets.joinToString(",") { "(?, ?)" }
-        val args = ArrayList<Any?>(2 + buckets.size * 2 + 3)
+        val args = ArrayList<Any?>(4 + buckets.size * 2 + 3)
         args += filter.fromInclusive
         args += filter.toExclusive
         buckets.forEach { bucket ->
             args += bucket.startAt
             args += bucket.endAt
         }
+        // Filter once per chunk before joining buckets. LIMIT -1 prevents SQLite from
+        // flattening the subquery on Android versions without AS MATERIALIZED.
+        args += minOf(filter.toExclusive, buckets.maxOf { it.endAt })
+        args += maxOf(filter.fromInclusive, buckets.minOf { it.startAt })
         val extraConditions = buildList {
             filter.channelId?.let {
                 add("AND i.channel_id = ?")
@@ -410,7 +415,14 @@ class ViewingStatsRepository(
         }
         val sql = """
             WITH params AS (SELECT ? AS from_at, ? AS to_at),
-            buckets(bucket_start, bucket_end) AS (VALUES $values)
+            buckets(bucket_start, bucket_end) AS (VALUES $values),
+            recent AS (
+                SELECT i.start_at, i.end_at, i.watched_ms, i.session_id, i.channel_id
+                FROM viewing_intervals i
+                WHERE i.watched_ms > 0 AND i.start_at < ? AND i.end_at > ?
+                ${extraConditions.joinToString(" ")}
+                LIMIT -1
+            )
             SELECT
                 b.bucket_start AS bucket_start,
                 b.bucket_end AS bucket_end,
@@ -422,17 +434,11 @@ class ViewingStatsRepository(
                         NULLIF(i.end_at - i.start_at, 0)
                     ) AS INTEGER)
                 END), 0) AS watched_ms,
-                COUNT(DISTINCT i.session_id) AS session_count,
-                COUNT(DISTINCT i.channel_id) AS channel_count
+                ${if (includeCounts) "COUNT(DISTINCT i.session_id)" else "0"} AS session_count,
+                ${if (includeCounts) "COUNT(DISTINCT i.channel_id)" else "0"} AS channel_count
             FROM buckets b
             CROSS JOIN params p
-            LEFT JOIN viewing_intervals i ON
-                i.watched_ms > 0
-                AND i.start_at < b.bucket_end
-                AND i.end_at > b.bucket_start
-                AND i.start_at < p.to_at
-                AND i.end_at > p.from_at
-                ${extraConditions.joinToString("\n                ")}
+            LEFT JOIN recent i ON i.start_at < b.bucket_end AND i.end_at > b.bucket_start
             GROUP BY b.bucket_start, b.bucket_end
             ORDER BY b.bucket_start ASC
         """.trimIndent()
@@ -469,7 +475,7 @@ class ViewingStatsRepository(
             val buckets = dayChunk.flatMap { day ->
                 ViewingStatsRanges.timeBucketsForLocalDay(day, timeZone)
             }
-            dao.getTimeline(buildTimelineQuery(filter, buckets)).forEach { row ->
+            dao.getTimeline(buildTimelineQuery(filter, buckets, includeCounts = false)).forEach { row ->
                 val weekday = ViewingStatsMath.weekday(row.bucketStart, timeZone)
                 val timeBucket = ViewingStatsMath.timeBucket(row.bucketStart, timeZone)
                 val index = weekday * PATTERN_TIME_BUCKET_COUNT + timeBucket

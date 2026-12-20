@@ -29,6 +29,7 @@ class StreamPreloadViewportController(
     private var parentScrolling = false
     private var scrollingReported = false
     private var started = false
+    private var resumed = false
     private var publishPosted = false
     private val publishRunnable = Runnable {
         publishPosted = false
@@ -61,6 +62,7 @@ class StreamPreloadViewportController(
     fun start() {
         if (started) return
         started = true
+        resumed = fragment.isResumed
         recyclerView.addOnScrollListener(scrollListener)
         recyclerView.addOnLayoutChangeListener(layoutChangeListener)
         recyclerView.addOnAttachStateChangeListener(attachStateListener)
@@ -86,11 +88,17 @@ class StreamPreloadViewportController(
     }
 
     fun onResume() {
+        resumed = true
+        scrollState = recyclerView.scrollState
         updateScrollingState()
         requestPublish()
     }
 
     fun onPause() {
+        resumed = false
+        recyclerView.removeCallbacks(publishRunnable)
+        publishPosted = false
+        scrollingReported = false
         coordinator?.detachViewport(viewportKey)
         previewCoordinator.detachViewport(viewportKey)
     }
@@ -108,7 +116,8 @@ class StreamPreloadViewportController(
     }
 
     private fun requestPublish() {
-        if (!started) return
+        // The window scroll listener also sees gestures in adjacent pager pages.
+        if (!started || !resumed) return
         updateScrollingState()
         if (publishPosted) return
         publishPosted = true
@@ -135,6 +144,7 @@ class StreamPreloadViewportController(
         val horizontal = (recyclerView.layoutManager as? LinearLayoutManager)?.orientation == RecyclerView.HORIZONTAL
         val viewportCenter = if (horizontal) viewportRect.centerX() else viewportRect.centerY()
         val viewportSize = if (horizontal) viewportRect.width() else viewportRect.height()
+        val childRect = Rect()
         val visibleCards = buildList {
             repeat(recyclerView.childCount) { childIndex ->
                 val child = recyclerView.getChildAt(childIndex)
@@ -142,7 +152,6 @@ class StreamPreloadViewportController(
                 if (position == RecyclerView.NO_POSITION) return@repeat
                 val stream = streamAtPosition?.invoke(position)
                 if (stream == null && previewAtPosition == null) return@repeat
-                val childRect = Rect()
                 if (!child.getGlobalVisibleRect(childRect)) return@repeat
                 val fullArea = (child.width.toLong() * child.height.toLong()).coerceAtLeast(1L)
                 val visibleArea = childRect.width().toLong() * childRect.height().toLong()
@@ -154,7 +163,11 @@ class StreamPreloadViewportController(
                 val surface = child.findViewById<FrameLayout>(R.id.previewHost)
                 val previewCandidate = surface?.let {
                     if (previewAtPosition != null) {
-                        previewAtPosition.invoke(position, it)
+                        previewAtPosition.invoke(position, it)?.copy(
+                            visibleFraction = visibleFraction,
+                            centerProximity = centerProximity,
+                            surface = surface,
+                        )
                     } else {
                         stream?.let { currentStream ->
                             val channelLogin = currentStream.channelLogin?.trim().orEmpty()
@@ -172,11 +185,7 @@ class StreamPreloadViewportController(
                             }
                         }
                     }
-                }?.copy(
-                    visibleFraction = visibleFraction,
-                    centerProximity = centerProximity,
-                    surface = surface,
-                )
+                }
                 add(VisibleCard(stream, visibleFraction, centerProximity, previewCandidate))
             }
         }
@@ -219,6 +228,7 @@ class StreamPreloadViewportController(
         scrollState != RecyclerView.SCROLL_STATE_IDLE || parentScrolling || isParentScrolling()
 
     private fun updateScrollingState() {
+        if (!started || !resumed) return
         val scrolling = isScrolling()
         if (scrolling == scrollingReported) return
         scrollingReported = scrolling

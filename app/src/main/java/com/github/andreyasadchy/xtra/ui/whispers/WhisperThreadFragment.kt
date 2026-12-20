@@ -68,6 +68,7 @@ class WhisperThreadFragment : Fragment() {
     private var followLatest = true
     private var hasNewMessages = false
     private var positioningMessages = false
+    private var submittedMessages: List<WhisperMessage>? = null
     private var committedMessages: List<WhisperMessage>? = null
     private var jumpLabel = 0
     private var readingAnchorId: String? = null
@@ -200,7 +201,9 @@ class WhisperThreadFragment : Fragment() {
         super.onPause()
     }
 
-    private fun render(state: WhisperThreadUiState, layout: LinearLayoutManager) {
+    private fun submitMessages(state: WhisperThreadUiState, layout: LinearLayoutManager) {
+        if (submittedMessages === state.messages) return
+        submittedMessages = state.messages
         val submittedAdapter = adapter
         val oldMessages = submittedAdapter.currentList
         val previousLastId = oldMessages.lastOrNull()?.id
@@ -229,6 +232,10 @@ class WhisperThreadFragment : Fragment() {
             }
             binding.recyclerView.doOnLayout { updateJumpLatest() }
         }
+    }
+
+    private fun render(state: WhisperThreadUiState, layout: LinearLayoutManager) {
+        submitMessages(state, layout)
         val showingFirstMessageState = isEmbedded && args.threadId == null &&
             state.threadId == null && state.messages.isEmpty()
         binding.emptyState.isVisible = showingFirstMessageState
@@ -385,6 +392,7 @@ class WhisperThreadFragment : Fragment() {
     override fun onDestroyView() {
         binding.recyclerView.adapter = null
         positioningMessages = false
+        submittedMessages = null
         committedMessages = null
         jumpLabel = 0
         compactControls = false

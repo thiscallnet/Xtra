@@ -6,6 +6,36 @@ import com.github.andreyasadchy.xtra.ui.chat.EmojiPickerItem
 import java.util.Locale
 import java.util.regex.Pattern
 
+/** Keep the mutable source for the initial dropdown. Filter workers only read snapshots.
+ * Adding a chatter never invalidates the much larger emote and emoji snapshot. */
+internal class ChatSuggestions {
+    private val source = mutableListOf<Any?>()
+    val items: List<Any?> get() = source
+    private val chatters = mutableListOf<Chatter>()
+    private var mentions: List<Chatter>? = null
+    private var emotes: List<Any>? = null
+
+    @Synchronized
+    fun add(chatter: Chatter) {
+        source.add(chatter)
+        chatters.add(chatter)
+        mentions = null
+    }
+
+    @Synchronized
+    fun updateCatalog(update: MutableList<Any?>.() -> Unit) {
+        source.update()
+        emotes = null
+    }
+
+    @Synchronized
+    fun candidates(token: String): List<Any> = when (token.firstOrNull()) {
+        '@' -> mentions ?: chatters.toList().also { mentions = it }
+        ':' -> emotes ?: source.mapNotNull { if (it is Chatter) null else it }.also { emotes = it }
+        else -> emptyList()
+    }
+}
+
 internal fun filterChatSuggestions(items: List<*>, token: String): List<Any> {
     if (token.isBlank()) return emptyList()
     val prefix = if (token.startsWith(':')) {

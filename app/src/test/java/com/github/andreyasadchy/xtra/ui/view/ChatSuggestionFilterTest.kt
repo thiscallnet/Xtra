@@ -11,6 +11,25 @@ class ChatSuggestionFilterTest {
     private val items = listOf(null, Chatter("Sam"), Emote("Smile"), face, Chatter("Simon"), Emote("Some"))
 
     @Test
+    fun snapshotsOnlyInvalidateTheChangedSource() {
+        val catalog = ChatSuggestions()
+        catalog.updateCatalog { addAll(listOf(null, face, Emote("Smile"), Emote("Smile"))) }
+        catalog.add(Chatter("Sam"))
+        val emotes = catalog.candidates(":")
+        val mentions = catalog.candidates("@")
+        catalog.add(Chatter("Simon"))
+        assertEquals(listOf(Chatter("Sam")), mentions)
+        val both = catalog.candidates("@sm")
+        assertEquals(listOf(Chatter("Sam"), Chatter("Simon")), both)
+        org.junit.Assert.assertSame(emotes, catalog.candidates(":sm"))
+        catalog.updateCatalog { removeAll { it is EmojiPickerItem } }
+        org.junit.Assert.assertSame(both, catalog.candidates("@"))
+        assertEquals(listOf(face.copy(matchedAlias = "smile"), Emote("Smile"), Emote("Smile")),
+            filterChatSuggestions(emotes, ":sm"))
+        assertEquals(listOf(Emote("Smile"), Emote("Smile")), catalog.candidates(":"))
+    }
+
+    @Test
     fun prefixKeepsOriginalOrderAndFirstMatchingAlias() {
         val expected = listOf(Emote("Smile"), face.copy(matchedAlias = "smile"))
         assertEquals(expected, filterChatSuggestions(items, ":sm"))

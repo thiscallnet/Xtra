@@ -52,6 +52,8 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.color.MaterialColors
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
+import kotlin.time.Instant
 
 class DropsFragment : Fragment(), Scrollable {
     private var _binding: FragmentDropsBinding? = null
@@ -76,6 +78,26 @@ class DropsFragment : Fragment(), Scrollable {
     private val expandedCampaignIds = mutableSetOf<String>()
     private var selectedTab = TAB_INVENTORY
     private var dropsQuery = ""
+    private var searchRows: SearchRows? = null
+
+    private class SearchRows(
+        val state: DropsPageUiState,
+        val tab: Int,
+        val builtAt: Instant,
+        val expiresAt: Instant?,
+        val rows: List<DropsRow>,
+        val ready: Boolean,
+    ) {
+        val text by lazy(LazyThreadSafetyMode.NONE) {
+            rows.map {
+                when (it) {
+                    is DropsRow.Drop -> it.value.searchableText()
+                    is DropsRow.Campaign -> it.value.searchableText()
+                    is DropsRow.Section -> ""
+                }
+            }
+        }
+    }
     private var requestedCampaignId: String? = null
     private var campaignNavigationHandled = false
     private var compactHeaderApplied: Boolean? = null
@@ -306,6 +328,7 @@ class DropsFragment : Fragment(), Scrollable {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        searchRows = null
         if (_binding != null) {
             updateCompactHeader()
             if (::adapter.isInitialized) adapter.refreshSectionSpacing()
@@ -376,27 +399,17 @@ class DropsFragment : Fragment(), Scrollable {
         binding.openTwitch.isVisible = selectedTab == TAB_CLAIMED
         // Background refreshes should leave a populated list undisturbed.
         if (!state.campaignsRefreshing && !state.inventory.refreshing) binding.swipeRefresh.isRefreshing = false
-        val safeInventory = if (state.inventory.error == null) {
-            state.inventory.drops
-        } else {
-            // Keep stale progress visible, but never leave a stale private-API claim action live.
-            state.inventory.drops.map { it.copy(dropInstanceId = null) }
-        }
         val browsing = selectedTab == TAB_ALL_CAMPAIGNS
         val error = if (browsing) state.dashboardError else state.inventory.error
-        val allRows = when (selectedTab) {
-            TAB_ALL_CAMPAIGNS -> campaignRows(state)
-            TAB_CLAIMED -> claimedRows(safeInventory)
-            else -> inventoryRows(mergeDropsWithDashboard(safeInventory.filterNot { it.isClaimed }, state.campaigns))
-        }
-        val rows = filterRows(allRows, dropsQuery).withSectionCounts()
-        val ready = safeInventory.count(TwitchDrop::isClaimable)
+        val base = rowsForSearch(state, Clock.System.now())
+        val allRows = base.rows
+        val rows = filterRows(base, dropsQuery).withSectionCounts()
         val summary = when {
             error != null && allRows.isNotEmpty() -> getString(R.string.drops_stale)
             !state.inventory.authenticated || browsing -> null
             selectedTab == TAB_CLAIMED -> null
             state.inventory.autoClaiming -> null // Claim buttons already show progress without shifting the list.
-            binding.autoClaim.isChecked && state.inventory.autoClaimFailed && ready > 0 ->
+            binding.autoClaim.isChecked && state.inventory.autoClaimFailed && base.ready ->
                 getString(R.string.drops_auto_claim_failed)
             else -> null
         }
@@ -430,6 +443,43 @@ class DropsFragment : Fragment(), Scrollable {
         }
         binding.stateContainer.isVisible = loading || binding.emptyText.isVisible || binding.retryButton.isVisible
         updateStateContainerHeight(binding)
+    }
+
+    private fun rowsForSearch(state: DropsPageUiState, now: Instant): SearchRows {
+        searchRows?.let {
+            if (it.state === state && it.tab == selectedTab && now >= it.builtAt &&
+                (it.expiresAt == null || now < it.expiresAt)
+            ) return it
+        }
+        var expiry: Instant? = null
+        fun expireAt(time: Instant?) {
+            if (time != null && time >= now && time < (expiry ?: Instant.DISTANT_FUTURE)) expiry = time
+        }
+        val safeInventory = if (state.inventory.error == null) {
+            state.inventory.drops
+        } else {
+            // Keep stale progress visible, but never leave a stale private-API claim action live.
+            state.inventory.drops.map { it.copy(dropInstanceId = null) }
+        }
+        val rows = when (selectedTab) {
+            TAB_ALL_CAMPAIGNS -> {
+                state.campaigns.forEach { expireAt(it.endTime?.let(Instant::parseOrNull)) }
+                campaignRows(state, now)
+            }
+            TAB_CLAIMED -> claimedRows(safeInventory)
+            else -> {
+                val inventory = mergeDropsWithDashboard(safeInventory.filterNot { it.isClaimed }, state.campaigns)
+                inventory.forEach {
+                    expireAt(it.startsAt?.let(Instant::parseOrNull))
+                    expireAt(it.endsAt?.let(Instant::parseOrNull))
+                    expireAt(it.campaignEndTime?.let(Instant::parseOrNull))
+                    expireAt(it.claimDeadline)
+                }
+                inventoryRows(inventory, now)
+            }
+        }
+        val ready = selectedTab == TAB_INVENTORY && safeInventory.any { it.canClaimAt(now) }
+        return SearchRows(state, selectedTab, now, expiry, rows, ready).also { searchRows = it }
     }
 
     private fun focusRequestedCampaign(rows: List<DropsRow>) {
@@ -500,8 +550,7 @@ class DropsFragment : Fragment(), Scrollable {
         }
     }
 
-    private fun inventoryRows(drops: List<TwitchDrop>): List<DropsRow> = buildList {
-        val now = kotlin.time.Clock.System.now()
+    private fun inventoryRows(drops: List<TwitchDrop>, now: Instant): List<DropsRow> = buildList {
         val groups = drops.groupBy { it.rewardStatus(now) }
         for (status in RewardStatus.entries) {
             val rewards = groups[status] ?: continue
@@ -521,8 +570,7 @@ class DropsFragment : Fragment(), Scrollable {
         }
     }
 
-    private fun campaignRows(state: DropsPageUiState): List<DropsRow> = buildList {
-        val now = kotlin.time.Clock.System.now()
+    private fun campaignRows(state: DropsPageUiState, now: Instant): List<DropsRow> = buildList {
         val campaigns = state.campaigns.filter {
             it.endTime?.let(kotlin.time.Instant::parseOrNull)?.let { end -> now >= end } != true
         }.sortedWith(compareBy({ it.gameName }, { it.name }, { it.id }))
@@ -632,19 +680,14 @@ class DropsFragment : Fragment(), Scrollable {
         return counted
     }
 
-    private fun filterRows(rows: List<DropsRow>, query: String): List<DropsRow> {
-        if (query.isBlank()) return rows
+    private fun filterRows(base: SearchRows, query: String): List<DropsRow> {
+        if (query.isBlank()) return base.rows
         val result = mutableListOf<DropsRow>()
         var pendingSection: DropsRow.Section? = null
-        rows.forEach { row ->
+        base.rows.forEachIndexed { index, row ->
             when (row) {
                 is DropsRow.Section -> pendingSection = row
-                is DropsRow.Drop -> if (row.value.searchableText().contains(query, ignoreCase = true)) {
-                    pendingSection?.let(result::add)
-                    pendingSection = null
-                    result += row
-                }
-                is DropsRow.Campaign -> if (row.value.searchableText().contains(query, ignoreCase = true)) {
+                else -> if (base.text[index].contains(query, ignoreCase = true)) {
                     pendingSection?.let(result::add)
                     pendingSection = null
                     result += row
@@ -659,6 +702,7 @@ class DropsFragment : Fragment(), Scrollable {
         imeWasVisible = false
         stopObservingStateContainer()
         _binding?.root?.removeOnAttachStateChangeListener(stateContainerAttachListener)
+        searchRows = null
         binding.recyclerView.adapter = null
         _binding = null
         super.onDestroyView()
