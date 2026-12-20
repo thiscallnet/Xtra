@@ -160,6 +160,7 @@ class FollowingOverviewAdapter(
             binding.sectionDivider.visibility = if (showDivider) android.view.View.VISIBLE else android.view.View.GONE
             if (boundSectionKey != section.key) {
                 saveShelfState()
+                clearFeedSection()
                 boundSectionKey = section.key
                 submittedStreams = null
                 submittedGames = null
@@ -204,11 +205,12 @@ class FollowingOverviewAdapter(
             binding.shelfRecyclerView.visibility = if (hasItems || showSkeleton) android.view.View.VISIBLE else android.view.View.GONE
             binding.seeAll.visibility = if (hasItems && section.showSeeAll) android.view.View.VISIBLE else android.view.View.GONE
             // An empty or failed section has no horizontal content. In particular,
-            // don't initialize Paging and the preview machinery for a hidden shelf.
+            // don't initialize adapters and the preview machinery for a hidden shelf.
             if (!hasItems && !showSkeleton) {
                 detachStreamShelf()
                 detachVideoShelf()
                 if (shelfType != null) {
+                    clearFeedSection()
                     binding.shelfRecyclerView.adapter = null
                     shelfType = null
                 }
@@ -231,6 +233,7 @@ class FollowingOverviewAdapter(
                 detachVideoShelf()
             }
             if (shelfType != nextShelfType) {
+                clearFeedSection()
                 when (nextShelfType) {
                     ShelfType.STREAM, ShelfType.FEATURED -> submittedStreams = null
                     ShelfType.VIDEO -> submittedVideos = null
@@ -383,6 +386,11 @@ class FollowingOverviewAdapter(
         fun detachVideoShelf() {
             boundVideoShelfKey?.let(onVideoShelfDetached ?: {})
             boundVideoShelfKey = null
+        }
+
+        private fun clearFeedSection() {
+            // Cancel pending diffs before a recycled shelf can expose another section's cards.
+            (binding.shelfRecyclerView.adapter as? OverviewStreamsAdapter)?.clearSection()
         }
 
         fun clearBoundSection() {

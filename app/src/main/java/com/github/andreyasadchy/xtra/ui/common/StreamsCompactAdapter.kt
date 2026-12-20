@@ -200,8 +200,10 @@ class StreamsCompactAdapter(
             boundStream = item
             val nextPreviewIdentity = item?.streamIdentity()
             if (boundPreviewIdentity != nextPreviewIdentity) {
-                (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
-                    .detachSurface(previewSurface)
+                if (boundPreviewIdentity != null) {
+                    (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
+                        .detachSurface(previewSurface)
+                }
                 boundPreviewIdentity = nextPreviewIdentity
             }
             with(binding) {
@@ -276,9 +278,6 @@ class StreamsCompactAdapter(
                 } else {
                     boundStream = null
                     dropsBadgeBinder.clear()
-                    (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
-                        .detachSurface(previewSurface)
-                    boundPreviewIdentity = null
                     uptimeBinder.clear()
                     userImage.setImageDrawable(null)
                     userImage.tag = null

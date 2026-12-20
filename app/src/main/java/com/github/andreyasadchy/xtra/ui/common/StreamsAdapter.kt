@@ -103,6 +103,12 @@ internal class OverviewStreamsAdapter(
         centerFeaturedCardIfReady()
     }
 
+    fun clearSection() {
+        shouldCenterFeaturedCard = false
+        initialFeaturedCardPositioned = false
+        submitList(null)
+    }
+
     fun updateLiveLabel(label: Int) {
         if (liveLabel == label) return
         liveLabel = label
@@ -124,6 +130,9 @@ internal class OverviewStreamsAdapter(
         bindCard(holder, position, payloads)
 
     private fun bindCard(holder: StreamCards.Holder, position: Int, payloads: List<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
+            return cards.bind(holder, getItem(position), payloads, liveLabel)
+        }
         (holder.itemView.parent as? RecyclerView)?.let { recyclerView ->
             val params = holder.itemView.layoutParams
             val cardWidth = shelfCardWidth(recyclerView)

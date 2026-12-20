@@ -53,6 +53,12 @@ class StreamShelfLifecycleTest {
                     adapter.bindViewHolder(holder, 0)
                     assertEquals(first.title, holder.itemView.findViewById<TextView>(R.id.title).text.toString())
                     adapter.onViewRecycled(holder)
+                    adapter.submitList(listOf(first, testStream(activity, "queued")))
+                    adapter.clearSection()
+                    assertEquals(0, adapter.itemCount)
+                    val next = testStream(activity, "next")
+                    adapter.submitList(listOf(next))
+                    assertSame(next, adapter.currentList.single())
                     list.adapter = null
                     assertTrue(list.onFlingListener == null)
                 }
