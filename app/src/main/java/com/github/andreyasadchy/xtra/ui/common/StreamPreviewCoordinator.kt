@@ -77,7 +77,7 @@ internal fun canDeferViewportScan(
     hasPendingStarts: Boolean,
 ): Boolean = scrollingReported && viewportCount == 1 && !hasActivePreviews && !hasPendingStarts
 
-internal fun List<StreamPreviewCandidate>.showsPreview(identity: String): Boolean =
+private fun List<StreamPreviewCandidate>.showsPreview(identity: String): Boolean =
     any { card ->
         card.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION &&
             card.previewIdentity?.let(StreamPreviewSelectionPolicy::normalizeIdentity) == identity

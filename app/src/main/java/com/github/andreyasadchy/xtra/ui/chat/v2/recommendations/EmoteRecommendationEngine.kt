@@ -95,16 +95,9 @@ class EmoteRecommendationEngine(
 
         val queryKey = normalizedQuery.lowercase(Locale.ROOT)
         val names = catalog.searchNames
-        // Once every visible slot is a prefix match, an unused non-prefix
-        // cannot catch up. Prefix matches have the same span and no gaps.
-        val prefixScore = 800_000 + (queryKey.length - 1) * 5_000 - queryKey.length
         var cutoffName = ""
-        var cutoffScore = Int.MIN_VALUE
         catalog.emotes.forEachIndexed { index, emote ->
             val name = names[index]
-            if (usageByKey.isEmpty() && cutoffScore >= prefixScore && name.length > queryKey.length &&
-                (cutoffScore > prefixScore || name > cutoffName)
-            ) return@forEachIndexed
             val score = matcher.scoreNormalized(name, queryKey)
             if (score == Int.MIN_VALUE) return@forEachIndexed
             val record = if (usageByKey.isEmpty()) null else usageByKey[EmoteUsageKeys.forEmote(emote, channelId, viewerId)]
@@ -118,10 +111,7 @@ class EmoteRecommendationEngine(
             }
             val match = matcher.matchNormalized(name, queryKey) ?: return@forEachIndexed
             offer(EmoteRecommendation(emote, match, record?.useCount ?: 0L, record?.lastUsedAt ?: 0L))
-            if (results.size == maxResults) {
-                cutoffName = results.last().emote.name.lowercase(Locale.ROOT)
-                cutoffScore = results.last().match.score
-            }
+            if (results.size == maxResults) cutoffName = results.last().emote.name.lowercase(Locale.ROOT)
         }
         if (!includeEmojis || emojiSearchQuery.isBlank()) return results
         val exact = if (trimmedQuery.startsWith(":")) {

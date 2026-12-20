@@ -17,6 +17,7 @@ class FuzzySubsequenceMatcher {
         matchNormalized(candidate.lowercase(Locale.ROOT), query.lowercase(Locale.ROOT))
 
     internal fun matchNormalized(normalizedCandidate: String, normalizedQuery: String): FuzzyMatch? {
+        if (normalizedQuery.isEmpty() || normalizedQuery.length > normalizedCandidate.length) return null
         val indexes = ArrayList<Int>(normalizedQuery.length)
         val score = scoreNormalized(normalizedCandidate, normalizedQuery, indexes)
         if (indexes.size != normalizedQuery.length || indexes.isEmpty()) return null

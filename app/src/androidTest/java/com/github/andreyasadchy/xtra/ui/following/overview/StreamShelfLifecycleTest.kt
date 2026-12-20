@@ -39,7 +39,8 @@ class StreamShelfLifecycleTest {
                 val host = TestHostFragment()
                 activity.supportFragmentManager.commitNow { add(activity.root.id, host) }
                 val adapter = FollowingOverviewAdapter(host, {}, {}, {}, {})
-                val holder = adapter.onCreateViewHolder(RecyclerView(activity), 0)
+                val parent = RecyclerView(activity).apply { layoutManager = LinearLayoutManager(activity) }
+                val holder = adapter.onCreateViewHolder(parent, 0)
                 val list = holder.itemView.findViewById<RecyclerView>(R.id.shelfRecyclerView)
                 val empty = FollowingOverviewSection("test", R.string.live, R.string.live)
                 val loaded = empty.copy(streams = listOf(testStream(activity, "loaded")))
