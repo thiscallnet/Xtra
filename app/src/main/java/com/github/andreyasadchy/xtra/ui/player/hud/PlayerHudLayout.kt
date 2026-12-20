@@ -59,6 +59,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     private val frames = linkedMapOf<HudElementId, HudElementFrame>()
     private var edgeMarker: EdgeMarkerView? = null
     private var edgeMarkerBar: HudTimeBar? = null
+    private val edgeMarkerBounds = Rect()
     private val scrubBounds = Rect()
     private var sharingScrub = false
     private var editing = false
@@ -1339,7 +1340,8 @@ class PlayerHudLayout @JvmOverloads constructor(
             marker.visibility = GONE
             return
         }
-        val barRect = Rect(0, 0, bar.width, bar.height)
+        val barRect = edgeMarkerBounds
+        barRect.set(0, 0, bar.width, bar.height)
         offsetDescendantRectToMyCoords(bar, barRect)
         val centerX = barRect.left + bar.edgeMarkerCenterX(fraction)
         val size = (radius * 2f).roundToInt().coerceAtLeast(1)

@@ -27,6 +27,31 @@ class SettingsSearchIndexTest {
     private val context = ContextThemeWrapper(instrumentation.targetContext, R.style.DarkTheme)
 
     @Test
+    fun incrementalSearchMatchesIndependentQueries() {
+        val name = "settings-query-${System.nanoTime()}"
+        val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+        try {
+            val items = context.settingsSearchItems(prefs, prefs)
+            val index = SettingsSearchIndex(items)
+            val reference = SettingsSearchIndex(items)
+            val queries = listOf("preview", "chat emotes", "notification", "player gestures", "appearance",
+                "subtitle", "playback speed", "stream quality", "chat translation", "xyzzy")
+                .flatMap { word -> (1..word.length).map(word::take) }
+            for (query in queries + listOf("x", "p", "pr", "pr!", "PR", "p", "p l", "   ", "a", "a a", "a ab", "")) {
+                reference.search("")
+                assertEquals(query, reference.search(query), index.search(query))
+            }
+            val first = items.first().copy(title = "Other chat", summary = "size")
+            val second = first.copy(title = "Chat")
+            val ties = SettingsSearchIndex(listOf(first, second))
+            assertEquals(listOf(second, first), ties.search("chat"))
+            assertEquals(listOf(first, second), ties.search("chat size"))
+        } finally {
+            context.deleteSharedPreferences(name)
+        }
+    }
+
+    @Test
     fun findsOptionsInEveryAppLanguage() {
         val name = "settings-options-${System.nanoTime()}"
         val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)

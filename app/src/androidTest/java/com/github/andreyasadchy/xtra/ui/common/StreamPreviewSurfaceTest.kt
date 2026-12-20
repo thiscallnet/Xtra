@@ -14,6 +14,18 @@ import org.junit.runner.RunWith
 class StreamPreviewSurfaceTest {
 
     @Test
+    fun onlyContinuousScrollingInOneObservedViewportCanSkipSelection() {
+        val states = listOf(false, true, true, false, false)
+        val decisions = states.zipWithNext { previous, current ->
+            canTrackScrollingCards(current, previous, 1, observesPolicyChanges = true, hasPendingStarts = false)
+        }
+        assertEquals(listOf(false, true, false, false), decisions)
+        assertEquals(false, canTrackScrollingCards(true, true, 2, observesPolicyChanges = true, hasPendingStarts = false))
+        assertEquals(false, canTrackScrollingCards(true, true, 1, observesPolicyChanges = false, hasPendingStarts = false))
+        assertEquals(false, canTrackScrollingCards(true, true, 1, observesPolicyChanges = true, hasPendingStarts = true))
+    }
+
+    @Test
     fun movingCardsPreserveGraceAcrossThresholdsRecyclingAndDuplicateChannels() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {

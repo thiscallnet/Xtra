@@ -140,9 +140,12 @@ class HudTimeBar @JvmOverloads constructor(
     }
 
     override fun setBufferedPosition(bufferedPosition: Long) {
+        if (edgeBufferedPositionMs == bufferedPosition) return
         edgeBufferedPositionMs = bufferedPosition
         super.setBufferedPosition(bufferedPosition)
-        notifyEdgeMarkerChanged()
+        // The edge-to-edge buffered track needs repainting, but the handle
+        // depends only on the played position and duration.
+        invalidate()
     }
 
     /**

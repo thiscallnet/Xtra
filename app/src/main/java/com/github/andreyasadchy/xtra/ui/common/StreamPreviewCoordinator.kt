@@ -70,6 +70,14 @@ data class StreamPreviewCandidate(
         ?: channelLogin.trim().lowercase().takeIf { it.isNotEmpty() }?.let { "live:$it" }
 }
 
+internal fun canTrackScrollingCards(
+    scrolling: Boolean,
+    wasScrolling: Boolean,
+    viewportCount: Int,
+    observesPolicyChanges: Boolean,
+    hasPendingStarts: Boolean,
+): Boolean = scrolling && wasScrolling && viewportCount == 1 && observesPolicyChanges && !hasPendingStarts
+
 internal fun StreamPreviewLifecycle.observeScrollingCards(
     cards: List<StreamPreviewCandidate>,
     nowMs: Long,
@@ -194,8 +202,9 @@ class StreamPreviewCoordinator(
         val previous = viewports.put(viewportKey, next)
         // The scroll transition already cancels starts. For a single moving feed,
         // only the grace period needs fresh geometry. Shelves still reconcile together.
-        val moving = scrolling && previous?.scrolling == true && viewports.size == 1 &&
-            observesPolicyChanges && pendingStarts.isEmpty() && canStartPreview(checkNetwork = false)
+        val moving = canTrackScrollingCards(
+            scrolling, previous?.scrolling == true, viewports.size, observesPolicyChanges, pendingStarts.isNotEmpty(),
+        ) && canStartPreview(checkNetwork = false)
         if (BuildConfig.PERF_DIAGNOSTICS) {
             Trace.beginSection(if (moving) "Xtra.Preview.visibility" else "Xtra.Preview.select")
         }
@@ -344,7 +353,12 @@ class StreamPreviewCoordinator(
             try {
                 while (selectionPending) {
                     selectionPending = false
-                    reconcileSelection()
+                    if (BuildConfig.PERF_DIAGNOSTICS) Trace.beginSection("Xtra.Preview.reconcile")
+                    try {
+                        reconcileSelection()
+                    } finally {
+                        if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
+                    }
                 }
             } finally {
                 selectionJob = null

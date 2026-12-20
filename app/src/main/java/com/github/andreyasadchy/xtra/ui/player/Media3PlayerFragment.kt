@@ -255,6 +255,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     private var liveRewindDiscoveryJob: Job? = null
     private var liveRewindTickerJob: Job? = null
     private var streamUptimeTickerJob: Job? = null
+    private var parsedStreamStart: String? = null
+    private var parsedStreamStartMs: Long? = null
     private var liveRewindSwitchJob: Job? = null
     internal val rewindQualityValidation = RewindQualityValidation()
     private var liveCaptionModelVerificationJob: Job? = null
@@ -4356,7 +4358,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     private fun currentStreamUptime(): String? {
         if (!requireContext().prefs().getBoolean(C.UI_UPTIME, true)) return null
-        val startedAtMs = parseStreamStartedAtMs(streamStartedAt()) ?: return null
+        val start = streamStartedAt()
+        if (start != parsedStreamStart) {
+            parsedStreamStart = start
+            parsedStreamStartMs = parseStreamStartedAtMs(start)
+        }
+        val startedAtMs = parsedStreamStartMs ?: return null
         return formatStreamUptime(startedAtMs, System.currentTimeMillis())
     }
 
@@ -4492,18 +4499,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             existingPositionMs = pausedLivePositionMs,
         )
         val previewPositionMs = liveRewindScrubPositionMs ?: liveRewindTransitionPositionMs
-        val progressPositionMs = when {
-            liveRewindScrubPositionMs != null -> null
-            liveRewindTransitionPositionMs != null -> liveRewindTransitionPositionMs
-            else -> liveRewindTimelinePositionMs(
-                mode = livePlaybackMode,
-                edgeMs = edgeMs,
-                playerPositionMs = playerPositionMs,
-                scrubPositionMs = null,
-                playbackRequested = playbackRequested,
-                pausedLivePositionMs = pausedLivePositionMs,
-            )
-        }
         val displayedPositionMs = liveRewindTimelinePositionMs(
             mode = livePlaybackMode,
             edgeMs = edgeMs,
@@ -4512,6 +4507,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             playbackRequested = playbackRequested,
             pausedLivePositionMs = pausedLivePositionMs,
         )
+        val progressPositionMs = when {
+            liveRewindScrubPositionMs != null -> null
+            liveRewindTransitionPositionMs != null -> liveRewindTransitionPositionMs
+            else -> displayedPositionMs
+        }
         val isRewound = livePlaybackMode is LivePlaybackMode.Rewound
         val isLivePaused = livePlaybackMode is LivePlaybackMode.Live &&
             !playbackRequested &&
