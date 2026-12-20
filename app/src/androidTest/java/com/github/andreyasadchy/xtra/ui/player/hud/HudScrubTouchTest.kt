@@ -28,8 +28,8 @@ class HudScrubTouchTest {
                 hud.setPreviewPlayback(HudPlayback.LIVE)
                 hud.setHudProfile(PlayerHudDefaults.config().portrait)
                 val clock = hud.findViewById<TextView>(R.id.liveTimeGroup)
-                fun tick(i: Int, width: Int = 1080) {
-                    clock.text = "32:2${i % 10} ? LIVE"
+                fun tick(i: Int, width: Int = 1080, label: String = "32:2${i % 10} ? LIVE") {
+                    clock.text = label
                     hud.requestLayout()
                     hud.measure(
                         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
@@ -46,10 +46,25 @@ class HudScrubTouchTest {
                 }
                 tick(0)
                 assertEquals(initial, hud.resolvedElements())
+                tick(0, label = "123:45:00 ? LIVE")
+                val longer = hud.resolvedElements()
+                assertTrue(initial != longer)
                 tick(0, 1570)
                 assertTrue(initial != hud.resolvedElements())
+                tick(0, label = "123:45:00 ? LIVE")
+                assertEquals(longer, hud.resolvedElements())
                 tick(0)
                 assertEquals(initial, hud.resolvedElements())
+                hud.setHudProfile(hud.hudProfile().copy(globalScale = 0.8f))
+                tick(1)
+                val scaled = hud.resolvedElements()
+                assertTrue(scaled != initial)
+                tick(2)
+                tick(1)
+                assertEquals(scaled, hud.resolvedElements())
+                hud.setPreviewPlayback(HudPlayback.VOD)
+                tick(3)
+                assertTrue(hud.resolvedElements().none { it.id == HudElementId.TIME_STATUS })
             }
         }
     }

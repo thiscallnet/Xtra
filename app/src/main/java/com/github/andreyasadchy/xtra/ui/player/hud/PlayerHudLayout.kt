@@ -1289,11 +1289,17 @@ class PlayerHudLayout @JvmOverloads constructor(
         val previous = timeMeasurements.entries.singleOrNull() ?: return false
         if (previous.key != status.effectiveScale) return false
         val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-        frame.resetPresentationMetrics()
+        // The default clock is already at its canonical scale. Custom scales
+        // need both measurements since text rounding can differ at each size.
+        val scale = status.effectiveScale
+        if (scale != 1f) frame.resetPresentationMetrics()
         frame.measureNatural(unspecified, unspecified)
         if (measuredTimeRows(1f, frame.naturalVisualSize()) != canonicalTimeRows) return false
-        if (measureTimeStatusPresentation(frame, status, safe) != previous.value) return false
-        frame.applyPresentationScale(status.effectiveScale)
+        if (scale != 1f) {
+            frame.applyPresentationScale(scale)
+            frame.measureNatural(unspecified, unspecified)
+        }
+        if (measuredTimeRows(scale, frame.naturalVisualSize()) != previous.value) return false
         frame.measure(
             MeasureSpec.makeMeasureSpec(status.hitRect.width.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(status.hitRect.height.roundToInt().coerceAtLeast(1), MeasureSpec.EXACTLY),
