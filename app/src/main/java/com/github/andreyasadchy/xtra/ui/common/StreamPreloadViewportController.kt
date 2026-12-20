@@ -4,8 +4,10 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
+import androidx.annotation.OptIn
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
+import androidx.media3.common.util.UnstableApi
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
@@ -16,6 +18,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /** Reports actual visible stream cards without doing any network work itself. */
+@OptIn(UnstableApi::class)
 class StreamPreloadViewportController(
     private val fragment: Fragment,
     private val coordinator: StreamPreloadCoordinator?,
