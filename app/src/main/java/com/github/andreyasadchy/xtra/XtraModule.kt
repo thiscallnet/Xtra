@@ -326,7 +326,7 @@ class XtraModule(private val application: Application) {
         StreamPlaybackConfigurationStore(application)
     }
 
-    private val streamPreloadCoordinatorLazy = lazy {
+    internal val streamPreloadCoordinatorLazy = lazy {
         StreamPreloadCoordinator(
             context = application,
             playerRepository = playerRepository,

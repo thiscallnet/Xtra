@@ -7,6 +7,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.paging.PagingDataAdapter
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
@@ -24,79 +25,117 @@ import com.github.andreyasadchy.xtra.util.isTelevision
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
-class StreamsAdapter(
-    private val fragment: Fragment,
-    private val selectTag: (String) -> Unit,
-    private val showGame: Boolean = true,
-    private val onStreamClick: ((Stream) -> Unit)? = null,
-    private val recordSearchHistory: Boolean = false,
-    private val shelfCardSizing: Boolean = false,
-    private val featuredCarousel: Boolean = false,
-) : PagingDataAdapter<Stream, StreamsAdapter.PagingViewHolder>(
-    StreamCardDiff,
-) {
-
-    private val thumbnailLoadScheduler = StreamThumbnailIdleScheduler()
-    private val presentationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+internal class StreamsAdapter(
+    fragment: Fragment,
+    selectTag: (String) -> Unit,
+    showGame: Boolean = true,
+    onStreamClick: ((Stream) -> Unit)? = null,
+    recordSearchHistory: Boolean = false,
+) : PagingDataAdapter<Stream, StreamCards.Holder>(StreamCardDiff) {
+    private val cards = StreamCards(fragment, selectTag, showGame, onStreamClick, recordSearchHistory)
     private var presentationPrewarmJob: Job? = null
-    private var featuredSnapHelper: PagerSnapHelper? = null
-    private var featuredRecyclerView: RecyclerView? = null
-    private var shouldCenterFeaturedCard = false
-    private var initialFeaturedCardPositioned = false
-
-    private val featuredDataObserver = object : RecyclerView.AdapterDataObserver() {
-        override fun onChanged() = centerFeaturedCardIfReady()
-        override fun onItemRangeInserted(positionStart: Int, itemCount: Int) = centerFeaturedCardIfReady()
-        override fun onItemRangeChanged(positionStart: Int, itemCount: Int) = centerFeaturedCardIfReady()
-    }
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)
-        thumbnailLoadScheduler.attachTo(recyclerView)
+        cards.attach(recyclerView)
         presentationPrewarmJob?.cancel()
-        presentationPrewarmJob = presentationScope.launch {
-            onPagesUpdatedFlow.collectLatest {
-                val context = fragment.context ?: return@collectLatest
-                val preferences = FeedUiPreferencesStore.current(context)
-                StreamViewerLabels.prewarm(
-                    context = context,
-                    itemCount = itemCount,
-                    itemAt = { index -> peek(index) },
-                    preferences = preferences,
-                )
-            }
-        }
-        if (shelfCardSizing) {
-            recyclerView.addOnLayoutChangeListener(shelfLayoutChangeListener)
-            if (featuredCarousel) {
-                featuredRecyclerView = recyclerView
-                registerAdapterDataObserver(featuredDataObserver)
-                recyclerView.clipToPadding = false
-                val snapHelper = PagerSnapHelper()
-                snapHelper.attachToRecyclerView(recyclerView)
-                featuredSnapHelper = snapHelper
-            }
-            recyclerView.post { updateShelfCardSizing(recyclerView) }
+        presentationPrewarmJob = CoroutineScope(Dispatchers.Main.immediate).launch {
+            onPagesUpdatedFlow.collectLatest { cards.prewarm(itemCount, ::peek) }
         }
     }
 
     override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
         presentationPrewarmJob?.cancel()
         presentationPrewarmJob = null
-        thumbnailLoadScheduler.detach()
-        if (shelfCardSizing) recyclerView.removeOnLayoutChangeListener(shelfLayoutChangeListener)
-        if (featuredCarousel) {
-            unregisterAdapterDataObserver(featuredDataObserver)
-            featuredSnapHelper?.attachToRecyclerView(null)
-            featuredSnapHelper = null
-            featuredRecyclerView = null
-        }
+        cards.detach()
         super.onDetachedFromRecyclerView(recyclerView)
     }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = cards.create(parent)
+    override fun onBindViewHolder(holder: StreamCards.Holder, position: Int) =
+        cards.bind(holder, getItem(position))
+
+    override fun onBindViewHolder(holder: StreamCards.Holder, position: Int, payloads: MutableList<Any>) =
+        cards.bind(holder, getItem(position), payloads)
+
+    override fun onViewRecycled(holder: StreamCards.Holder) = cards.recycle(holder)
+}
+
+/** Overview supplies complete snapshots. No paging presenter or page collection is needed. */
+internal class OverviewStreamsAdapter(
+    fragment: Fragment,
+    selectTag: (String) -> Unit,
+    private val featuredCarousel: Boolean = false,
+) : ListAdapter<Stream, StreamCards.Holder>(StreamCardDiff) {
+    private val cards = StreamCards(fragment, selectTag, shelfCardSizing = true)
+    private var liveLabel = R.string.live
+    private var featuredSnapHelper: PagerSnapHelper? = null
+    private var featuredRecyclerView: RecyclerView? = null
+    private var shouldCenterFeaturedCard = false
+    private var initialFeaturedCardPositioned = false
+
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        cards.attach(recyclerView)
+        recyclerView.addOnLayoutChangeListener(shelfLayoutChangeListener)
+        if (featuredCarousel) {
+            featuredRecyclerView = recyclerView
+            recyclerView.clipToPadding = false
+            featuredSnapHelper = PagerSnapHelper().also { it.attachToRecyclerView(recyclerView) }
+        }
+        recyclerView.post { updateShelfCardSizing(recyclerView) }
+    }
+
+    override fun onDetachedFromRecyclerView(recyclerView: RecyclerView) {
+        cards.detach()
+        recyclerView.removeOnLayoutChangeListener(shelfLayoutChangeListener)
+        featuredSnapHelper?.attachToRecyclerView(null)
+        featuredSnapHelper = null
+        featuredRecyclerView = null
+        super.onDetachedFromRecyclerView(recyclerView)
+    }
+
+    override fun onCurrentListChanged(previousList: List<Stream>, currentList: List<Stream>) {
+        if (hasObservers()) cards.prewarm(currentList.size, currentList::get)
+        centerFeaturedCardIfReady()
+    }
+
+    fun updateLiveLabel(label: Int) {
+        if (liveLabel == label) return
+        liveLabel = label
+        notifyItemRangeChanged(0, itemCount, StreamLiveStatsPayload)
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): StreamCards.Holder =
+        cards.create(parent).also { holder ->
+            if (parent is RecyclerView) {
+                holder.itemView.layoutParams.width = shelfCardWidth(parent)
+                updateShelfCardSizing(parent)
+            }
+        }
+
+    override fun onBindViewHolder(holder: StreamCards.Holder, position: Int) =
+        bindCard(holder, position, emptyList())
+
+    override fun onBindViewHolder(holder: StreamCards.Holder, position: Int, payloads: MutableList<Any>) =
+        bindCard(holder, position, payloads)
+
+    private fun bindCard(holder: StreamCards.Holder, position: Int, payloads: List<Any>) {
+        (holder.itemView.parent as? RecyclerView)?.let { recyclerView ->
+            val params = holder.itemView.layoutParams
+            val cardWidth = shelfCardWidth(recyclerView)
+            if (params.width != cardWidth) {
+                params.width = cardWidth
+                holder.itemView.layoutParams = params
+            }
+        }
+        cards.bind(holder, getItem(position), payloads, liveLabel)
+    }
+
+    override fun onViewRecycled(holder: StreamCards.Holder) = cards.recycle(holder)
 
     private val shelfLayoutChangeListener = View.OnLayoutChangeListener { view, left, _, right, _, oldLeft, _, oldRight, _ ->
         if (right - left != oldRight - oldLeft) {
@@ -106,7 +145,7 @@ class StreamsAdapter(
     }
 
     private fun updateShelfCardSizing(recyclerView: RecyclerView) {
-        if (!shelfCardSizing || recyclerView.width <= 0) return
+        if (recyclerView.adapter !== this || recyclerView.width <= 0) return
         val cardWidth = shelfCardWidth(recyclerView)
         if (featuredCarousel) {
             val sidePadding = ((recyclerView.width - cardWidth) / 2).coerceAtLeast(0)
@@ -175,70 +214,52 @@ class StreamsAdapter(
             }
         }
     }
+}
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagingViewHolder {
+internal class StreamCards(
+    private val fragment: Fragment,
+    private val selectTag: (String) -> Unit,
+    private val showGame: Boolean = true,
+    private val onStreamClick: ((Stream) -> Unit)? = null,
+    private val recordSearchHistory: Boolean = false,
+    private val shelfCardSizing: Boolean = false,
+) {
+    private val thumbnailLoadScheduler = StreamThumbnailIdleScheduler()
+
+    fun attach(recyclerView: RecyclerView) = thumbnailLoadScheduler.attachTo(recyclerView)
+    fun detach() = thumbnailLoadScheduler.detach()
+
+    fun prewarm(count: Int, itemAt: (Int) -> Stream?) {
+        val context = fragment.context ?: return
+        StreamViewerLabels.prewarm(context, count, itemAt, FeedUiPreferencesStore.current(context))
+    }
+
+    fun create(parent: ViewGroup): Holder {
         val binding = FragmentStreamsListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
-        (parent as? RecyclerView)?.let { recyclerView ->
-            if (shelfCardSizing) {
-                binding.root.layoutParams.width = shelfCardWidth(recyclerView)
-                updateShelfCardSizing(recyclerView)
-            }
-        }
-        val tagViews = createStreamTagViews(
-            binding.tagsLayout,
-        )
-        return PagingViewHolder(binding, fragment, showGame, tagViews, shelfCardSizing)
+        return Holder(binding, createStreamTagViews(binding.tagsLayout))
     }
 
-    private var liveLabel = R.string.live
-
-    internal fun updateLiveLabel(label: Int) {
-        if (liveLabel == label) return
-        liveLabel = label
-        notifyItemRangeChanged(0, itemCount, StreamLiveStatsPayload)
-    }
-
-    override fun onBindViewHolder(holder: PagingViewHolder, position: Int) {
-        if (shelfCardSizing) {
-            (holder.itemView.parent as? RecyclerView)?.let { recyclerView ->
-                val params = holder.itemView.layoutParams
-                val cardWidth = shelfCardWidth(recyclerView)
-                if (params.width != cardWidth) {
-                    params.width = cardWidth
-                    holder.itemView.layoutParams = params
-                }
-            }
-        }
-        val item = getItem(position)
-        holder.beginImageBind(item)
-        holder.bind(item)
-        holder.applyLiveLabel()
-    }
-
-    override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
+    fun bind(holder: Holder, item: Stream?, payloads: List<Any> = emptyList(), label: Int = R.string.live) {
         if (payloads.isNotEmpty() && payloads.all { it === StreamLiveStatsPayload }) {
-            holder.updateLiveStats(getItem(position))
-            holder.applyLiveLabel()
+            holder.updateLiveStats(item)
         } else {
-            super.onBindViewHolder(holder, position, payloads)
+            holder.beginImageBind(item)
+            holder.bind(item)
         }
+        holder.applyLiveLabel(label)
     }
 
-    override fun onViewRecycled(holder: PagingViewHolder) {
+    fun recycle(holder: Holder) {
         (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
             .detachSurface(holder.previewSurface)
         holder.boundPreviewIdentity = null
         thumbnailLoadScheduler.clear(holder)
         holder.cancelImageWork()
-        super.onViewRecycled(holder)
     }
 
-    inner class PagingViewHolder internal constructor(
+    inner class Holder internal constructor(
         private val binding: FragmentStreamsListItemBinding,
-        private val fragment: Fragment,
-        private val showGame: Boolean,
         private val tagViews: StreamTagViews,
-        private val shelfCardSizing: Boolean,
     ) : RecyclerView.ViewHolder(binding.root), FeedImageRequestOwner {
         val previewSurface get() = binding.previewHost
         var boundPreviewIdentity: String? = null
@@ -305,7 +326,7 @@ class StreamsAdapter(
             boundThumbnailKey = null
         }
 
-        fun applyLiveLabel() = with(binding) {
+        fun applyLiveLabel(liveLabel: Int) = with(binding) {
             bindLiveStatus(liveBadge, viewers, uptime, liveLabel)
         }
 
@@ -345,7 +366,7 @@ class StreamsAdapter(
             restoreWarmStreamThumbnail(stream, binding.thumbnail)
             val key = "${stream.thumbnailIdentity()}|generation=${stream.thumbnailGeneration}"
             boundThumbnailKey = key
-            thumbnailLoadScheduler.runOrDefer(this@PagingViewHolder, binding.thumbnail) {
+            thumbnailLoadScheduler.runOrDefer(this@Holder, binding.thumbnail) {
                 if (!binding.root.isAttachedToWindow ||
                     boundImageIdentity != stream.streamIdentity() ||
                     boundThumbnailKey != key
@@ -355,7 +376,7 @@ class StreamsAdapter(
                     imageView = binding.thumbnail,
                     stream = stream,
                     scheduleFreshRequest = { freshRequest ->
-                        thumbnailLoadScheduler.runOrDefer(this@PagingViewHolder, binding.thumbnail, freshRequest)
+                        thumbnailLoadScheduler.runOrDefer(this@Holder, binding.thumbnail, freshRequest)
                     },
                 )
                     ?.let { imageRequests.replace(binding.thumbnail, it) }
@@ -364,12 +385,13 @@ class StreamsAdapter(
 
         fun bind(item: Stream?) {
             boundStream = item
-            val nextPreviewIdentity = item?.streamIdentity()
-            if (boundPreviewIdentity != nextPreviewIdentity) {
+            // Fresh and recycled holders have no previous video target. Only
+            // detach when a bound surface changes identity, including a placeholder.
+            if (boundPreviewIdentity != null && boundPreviewIdentity != boundImageIdentity) {
                 (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
                     .detachSurface(previewSurface)
-                boundPreviewIdentity = nextPreviewIdentity
             }
+            boundPreviewIdentity = boundImageIdentity
             with(binding) {
                 if (item != null) {
                     val context = fragment.requireContext()
@@ -387,7 +409,7 @@ class StreamsAdapter(
                         }
                         prepareStreamProfileImage(userImage, item)
                         val profileRestored = restoreWarmStreamProfileImage(context, userImage, item)
-                        if (!profileRestored) thumbnailLoadScheduler.runOrDefer(this@PagingViewHolder, binding.userImage) {
+                        if (!profileRestored) thumbnailLoadScheduler.runOrDefer(this@Holder, binding.userImage) {
                             if (binding.root.isAttachedToWindow && boundImageIdentity == item.streamIdentity()) {
                                 loadStreamProfileImage(context, userImage, item)?.let {
                                     imageRequests.replace(binding.userImage, it)
@@ -445,9 +467,6 @@ class StreamsAdapter(
                 } else {
                     boundStream = null
                     dropsBadgeBinder.clear()
-                    (fragment.requireContext().applicationContext as XtraApp).xtraModule.streamPreviewCoordinator
-                        .detachSurface(previewSurface)
-                    boundPreviewIdentity = null
                     uptimeBinder.clear()
                     userImage.setImageDrawable(null)
                     userImage.tag = null
