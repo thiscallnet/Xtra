@@ -10,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.view.PlayerLayout
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -27,15 +28,19 @@ class HudScrubTouchTest {
                 hud.setSafeInsetsOverride(Rect())
                 hud.setPreviewPlayback(HudPlayback.LIVE)
                 hud.setHudProfile(PlayerHudDefaults.config().portrait)
+                val player = PlayerLayout(activity).apply {
+                    isPortrait = true
+                    addView(hud, -1, -1)
+                }
                 val clock = hud.findViewById<TextView>(R.id.liveTimeGroup)
-                fun tick(i: Int, width: Int = 1080, label: String = "32:2${i % 10} ? LIVE") {
+                fun tick(i: Int, width: Int = 1080, label: String = "32:2${i % 10} \u00b7 LIVE") {
                     clock.text = label
                     hud.requestLayout()
-                    hud.measure(
+                    player.measure(
                         View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                        View.MeasureSpec.makeMeasureSpec(608, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(2204, View.MeasureSpec.EXACTLY),
                     )
-                    hud.layout(0, 0, width, 608)
+                    player.layout(0, 0, width, player.measuredHeight)
                 }
                 tick(0)
                 val initial = hud.resolvedElements()
@@ -46,12 +51,12 @@ class HudScrubTouchTest {
                 }
                 tick(0)
                 assertEquals(initial, hud.resolvedElements())
-                tick(0, label = "123:45:00 ? LIVE")
+                tick(0, label = "123:45:00 \u00b7 LIVE")
                 val longer = hud.resolvedElements()
                 assertTrue(initial != longer)
                 tick(0, 1570)
                 assertTrue(initial != hud.resolvedElements())
-                tick(0, label = "123:45:00 ? LIVE")
+                tick(0, label = "123:45:00 \u00b7 LIVE")
                 assertEquals(longer, hud.resolvedElements())
                 tick(0)
                 assertEquals(initial, hud.resolvedElements())
