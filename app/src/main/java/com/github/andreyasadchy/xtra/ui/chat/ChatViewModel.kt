@@ -101,6 +101,9 @@ import com.github.andreyasadchy.xtra.util.chat.HermesWebSocket
 import com.github.andreyasadchy.xtra.util.chat.PollCache
 import com.github.andreyasadchy.xtra.util.chat.PollState
 import com.github.andreyasadchy.xtra.util.chat.PredictionBetPolicy
+import com.github.andreyasadchy.xtra.util.chat.PredictionHistory
+import com.github.andreyasadchy.xtra.util.chat.PredictionSample
+import com.github.andreyasadchy.xtra.util.chat.PredictionShortcuts
 import com.github.andreyasadchy.xtra.util.chat.PredictionCache
 import com.github.andreyasadchy.xtra.util.chat.PredictionDismissalPolicy
 import com.github.andreyasadchy.xtra.util.chat.PredictionState
@@ -7215,6 +7218,8 @@ class ChatViewModel(
         return !TwitchApiHelper.getGQLHeaders(applicationContext, true)[C.HEADER_TOKEN].isNullOrBlank()
     }
 
+    internal fun predictionChannelId(): String? = activeChannelId
+
     fun betPrediction(outcomeId: String, points: Int) {
         val current = bettablePrediction.value ?: return
         val predictionId = current.id
@@ -7283,6 +7288,14 @@ class ChatViewModel(
                                     userId = currentUserId,
                                     broadcastId = streamId,
                                 )
+                                // Suggestions must never turn a confirmed transaction into a failed bet.
+                                runCatching {
+                                    val opening = balance?.let { (it.toLong() + previousAmount).coerceAtMost(Int.MAX_VALUE.toLong()).toInt() }
+                                    PredictionHistory.record(
+                                        applicationContext, currentUserId, channelId,
+                                        PredictionSample(predictionId, totalAmount, opening),
+                                    )
+                                }
                             }
                         }
                         PredictionBetState(
@@ -8506,8 +8519,8 @@ class ChatViewModel(
         private const val CHAT_USER_PRESENCE_CACHE_TTL_MILLIS = 5 * 60_000L
         private const val CHAT_USER_PRESENCE_REFRESH_INTERVAL_MILLIS = 60_000L
         private const val DEFAULT_REWARD_COLOR = "#9146FF"
-        private const val MIN_PREDICTION_POINTS = 10
-        private const val MAX_PREDICTION_POINTS = 250_000
+        private const val MIN_PREDICTION_POINTS = PredictionShortcuts.MIN
+        private const val MAX_PREDICTION_POINTS = PredictionShortcuts.MAX
         private const val HAPPENING_NOW_NEW_MARKER_MILLIS = 8_000L
         private const val HAPPENING_NOW_GIFT_VISIBLE_MILLIS = 15_000L
         private const val HAPPENING_NOW_CROSS_TRANSPORT_DEDUPE_MILLIS = 2_500L

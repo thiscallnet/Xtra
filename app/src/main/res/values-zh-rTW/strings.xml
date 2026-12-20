@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">沒有符合的設定。</string>
     <string name="search_navigation_terms">底部導覽列 頂部導覽列 分頁 索引標籤 選單 首頁 釘選 排序 隱藏 顯示 新增 自訂</string>
     <string name="poll_tap_vote">點選投票 · 剩餘 %s</string>
+    <string name="prediction_add_points">輸入點數</string>
     <string name="prediction_choose">選擇結果</string>
     <string name="prediction_commit">為%2$s投入%1$s</string>
     <string name="prediction_increase">為%2$s追加%1$s</string>

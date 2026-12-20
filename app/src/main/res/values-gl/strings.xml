@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">Non se atoparon axustes.</string>
     <string name="search_navigation_terms">barra inferior superior de navegación pestanas menú inicio fixar ordenar agochar mostrar engadir personalizar</string>
     <string name="poll_tap_vote">Toca para votar · quedan %s</string>
+    <string name="prediction_add_points">Introduce os puntos</string>
     <string name="prediction_choose">Escolle un resultado</string>
     <string name="prediction_commit">Apostar %1$s por %2$s</string>
     <string name="prediction_increase">Engadir %1$s a %2$s</string>

@@ -1713,6 +1713,7 @@
     <string name="settings_search_no_results">Tidak ada setelan yang cocok.</string>
     <string name="search_navigation_terms">bilah navigasi bawah atas tab menu beranda sematkan urutan sembunyikan tampilkan tambah sesuaikan</string>
     <string name="poll_tap_vote">Ketuk untuk memilih · tersisa %s</string>
+    <string name="prediction_add_points">Masukkan poin</string>
     <string name="prediction_choose">Pilih hasil</string>
     <string name="prediction_commit">Pasang %1$s pada %2$s</string>
     <string name="prediction_increase">Tambah %1$s pada %2$s</string>

@@ -373,6 +373,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun hidePoll(id: String) = viewModel.dismissHappeningNowCard(HappeningNowKeys.poll(id))
 
+    override fun predictionChannelId() = viewModel.predictionChannelId()
+
     override fun canBetPrediction(): Boolean = viewModel.canBetPrediction()
 
     override fun betPrediction(outcomeId: String, points: Int) = viewModel.betPrediction(outcomeId, points)

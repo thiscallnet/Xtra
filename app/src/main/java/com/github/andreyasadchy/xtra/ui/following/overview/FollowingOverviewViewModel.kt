@@ -68,26 +68,21 @@ private const val LIVE_SHELF_LIMIT = 12
 
 internal enum class LiveStatus { CURRENT, CHECKING, CACHED }
 
-internal fun liveStatus(state: StreamFeedState?, now: Long): LiveStatus = when {
+internal fun liveStatus(state: StreamFeedState?, now: Long, refreshing: Boolean): LiveStatus = when {
     StreamFeedFreshnessPolicy.isFresh(now, state?.lastSuccessAt) -> LiveStatus.CURRENT
-    state?.failureBackoffUntil != null || state?.rateLimitUntil != null -> LiveStatus.CACHED
-    state?.lastAttemptAt?.let { it > (state.lastSuccessAt ?: 0L) &&
-        now - it < StreamFeedFreshnessPolicy.AUTO_REFRESH_DEBOUNCE_MS } == true -> LiveStatus.CHECKING
+    refreshing -> LiveStatus.CHECKING
     else -> LiveStatus.CACHED
 }
 
-private fun observeLiveStatus(state: StreamFeedState?) = flow {
-    // Age the badge even when Room has no new rows to publish.
+private fun observeLiveStatus(state: StreamFeedState?, refreshing: Boolean) = flow {
     val now = System.currentTimeMillis()
-    val status = liveStatus(state, now)
+    val status = liveStatus(state, now, refreshing)
     emit(status)
-    val expiresAt = when (status) {
-        LiveStatus.CURRENT -> requireNotNull(state?.lastSuccessAt) + StreamFeedFreshnessPolicy.LIVE_STREAM_SOFT_TTL_MS
-        LiveStatus.CHECKING -> requireNotNull(state?.lastAttemptAt) + StreamFeedFreshnessPolicy.AUTO_REFRESH_DEBOUNCE_MS
-        LiveStatus.CACHED -> return@flow
+    if (status == LiveStatus.CURRENT) {
+        val expiresAt = requireNotNull(state?.lastSuccessAt) + StreamFeedFreshnessPolicy.LIVE_STREAM_SOFT_TTL_MS
+        delay(expiresAt - now)
+        emit(liveStatus(state, System.currentTimeMillis(), refreshing))
     }
-    delay(expiresAt - now)
-    emit(liveStatus(state, System.currentTimeMillis()))
 }
 
 internal class OverviewFeed(val keys: List<String>, streams: List<Stream>, val status: LiveStatus = LiveStatus.CURRENT) {
@@ -159,7 +154,9 @@ class FollowingOverviewViewModel(
         if (limit == 0) flowOf(OverviewFeed(keys, emptyList()))
         else combine(
             streamFeedCache.activeItemsFlow(key, limit),
-            streamFeedCache.observeState(key).flatMapLatest(::observeLiveStatus).distinctUntilChanged(),
+            combine(streamFeedCache.observeState(key), refreshCoordinator.isRefreshing(key), ::Pair)
+                .flatMapLatest { (state, refreshing) -> observeLiveStatus(state, refreshing) }
+                .distinctUntilChanged(),
         ) { streams, status -> OverviewFeed(keys, streams, status) }
     }
 

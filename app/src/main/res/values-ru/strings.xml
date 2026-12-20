@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">Подходящих настроек нет.</string>
     <string name="search_navigation_terms">нижняя верхняя панель навигации вкладки меню главная закрепить порядок скрыть показать добавить настроить</string>
     <string name="poll_tap_vote">Нажмите для голосования · осталось %s</string>
+    <string name="prediction_add_points">Введите число баллов</string>
     <string name="prediction_choose">Выберите исход</string>
     <string name="prediction_commit">Поставить %1$s на %2$s</string>
     <string name="prediction_increase">Добавить %1$s на %2$s</string>

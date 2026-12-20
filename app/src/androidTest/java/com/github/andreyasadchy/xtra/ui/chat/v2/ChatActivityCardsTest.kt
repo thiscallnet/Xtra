@@ -10,6 +10,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.ui.chat.ChannelPointsDialog
+import com.github.andreyasadchy.xtra.util.chat.PredictionHistory
+import com.github.andreyasadchy.xtra.util.chat.PredictionSample
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -126,29 +128,91 @@ class ChatActivityCardsTest {
     }
 
     @Test
+    fun confirmedHistoryIsScopedAndReplacesEarlierTotals() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val user = "test-${java.util.UUID.randomUUID()}"
+        val channel = "fixture"
+        try {
+            PredictionHistory.record(context, user, channel, PredictionSample("one", 5000, 100000))
+            PredictionHistory.record(context, user, channel, PredictionSample("one", 10000, 95000))
+            assertEquals(
+                listOf(PredictionSample("one", 10000, 100000)),
+                PredictionHistory.load(context, user, channel),
+            )
+            assertTrue(PredictionHistory.load(context, user, "other").isEmpty())
+            assertTrue(PredictionHistory.load(context, "other", channel).isEmpty())
+        } finally {
+            context.getSharedPreferences("prediction_shortcuts", android.content.Context.MODE_PRIVATE)
+                .edit().remove("$user:$channel").apply()
+        }
+    }
+
+    private fun ActivityScenario<ChatEventFixtureActivity>.openPrediction() {
+        onActivity { activity ->
+            activity.findViewById<LinearLayout>(R.id.happeningCards)
+                .getChildAt(0).findViewById<View>(R.id.happeningAction).performClick()
+        }
+    }
+
+    @Test
+    fun addingAfterReopeningUsesTheCumulativeEventLimit() {
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            scenario.openPrediction()
+            scenario.checkDialog { root ->
+                val options = root.findViewById<LinearLayout>(R.id.predictionPresets)
+                val input = root.findViewById<TextView>(R.id.predictionBetAmount)
+                options.getChildAt(0).performClick()
+                assertEquals("10000", input.text.toString())
+                root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(0).performClick()
+                input.text = "5000"
+                root.findViewById<View>(R.id.predictionSubmit).performClick()
+            }
+            scenario.checkDialog { root ->
+                assertFalse(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
+                root.findViewById<View>(R.id.close).performClick()
+            }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.openPrediction()
+            scenario.checkDialog { root ->
+                val input = root.findViewById<TextView>(R.id.predictionBetAmount)
+                val options = root.findViewById<LinearLayout>(R.id.predictionPresets)
+                options.getChildAt(options.childCount - 1).performClick()
+                assertEquals("245000", input.text.toString())
+                options.getChildAt(0).performClick()
+                assertEquals("5000", input.text.toString())
+                assertTrue(root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(0).isSelected)
+                root.findViewById<View>(R.id.predictionSubmit).performClick()
+            }
+            scenario.checkDialog { root ->
+                val options = root.findViewById<LinearLayout>(R.id.predictionPresets)
+                options.getChildAt(options.childCount - 1).performClick()
+                assertEquals("240000", root.findViewById<TextView>(R.id.predictionBetAmount).text.toString())
+                root.findViewById<View>(R.id.predictionSubmit).performClick()
+            }
+            scenario.checkDialog { root ->
+                assertFalse(root.findViewById<View>(R.id.predictionBetRow).isShown)
+            }
+        }
+    }
+
+    @Test
     fun reopeningPredictionKeepsTheDraftWithoutSubmittingIt() {
         ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
-            fun openPrediction() {
-                scenario.onActivity { activity ->
-                    activity.findViewById<LinearLayout>(R.id.happeningCards)
-                        .getChildAt(0).findViewById<View>(R.id.happeningAction).performClick()
-                }
-            }
-            openPrediction()
+            scenario.openPrediction()
             scenario.checkDialog { root ->
                 val presets = root.findViewById<LinearLayout>(R.id.predictionPresets)
                 val amount = root.findViewById<TextView>(R.id.predictionBetAmount)
                 presets.getChildAt(presets.childCount - 1).performClick()
-                assertEquals("12480", amount.text.toString())
+                assertEquals("250000", amount.text.toString())
                 assertFalse(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
                 root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(1).performClick()
-                amount.text = "12481"
+                amount.text = "250001"
                 assertFalse(root.findViewById<View>(R.id.predictionSubmit).isEnabled)
                 amount.text = "327"
                 root.findViewById<View>(R.id.close).performClick()
             }
             InstrumentationRegistry.getInstrumentation().waitForIdleSync()
-            openPrediction()
+            scenario.openPrediction()
             scenario.checkDialog { root ->
                 val outcomes = root.findViewById<LinearLayout>(R.id.predictionOutcomes)
                 assertTrue(outcomes.getChildAt(0).isEnabled)

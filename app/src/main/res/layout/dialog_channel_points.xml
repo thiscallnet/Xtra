@@ -198,7 +198,6 @@
                                 android:layout_marginEnd="6dp"
                                 android:gravity="center"
                                 android:saveEnabled="false"
-                            android:hint="10"
                                 android:inputType="number"
                                 android:maxLines="1"
                                 android:selectAllOnFocus="true"
@@ -213,6 +212,8 @@
 
                             <LinearLayout
                                 android:id="@+id/predictionPresets"
+                                android:baselineAligned="false"
+                                android:gravity="center_vertical"
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:orientation="horizontal" />

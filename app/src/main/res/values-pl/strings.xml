@@ -1710,6 +1710,7 @@
     <string name="settings_search_no_results">Brak pasujących ustawień.</string>
     <string name="search_navigation_terms">dolny górny pasek nawigacji karty zakładki menu główne przypnij kolejność ukryj pokaż dodaj dostosuj</string>
     <string name="poll_tap_vote">Dotknij, aby zagłosować · pozostało %s</string>
+    <string name="prediction_add_points">Wpisz liczbę punktów</string>
     <string name="prediction_choose">Wybierz wynik</string>
     <string name="prediction_commit">Postaw %1$s na %2$s</string>
     <string name="prediction_increase">Dodaj %1$s do %2$s</string>

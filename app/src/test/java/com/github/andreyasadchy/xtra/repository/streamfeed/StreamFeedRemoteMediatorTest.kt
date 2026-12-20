@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -32,24 +33,22 @@ class StreamFeedRemoteMediatorTest {
         val key = StreamFeedKey("top:mediator-cancellation")
         val cache = FakeCache(key, emptyList(), StreamFeedState(key.value, lastSuccessAt = 0L))
         val cancellation = CancellationException("cancelled")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val coordinator = StreamFeedRefreshCoordinator(cache, scope, { now }, { 1_000L }, false)
         val loader = object : StreamFeedPageLoader {
             override suspend fun load(cursor: StreamFeedCursor?): StreamFeedPage {
+                assertTrue(coordinator.isRefreshing(key).first())
                 throw cancellation
             }
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val mediator = StreamFeedRemoteMediator(
-            StreamFeedSpec(key, loader),
-            cache,
-            StreamFeedRefreshCoordinator(cache, scope, { now }, { 1_000L }, false),
-            { now },
-        )
+        val mediator = StreamFeedRemoteMediator(StreamFeedSpec(key, loader), cache, coordinator, { now })
 
         mediator.initialize()
 
         assertThrows(CancellationException::class.java) {
             runBlocking { mediator.load(LoadType.REFRESH, emptyPagingState()) }
         }
+        assertTrue(!coordinator.isRefreshing(key).first())
         scope.cancel()
     }
 
@@ -59,26 +58,25 @@ class StreamFeedRemoteMediatorTest {
         val key = StreamFeedKey("top:mediator-retry")
         val cache = FakeCache(key, emptyList(), StreamFeedState(key.value, lastSuccessAt = 0L))
         var loads = 0
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val coordinator = StreamFeedRefreshCoordinator(cache, scope, { now }, { 1_000L }, false)
         val loader = object : StreamFeedPageLoader {
             override suspend fun load(cursor: StreamFeedCursor?): StreamFeedPage {
+                assertTrue(coordinator.isRefreshing(key).first())
                 loads++
                 if (loads == 1) error("offline")
                 return StreamFeedPage(listOf(Stream(channelId = "fresh")), null)
             }
         }
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val mediator = StreamFeedRemoteMediator(
-            StreamFeedSpec(key, loader),
-            cache,
-            StreamFeedRefreshCoordinator(cache, scope, { now }, { 1_000L }, false),
-            { now },
-        )
+        val mediator = StreamFeedRemoteMediator(StreamFeedSpec(key, loader), cache, coordinator, { now })
 
         assertEquals(RemoteMediator.InitializeAction.LAUNCH_INITIAL_REFRESH, mediator.initialize())
         assertTrue(mediator.load(LoadType.REFRESH, emptyPagingState()) is RemoteMediator.MediatorResult.Error)
+        assertTrue(!coordinator.isRefreshing(key).first())
         val retry = mediator.load(LoadType.REFRESH, emptyPagingState())
 
         assertTrue(retry is RemoteMediator.MediatorResult.Success)
+        assertTrue(!coordinator.isRefreshing(key).first())
         assertEquals(2, loads)
         assertEquals(listOf("channel:fresh"), cache.rows.map { it.itemKey })
         scope.cancel()

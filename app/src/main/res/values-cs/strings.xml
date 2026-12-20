@@ -1735,6 +1735,7 @@
     <string name="settings_search_no_results">Žádná odpovídající nastavení.</string>
     <string name="search_navigation_terms">spodní horní lišta panel karty záložky nabídka domů připnout pořadí skrýt zobrazit přidat upravit navigace</string>
     <string name="poll_tap_vote">Klepnutím hlasujte · zbývá %s</string>
+    <string name="prediction_add_points">Zadejte počet bodů</string>
     <string name="prediction_choose">Vyberte výsledek</string>
     <string name="prediction_commit">Vsadit %1$s na %2$s</string>
     <string name="prediction_increase">Přidat %1$s na %2$s</string>

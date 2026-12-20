@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">没有匹配的设置。</string>
     <string name="search_navigation_terms">底部导航栏 顶部导航栏 标签页 选项卡 菜单 首页 固定 排序 隐藏 显示 添加 自定义</string>
     <string name="poll_tap_vote">点按投票 · 剩余 %s</string>
+    <string name="prediction_add_points">输入点数</string>
     <string name="prediction_choose">选择结果</string>
     <string name="prediction_commit">为%2$s投入%1$s</string>
     <string name="prediction_increase">为%2$s追加%1$s</string>

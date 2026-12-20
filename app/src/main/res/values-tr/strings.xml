@@ -1713,6 +1713,7 @@
     <string name="settings_search_no_results">Eşleşen ayar yok.</string>
     <string name="search_navigation_terms">alt üst çubuk gezinme çubuğu sekmeler menü ana ekran sabitle sırala gizle göster ekle özelleştir</string>
     <string name="poll_tap_vote">Oy vermek için dokun · kalan %s</string>
+    <string name="prediction_add_points">Puan gir</string>
     <string name="prediction_choose">Sonuç seç</string>
     <string name="prediction_commit">%2$s için %1$s yatır</string>
     <string name="prediction_increase">%2$s için %1$s ekle</string>

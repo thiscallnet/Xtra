@@ -14,6 +14,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,6 +56,10 @@ class StreamFeedRefreshCoordinator(
         ?: CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshFlights = StreamFeedSingleFlight<StreamRefreshResult>(scope)
     private val appendFlights = StreamFeedSingleFlight<StreamAppendResult>(scope)
+    private val refreshing = MutableStateFlow(emptySet<StreamFeedKey>())
+
+    internal fun isRefreshing(key: StreamFeedKey) = refreshing.map { key in it }.distinctUntilChanged()
+
     private val feedLocks = ConcurrentHashMap<String, Mutex>()
     private var cleanupJob: Job? = null
     private val successfulAtByFeed = ConcurrentHashMap<String, Long>()
@@ -171,6 +179,8 @@ class StreamFeedRefreshCoordinator(
             val cachedItemCount = cache.itemCount(spec.key)
             val started = elapsedRealtimeMs()
             cache.markAttempt(spec.key, now)
+            // The feed lock serializes refreshes of this key. Appends never change this signal.
+            refreshing.update { it + spec.key }
             try {
                 val page = spec.loader.load(cursor = null)
                 val completedAt = wallClockMs()
@@ -233,6 +243,8 @@ class StreamFeedRefreshCoordinator(
                 cache.recordFailure(spec.key, failedAt, failureUntil, limitedUntil)
                 debug(spec, reason, RefreshDecision.REFRESH, age, "failure=${error::class.simpleName}:${error.message}")
                 throw error
+            } finally {
+                refreshing.update { it - spec.key }
             }
         }
     }

@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">Nessuna impostazione corrispondente.</string>
     <string name="search_navigation_terms">barra di navigazione inferiore superiore schede menu home fissa riordina nascondi mostra aggiungi personalizza</string>
     <string name="poll_tap_vote">Tocca per votare · restano %s</string>
+    <string name="prediction_add_points">Inserisci i punti</string>
     <string name="prediction_choose">Scegli un esito</string>
     <string name="prediction_commit">Punta %1$s su %2$s</string>
     <string name="prediction_increase">Aggiungi %1$s su %2$s</string>

@@ -11,19 +11,23 @@ class OverviewLiveStatusTest {
 
     @Test
     fun expiresInPlaceAndRecoversAfterRefresh() {
-        assertEquals(LiveStatus.CURRENT, liveStatus(saved, expiry - 1))
-        assertEquals(LiveStatus.CACHED, liveStatus(saved, expiry))
+        assertEquals(LiveStatus.CURRENT, liveStatus(saved, expiry - 1, true))
+        assertEquals(LiveStatus.CACHED, liveStatus(saved, expiry, false))
         val checking = saved.copy(lastAttemptAt = expiry)
-        assertEquals(LiveStatus.CHECKING, liveStatus(checking, expiry))
-        assertEquals(LiveStatus.CACHED, liveStatus(checking, expiry + StreamFeedFreshnessPolicy.AUTO_REFRESH_DEBOUNCE_MS))
-        assertEquals(LiveStatus.CURRENT, liveStatus(checking.copy(lastSuccessAt = expiry), expiry))
+        assertEquals(LiveStatus.CHECKING, liveStatus(checking, expiry, true))
+        assertEquals(LiveStatus.CACHED, liveStatus(checking, expiry, false))
+        assertEquals(LiveStatus.CURRENT, liveStatus(checking.copy(lastSuccessAt = expiry), expiry, false))
     }
 
     @Test
-    fun staleFailuresAndRateLimitsDoNotClaimToBeLive() {
-        val attempted = saved.copy(lastAttemptAt = expiry)
-        assertEquals(LiveStatus.CACHED, liveStatus(attempted.copy(failureBackoffUntil = expiry + 1), expiry))
-        assertEquals(LiveStatus.CACHED, liveStatus(attempted.copy(rateLimitUntil = expiry + 1), expiry))
-        assertEquals(LiveStatus.CACHED, liveStatus(null, expiry))
+    fun retriesFollowActualWorkEvenWithOldBackoffOrSlowRequests() {
+        for (state in listOf(saved.copy(failureBackoffUntil = expiry), saved.copy(rateLimitUntil = expiry))) {
+            val retry = state.copy(lastAttemptAt = expiry + 1)
+            assertEquals(LiveStatus.CACHED, liveStatus(state, expiry, false))
+            assertEquals(LiveStatus.CHECKING, liveStatus(retry, expiry + 1, true))
+            assertEquals(LiveStatus.CHECKING, liveStatus(retry, expiry + 60_000, true))
+            assertEquals(LiveStatus.CACHED, liveStatus(retry, expiry + 60_000, false))
+        }
+        assertEquals(LiveStatus.CACHED, liveStatus(null, expiry, false))
     }
 }

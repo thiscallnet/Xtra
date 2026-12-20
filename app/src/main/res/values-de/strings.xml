@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">Keine passenden Einstellungen.</string>
     <string name="search_navigation_terms">untere obere Leiste Navigationsleiste unten oben Tabs Registerkarten Menü Startseite anheften Reihenfolge ausblenden anzeigen hinzufügen anpassen</string>
     <string name="poll_tap_vote">Zum Abstimmen tippen · noch %s</string>
+    <string name="prediction_add_points">Punkte eingeben</string>
     <string name="prediction_choose">Ergebnis wählen</string>
     <string name="prediction_commit">%1$s auf %2$s setzen</string>
     <string name="prediction_increase">Weitere %1$s auf %2$s setzen</string>

@@ -1712,6 +1712,7 @@
     <string name="settings_search_no_results">لا توجد إعدادات مطابقة.</string>
     <string name="search_navigation_terms">الشريط السفلي العلوي علامات التبويب القائمة الرئيسية تثبيت ترتيب إخفاء إظهار إضافة تخصيص التنقل</string>
     <string name="poll_tap_vote">اضغط للتصويت · تبقى %s</string>
+    <string name="prediction_add_points">أدخل عدد النقاط</string>
     <string name="prediction_choose">اختر نتيجة</string>
     <string name="prediction_commit">توقع %2$s بـ %1$s</string>
     <string name="prediction_increase">أضف %1$s إلى %2$s</string>

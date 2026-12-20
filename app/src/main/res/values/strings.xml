@@ -2802,6 +2802,7 @@ Tap to search everywhere</string>
     <string name="settings_search_no_results">No matching settings.</string>
     <string name="search_navigation_terms">bottom bar top bar tabs menu home screen pin reorder move hide show add enable customize navigation</string>
     <string name="poll_tap_vote">Tap to vote · %s left</string>
+    <string name="prediction_add_points">Enter points</string>
     <string name="prediction_choose">Choose an outcome</string>
     <string name="prediction_commit">Predict %1$s on %2$s</string>
     <string name="prediction_increase">Add %1$s to %2$s</string>
