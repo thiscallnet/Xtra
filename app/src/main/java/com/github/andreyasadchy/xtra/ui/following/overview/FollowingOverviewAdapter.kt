@@ -204,6 +204,19 @@ class FollowingOverviewAdapter(
             binding.sectionStatus.bindStatus(section.status, section.title ?: binding.root.context.getText(section.titleRes)) { onRetry(section.key) }
             binding.shelfRecyclerView.visibility = if (hasItems || showSkeleton) android.view.View.VISIBLE else android.view.View.GONE
             binding.seeAll.visibility = if (hasItems && section.showSeeAll) android.view.View.VISIBLE else android.view.View.GONE
+            // An empty or failed section has no horizontal content. In particular,
+            // don't initialize Paging and the preview machinery for a hidden shelf.
+            if (!hasItems && !showSkeleton) {
+                detachStreamShelf()
+                detachVideoShelf()
+                if (shelfType != null) {
+                    binding.shelfRecyclerView.adapter = null
+                    shelfType = null
+                }
+                binding.heroPrevious.visibility = android.view.View.GONE
+                binding.heroNext.visibility = android.view.View.GONE
+                return
+            }
             val nextShelfType = when {
                 showSkeleton -> ShelfType.SKELETON
                 section.isFeatured && section.streams.isNotEmpty() -> ShelfType.FEATURED
@@ -347,6 +360,7 @@ class FollowingOverviewAdapter(
         }
 
         fun saveShelfState() {
+            if (shelfType == null) return
             val key = boundSectionKey ?: return
             binding.shelfRecyclerView.layoutManager?.onSaveInstanceState()?.let { shelfLayoutStates[key] = it }
         }

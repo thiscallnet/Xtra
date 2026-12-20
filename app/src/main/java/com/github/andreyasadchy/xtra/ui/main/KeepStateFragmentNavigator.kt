@@ -181,6 +181,9 @@ class KeepStateFragmentNavigator(
         val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
         val outgoingDestinationId = currentEntry?.destination?.id
         var transactionOutgoingDestinationId = outgoingDestinationId
+        // The loop already hides or removes the outgoing fragment. Don't enqueue
+        // a second lifecycle change for it during the final visibility sweep.
+        val handled = mutableSetOf<Fragment>()
         val createdInThisNavigation = mutableSetOf<Fragment>()
         val addedInThisTransaction = mutableSetOf<Fragment>()
 
@@ -192,6 +195,7 @@ class KeepStateFragmentNavigator(
             }
 
             if (outgoing != null && outgoing !== fragment) {
+                handled += outgoing
                 if (transactionOutgoingDestinationId != null && isTabDestination(transactionOutgoingDestinationId)) {
                     transaction.hide(outgoing)
                     transaction.setMaxLifecycle(outgoing, hiddenState(outgoing, transactionOutgoingDestinationId))
@@ -225,7 +229,7 @@ class KeepStateFragmentNavigator(
         // A tab can be reached through a global action as well as through the bottom bar. Keep
         // the two cases separate in the graph, but still enforce the invariant here that only the
         // incoming fragment is visible after every transaction.
-        hideOrRemoveOtherFragments(transaction, incoming)
+        hideOrRemoveOtherFragments(transaction, incoming, handled)
         evictLeastRecentlyUsedTabIfNeeded(
             transaction = transaction,
             incomingDestinationId = incomingDestinationId,

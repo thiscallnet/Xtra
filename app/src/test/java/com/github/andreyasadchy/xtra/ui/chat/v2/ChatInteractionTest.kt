@@ -48,6 +48,22 @@ class ChatInteractionTest {
         assertEquals(listOf("bob"), authors(bob, null))
     }
 
+    @Test
+    fun boundedEmoteRankingMatchesFullRankingAndHighlights() {
+        val catalog = EmoteRecommendationCatalog(
+            (0 until 300).map { emote("Kappa${it * 107 % 300}") } +
+                listOf("K", "kappa", "kaPpa", "kkappa", "aKappa", "k_ap_pa", "kxxka").map(::emote)
+        )
+        val all = EmoteRecommendationEngine(maxResults = catalog.emotes.size)
+        val bounded = EmoteRecommendationEngine(maxResults = 7)
+        for (query in listOf("k", "kap", "KAPPA", "k1", "k_p", "kk", "kxxka", "missing")) {
+            assertEquals(
+                all.recommend(query, "2", catalog, emptyList(), "1").take(7),
+                bounded.recommend(query, "2", catalog, emptyList(), "1"),
+            )
+        }
+    }
+
     private fun emote(name: String) = ChatCatalogEmote(
         name, ChatAssetSpec(ChatAssetKey(name), 28, 28, 28), ChatAssetProvider.SEVEN_TV, animated = true,
     )

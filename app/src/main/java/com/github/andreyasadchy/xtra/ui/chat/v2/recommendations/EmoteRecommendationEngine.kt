@@ -95,10 +95,23 @@ class EmoteRecommendationEngine(
 
         val queryKey = normalizedQuery.lowercase(Locale.ROOT)
         val names = catalog.searchNames
+        var cutoffName = ""
         catalog.emotes.forEachIndexed { index, emote ->
-            val match = matcher.matchNormalized(names[index], queryKey) ?: return@forEachIndexed
+            val name = names[index]
+            val score = matcher.scoreNormalized(name, queryKey)
+            if (score == Int.MIN_VALUE) return@forEachIndexed
             val record = if (usageByKey.isEmpty()) null else usageByKey[EmoteUsageKeys.forEmote(emote, channelId, viewerId)]
+            // Before emoji insertion, equal usage and recency leave only score and
+            // catalog tie-breakers. Avoid allocating highlight spans for losing rows.
+            if (results.size == maxResults && record == null) {
+                val last = results.last()
+                if (last.useCount == 0L && last.lastUsedAt == 0L &&
+                    (score < last.match.score || (score == last.match.score && name > cutoffName))
+                ) return@forEachIndexed
+            }
+            val match = matcher.matchNormalized(name, queryKey) ?: return@forEachIndexed
             offer(EmoteRecommendation(emote, match, record?.useCount ?: 0L, record?.lastUsedAt ?: 0L))
+            if (results.size == maxResults) cutoffName = results.last().emote.name.lowercase(Locale.ROOT)
         }
         if (!includeEmojis || emojiSearchQuery.isBlank()) return results
         val exact = if (trimmedQuery.startsWith(":")) {

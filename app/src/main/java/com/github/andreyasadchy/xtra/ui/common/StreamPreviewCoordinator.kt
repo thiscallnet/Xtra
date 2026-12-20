@@ -77,15 +77,18 @@ internal fun canDeferViewportScan(
     hasPendingStarts: Boolean,
 ): Boolean = scrollingReported && viewportCount == 1 && !hasActivePreviews && !hasPendingStarts
 
+internal fun List<StreamPreviewCandidate>.showsPreview(identity: String): Boolean =
+    any { card ->
+        card.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION &&
+            card.previewIdentity?.let(StreamPreviewSelectionPolicy::normalizeIdentity) == identity
+    }
+
 internal fun StreamPreviewLifecycle.observeScrollingCards(
     cards: List<StreamPreviewCandidate>,
     nowMs: Long,
 ) {
     observeVisibility(nowMs) { identity ->
-        cards.any { card ->
-            card.visibleFraction >= StreamPreviewSelectionPolicy.STOP_VISIBLE_FRACTION &&
-                card.previewIdentity?.let(StreamPreviewSelectionPolicy::normalizeIdentity) == identity
-        }
+        cards.showsPreview(identity)
     }
 }
 
@@ -197,7 +200,20 @@ class StreamPreviewCoordinator(
             stopPreview()
             return
         }
-        viewports[viewportKey] = Viewport(candidates.toList(), scrolling)
+        val next = Viewport(candidates.toList(), scrolling)
+        val previous = viewports.put(viewportKey, next)
+        // A single list already in motion needs only a visibility update. The
+        // initial scroll event queues cancellation. Keep timestamps fresh without
+        // dispatching another selection coroutine for every frame.
+        if (scrolling && previous?.scrolling == true && viewports.size == 1 &&
+            observesPolicyChanges && pendingStarts.isEmpty() && !selectionPending &&
+            canStartPreview(checkNetwork = false)
+        ) {
+            if (activePreviews.isNotEmpty()) {
+                previewLifecycle.observeScrollingCards(next.candidates, SystemClock.elapsedRealtime())
+            }
+            return
+        }
         scheduleSelection()
     }
 
