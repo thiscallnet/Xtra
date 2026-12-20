@@ -34,6 +34,7 @@ import com.github.andreyasadchy.xtra.ui.search.sameAs
 import com.github.andreyasadchy.xtra.ui.search.searchEntry
 import com.github.andreyasadchy.xtra.ui.search.sectionOrder
 import com.github.andreyasadchy.xtra.ui.search.streamEntry
+import com.github.andreyasadchy.xtra.ui.search.topFollowedMatches
 import com.github.andreyasadchy.xtra.ui.search.videoEntry
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -94,8 +95,7 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
                     val recent = if (query.isNotBlank() && preferences.getBoolean(C.UI_STORE_RECENT_SEARCHES, true)) {
                         history.ranked(query).sortedBy { it.isVideo }.take(MAX_LOCAL)
                     } else emptyList()
-                    val following = if (query.isBlank()) emptyList() else followed.ranked(query)
-                        .asSequence().filter { f -> recent.none { it.sameAs(f) } }.take(MAX_LOCAL).toList()
+                    val following = followed.topFollowedMatches(query, recent, MAX_LOCAL)
                     LocalMatches(query, recent, following)
                 }.flowOn(Dispatchers.Default).conflate()
                 combine(local, pagerViewModel.live, viewModel.remote, ::Snapshot).collectLatest(::render)

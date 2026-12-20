@@ -18,35 +18,41 @@ class FuzzySubsequenceMatcher {
 
     internal fun matchNormalized(normalizedCandidate: String, normalizedQuery: String): FuzzyMatch? {
         if (normalizedQuery.isEmpty() || normalizedQuery.length > normalizedCandidate.length) return null
-        val start = normalizedCandidate.indexOf(normalizedQuery[0])
-        if (start < 0) return null
         val indexes = ArrayList<Int>(normalizedQuery.length)
-        indexes.add(start)
+        val score = scoreNormalized(normalizedCandidate, normalizedQuery, indexes)
+        if (indexes.size != normalizedQuery.length || indexes.isEmpty()) return null
+        val span = indexes.last() - indexes.first() + 1
+        val consecutivePairs = (1 until indexes.size).count { indexes[it] == indexes[it - 1] + 1 }
+        return FuzzyMatch(score, indexes, indexes.first(), span, span - indexes.size, consecutivePairs)
+    }
+
+    /** Ranking needs only the score. Materialize highlight positions for the winners. */
+    internal fun scoreNormalized(
+        normalizedCandidate: String,
+        normalizedQuery: String,
+        indexes: MutableList<Int>? = null,
+    ): Int {
+        val length = normalizedQuery.length
+        if (length == 0 || length > normalizedCandidate.length) return Int.MIN_VALUE
+        if (normalizedCandidate.startsWith(normalizedQuery)) {
+            if (indexes != null) for (i in 0 until length) indexes.add(i)
+            val base = if (normalizedCandidate.length == length) 1_000_000 else 800_000
+            return base + (length - 1) * 5_000 - length
+        }
+        val start = normalizedCandidate.indexOf(normalizedQuery[0])
+        if (start < 0) return Int.MIN_VALUE
+        indexes?.add(start)
         var end = start
         var consecutivePairs = 0
-        for (i in 1 until normalizedQuery.length) {
+        for (i in 1 until length) {
             val next = normalizedCandidate.indexOf(normalizedQuery[i], end + 1)
-            if (next < 0) return null
+            if (next < 0) return Int.MIN_VALUE
             if (next == end + 1) consecutivePairs++
-            indexes.add(next)
+            indexes?.add(next)
             end = next
         }
         val span = end - start + 1
-        val gapCount = span - indexes.size
-        val score = when {
-            normalizedCandidate == normalizedQuery -> 1_000_000
-            normalizedCandidate.startsWith(normalizedQuery) -> 800_000
-            normalizedCandidate.contains(normalizedQuery) -> 700_000
-            else -> 400_000
-        } + consecutivePairs * 5_000 - gapCount * 750 - start * 1_000 - span
-
-        return FuzzyMatch(
-            score = score,
-            matchedIndexes = indexes,
-            startIndex = start,
-            span = span,
-            gapCount = gapCount,
-            consecutivePairs = consecutivePairs,
-        )
+        val base = if (normalizedCandidate.contains(normalizedQuery)) 700_000 else 400_000
+        return base + consecutivePairs * 5_000 - (span - length) * 750 - start * 1_000 - span
     }
 }

@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2
 
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
+import com.github.andreyasadchy.xtra.model.chat.EmoteUsage
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.ui.chat.cardReplyName
 import com.github.andreyasadchy.xtra.ui.chat.forUserCard
@@ -10,6 +11,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowCompiler
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationEngine
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteUsageKeys
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.recentEmoteKeys
 import com.github.andreyasadchy.xtra.model.misc.FFZGlobalResponse
 import com.github.andreyasadchy.xtra.repository.globalEmotes
@@ -46,6 +48,38 @@ class ChatInteractionTest {
         assertEquals(listOf("bob"), authors(bob, alice.userId))
         assertEquals(emptyList<String>(), authors(alice, null))
         assertEquals(listOf("bob"), authors(bob, null))
+    }
+
+    @Test
+    fun boundedEmoteRankingMatchesFullRankingAndHighlights() {
+        val catalog = EmoteRecommendationCatalog(
+            (0 until 300).map { emote("Kappa${it * 107 % 300}") } +
+                listOf("K", "kappa", "kaPpa", "kkappa", "aKappa", "k_ap_pa", "kxxka").map(::emote)
+        )
+        val all = EmoteRecommendationEngine(maxResults = catalog.emotes.size)
+        val bounded = EmoteRecommendationEngine(maxResults = 7)
+        for (query in listOf("k", "kap", "KAPPA", "k1", "k_p", "kk", "kxxka", "missing")) {
+            assertEquals(
+                all.recommend(query, "2", catalog, emptyList(), "1").take(7),
+                bounded.recommend(query, "2", catalog, emptyList(), "1"),
+            )
+        }
+    }
+
+    @Test
+    fun usedFuzzyMatchesKeepUsageRecencyAndHighlightsAcrossHundredsOfHits() {
+        val emotes = List(300) { emote("Kappa$it") }
+        val usage = emotes.take(10).mapIndexed { index, item ->
+            EmoteUsage(
+                "1", EmoteUsageKeys.forEmote(item, "2", "1"), item.provider.name, item.id,
+                item.scope.name, null, if (index == 3) 2L else 1L, index.toLong(),
+            )
+        }
+        val results = EmoteRecommendationEngine().recommend(
+            "kp", "2", EmoteRecommendationCatalog(emotes), usage, "1",
+        )
+        assertEquals(listOf(3, 9, 8, 7, 6, 5, 4, 2, 1, 0).map(emotes::get), results.map { it.emote })
+        results.forEach { assertEquals(listOf(0, 2), it.match.matchedIndexes) }
     }
 
     private fun emote(name: String) = ChatCatalogEmote(

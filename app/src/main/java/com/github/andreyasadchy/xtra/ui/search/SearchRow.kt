@@ -89,10 +89,6 @@ internal fun searchEntry(
         roundAvatar = context.prefs().getBoolean(C.UI_ROUND_USER_IMAGE, true).takeIf { item.isChannel })
 }
 
-/** True when both entries are the same channel/category (id or login/slug match). */
-internal fun SearchHistoryItem.sameAs(other: SearchHistoryItem): Boolean =
-    kind == other.kind && (refId == other.refId || (slug != null && slug.equals(other.slug, true)))
-
 /**
  * Entries worth pinning for [query]: things the user opened before first, then followed channels,
  * never listing the same channel twice.
@@ -110,7 +106,7 @@ internal fun matchRows(
     if (query.isBlank()) return emptyList()
     val recent = history.filter { it.kind in kinds }.ranked(query).take(limit)
     val following = if (recent.size < limit && SearchHistoryItem.KIND_CHANNEL in kinds) {
-        followed.ranked(query).filter { f -> recent.none { it.sameAs(f) } }.take((limit - recent.size).coerceAtLeast(0))
+        followed.topFollowedMatches(query, recent, limit - recent.size)
     } else {
         emptyList()
     }

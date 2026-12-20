@@ -8,8 +8,13 @@ import androidx.room.Update
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import kotlinx.coroutines.flow.Flow
 
+data class BookmarkVideoId(val videoId: String?)
+
 @Dao
 interface BookmarksDao {
+
+    @Query("SELECT videoId FROM bookmarks")
+    fun videoIds(): Flow<List<BookmarkVideoId>>
 
     @Query("SELECT * FROM bookmarks")
     fun getAllFlow(): Flow<List<Bookmark>>

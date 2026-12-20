@@ -21,7 +21,6 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.UpcomingStream
 import com.github.andreyasadchy.xtra.ui.common.streamContentsSame
-import com.github.andreyasadchy.xtra.ui.common.streamIdentity
 import com.github.andreyasadchy.xtra.ui.common.ExpressiveShapeStyling
 import com.github.andreyasadchy.xtra.ui.common.StreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.usesExpressiveInterface
@@ -205,6 +204,19 @@ class FollowingOverviewAdapter(
             binding.sectionStatus.bindStatus(section.status, section.title ?: binding.root.context.getText(section.titleRes)) { onRetry(section.key) }
             binding.shelfRecyclerView.visibility = if (hasItems || showSkeleton) android.view.View.VISIBLE else android.view.View.GONE
             binding.seeAll.visibility = if (hasItems && section.showSeeAll) android.view.View.VISIBLE else android.view.View.GONE
+            // An empty or failed section has no horizontal content. In particular,
+            // don't initialize Paging and the preview machinery for a hidden shelf.
+            if (!hasItems && !showSkeleton) {
+                detachStreamShelf()
+                detachVideoShelf()
+                if (shelfType != null) {
+                    binding.shelfRecyclerView.adapter = null
+                    shelfType = null
+                }
+                binding.heroPrevious.visibility = android.view.View.GONE
+                binding.heroNext.visibility = android.view.View.GONE
+                return
+            }
             val nextShelfType = when {
                 showSkeleton -> ShelfType.SKELETON
                 section.isFeatured && section.streams.isNotEmpty() -> ShelfType.FEATURED
@@ -348,6 +360,7 @@ class FollowingOverviewAdapter(
         }
 
         fun saveShelfState() {
+            if (shelfType == null) return
             val key = boundSectionKey ?: return
             binding.shelfRecyclerView.layoutManager?.onSaveInstanceState()?.let { shelfLayoutStates[key] = it }
         }
@@ -429,8 +442,8 @@ private fun streamListsSame(old: List<Stream>, new: List<Stream>): Boolean {
     return old.size == new.size && old.indices.all { index ->
         val oldStream = old[index]
         val newStream = new[index]
-        oldStream.streamIdentity() == newStream.streamIdentity() &&
-            streamContentsSame(oldStream, newStream)
+        // Contents already compare every field used by streamIdentity().
+        oldStream === newStream || streamContentsSame(oldStream, newStream)
     }
 }
 

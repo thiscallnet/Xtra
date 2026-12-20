@@ -6,6 +6,9 @@ import com.github.andreyasadchy.xtra.db.OfflineVideosDao
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.BookmarkIgnoredUser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -14,6 +17,11 @@ class BookmarksRepository(
     private val bookmarkIgnoredUsersDao: BookmarkIgnoredUsersDao,
     private val offlineVideosDao: OfflineVideosDao,
 ) {
+
+    fun videoIds() = bookmarksDao.videoIds()
+        .map { rows -> rows.mapTo(HashSet(rows.size)) { it.videoId } }
+        .distinctUntilChanged()
+        .flowOn(Dispatchers.Default)
 
     fun getAllFlow() = bookmarksDao.getAllFlow()
 

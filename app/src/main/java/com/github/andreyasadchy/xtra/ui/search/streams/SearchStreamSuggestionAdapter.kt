@@ -28,6 +28,7 @@ import com.github.andreyasadchy.xtra.ui.common.restoreWarmStreamProfileImage
 import com.github.andreyasadchy.xtra.ui.common.restoreWarmStreamThumbnail
 import com.github.andreyasadchy.xtra.ui.common.setVerifiedPartnerName
 import com.github.andreyasadchy.xtra.ui.common.streamContentsSame
+import com.github.andreyasadchy.xtra.ui.common.sameStreamIdentity
 import com.github.andreyasadchy.xtra.ui.common.streamIdentity
 import com.github.andreyasadchy.xtra.ui.common.thumbnailIdentity
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
@@ -239,7 +240,7 @@ class SearchStreamSuggestionAdapter(
     companion object {
         private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<Stream>() {
             override fun areItemsTheSame(oldItem: Stream, newItem: Stream): Boolean =
-                oldItem.streamIdentity() == newItem.streamIdentity()
+                oldItem.sameStreamIdentity(newItem)
 
             override fun areContentsTheSame(oldItem: Stream, newItem: Stream): Boolean =
                 streamContentsSame(oldItem, newItem)

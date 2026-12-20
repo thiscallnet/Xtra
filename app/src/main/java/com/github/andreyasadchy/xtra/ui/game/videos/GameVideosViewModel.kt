@@ -64,7 +64,7 @@ class GameVideosViewModel(
     val sortText = MutableStateFlow<CharSequence?>(null)
     val filtersText = MutableStateFlow<CharSequence?>(null)
     val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
-    val bookmarks = bookmarksRepository.getAllFlow()
+    val bookmarkedVideoIds = bookmarksRepository.videoIds()
 
     init {
         viewModelScope.launch {

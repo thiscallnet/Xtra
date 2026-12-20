@@ -166,8 +166,8 @@ class ChannelVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerSc
         }
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.bookmarks.collectLatest {
-                    (pagingAdapter as VideosAdapter).setBookmarksList(it)
+                viewModel.bookmarkedVideoIds.collectLatest {
+                    (pagingAdapter as VideosAdapter).bookmarkedVideoIds = it
                 }
             }
         }

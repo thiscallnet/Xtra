@@ -181,6 +181,9 @@ class KeepStateFragmentNavigator(
         val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
         val outgoingDestinationId = currentEntry?.destination?.id
         var transactionOutgoingDestinationId = outgoingDestinationId
+        // The loop already hides or removes the outgoing fragment. Don't enqueue
+        // a second lifecycle change for it during the final visibility sweep.
+        val handled = mutableSetOf<Fragment>()
         val createdInThisNavigation = mutableSetOf<Fragment>()
         val addedInThisTransaction = mutableSetOf<Fragment>()
 
@@ -192,6 +195,7 @@ class KeepStateFragmentNavigator(
             }
 
             if (outgoing != null && outgoing !== fragment) {
+                handled += outgoing
                 if (transactionOutgoingDestinationId != null && isTabDestination(transactionOutgoingDestinationId)) {
                     transaction.hide(outgoing)
                     transaction.setMaxLifecycle(outgoing, hiddenState(outgoing, transactionOutgoingDestinationId))
@@ -225,7 +229,7 @@ class KeepStateFragmentNavigator(
         // A tab can be reached through a global action as well as through the bottom bar. Keep
         // the two cases separate in the graph, but still enforce the invariant here that only the
         // incoming fragment is visible after every transaction.
-        hideOrRemoveOtherFragments(transaction, incoming)
+        hideOrRemoveOtherFragments(transaction, incoming, handled)
         evictLeastRecentlyUsedTabIfNeeded(
             transaction = transaction,
             incomingDestinationId = incomingDestinationId,
@@ -349,18 +353,17 @@ class KeepStateFragmentNavigator(
                 it.destination.id != bottomRootSelectionDestinationId
         }
         val transaction = fragmentManager.beginTransaction().setReorderingAllowed(true)
-        val addedInThisTransaction = mutableSetOf<Fragment>()
-        val removedFragments = mutableSetOf<Fragment>()
+        val handled = mutableSetOf<Fragment>()
 
         poppedEntries.asReversed().forEach { entry ->
             val fragment = findFragment(entry) ?: return@forEach
+            handled += fragment
             if (savedState && isTabDestination(entry.destination.id)) {
                 transaction.hide(fragment)
                 transaction.setMaxLifecycle(fragment, hiddenState(fragment, entry.destination.id))
             } else {
                 transaction.remove(fragment)
                 forget(fragment)
-                removedFragments += fragment
                 if (isTabDestination(entry.destination.id)) {
                     preservedFragments.remove(entry.destination.id)
                     lastUsedTabAt.remove(entry.destination.id)
@@ -368,32 +371,28 @@ class KeepStateFragmentNavigator(
             }
         }
 
-        incomingEntry?.let { entry ->
+        val incomingFragment = incomingEntry?.let { entry ->
             val existingFragment = findFragment(entry)
             val fragment = existingFragment ?: createFragment(entry).also { registerNewFragment(entry, it) }
             if (
                 fragment.isAdded ||
-                fragment in addedInThisTransaction ||
                 (existingFragment != null && isPending(fragment)) ||
                 fragment.tag?.let { fragmentManager.findFragmentByTag(it) === fragment } == true
             ) {
                 transaction.show(fragment)
             } else {
                 transaction.add(hostContainerId, fragment, fragment.tag ?: entry.id)
-                addedInThisTransaction += fragment
+                if (fragment.isHidden) transaction.show(fragment)
             }
-            transaction.setMaxLifecycle(fragment, Lifecycle.State.RESUMED)
-            transaction.setPrimaryNavigationFragment(fragment)
+            fragment
         }
 
-        val incomingFragment = incomingEntry?.let(::findFragment)
         hideOrRemoveOtherFragments(
             transaction = transaction,
             incoming = incomingFragment,
-            excluded = removedFragments,
+            excluded = handled,
         )
         incomingFragment?.let {
-            transaction.show(it)
             transaction.setPrimaryNavigationFragment(it)
             transaction.setMaxLifecycle(it, Lifecycle.State.RESUMED)
         }

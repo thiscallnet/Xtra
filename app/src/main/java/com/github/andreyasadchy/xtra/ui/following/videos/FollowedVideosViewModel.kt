@@ -58,7 +58,7 @@ class FollowedVideosViewModel(
     val filter = MutableStateFlow<Filter?>(null)
     val sortText = MutableStateFlow<CharSequence?>(null)
     val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
-    val bookmarks = bookmarksRepository.getAllFlow()
+    val bookmarkedVideoIds = bookmarksRepository.videoIds()
 
     init {
         viewModelScope.launch {
