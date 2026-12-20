@@ -41,39 +41,37 @@ internal class StreamTagViews(
     }
 
     fun bind(tags: List<String>) {
-        val values = tags.asSequence()
-            .map(String::trim)
-            .filter(String::isNotEmpty)
-            .take(MAX_STREAM_TAGS)
-            .toList()
-        ensureTagViews(values.size)
-        scrollView.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
-        scrollView.scrollTo(0, 0)
-        tagViews.forEachIndexed { index, view ->
-            val tag = values.getOrNull(index)
-            boundTags[index] = tag
-            view.text = tag.orEmpty()
-            view.visibility = if (tag == null) View.GONE else View.VISIBLE
-            val target = tagTargets[index]
-            target.visibility = if (tag == null) View.GONE else View.VISIBLE
-            if (target !== view) target.contentDescription = tag
+        var count = 0
+        for (raw in tags) {
+            val tag = raw.trim()
+            if (tag.isEmpty()) continue
+            ensureTagViews(count + 1)
+            bindTag(count++, tag)
+            if (count == MAX_STREAM_TAGS) break
         }
-        visibilityHost.visibility = if (values.isEmpty()) View.GONE else View.VISIBLE
+        for (index in count until tagViews.size) bindTag(index, null)
+        val visibility = if (count == 0) View.GONE else View.VISIBLE
+        scrollView.visibility = visibility
+        scrollView.scrollTo(0, 0)
+        if (visibilityHost !== scrollView) visibilityHost.visibility = visibility
     }
 
-    fun clear() {
-        scrollView.visibility = View.GONE
-        scrollView.scrollTo(0, 0)
-        boundTags.fill(null)
-        tagViews.forEachIndexed { index, view ->
-            view.text = null
-            view.visibility = View.GONE
-            val target = tagTargets[index]
-            target.visibility = View.GONE
-            if (target !== view) target.contentDescription = null
+    private fun bindTag(index: Int, tag: String?) {
+        val view = tagViews[index]
+        val target = tagTargets[index]
+        val visibility = if (tag == null) View.GONE else View.VISIBLE
+        if (boundTags[index] != tag || (tag == null && view.text.isNotEmpty())) {
+            boundTags[index] = tag
+            view.text = tag
         }
-        visibilityHost.visibility = View.GONE
+        view.visibility = visibility
+        if (target !== view) {
+            target.visibility = visibility
+            if (target.contentDescription != tag) target.contentDescription = tag
+        }
     }
+
+    fun clear() = bind(emptyList())
 
     private fun ensureTagViews(count: Int) {
         while (tagViews.size < count) {

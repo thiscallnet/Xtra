@@ -21,7 +21,6 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.UpcomingStream
 import com.github.andreyasadchy.xtra.ui.common.streamContentsSame
-import com.github.andreyasadchy.xtra.ui.common.streamIdentity
 import com.github.andreyasadchy.xtra.ui.common.ExpressiveShapeStyling
 import com.github.andreyasadchy.xtra.ui.common.StreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.usesExpressiveInterface
@@ -429,8 +428,8 @@ private fun streamListsSame(old: List<Stream>, new: List<Stream>): Boolean {
     return old.size == new.size && old.indices.all { index ->
         val oldStream = old[index]
         val newStream = new[index]
-        oldStream.streamIdentity() == newStream.streamIdentity() &&
-            streamContentsSame(oldStream, newStream)
+        // Contents already compare every field used by streamIdentity().
+        oldStream === newStream || streamContentsSame(oldStream, newStream)
     }
 }
 

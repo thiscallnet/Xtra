@@ -325,9 +325,15 @@ internal fun Stream.thumbnailIdentity(): String {
         ?: "fallback:${streamIdentity()}:thumbnail-hash:${thumbnailURL.orEmpty().hashCode().toString(16)}"
 }
 
+internal fun Stream.sameStreamIdentity(other: Stream): Boolean {
+    if (this === other) return true
+    if (!channelId.isNullOrBlank()) return channelId == other.channelId
+    return streamIdentity() == other.streamIdentity()
+}
+
 internal object StreamCardDiff : androidx.recyclerview.widget.DiffUtil.ItemCallback<Stream>() {
     override fun areItemsTheSame(oldItem: Stream, newItem: Stream) =
-        oldItem.streamIdentity() == newItem.streamIdentity()
+        oldItem.sameStreamIdentity(newItem)
 
     override fun areContentsTheSame(oldItem: Stream, newItem: Stream) = streamContentsSame(oldItem, newItem)
 

@@ -111,6 +111,7 @@ class DiscoverViewModel(
         DiscoverSectionState<List<Stream>>(emptyList(), refreshing = true),
     )
     private var currentTrendingSpec: StreamFeedSpec? = null
+    private val visibleRecommendations = DiscoverRecommendations()
     private var lastVisibleRefreshAt = 0L
     private var recommendationsRefreshGeneration = 0L
     private var topStreamsJob: Job? = null
@@ -132,10 +133,7 @@ class DiscoverViewModel(
             trendingStreams.sourceGame?.let { it.id == trendingGame.id && it.slug == trendingGame.slug && it.name == trendingGame.name } == true -> trendingStreams
             else -> DiscoverSectionState(emptyList(), refreshing = true)
         }
-        val topChannelIds = topStreams.data.mapNotNull { it.channelId }.toSet()
-        val recommendedStreams = recommendations.data.filterNot { stream ->
-            stream.channelId?.let(topChannelIds::contains) == true
-        }
+        val recommendedStreams = visibleRecommendations.filter(topStreams.data, recommendations.data)
         val sections = listOf(
             section(KEY_BIG_EVENTS, R.string.trending, streams = topStreams.data, isLoading = topStreams.isLoading(), status = topStreams.status()),
             section(KEY_RECOMMENDED, R.string.discover_live_channels, streams = recommendedStreams, isLoading = recommendations.isLoading(), status = recommendations.status()),

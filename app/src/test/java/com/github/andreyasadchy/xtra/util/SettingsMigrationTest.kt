@@ -9,6 +9,26 @@ import org.junit.Test
 
 class SettingsMigrationTest {
     @Test
+    fun currentCaptionIntervalDoesNotReadTheWholePreferenceFile() {
+        val key = C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS
+        val preferences = MemoryPreferences(mutableMapOf(C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION, key to "750"))
+        SettingsMigration.migratePreferences(preferences)
+        assertEquals("750", preferences.getString(key, null))
+        assertEquals(0, preferences.fullReads)
+    }
+
+    @Test
+    fun numericCaptionIntervalIsRepairedOnlyOnceEvenAtCurrentSchema() {
+        val key = C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS
+        for (legacy in listOf<Number>(750, 750L, 750f)) {
+            val preferences = MemoryPreferences(mutableMapOf(C.SETTINGS_VERSION to C.SETTINGS_SCHEMA_VERSION, key to legacy))
+            repeat(2) { SettingsMigration.migratePreferences(preferences) }
+            assertEquals("750", preferences.getString(key, null))
+            assertEquals(1, preferences.fullReads)
+        }
+    }
+
+    @Test
     fun `background playback migration never re-enables an explicit legacy opt-out`() {
         val possibleValues = listOf<Boolean?>(null, false, true)
         possibleValues.forEach { normal ->
@@ -146,10 +166,15 @@ private class MemoryPreferences(
 ) : SharedPreferences {
     private val values = initialValues.toMutableMap()
 
-    override fun getAll(): MutableMap<String, *> = values.toMutableMap()
+    var fullReads = 0
+
+    override fun getAll(): MutableMap<String, *> {
+        fullReads++
+        return values.toMutableMap()
+    }
 
     override fun getString(key: String?, defValue: String?): String? =
-        values[key] as? String ?: defValue
+        (values[key] as String?) ?: defValue
 
     @Suppress("UNCHECKED_CAST")
     override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =

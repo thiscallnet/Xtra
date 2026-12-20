@@ -24,7 +24,9 @@ object SettingsMigration {
     private const val LEGACY_CUSTOM_PLAYBACK_SERVICE = "debug_use_custom_playback_service_v2"
 
     /** Settings reset deliberately names the keys it owns; authentication and app data are separate. */
-    internal val RESETTABLE_PREFERENCE_KEYS = setOf(
+    internal val RESETTABLE_PREFERENCE_KEYS by lazy(::resettablePreferenceKeys)
+
+    private fun resettablePreferenceKeys() = setOf(
         C.DOWNLOAD_PLAYLIST_TO_FILE,
         C.DOWNLOAD_WIFI_ONLY,
         C.DOWNLOAD_LIMIT,
@@ -736,6 +738,14 @@ object SettingsMigration {
     }
 
     private fun normalizeCaptionIntervalPreference(preferences: SharedPreferences) {
+        // getAll copies the entire preferences map. Only legacy numeric values
+        // need the untyped lookup on the startup path.
+        try {
+            preferences.getString(C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS, null)
+            return
+        } catch (_: ClassCastException) {
+            // Recover Int, Long and Float values written by older versions.
+        }
         val storedValue = preferences.all[C.PLAYER_LIVE_CAPTION_PARTIAL_INTERVAL_MS]
         if (storedValue is Number) {
             preferences.edit {
