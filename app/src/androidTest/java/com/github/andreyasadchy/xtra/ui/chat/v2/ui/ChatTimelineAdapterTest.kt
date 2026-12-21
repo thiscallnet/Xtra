@@ -3,7 +3,14 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.ui
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.BitmapDrawable
 import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.github.andreyasadchy.xtra.databinding.CombinedChatListItemBinding
+import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
+import com.github.andreyasadchy.xtra.ui.chat.resolveChatAppearance
 import android.view.MotionEvent
 import android.view.View
 import com.github.andreyasadchy.xtra.R
@@ -205,6 +212,92 @@ class ChatTimelineAdapterTest {
             if (saved == null) prefs.edit().remove(C.CHAT_ALTERNATING_ROWS).commit()
             else prefs.edit().putBoolean(C.CHAT_ALTERNATING_ROWS, saved).commit()
             bitmap.recycle()
+        }
+    }
+
+    @Test
+    fun overlayChoosesOnePhotoBeforeApplyingOpacity() = onMain {
+        val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.BaseLightTheme)
+        val frame = FrameLayout(context)
+        val image = ChatBackgroundImageView(context)
+        val scrim = View(context)
+        frame.addView(image)
+        frame.addView(scrim)
+        val size = View.MeasureSpec.makeMeasureSpec(100, View.MeasureSpec.EXACTLY)
+        frame.measure(size, size)
+        frame.layout(0, 0, 100, 100)
+        fun photo(color: Int) = BitmapDrawable(context.resources,
+            Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply { eraseColor(color) })
+        image.setImageDrawable(photo(Color.RED))
+        image.alternate = photo(Color.GREEN)
+        image.alternateClip = { it.addRect(0f, 50f, 100f, 100f, android.graphics.Path.Direction.CW) }
+        val bitmap = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        for (opacity in listOf(0.4f, 1f)) {
+            image.alpha = 0.65f * opacity
+            scrim.setBackgroundColor(Color.argb((184 * opacity).toInt(), 0, 0, 0))
+            // A blue video frame makes any difference in transmitted video measurable.
+            bitmap.eraseColor(Color.BLUE)
+            frame.draw(Canvas(bitmap))
+            val first = bitmap.getPixel(50, 25)
+            val second = bitmap.getPixel(50, 75)
+            assertTrue(Color.red(first) > 0)
+            assertEquals(0, Color.red(second))
+            assertEquals(Color.red(first), Color.green(second))
+            assertEquals(Color.blue(first), Color.blue(second))
+            assertTrue(Color.blue(second) > 0)
+        }
+    }
+
+    @Test
+    fun lightCombinedRowsKeepTintWithAnInheritedPhoto() = onMain {
+        val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.BaseLightTheme)
+        val prefs = context.prefs()
+        val previous = prefs.all
+        val uri = "android.resource://${context.packageName}/${R.drawable.ic_pref_image}"
+        val list = RecyclerView(context)
+        val stripes = ChatStripes(list, allowImage = false) { it.findViewById(R.id.messageText) }
+        try {
+            prefs.edit().putString(C.PLAYER_BACKGROUND_MODE, "inherit_app")
+                .putBoolean(C.APP_BACKGROUND_ENABLED, true).putString(C.APP_BACKGROUND_URI, uri)
+                .putBoolean(C.CHAT_ALTERNATING_ROWS, true).commit()
+            val appearance = resolveChatAppearance(context, Color.WHITE, Color.BLACK, Color.GRAY)
+            assertTrue(appearance.hasCustomBackground)
+            assertEquals(uri, appearance.backgroundUri.toString())
+            list.layoutManager = LinearLayoutManager(context)
+            list.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = 2
+                override fun onCreateViewHolder(parent: ViewGroup, type: Int): RecyclerView.ViewHolder {
+                    val binding = CombinedChatListItemBinding.inflate(LayoutInflater.from(context), parent, false)
+                    return object : RecyclerView.ViewHolder(binding.root) {}
+                }
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+                    val binding = CombinedChatListItemBinding.bind(holder.itemView)
+                    binding.channelChip.text = "Channel"
+                    binding.messageText.alternatingRows = stripes.attached
+                    binding.messageText.bind(row("message$position"))
+                }
+            }
+            stripes.refresh()
+            val size = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
+            list.measure(size, size)
+            list.layout(0, 0, 800, 800)
+            val bitmap = Bitmap.createBitmap(800, 800, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            list.draw(Canvas(bitmap))
+            assertEquals(Color.WHITE, bitmap.getPixel(2, 1))
+            assertTrue(bitmap.getPixel(2, list.getChildAt(1).top + 1) != Color.WHITE)
+        } finally {
+            stripes.detach()
+            list.adapter = null
+            val editor = prefs.edit()
+            for (key in listOf(C.PLAYER_BACKGROUND_MODE, C.APP_BACKGROUND_ENABLED, C.APP_BACKGROUND_URI, C.CHAT_ALTERNATING_ROWS)) {
+                when (val value = previous[key]) {
+                    is Boolean -> editor.putBoolean(key, value)
+                    is String -> editor.putString(key, value)
+                    else -> editor.remove(key)
+                }
+            }
+            editor.commit()
         }
     }
 

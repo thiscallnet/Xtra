@@ -510,7 +510,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     private fun applyChatBackgroundOpacity(binding: FragmentChatBinding) {
         val overlayOpacity = overlayBackgroundOpacityPercent?.div(100f) ?: 1f
-        chatV2Renderer?.stripes?.setOpacity(overlayOpacity)
         val isOverlay = overlayBackgroundOpacityPercent != null
         binding.chatContentColumn.setBackgroundColor(
             if (isOverlay || chatBackgroundHasCustomImage) {
@@ -1009,7 +1008,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
                             it.setVisible(chatLayoutVisible)
-                            it.stripes.setOpacity(overlayBackgroundOpacityPercent?.div(100f) ?: 1f)
+                            it.stripes.bindBackground(binding.chatBackgroundImage)
                             it.attach(viewLifecycleOwner)
                         }
                     }

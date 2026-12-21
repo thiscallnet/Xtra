@@ -6,7 +6,9 @@ import android.graphics.Path
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.View
-import androidx.core.graphics.ColorUtils
+import androidx.appcompat.widget.AppCompatImageView
+import android.content.Context
+import android.util.AttributeSet
 import androidx.recyclerview.widget.RecyclerView
 import coil3.asDrawable
 import coil3.imageLoader
@@ -20,30 +22,67 @@ import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.color.MaterialColors
 import kotlin.math.roundToInt
 
-/** One center-cropped image per viewport. Only the clipping rectangles move with chat. */
+/** Select the photo before the ImageView alpha and the shared chat scrim are applied. */
+internal class ChatBackgroundImageView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : AppCompatImageView(context, attrs) {
+    private val clip = Path()
+    var alternateClip: ((Path) -> Unit)? = null
+    var alternate: Drawable? = null
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val image = alternate
+        if (image == null || image.intrinsicWidth <= 0 || image.intrinsicHeight <= 0) {
+            super.onDraw(canvas)
+            return
+        }
+        clip.rewind()
+        alternateClip?.invoke(clip)
+        if (clip.isEmpty) {
+            super.onDraw(canvas)
+            return
+        }
+        canvas.save()
+        canvas.clipOutPath(clip)
+        super.onDraw(canvas)
+        canvas.restore()
+
+        val scale = maxOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight)
+        val w = (image.intrinsicWidth * scale).roundToInt()
+        val h = (image.intrinsicHeight * scale).roundToInt()
+        val x = (width - w) / 2
+        val y = (height - h) / 2
+        image.setBounds(x, y, x + w, y + h)
+        canvas.save()
+        canvas.clipPath(clip)
+        image.draw(canvas)
+        canvas.restore()
+    }
+}
+
 internal class ChatStripePainter(private val host: View) {
-    private val surface = MaterialColors.getColor(host, com.google.android.material.R.attr.colorSurface, android.graphics.Color.BLACK)
+    var background: ChatBackgroundImageView? = null
     val tint = Paint().apply {
         color = MaterialColors.getColor(host, androidx.appcompat.R.attr.colorPrimary, 0xFFBB86FC.toInt())
         alpha = 26
     }
-    val hasPhoto: Boolean get() = photo != null
     private var request: Disposable? = null
     private var uri: Uri? = null
-    private var photo: Drawable? = null
-    private var visibility = 0
-    var opacity = 1f
     var enabled = false
         private set
 
     fun refresh(allowImage: Boolean = true) {
         enabled = host.context.prefs().getBoolean(C.CHAT_ALTERNATING_ROWS, false)
-        val next = if (enabled && allowImage) {
+        val next = if (enabled && allowImage && background != null) {
             val repository = AppearanceRepository(host.context)
             val base = repository.resolvedPlayerBackground()
-            visibility = base.visibility
             repository.alternateChatImage()?.takeIf {
-                base.enabled && base.uri != null && it != base.uri && visibility > 0
+                base.enabled && base.uri != null && it != base.uri && base.visibility > 0
             }
         } else null
         host.invalidate()
@@ -60,7 +99,7 @@ internal class ChatStripePainter(private val host: View) {
                     onError = { if (next == uri) uri = null },
                     onSuccess = {
                         if (next == uri) {
-                            photo = it.asDrawable(host.resources)
+                            background?.alternate = it.asDrawable(host.resources)
                             host.invalidate()
                         }
                     },
@@ -73,24 +112,7 @@ internal class ChatStripePainter(private val host: View) {
         uri = null
         request?.dispose()
         request = null
-        photo = null
-    }
-
-    fun draw(canvas: Canvas, width: Int, height: Int) {
-        val image = photo
-        if (image != null && image.intrinsicWidth > 0 && image.intrinsicHeight > 0) {
-            val scale = maxOf(width.toFloat() / image.intrinsicWidth, height.toFloat() / image.intrinsicHeight)
-            val w = (image.intrinsicWidth * scale).roundToInt()
-            val h = (image.intrinsicHeight * scale).roundToInt()
-            val x = (width - w) / 2
-            val y = (height - h) / 2
-            image.setBounds(x, y, x + w, y + h)
-            canvas.drawColor(ColorUtils.setAlphaComponent(surface, (255 * opacity).roundToInt()))
-            image.alpha = (255 * visibility / 100f * opacity).roundToInt()
-            image.draw(canvas)
-            canvas.drawColor(ColorUtils.setAlphaComponent(surface, (0xB8 * opacity).roundToInt()))
-        }
-        canvas.drawPaint(tint)
+        background?.alternate = null
     }
 }
 
@@ -100,7 +122,6 @@ internal class ChatStripes(
     private val message: (View) -> ChatMessageTextView = { it as ChatMessageTextView },
 ) : RecyclerView.ItemDecoration() {
     private val painter = ChatStripePainter(list)
-    private val clip = Path()
     private var offset = 0
     private val observer = object : RecyclerView.AdapterDataObserver() {
         // Preserve the phase of retained messages as history rolls off the top.
@@ -125,16 +146,46 @@ internal class ChatStripes(
             attached = true
             list.addItemDecoration(this)
             adapter.registerAdapterDataObserver(observer)
-        } else detach()
+        } else disable()
         if (adapter.itemCount > 0) adapter.notifyItemRangeChanged(0, adapter.itemCount)
     }
 
-    fun setOpacity(value: Float) {
-        painter.opacity = value
-        if (painter.enabled) list.invalidate()
+    private val scrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) = invalidatePhoto()
+    }
+    private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> invalidatePhoto() }
+
+    private fun invalidatePhoto() {
+        painter.background?.takeIf { it.alternate != null }?.invalidate()
+    }
+
+    fun bindBackground(view: ChatBackgroundImageView) {
+        painter.background = view
+        val origin = IntArray(2)
+        val location = IntArray(2)
+        view.alternateClip = { path ->
+            view.getLocationInWindow(origin)
+            list.getLocationInWindow(location)
+            val left = (location[0] - origin[0]).toFloat()
+            val top = (location[1] - origin[1]).toFloat()
+            forEachStripe { y, bottom ->
+                path.addRect(left, top + y, left + list.width, top + bottom, Path.Direction.CW)
+            }
+        }
+        list.addOnScrollListener(scrollListener)
+        list.addOnLayoutChangeListener(layoutListener)
+        refresh()
     }
 
     fun detach() {
+        list.removeOnScrollListener(scrollListener)
+        list.removeOnLayoutChangeListener(layoutListener)
+        painter.background?.alternateClip = null
+        disable()
+        painter.background = null
+    }
+
+    private fun disable() {
         if (attached) {
             attached = false
             list.adapter?.unregisterAdapterDataObserver(observer)
@@ -143,23 +194,18 @@ internal class ChatStripes(
         painter.clear()
     }
 
-    override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
-        clip.rewind()
-        for (i in 0 until parent.childCount) {
-            val child = parent.getChildAt(i)
-            val position = parent.getChildAdapterPosition(child)
+    private inline fun forEachStripe(draw: (Float, Float) -> Unit) {
+        for (i in 0 until list.childCount) {
+            val child = list.getChildAt(i)
+            val position = list.getChildAdapterPosition(child)
             if (position == RecyclerView.NO_POSITION || (position + offset) % 2 == 0 || !message(child).canStripe) continue
-            val top = child.y
-            if (painter.hasPhoto) {
-                clip.addRect(0f, top, parent.width.toFloat(), top + child.height, Path.Direction.CW)
-            } else {
-                canvas.drawRect(0f, top, parent.width.toFloat(), top + child.height, painter.tint)
-            }
+            draw(child.y, child.y + child.height)
         }
-        if (clip.isEmpty) return
-        canvas.save()
-        canvas.clipPath(clip)
-        painter.draw(canvas, parent.width, parent.height)
-        canvas.restore()
+    }
+
+    override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        forEachStripe { top, bottom ->
+            canvas.drawRect(0f, top, parent.width.toFloat(), bottom, painter.tint)
+        }
     }
 }
