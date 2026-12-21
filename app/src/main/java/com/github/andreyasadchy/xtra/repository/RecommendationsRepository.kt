@@ -293,31 +293,8 @@ class RecommendationsRepository(
             limit = (limit * 3).coerceAtMost(30),
             cursor = null,
         )
-        val edges = response.recommendationEdges() ?: return null
-        val streams = edges.mapNotNull { it.node.toStream() }
-            .filterNot { it.channelId in followedIds }
-            .filter(::hasRenderableFeedImages)
-            .take(limit)
+        val streams = response.recommendationStreams(followedIds, limit) ?: return null
         return streamCreatedAtHydrator.hydrateMissingCreatedAt(streams, networkLibrary, headers)
-    }
-
-    private fun StreamsResponse.Stream.toStream(): Stream? {
-        val broadcaster = broadcaster ?: return null
-        return Stream(
-            id = id,
-            channelId = broadcaster.id,
-            channelLogin = broadcaster.login,
-            channelName = broadcaster.displayName,
-            channelImageURL = broadcaster.profileImageURL,
-            gameId = game?.id,
-            gameSlug = game?.slug,
-            gameName = game?.displayName,
-            title = title,
-            thumbnailURL = previewImageURL,
-            createdAt = createdAt,
-            viewerCount = viewersCount,
-            tags = freeformTags?.mapNotNull { it.name },
-        )
     }
 
     private fun debug(message: String) {
@@ -430,9 +407,33 @@ enum class RecommendationSource {
 private fun hasRenderableFeedImages(stream: Stream): Boolean =
     !stream.channelImageURL.isNullOrBlank() && !stream.thumbnailURL.isNullOrBlank()
 
-internal fun StreamsResponse.recommendationEdges(): List<StreamsResponse.Item>? {
+private fun StreamsResponse.Stream.toStream(): Stream? {
+    val broadcaster = broadcaster ?: return null
+    return Stream(
+        id = id,
+        channelId = broadcaster.id,
+        channelLogin = broadcaster.login,
+        channelName = broadcaster.displayName,
+        channelImageURL = broadcaster.profileImageURL,
+        gameId = game?.id,
+        gameSlug = game?.slug,
+        gameName = game?.displayName,
+        title = title,
+        thumbnailURL = previewImageURL,
+        createdAt = createdAt,
+        viewerCount = viewersCount,
+        tags = freeformTags?.mapNotNull { it.name },
+    )
+}
+
+internal fun StreamsResponse.recommendationStreams(excludedIds: Set<String>, limit: Int): List<Stream>? {
     val edges = data?.streams?.edges ?: return null
-    return edges.takeUnless { it.isEmpty() && !errors.isNullOrEmpty() }
+    val streams = edges.mapNotNull { it.node.toStream() }
+        .filterNot { it.channelId in excludedIds }
+        .filter(::hasRenderableFeedImages)
+        .take(limit)
+    // Partial GraphQL data is useful only if a card survives the shelf filters.
+    return streams.takeUnless { it.isEmpty() && !errors.isNullOrEmpty() }
 }
 
 internal fun resolveRecommendations(

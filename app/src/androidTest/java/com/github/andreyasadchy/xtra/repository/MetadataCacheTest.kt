@@ -54,12 +54,24 @@ class MetadataCacheTest {
         val saved = RecommendationResult(listOf(Stream(channelId = "99")), RecommendationSource.FALLBACK, auth)
         val empty = StreamsResponse.Data(StreamsResponse.Streams(emptyList()))
         val errors = listOf(Error("Unavailable"))
+        fun partial(id: String, preview: String?) = StreamsResponse(
+            errors, StreamsResponse.Data(StreamsResponse.Streams(listOf(
+                StreamsResponse.Item(StreamsResponse.Stream(
+                    broadcaster = StreamsResponse.User(id = id, profileImageURL = "avatar"),
+                    previewImageURL = preview,
+                )),
+            ))),
+        )
+        val failures = listOf(
+            StreamsResponse(errors), StreamsResponse(errors, empty), StreamsResponse(),
+            partial("11", null), partial("10", "thumbnail"),
+        )
         for (menu in RecommendationMenu.entries) {
             val key = "${menu.name}:ANONYMOUS:guest"
             cache.writeMenuRecommendations(key, saved)
             var visible = requireNotNull(cache.readMenuRecommendations(key)).streams
             suspend fun refresh(response: StreamsResponse, cached: List<Stream>?) {
-                val fallback = response.recommendationEdges()?.map { Stream(channelId = it.node.broadcaster?.id) }
+                val fallback = response.recommendationStreams(setOf("10"), 12)
                 val result = resolveRecommendations(
                     cached, fallback, setOf("10"), 12, auth, cached?.let { RecommendationSource.FALLBACK },
                 )
@@ -68,12 +80,15 @@ class MetadataCacheTest {
             }
             val excluded = listOf(Stream(channelId = "10"))
             for (cached in listOf(null, excluded)) {
-                for (response in listOf(StreamsResponse(errors), StreamsResponse(errors, empty), StreamsResponse())) {
+                for (response in failures) {
                     refresh(response, cached)
                     assertEquals("99", visible.single().channelId)
                     assertEquals("99", cache.readMenuRecommendations(key)?.streams?.single()?.channelId)
                 }
             }
+            refresh(partial("11", "thumbnail"), excluded)
+            assertEquals("11", visible.single().channelId)
+            assertEquals("11", cache.readMenuRecommendations(key)?.streams?.single()?.channelId)
             refresh(StreamsResponse(data = empty), excluded)
             assertTrue(visible.isEmpty())
             assertTrue(requireNotNull(cache.readMenuRecommendations(key)).streams.isEmpty())
