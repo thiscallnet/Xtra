@@ -216,6 +216,45 @@ class ChatTimelineAdapterTest {
     }
 
     @Test
+    fun partiallyVisibleStripeStopsAtComposerBoundary() = withAdapter { adapter ->
+        val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.DarkTheme)
+        val list = RecyclerView(context).also {
+            it.layoutManager = LinearLayoutManager(context)
+            it.adapter = adapter
+        }
+        val image = ChatBackgroundImageView(context)
+        val stripes = ChatStripes(list, allowImage = false)
+        fun exact(px: Int) = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
+        fun photo(color: Int) = BitmapDrawable(context.resources,
+            Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(color) })
+        try {
+            stripes.bindBackground(image)
+            adapter.replaceAll(listOf(row("a"), row("b"), row("c")))
+            list.measure(exact(640), exact(960))
+            list.layout(0, 0, 640, 960)
+            val second = list.getChildAt(1)
+            val boundary = second.top + second.height / 2
+            list.measure(exact(640), exact(boundary))
+            list.layout(0, 0, 640, boundary)
+            assertTrue(list.getChildAt(1).bottom > boundary)
+
+            image.scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            image.setImageDrawable(photo(Color.RED))
+            image.alternate = photo(Color.GREEN)
+            image.measure(exact(640), exact(960))
+            image.layout(0, 0, 640, 960)
+            val pixels = Bitmap.createBitmap(640, 960, Bitmap.Config.ARGB_8888)
+            image.draw(Canvas(pixels))
+            assertEquals(Color.GREEN, pixels.getPixel(320, boundary - 1))
+            assertEquals(Color.RED, pixels.getPixel(320, boundary))
+            assertEquals(Color.RED, pixels.getPixel(320, 959))
+        } finally {
+            stripes.detach()
+            list.adapter = null
+        }
+    }
+
+    @Test
     fun overlayChoosesOnePhotoBeforeApplyingOpacity() = onMain {
         val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.BaseLightTheme)
         val frame = FrameLayout(context)

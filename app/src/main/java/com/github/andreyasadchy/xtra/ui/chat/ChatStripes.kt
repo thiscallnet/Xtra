@@ -199,7 +199,10 @@ internal class ChatStripes(
             val child = list.getChildAt(i)
             val position = list.getChildAdapterPosition(child)
             if (position == RecyclerView.NO_POSITION || (position + offset) % 2 == 0 || !message(child).canStripe) continue
-            draw(child.y, child.y + child.height)
+            // The photo spans the whole panel, including the composer outside the list.
+            val top = maxOf(0f, child.y)
+            val bottom = minOf(list.height.toFloat(), child.y + child.height)
+            if (top < bottom) draw(top, bottom)
         }
     }
 
