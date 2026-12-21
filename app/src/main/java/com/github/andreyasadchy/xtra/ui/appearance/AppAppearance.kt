@@ -111,6 +111,16 @@ internal class AppearanceRepository(context: Context) {
         preferences.edit { putString(C.PLAYER_BACKGROUND_MODE, PlayerBackgroundMode.CUSTOM.preferenceValue) }
     }
 
+    fun alternateChatImage(): Uri? = preferences.getString(C.CHAT_ALTERNATE_URI, null).toUriOrNull()
+
+    fun setAlternateChatImage(uri: Uri?) {
+        if (uri != null) replaceUri(C.CHAT_ALTERNATE_URI, uri)
+        else {
+            releasePersistedUri(C.CHAT_ALTERNATE_URI)
+            preferences.edit { remove(C.CHAT_ALTERNATE_URI) }
+        }
+    }
+
     fun resetAppBackground() {
         releasePersistedUri(C.APP_BACKGROUND_URI)
         preferences.edit {
@@ -121,8 +131,10 @@ internal class AppearanceRepository(context: Context) {
     }
 
     fun resetPlayerBackground() {
+        setAlternateChatImage(null)
         releasePersistedUri(C.PLAYER_BACKGROUND_URI)
         preferences.edit {
+            remove(C.CHAT_ALTERNATING_ROWS)
             remove(C.PLAYER_BACKGROUND_URI)
             remove(C.PLAYER_BACKGROUND_VISIBILITY)
             putString(C.PLAYER_BACKGROUND_MODE, PlayerBackgroundMode.INHERIT_APP.preferenceValue)
@@ -138,14 +150,18 @@ internal class AppearanceRepository(context: Context) {
     private fun replaceUri(key: String, uri: Uri) {
         val previous = preferences.getString(key, null).toUriOrNull()
         preferences.edit { putString(key, uri.toString()) }
-        if (previous != null && previous != uri) releaseUri(previous)
+        if (previous != null && previous != uri) releaseUri(previous, key)
     }
 
     private fun releasePersistedUri(key: String) {
-        preferences.getString(key, null).toUriOrNull()?.let(::releaseUri)
+        preferences.getString(key, null).toUriOrNull()?.let { releaseUri(it, key) }
     }
 
-    private fun releaseUri(uri: Uri) {
+    private fun releaseUri(uri: Uri, replacing: String) {
+        // Persisted grants are shared when two background slots point at the same document.
+        if (listOf(C.APP_BACKGROUND_URI, C.PLAYER_BACKGROUND_URI, C.CHAT_ALTERNATE_URI).any {
+                it != replacing && preferences.getString(it, null) == uri.toString()
+            }) return
         runCatching {
             preferencesContext.contentResolver.releasePersistableUriPermission(
                 uri,

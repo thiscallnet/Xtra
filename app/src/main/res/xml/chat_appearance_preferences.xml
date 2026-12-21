@@ -25,6 +25,19 @@
             app:iconSpaceReserved="false"
             app:min="0"
             app:showSeekBarValue="true" />
+        <SwitchPreferenceCompat
+            android:key="chat_alternating_rows"
+            android:defaultValue="false"
+            android:title="@string/chat_alternating_rows"
+            app:iconSpaceReserved="false" />
+        <Preference
+            android:key="chat_alternate_uri"
+            android:title="@string/chat_alternate_image"
+            app:iconSpaceReserved="false" />
+        <Preference
+            android:key="chat_alternate_clear"
+            android:title="@string/chat_alternate_clear"
+            app:iconSpaceReserved="false" />
         <Preference
             android:key="player_background_reset"
             android:title="@string/settings_player_background_reset"

@@ -1721,4 +1721,7 @@
     <string name="feed_checking">جارٍ التحقق…</string>
     <string name="feed_cached">محفوظ</string>
     <string name="category_less">عرض أقل</string>
+    <string name="chat_alternating_rows">تبديل خلفيات الرسائل بالتناوب</string>
+    <string name="chat_alternate_image">اختيار صورة ثانية</string>
+    <string name="chat_alternate_clear">إزالة الصورة الثانية</string>
 </resources>

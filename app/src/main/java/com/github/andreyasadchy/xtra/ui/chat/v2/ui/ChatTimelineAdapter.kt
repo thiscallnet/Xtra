@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.ui
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.DiffUtil
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripes
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
@@ -28,6 +29,7 @@ class ChatTimelineAdapter(
     private var lineHeightPx: Int = 0,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
     private val rows = ArrayDeque<ChatRowUiModel>()
+    internal var stripes: ChatStripes? = null
     var renderingActive = true
 
     val currentList: List<ChatRowUiModel>
@@ -62,6 +64,7 @@ class ChatTimelineAdapter(
         messageTextColor
             ?.takeIf { it != holder.view.currentTextColor }
             ?.let(holder.view::setTextColor)
+        holder.view.alternatingRows = stripes?.attached == true
         holder.view.timelineLineHeightPx = lineHeightPx
         holder.view.setMessageTextSizeSp(textSizeSp)
         holder.view.setAnimateGifs(animateGifs)

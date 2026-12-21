@@ -2811,4 +2811,7 @@ Tap to search everywhere</string>
     <string name="feed_checking">Checking…</string>
     <string name="feed_cached">Cached</string>
     <string name="category_less">Show less</string>
+    <string name="chat_alternating_rows">Alternate message backgrounds</string>
+    <string name="chat_alternate_image">Choose a second image</string>
+    <string name="chat_alternate_clear">Remove second image</string>
 </resources>

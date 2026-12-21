@@ -1721,4 +1721,7 @@
     <string name="feed_checking">Comprobando…</string>
     <string name="feed_cached">Na caché</string>
     <string name="category_less">Ver menos</string>
+    <string name="chat_alternating_rows">Alternar fondos das mensaxes</string>
+    <string name="chat_alternate_image">Escoller unha segunda imaxe</string>
+    <string name="chat_alternate_clear">Quitar a segunda imaxe</string>
 </resources>

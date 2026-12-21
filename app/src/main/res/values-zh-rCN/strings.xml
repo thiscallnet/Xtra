@@ -1721,4 +1721,7 @@
     <string name="feed_checking">检查中…</string>
     <string name="feed_cached">已缓存</string>
     <string name="category_less">收起</string>
+    <string name="chat_alternating_rows">交替显示消息背景</string>
+    <string name="chat_alternate_image">选择第二张图片</string>
+    <string name="chat_alternate_clear">移除第二张图片</string>
 </resources>

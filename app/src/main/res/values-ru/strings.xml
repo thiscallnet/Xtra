@@ -1721,4 +1721,7 @@
     <string name="feed_checking">Проверка…</string>
     <string name="feed_cached">Из кеша</string>
     <string name="category_less">Свернуть</string>
+    <string name="chat_alternating_rows">Чередовать фон сообщений</string>
+    <string name="chat_alternate_image">Выбрать второе изображение</string>
+    <string name="chat_alternate_clear">Убрать второе изображение</string>
 </resources>

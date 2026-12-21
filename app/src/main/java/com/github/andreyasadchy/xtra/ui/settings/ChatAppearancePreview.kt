@@ -1,6 +1,9 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
+import android.graphics.Canvas
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripePainter
+import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.View
@@ -46,13 +49,14 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
 ) : FrameLayout(context, attrs) {
 
     private val density = resources.displayMetrics.density
-    private val image = ImageView(context).apply {
+    private val image = ChatBackgroundImageView(context).apply {
         scaleType = ImageView.ScaleType.CENTER_CROP
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val scrim = View(context).apply {
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+    private val stripes: ChatStripePainter
     private val message = TextView(context)
     private val metadata = TextView(context)
     private val notice = TextView(context)
@@ -68,19 +72,37 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         clipToOutline = true
         addView(image, LayoutParams(-1, -1))
         addView(scrim, LayoutParams(-1, -1))
-        addView(LinearLayout(context).apply {
+        val rows = object : LinearLayout(context) {
+            override fun dispatchDraw(canvas: Canvas) {
+                if (stripes.enabled) {
+                    canvas.save()
+                    canvas.clipRect(0, metadata.top, width, notice.bottom)
+                    canvas.drawPaint(stripes.tint)
+                    canvas.restore()
+                }
+                super.dispatchDraw(canvas)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(8), dp(4), dp(8), dp(4))
             addView(message, LinearLayout.LayoutParams(-1, -2))
             addView(metadata, LinearLayout.LayoutParams(-1, -2))
             addView(notice, LinearLayout.LayoutParams(-1, -2))
-        }, LayoutParams(-1, -2).apply {
+        }
+        stripes = ChatStripePainter(rows).also { it.background = image }
+        image.alternateClip = { path ->
+            val y = rows.y - image.y
+            path.addRect(0f, y + metadata.top, image.width.toFloat(), y + notice.bottom, android.graphics.Path.Direction.CW)
+        }
+        rows.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> image.invalidate() }
+        addView(rows, LayoutParams(-1, -2).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
         })
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
     fun render() {
+        stripes.refresh()
         val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
         val primary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
         val secondary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
@@ -125,7 +147,13 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         contentDescription = context.getString(R.string.settings_chat_appearance_preview_summary)
     }
 
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (imageRequest == null) render()
+    }
+
     override fun onDetachedFromWindow() {
+        stripes.clear()
         imageRequestGeneration++
         imageRequest?.dispose()
         imageRequest = null
