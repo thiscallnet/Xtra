@@ -2701,6 +2701,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     it.visibility = View.VISIBLE
                     requireContext().prefs().edit { putBoolean(C.KEY_CHAT_BAR_VISIBLE, true) }
                 }
+                chatFragment?.refreshBackPressedCallback()
             }
         }
     }
@@ -2795,7 +2796,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     private fun setChatLayoutVisibility(visibility: Int) {
         binding.chatLayout.visibility = visibility
-        chatFragment?.setV2RendererVisible(visibility == View.VISIBLE)
+        chatFragment?.setChatLayoutVisible(visibility == View.VISIBLE)
         updatePortraitShowChatButton()
     }
 

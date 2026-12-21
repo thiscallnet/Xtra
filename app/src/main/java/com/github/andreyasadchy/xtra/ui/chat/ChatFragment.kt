@@ -197,7 +197,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private val chatV2SessionSlot = ChatV2SessionSlot()
     private var chatV2ViewportState = ChatViewportState()
     private var useChatV2 = false
-    private var chatV2RendererVisible = true
+    private var chatLayoutVisible = true
     private var selectedV2Message: V2ChatMessage? = null
     private var selectedPinnedMessage: ChatMessage? = null
     private val v2Translations = mutableMapOf<String, String>()
@@ -1004,7 +1004,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             onPublicationChanged = ::onV2PublicationChanged,
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
-                            it.setVisible(chatV2RendererVisible)
+                            it.setVisible(chatLayoutVisible)
                             it.attach(viewLifecycleOwner)
                         }
                     }
@@ -2260,7 +2260,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         updateChatEditorImeAction()
         applyChatBackgroundAppearance()
         chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
-        if (chatV2RendererVisible) chatV2Renderer?.setVisible(true)
+        if (chatLayoutVisible) chatV2Renderer?.setVisible(true)
         val args = requireArguments()
         val channelId = args.getString(KEY_CHANNEL_ID)
         val channelLogin = args.getString(KEY_CHANNEL_LOGIN)
@@ -2368,7 +2368,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // PiP stays visible while the activity is paused; stopping the renderer also stops timeline
         // collection and drops asset handles still needed by the visible chat.
         val chatRemainsVisibleInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            requireActivity().isInPictureInPictureMode && chatV2RendererVisible
+            requireActivity().isInPictureInPictureMode && chatLayoutVisible
         if (!chatRemainsVisibleInPip) chatV2Renderer?.setVisible(false)
         super.onPause()
         refreshBackPressedCallback()
@@ -2398,8 +2398,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
-    fun setV2RendererVisible(visible: Boolean) {
-        chatV2RendererVisible = visible
+    fun setChatLayoutVisible(visible: Boolean) {
+        chatLayoutVisible = visible
+        refreshBackPressedCallback()
         chatV2Renderer?.setVisible(visible)
     }
 
@@ -2648,10 +2649,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         )
     }
 
-    private fun refreshBackPressedCallback() {
+    internal fun refreshBackPressedCallback() {
         val composerAction = _binding?.messageView?.isVisible == true &&
             ((composerOverlayState != null && !composerSubmissionInProgress) || replyComposerState != null)
-        val enabled = isResumed && backAllowed &&
+        val enabled = isResumed && backAllowed && chatLayoutVisible &&
             (isEmoteMenuOpen || chatIdentityPopup?.isShowing == true || composerAction)
         if (enabled && !backPressedCallbackAdded) {
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
