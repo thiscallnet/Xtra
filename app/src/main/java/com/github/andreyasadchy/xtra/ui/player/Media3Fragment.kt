@@ -1188,6 +1188,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         if (!childFragmentManager.isStateSaved && childFragmentManager.findFragmentByTag(ChatClipDialog.TAG) == null) {
             ChatClipDialog().apply {
                 arguments = getClipArguments(clip).apply {
+                    putString(ChatClipDialog.CLIP_TITLE, clip.title)
                     putString(ChatClipDialog.STREAM_NAME, this@Media3Fragment.requireArguments().getString(KEY_CHANNEL_NAME))
                 }
             }.showNow(childFragmentManager, ChatClipDialog.TAG)
@@ -1205,7 +1206,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         windowSession?.let { return it }
         // The stream keeps audio focus and the service notification. This session
         // belongs only to the window and must never replace playback resumption.
-        val local = ExoPlayer.Builder(requireContext()).build()
+        val local = ExoPlayer.Builder(requireContext())
+            .setHandleAudioBecomingNoisy(true)
+            .build()
         local.volume = requireContext().prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
         local.setPlaybackSpeed(requireContext().prefs().getFloat(C.PLAYER_SPEED, 1f))
         return MediaSession.Builder(requireContext(), local)

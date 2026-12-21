@@ -1,38 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="match_parent"
-    android:background="?attr/colorSurface"
-    android:orientation="vertical">
+    android:layout_height="match_parent">
 
     <LinearLayout
+        android:id="@+id/clipPanel"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:gravity="center_vertical"
-        android:paddingStart="16dp"
-        android:paddingEnd="4dp">
+        android:layout_height="match_parent"
+        android:background="?attr/colorSurface"
+        android:clickable="true"
+        android:elevation="8dp"
+        android:orientation="vertical">
 
-        <com.google.android.material.materialswitch.MaterialSwitch
-            android:id="@+id/streamAudio"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1" />
-
-        <ImageButton
-            android:id="@+id/closeClipWindow"
-            android:layout_width="48dp"
+        <LinearLayout
+            android:id="@+id/clipHeader"
+            android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="@string/channel_points_close"
-            android:src="@drawable/ic_close"
-            android:tint="?attr/colorOnSurface" />
-    </LinearLayout>
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="2dp">
 
-    <androidx.fragment.app.FragmentContainerView
-        android:id="@+id/clipWindowPlayer"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1" />
-</LinearLayout>
+            <TextView
+                android:id="@+id/clipTitle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:drawableStart="@drawable/ic_clip_grip"
+                android:drawablePadding="8dp"
+                android:ellipsize="end"
+                android:gravity="center_vertical"
+                android:maxLines="1"
+                android:paddingEnd="8dp"
+                android:textAppearance="?attr/textAppearanceTitleSmall" />
+
+            <ImageButton
+                android:id="@+id/openClipVideo"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/watch_video"
+                android:src="@drawable/ic_media_video"
+                android:tint="?attr/colorOnSurface"
+                android:visibility="gone" />
+
+            <ToggleButton
+                android:id="@+id/streamAudio"
+                android:layout_width="wrap_content"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackground"
+                android:drawablePadding="6dp"
+                android:ellipsize="end"
+                android:gravity="center"
+                android:maxWidth="136dp"
+                android:maxLines="1"
+                android:minWidth="48dp"
+                android:paddingHorizontal="8dp"
+                android:textAllCaps="false"
+                android:textSize="13sp" />
+
+            <ImageButton
+                android:id="@+id/closeClipWindow"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/channel_points_close"
+                android:src="@drawable/ic_close"
+                android:tint="?attr/colorOnSurface" />
+        </LinearLayout>
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/clipWindowPlayer"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1" />
+    </LinearLayout>
+</FrameLayout>
