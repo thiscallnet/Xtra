@@ -181,6 +181,18 @@ open class ChatMessageTextView private constructor(
     private var onEmoteMessageLongClick: ((ChatMessageId) -> Unit)? = null
     private var onGifClick: ((ChatGifInteraction) -> Unit)? = null
     private var onClipPreviewClick: ((String) -> Unit)? = null
+    internal val canStripe: Boolean
+        get() = boundRow?.backgroundStyle == ChatRowBackground.NORMAL && boundRow?.eventPresentation == null
+    internal var alternatingRows = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (canStripe) {
+                restoreInteractionBackground()
+                setBackgroundColor(if (value) Color.TRANSPARENT else boundRow!!.background)
+                if (interactionSelected) applyInteractionSelectionBackground()
+            }
+        }
     private var boundRow: ChatRowUiModel? = null
     private var interactionSelected = false
     private var interactionBaseBackground: Drawable? = null
@@ -413,7 +425,7 @@ open class ChatMessageTextView private constructor(
             })
         } else {
             when (row.backgroundStyle) {
-                ChatRowBackground.NORMAL,
+                ChatRowBackground.NORMAL -> setBackgroundColor(if (alternatingRows) Color.TRANSPARENT else row.background)
                 ChatRowBackground.PERSONAL_HIGHLIGHT,
                 ChatRowBackground.EVENT,
                 -> setBackgroundColor(row.background)

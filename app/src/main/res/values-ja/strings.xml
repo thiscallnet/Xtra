@@ -1721,4 +1721,7 @@
     <string name="feed_checking">確認中…</string>
     <string name="feed_cached">保存済み</string>
     <string name="category_less">折りたたむ</string>
+    <string name="chat_alternating_rows">メッセージの背景を交互に変更</string>
+    <string name="chat_alternate_image">2枚目の画像を選択</string>
+    <string name="chat_alternate_clear">2枚目の画像を削除</string>
 </resources>

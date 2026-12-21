@@ -111,6 +111,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
     private val viewModel: SettingsViewModel by activityViewModels { SettingsViewModelFactory }
     private var backupResultLauncher: ActivityResultLauncher<Intent>? = null
     private var restoreResultLauncher: ActivityResultLauncher<Intent>? = null
+    private var alternatePhotoLauncher: ActivityResultLauncher<Array<String>>? = null
     private var backgroundPhotoLauncher: ActivityResultLauncher<Array<String>>? = null
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var pendingNotificationPermission: NotificationPermissionRequester? = null
@@ -174,7 +175,12 @@ class SettingsFragment : MaterialPreferenceFragment() {
             pendingNotificationPermission = null
             updateLiveNotificationsSummary()
         }
-        backgroundPhotoLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        backgroundPhotoLauncher = backgroundPicker(alternate = false)
+        alternatePhotoLauncher = backgroundPicker(alternate = true)
+    }
+
+    private fun backgroundPicker(alternate: Boolean) =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             val selectedUri = uri ?: return@registerForActivityResult
             val persisted = runCatching {
                 requireContext().contentResolver.takePersistableUriPermission(
@@ -187,13 +193,16 @@ class SettingsFragment : MaterialPreferenceFragment() {
                 Toast.makeText(requireContext(), R.string.settings_player_background_persist_failed, Toast.LENGTH_LONG).show()
                 return@registerForActivityResult
             }
-            AppearanceRepository(requireContext()).setPlayerBackgroundUri(selectedUri)
-            findPreference<ListPreference>(C.PLAYER_BACKGROUND_MODE)?.value = PlayerBackgroundMode.CUSTOM.preferenceValue
+            val repository = AppearanceRepository(requireContext())
+            if (alternate) repository.setAlternateChatImage(selectedUri)
+            else {
+                repository.setPlayerBackgroundUri(selectedUri)
+                findPreference<ListPreference>(C.PLAYER_BACKGROUND_MODE)?.value = PlayerBackgroundMode.CUSTOM.preferenceValue
+            }
             updateChatAppearancePreferences()
             findPreference<ChatAppearancePreviewPreference>("chat_appearance_preview")?.refreshPreview()
             (requireActivity() as? SettingsActivity)?.setResult()
         }
-    }
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putString(KEY_PENDING_NOTIFICATION_PERMISSION, pendingNotificationPermission?.name)
@@ -1225,6 +1234,28 @@ class SettingsFragment : MaterialPreferenceFragment() {
         val backgroundChoose = findPreference<Preference>("player_background_choose")
         val repository = AppearanceRepository(requireContext())
 
+        val alternating = findPreference<SwitchPreferenceCompat>(C.CHAT_ALTERNATING_ROWS)
+        alternating?.setOnPreferenceChangeListener { _, _ ->
+            (requireActivity() as? SettingsActivity)?.setResult()
+            Handler(Looper.getMainLooper()).post {
+                if (isAdded) {
+                    updateChatAppearancePreferences()
+                    preview?.refreshPreview()
+                }
+            }
+            true
+        }
+        findPreference<Preference>(C.CHAT_ALTERNATE_URI)?.setOnPreferenceClickListener {
+            alternatePhotoLauncher?.launch(arrayOf("image/*"))
+            true
+        }
+        findPreference<Preference>("chat_alternate_clear")?.setOnPreferenceClickListener {
+            repository.setAlternateChatImage(null)
+            updateChatAppearancePreferences()
+            preview?.refreshPreview()
+            (requireActivity() as? SettingsActivity)?.setResult()
+            true
+        }
         backgroundMode?.setOnPreferenceChangeListener { _, _ ->
             (requireActivity() as? SettingsActivity)?.setResult()
             Handler(Looper.getMainLooper()).post {
@@ -1244,6 +1275,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
             true
         }
         findPreference<Preference>("player_background_reset")?.setOnPreferenceClickListener {
+            alternating?.isChecked = false
             repository.resetPlayerBackground()
             backgroundMode?.value = PlayerBackgroundMode.INHERIT_APP.preferenceValue
             backgroundVisibility?.value = DEFAULT_BACKGROUND_VISIBILITY
@@ -1272,6 +1304,18 @@ class SettingsFragment : MaterialPreferenceFragment() {
         val preferences = requireContext().prefs()
         val repository = AppearanceRepository(requireContext())
         val playerBackground = repository.playerBackground()
+        val base = repository.resolvedPlayerBackground()
+        val showAlternate = preferences.getBoolean(C.CHAT_ALTERNATING_ROWS, false) && base.enabled && base.uri != null
+        val alternate = repository.alternateChatImage()
+        findPreference<Preference>(C.CHAT_ALTERNATE_URI)?.apply {
+            isVisible = showAlternate
+            summary = when {
+                alternate == null -> null
+                repository.isUriReadable(alternate) -> getString(R.string.settings_chat_background_change_summary)
+                else -> getString(R.string.settings_chat_background_unavailable)
+            }
+        }
+        findPreference<Preference>("chat_alternate_clear")?.isVisible = showAlternate && alternate != null
         findPreference<Preference>("player_background_choose")?.apply {
             summary = when {
                 playerBackground.uri == null -> getString(R.string.settings_player_background_choose_summary)

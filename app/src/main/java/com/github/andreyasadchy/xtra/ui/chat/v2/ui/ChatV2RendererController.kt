@@ -10,6 +10,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.BuildConfig
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripes
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
@@ -138,6 +139,7 @@ class ChatV2RendererController(
             timestampFormat = timestampFormat,
             gifDisplayMode = gifDisplayMode,
     )
+    internal val stripes = ChatStripes(recyclerView)
     private val adapter = ChatTimelineAdapter(
         assets,
         renderStyle.textSizeSp,
@@ -193,6 +195,8 @@ class ChatV2RendererController(
             stackFromEnd = true
         }
         recyclerView.adapter = adapter
+        adapter.stripes = stripes
+        stripes.refresh()
     }
 
     val state: ChatViewportState
@@ -334,6 +338,7 @@ class ChatV2RendererController(
         for (index in 0 until recyclerView.childCount) {
             (recyclerView.getChildAt(index) as? ChatMessageTextView)?.setRenderingActive(false)
         }
+        stripes.detach()
         recyclerView.adapter = null
         adapter.dispose()
         latestMessages.clear()

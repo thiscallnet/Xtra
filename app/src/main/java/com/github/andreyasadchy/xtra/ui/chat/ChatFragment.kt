@@ -510,6 +510,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     private fun applyChatBackgroundOpacity(binding: FragmentChatBinding) {
         val overlayOpacity = overlayBackgroundOpacityPercent?.div(100f) ?: 1f
+        chatV2Renderer?.stripes?.setOpacity(overlayOpacity)
         val isOverlay = overlayBackgroundOpacityPercent != null
         binding.chatContentColumn.setBackgroundColor(
             if (isOverlay || chatBackgroundHasCustomImage) {
@@ -540,6 +541,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // pick up a changed edge padding until the player is reopened.
         chatPreferenceListener?.let { requireContext().prefs().unregisterOnSharedPreferenceChangeListener(it) }
         chatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == C.CHAT_ALTERNATING_ROWS || key == C.CHAT_ALTERNATE_URI) {
+                _binding?.recyclerView?.post { chatV2Renderer?.stripes?.refresh() }
+            }
             if (key == C.CHAT_SEND_ON_ENTER && isAdded) updateChatEditorImeAction()
             if ((key == C.CHAT_EDGE_PADDING || key == C.CHAT_TRANSLATION_ITALIC ||
                     key == C.CHAT_TRANSLATION_TEXT_COLOR) && isAdded
@@ -1005,6 +1009,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
                             it.setVisible(chatLayoutVisible)
+                            it.stripes.setOpacity(overlayBackgroundOpacityPercent?.div(100f) ?: 1f)
                             it.attach(viewLifecycleOwner)
                         }
                     }
@@ -2259,6 +2264,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         refreshBackPressedCallback()
         updateChatEditorImeAction()
         applyChatBackgroundAppearance()
+        chatV2Renderer?.stripes?.refresh()
         chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
         if (chatLayoutVisible) chatV2Renderer?.setVisible(true)
         val args = requireArguments()
