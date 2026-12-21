@@ -49,6 +49,7 @@ data class LiveEventSubCoverage(
     val activeSubscriptionCount: Int,
     val connected: Boolean,
     val suspended: Boolean,
+    val coveredIds: Set<String> = emptySet(),
 ) {
     val complete: Boolean
         get() =
@@ -288,7 +289,7 @@ class LiveNotificationEventSub(
     private val helixHeaders: () -> Map<String, String>,
     private val channelIds: suspend () -> List<String>,
     private val scope: CoroutineScope,
-    private val onStreamOnline: suspend () -> Unit,
+    private val onStreamOnline: suspend (LiveStreamOnlineEvent) -> Unit,
     private val onRevocation: suspend (LiveEventSubRevocation) -> Unit = {},
     private val onReconnected: suspend () -> Unit = {},
 ) {
@@ -323,11 +324,12 @@ class LiveNotificationEventSub(
 
     suspend fun coverage(): LiveEventSubCoverage = stateMutex.withLock {
         val connection = activeConnection
+        val covered = connection?.subscribedChannelIds.orEmpty()
+            .filterTo(hashSetOf()) { it in desiredChannelIds && it !in revokedChannelIds }
         LiveEventSubCoverage(
             desiredChannelCount = desiredChannelIds.size,
-            activeSubscriptionCount = connection?.subscribedChannelIds
-                ?.count { it in desiredChannelIds && it !in revokedChannelIds }
-                ?: 0,
+            coveredIds = covered,
+            activeSubscriptionCount = covered.size,
             connected = started && connection?.welcomed == true,
             suspended = suspension != null,
         )
@@ -587,7 +589,7 @@ class LiveNotificationEventSub(
             }
             "notification" -> if (message.subscriptionType == "stream.online") {
                 message.streamOnlineEvent?.let {
-                    onStreamOnline()
+                    onStreamOnline(it)
                     processed = true
                 }
             }

@@ -2,9 +2,10 @@ package com.github.andreyasadchy.xtra.ui.main
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.HelixRateLimit
-import com.github.andreyasadchy.xtra.repository.NotificationsRepository
 import com.github.andreyasadchy.xtra.repository.NotificationUserSyncResult
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -13,7 +14,6 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import androidx.core.content.edit
 
 internal const val LIVE_NOTIFICATION_FOLLOW_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000L
 internal const val LIVE_NOTIFICATION_FOLLOW_SYNC_RETRY_INTERVAL_MS = 30 * 60 * 1000L
@@ -31,8 +31,21 @@ class LiveNotificationMonitor(context: Context) {
     private val watchStreakNotifier = WatchStreakReminderNotifier(this.context)
     private val xtraApp = this.context as XtraApp
 
+    // Only positive, fresh observations enter here. A page is never a full offline snapshot.
+    internal suspend fun observed(streams: List<Stream>) = mutex.withLock {
+        val prefs = context.prefs()
+        if (!prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) ||
+            !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false) ||
+            !LiveNotificationScheduler.isRealtime(context) || !notifier.canPostNotifications()
+        ) return@withLock
+        val repository = xtraApp.xtraModule.notificationsRepository
+        repository.enqueueObservedStreams(streams)
+        if (prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)) notifier.deliverPending(repository)
+    }
+
     suspend fun poll(
         baselineOnly: Boolean = false,
+        skipIds: Set<String> = emptySet(),
         onHelixRateLimit: ((HelixRateLimit) -> Unit)? = null,
     ): PollResult = mutex.withLock {
         val prefs = context.prefs()
@@ -86,25 +99,37 @@ class LiveNotificationMonitor(context: Context) {
 
             val effectiveBaselineOnly = baselineOnly &&
                 !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false)
-            repository.getNewStreams(
-                networkLibrary = networkLibrary,
-                gqlHeaders = gqlHeaders,
-                helixHeaders = helixHeaders,
-                includeFollowedStreams = false,
-                preferHelix = gqlHeaders[C.HEADER_TOKEN].isNullOrBlank(),
-                enqueueNotificationEvents = !effectiveBaselineOnly,
-                onHelixRateLimit = onHelixRateLimit,
-                onApiUsed = { apiUsed = it },
-            )
+            val lookupFailure = try {
+                repository.getNewStreams(
+                    networkLibrary = networkLibrary,
+                    gqlHeaders = gqlHeaders,
+                    helixHeaders = helixHeaders,
+                    includeFollowedStreams = false,
+                    skipIds = skipIds,
+                    preferHelix = gqlHeaders[C.HEADER_TOKEN].isNullOrBlank(),
+                    enqueueNotificationEvents = !effectiveBaselineOnly,
+                    onHelixRateLimit = onHelixRateLimit,
+                    onApiUsed = { apiUsed = it },
+                )
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed lookup must not strand previously committed or partially loaded alerts.
+                e
+            }
             if (!prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) || !notifier.canPostNotifications()) {
                 repository.clearPendingNotificationEvents()
                 notifier.cancelLiveNotifications()
             } else {
                 delivered = notifier.deliverPending(repository)
-                if (effectiveBaselineOnly) {
+                if (lookupFailure == null && apiUsed != "none" &&
+                    !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false)
+                ) {
                     prefs.edit { putBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, true) }
                 }
             }
+            lookupFailure?.let { throw it }
             channelCount = repository.getNotificationUserIds().size
             prefs.edit { putInt(C.LIVE_NOTIFICATION_CACHED_CHANNEL_COUNT, channelCount) }
         }

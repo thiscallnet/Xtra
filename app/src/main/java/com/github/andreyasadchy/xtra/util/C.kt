@@ -504,6 +504,8 @@ object C {
     const val LIVE_NOTIFICATION_LAST_SUCCESS = "live_notification_last_success"
     const val LIVE_NOTIFICATION_LAST_ERROR = "live_notification_last_error"
     const val LIVE_NOTIFICATION_LAST_ERROR_AT = "live_notification_last_error_at"
+    const val LIVE_NOTIFICATION_LAST_COVERAGE = "live_notification_last_coverage"
+    const val LIVE_NOTIFICATION_LAST_REASON = "live_notification_last_reason"
     const val LIVE_NOTIFICATION_LAST_API = "live_notification_last_api"
     const val LIVE_NOTIFICATION_LAST_EVENT_COUNT = "live_notification_last_event_count"
     const val LIVE_NOTIFICATION_LAST_REVOCATION = "live_notification_last_revocation"

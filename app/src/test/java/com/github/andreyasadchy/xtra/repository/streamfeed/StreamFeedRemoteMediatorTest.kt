@@ -58,8 +58,12 @@ class StreamFeedRemoteMediatorTest {
         val key = StreamFeedKey("top:mediator-retry")
         val cache = FakeCache(key, emptyList(), StreamFeedState(key.value, lastSuccessAt = 0L))
         var loads = 0
+        val observed = mutableListOf<String?>()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val coordinator = StreamFeedRefreshCoordinator(cache, scope, { now }, { 1_000L }, false)
+        val coordinator = StreamFeedRefreshCoordinator(
+            cache, scope, { now }, { 1_000L }, false,
+            onLivePage = { streams -> observed.addAll(streams.map { it.channelId }) },
+        )
         val loader = object : StreamFeedPageLoader {
             override suspend fun load(cursor: StreamFeedCursor?): StreamFeedPage {
                 assertTrue(coordinator.isRefreshing(key).first())
@@ -78,6 +82,7 @@ class StreamFeedRemoteMediatorTest {
         assertTrue(retry is RemoteMediator.MediatorResult.Success)
         assertTrue(!coordinator.isRefreshing(key).first())
         assertEquals(2, loads)
+        assertEquals(listOf("fresh"), observed)
         assertEquals(listOf("channel:fresh"), cache.rows.map { it.itemKey })
         scope.cancel()
     }

@@ -13,6 +13,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.repository.notificationStream
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsField
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
@@ -6660,6 +6661,11 @@ class ChatViewModel(
                     return null
                 }
                 if (!resolvedStreamId.isNullOrBlank()) {
+                    if (reason == "stream-up" && error == null) {
+                        response.data?.users?.firstOrNull()?.notificationStream()?.let { live ->
+                            (applicationContext as? XtraApp)?.xtraModule?.observeLiveStreams(listOf(live))
+                        }
+                    }
                     val previousStreamId = this@ChatViewModel.streamId
                     this@ChatViewModel.streamId = resolvedStreamId
                     if (!previousStreamId.isNullOrBlank() && previousStreamId != resolvedStreamId) {

@@ -7,6 +7,47 @@ import org.junit.Test
 class LiveNotificationEventSubProtocolTest {
 
     @Test
+    fun onlyOverdueChecksWakeOnResume() {
+        assertEquals(false, livePollOverdue(0, 100_000, 60_000))
+        assertEquals(false, livePollOverdue(1, 60_000, 60_000))
+        assertEquals(true, livePollOverdue(1, 60_001, 60_000))
+        assertEquals(false, livePollOverdue(1, 60_001, FULL_EVENTSUB_RECONCILE_INTERVAL_MS))
+        assertEquals(true, livePollOverdue(1, 3_600_000, FULL_EVENTSUB_RECONCILE_INTERVAL_MS))
+    }
+
+    @Test
+    fun onlineEventCarriesBroadcastIdentityWithoutASecondLookup() {
+        val message = LiveNotificationEventSubProtocol.parse(
+            """
+            {
+              "metadata": {"message_type":"notification","subscription_type":"stream.online","message_id":"delivery"},
+              "payload": {"event":{"id":"123","broadcaster_user_id":"42","broadcaster_user_login":"mira",
+                "broadcaster_user_name":"Mira","started_at":"2026-01-01T00:00:00Z"}}
+            }
+            """.trimIndent(),
+        )
+        val stream = requireNotNull(message?.streamOnlineEvent).toNotificationStream()
+        assertEquals("123", stream.id)
+        assertEquals("42", stream.channelId)
+        assertEquals("Mira", stream.channelName)
+        assertEquals("2026-01-01T00:00:00Z", stream.createdAt)
+    }
+
+    @Test
+    fun onlyHealthyPartialCoverageSkipsAlreadyCoveredChannels() {
+        val coverage = LiveEventSubCoverage(3, 1, true, false, setOf("42"))
+        fun skipped(reason: String = "periodic_partial_coverage", now: Long = 2L,
+                    state: LiveEventSubCoverage = coverage) = coveredChannelsToSkip(reason, state, 1L, now)
+        assertEquals(setOf("42"), skipped())
+        assertEquals(emptySet<String>(), skipped("eventsub_reconnect"))
+        assertEquals(emptySet<String>(), skipped(state = coverage.copy(connected = false)))
+        assertEquals(emptySet<String>(), skipped(state = coverage.copy(suspended = true)))
+        assertEquals(emptySet<String>(), skipped(now = 1L + FULL_EVENTSUB_RECONCILE_INTERVAL_MS))
+        assertEquals(LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS, offlineLiveNotificationRetryDelayMs(1, true))
+        assertEquals(NETWORK_RETRY_INTERVAL_MS, offlineLiveNotificationRetryDelayMs(1, false))
+    }
+
+    @Test
     fun parsesReconnectUrlWithoutTreatingItAsASecondSubscription() {
         val message = LiveNotificationEventSubProtocol.parse(
             """

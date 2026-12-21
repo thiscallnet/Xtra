@@ -50,6 +50,7 @@ class StreamFeedRefreshCoordinator(
     private val elapsedRealtimeMs: () -> Long = { SystemClock.elapsedRealtime() },
     private val debugLoggingEnabled: Boolean = BuildConfig.DEBUG,
     maintenanceScope: CoroutineScope? = null,
+    private val onLivePage: ((List<Stream>) -> Unit)? = null,
     private val onFollowedStreamsRefreshed: (suspend (List<Stream>) -> Unit)? = null,
 ) {
     private val maintenanceScope = maintenanceScope
@@ -190,6 +191,7 @@ class StreamFeedRefreshCoordinator(
                     completedAt,
                 )
                 successfulAtByFeed[spec.key.value] = completedAt
+                onLivePage?.invoke(page.items)
                 if (spec.key.value.startsWith("followed:")) {
                     try {
                         onFollowedStreamsRefreshed?.invoke(page.items)
@@ -302,6 +304,7 @@ class StreamFeedRefreshCoordinator(
                     page,
                     completedAt,
                 )
+                onLivePage?.invoke(page.items)
                 scheduleCacheCleanup()
                 debug(spec, RefreshReason.SCREEN_VISIBLE, RefreshDecision.REFRESH, null, "append items=${page.items.size} duration=${elapsedRealtimeMs() - started}")
                 StreamAppendResult(page, page.nextCursor == null)

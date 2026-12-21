@@ -1,16 +1,26 @@
 package com.github.andreyasadchy.xtra.db
 
+import android.app.NotificationManager
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.model.NotificationUser
 import com.github.andreyasadchy.xtra.model.ShownNotification
+import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.LiveNotificationDeduplicator
+import com.github.andreyasadchy.xtra.repository.NotificationsRepository
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationNotifier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,6 +36,80 @@ class ShownNotificationsDaoTest {
             InstrumentationRegistry.getInstrumentation().targetContext,
             AppDatabase::class.java,
         ).build()
+    }
+
+    private val stream = Stream(id = "123", channelId = "42", createdAt = "2026-01-01T00:00:00Z")
+
+    @Test
+    fun liveObservationRequiresMembershipAndQueuesOnlyOnce() {
+        val dedup = LiveNotificationDeduplicator(database.shownNotifications())
+        assertEquals(0, dedup.processStreams(listOf(stream), true).size)
+        database.notificationUsers().insert(NotificationUser("42"))
+        assertEquals(1, dedup.processStreams(listOf(stream), true).size)
+        assertEquals(0, dedup.processStreams(listOf(stream), true).size)
+        assertEquals("42:123", database.notificationEvents().getAll().single().eventId)
+    }
+
+    @Test
+    fun failedQueueWriteDoesNotConsumeBroadcast() {
+        val dedup = LiveNotificationDeduplicator(database.shownNotifications())
+        database.notificationUsers().insert(NotificationUser("42"))
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER fail_queue BEFORE INSERT ON notification_events BEGIN SELECT RAISE(ABORT, 'test'); END")
+        val failed = runCatching { dedup.processStreams(listOf(stream), true) }
+        assertEquals(true, failed.isFailure)
+        assertEquals(0, database.shownNotifications().getAll().size)
+        sql.execSQL("DROP TRIGGER fail_queue")
+        assertEquals(1, dedup.processStreams(listOf(stream), true).size)
+        assertEquals(1, database.notificationEvents().getAll().size)
+    }
+
+    @Test
+    fun baselineAndLegacyMarkersSuppressAlerts() {
+        val dao = database.shownNotifications()
+        val dedup = LiveNotificationDeduplicator(dao)
+        database.notificationUsers().insert(NotificationUser("42"))
+        dedup.processStreams(listOf(stream), false)
+        assertEquals(0, dedup.processStreams(listOf(stream), true).size)
+        dao.deleteList(dao.getAll())
+        dao.insert(ShownNotification("42", java.time.Instant.parse(stream.createdAt).toEpochMilli()))
+        assertEquals(0, dedup.processStreams(listOf(stream), true).size)
+        assertEquals("123", dao.getAll().single().streamId)
+        assertEquals(0, database.notificationEvents().getAll().size)
+    }
+
+    @Test
+    fun observedBroadcastReachesAndroidOnce() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+        val notifier = LiveNotificationNotifier(app)
+        assumeTrue("Notifications must be allowed on the test device", notifier.canPostNotifications())
+        val manager = requireNotNull(app.getSystemService(NotificationManager::class.java))
+        val repository = NotificationsRepository(
+            database.shownNotifications(), database.notificationUsers(), database.notificationEvents(),
+            app.xtraModule.graphQLRepository, app.xtraModule.helixRepository,
+        )
+        val id = "test-live-observation"
+        val tag = "xtra_live:$id"
+        val sample = Stream(
+            id = "test-broadcast", channelId = id, channelName = "Mira", channelLogin = "mira",
+            title = "Painting the Alps", gameName = "Art", createdAt = java.time.Instant.now().toString(),
+            channelImageURL = "file:///nonexistent-test-avatar",
+        )
+        database.notificationUsers().insert(NotificationUser(id))
+        try {
+            repository.enqueueObservedStreams(listOf(sample))
+            assertEquals(1, notifier.deliverPending(repository))
+            withTimeout(5_000) {
+                while (manager.activeNotifications.none { it.tag == tag }) delay(50)
+            }
+            val posted = manager.activeNotifications.single { it.tag == tag }.notification
+            assertEquals(true, posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("Mira"))
+            repository.enqueueObservedStreams(listOf(sample))
+            assertEquals(0, notifier.deliverPending(repository))
+            assertEquals(0, repository.getPendingNotificationEvents().size)
+        } finally {
+            manager.cancel(tag, id.hashCode())
+        }
     }
 
     @After

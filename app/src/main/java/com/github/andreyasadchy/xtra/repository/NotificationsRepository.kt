@@ -4,21 +4,22 @@ import android.util.Log
 import com.github.andreyasadchy.xtra.db.NotificationEventsDao
 import com.github.andreyasadchy.xtra.db.NotificationUsersDao
 import com.github.andreyasadchy.xtra.db.ShownNotificationsDao
+import com.github.andreyasadchy.xtra.graphql.UsersStreamQuery
 import com.github.andreyasadchy.xtra.model.NotificationEvent
 import com.github.andreyasadchy.xtra.model.NotificationUser
 import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.util.C
+import java.io.IOException
+import java.util.Collections
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.util.Collections
-import kotlin.time.Instant
 
 internal fun isLiveNotificationBaselineAuthenticationMissing(
     cachedChannelCount: Int,
@@ -96,6 +97,7 @@ class NotificationsRepository(
         gqlHeaders: Map<String, String>,
         helixHeaders: Map<String, String>,
         includeFollowedStreams: Boolean = true,
+        skipIds: Set<String> = emptySet(),
         preferHelix: Boolean = false,
         enqueueNotificationEvents: Boolean = false,
         onHelixRateLimit: ((HelixRateLimit) -> Unit)? = null,
@@ -103,14 +105,26 @@ class NotificationsRepository(
     ): List<Stream> = withContext(Dispatchers.IO) {
         val list = mutableListOf<Stream>()
         var apiUsed = "none"
-        val notificationIds = notificationUsersDao.getAll().map { it.channelId }
+        val notificationIds = notificationUsersDao.getAll().map { it.channelId }.filterNot { it in skipIds }
         if (isLiveNotificationBaselineAuthenticationMissing(
                 cachedChannelCount = notificationIds.size,
                 gqlHeaders = gqlHeaders,
                 helixHeaders = helixHeaders,
             )
         ) {
-            return@withContext emptyList()
+            throw MissingAuthenticationException("live stream lookup")
+        }
+        // The web login has no Helix fallback. Retain each valid batch even if a different
+        // batch fails, while keeping setup baselines all-or-nothing.
+        if (enqueueNotificationEvents && !includeFollowedStreams && liveNotificationStreamsProvider == null &&
+            notificationIds.size > MAX_USERS_PER_REQUEST && helixHeaders[C.HEADER_TOKEN].isNullOrBlank()
+        ) {
+            val streams = collectLiveNotificationBatches(notificationIds.chunked(MAX_USERS_PER_REQUEST)) { ids ->
+                val loaded = gqlQueryLocal(networkLibrary, gqlHeaders, ids)
+                liveNotificationDeduplicator.processStreams(loaded, enqueue = true)
+            }
+            onApiUsed?.invoke(C.GQL)
+            return@withContext streams
         }
         if (liveNotificationStreamsProvider != null) {
             list.addAll(liveNotificationStreamsProvider.invoke())
@@ -163,23 +177,13 @@ class NotificationsRepository(
                 }
             }
         }
-        val newStreams = liveNotificationDeduplicator.processStreams(list)
-        val notificationStreams = if (enqueueNotificationEvents) {
-            enrichNewStreamsWithProfiles(
-                streams = newStreams,
-                networkLibrary = networkLibrary,
-                helixHeaders = helixHeaders,
-            )
-        } else {
-            newStreams
-        }
-        if (enqueueNotificationEvents) {
-            notificationStreams.mapNotNull { stream ->
-                stream.startedAtMillis()?.let { NotificationEvent.fromStream(stream, it) }
-            }.let(notificationEventsDao::insertList)
-        }
         onApiUsed?.invoke(apiUsed)
-        notificationStreams
+        liveNotificationDeduplicator.processStreams(list, enqueueNotificationEvents)
+    }
+
+    internal suspend fun enqueueObservedStreams(streams: List<Stream>) = withContext(Dispatchers.IO) {
+        val monitored = notificationUsersDao.getAll().mapTo(hashSetOf()) { it.channelId }
+        liveNotificationDeduplicator.processStreams(streams.filter { it.channelId in monitored }, enqueue = true)
     }
 
     internal suspend fun syncNotificationUsers(
@@ -306,7 +310,6 @@ class NotificationsRepository(
 
     /**
      * Setup-only validation for the cached notification-channel baseline.
-     * Runtime polls intentionally keep the old no-credential no-op behavior.
      */
     suspend fun validateLiveNotificationBaselineAuthentication(
         gqlHeaders: Map<String, String>,
@@ -434,27 +437,7 @@ class NotificationsRepository(
                     operation = "UsersStream",
                 )
         }
-        return items.mapNotNull { item ->
-            item?.let {
-                if (it.stream?.viewersCount != null && !it.stream.id.isNullOrBlank()) {
-                    Stream(
-                        id = it.stream.id,
-                        channelId = it.id,
-                        channelLogin = it.login,
-                        channelName = it.displayName,
-                        channelImageURL = it.profileImageURL,
-                        gameId = it.stream.game?.id,
-                        gameSlug = it.stream.game?.slug,
-                        gameName = it.stream.game?.displayName,
-                        title = it.stream.broadcaster?.broadcastSettings?.title,
-                        thumbnailURL = it.stream.previewImageURL,
-                        createdAt = it.stream.createdAt?.toString(),
-                        viewerCount = it.stream.viewersCount,
-                        tags = it.stream.freeformTags?.mapNotNull { tag -> tag.name },
-                    )
-                } else null
-            }
-        }
+        return items.mapNotNull { it?.notificationStream() }
     }
 
     private suspend fun helixLocal(
@@ -473,6 +456,7 @@ class NotificationsRepository(
                             networkLibrary = networkLibrary,
                             headers = helixHeaders,
                             ids = chunk,
+                            limit = chunk.size,
                             rateLimitListener = { rateLimits.add(it) },
                         )
                     }
@@ -528,7 +512,33 @@ class NotificationsRepository(
         notificationEventsDao.deleteForChannel(item.channelId)
     }
 
-    private suspend fun enrichNewStreamsWithProfiles(
+    // EventSub supplies identity immediately, but has no title, category or thumbnail.
+    internal suspend fun enrichOnlineEvents(
+        events: List<NotificationEvent>,
+        networkLibrary: String?,
+        headers: Map<String, String>,
+    ): List<NotificationEvent> {
+        val ids = events.filter { it.viewerCount == null && it.title == null && it.thumbnailURL == null }
+            .map { it.channelId }.distinct()
+        if (ids.isEmpty() || headers[C.HEADER_TOKEN].isNullOrBlank()) return events
+        val details = try {
+            helixLocal(networkLibrary, headers, ids, null).associateBy { it.channelId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to load online event details", e)
+            return events
+        }
+        return events.map { event ->
+            val stream = details[event.channelId]?.takeIf { it.id == event.streamId } ?: return@map event
+            event.copy(
+                title = stream.title, gameName = stream.gameName, thumbnailURL = stream.thumbnailURL,
+                viewerCount = stream.viewerCount,
+            )
+        }
+    }
+
+    internal suspend fun enrichNewStreamsWithProfiles(
         streams: List<Stream>,
         networkLibrary: String?,
         helixHeaders: Map<String, String>,
@@ -562,11 +572,6 @@ class NotificationsRepository(
         }
         return mergeProfileImages(streams, profileUrls)
     }
-
-    private fun Stream.startedAtMillis(): Long? = createdAt
-        ?.takeIf { it.isNotBlank() }
-        ?.let { Instant.parseOrNull(it)?.toEpochMilliseconds() }
-        ?.takeIf { it > 0 }
 
     companion object {
         private const val TAG = "NotificationsRepository"
@@ -619,4 +624,42 @@ internal suspend fun loadOptionalNotificationPreferenceIds(
             NotificationPreferenceLoadResult.TransientFailure
         }
     }
+}
+
+internal fun UsersStreamQuery.User.notificationStream(): Stream? {
+    val live = stream ?: return null
+    if (live.id.isNullOrBlank()) return null
+    return Stream(
+        id = live.id,
+        channelId = this.id,
+        channelLogin = this.login,
+        channelName = this.displayName,
+        channelImageURL = this.profileImageURL,
+        gameId = live.game?.id,
+        gameSlug = live.game?.slug,
+        gameName = live.game?.displayName,
+        title = live.broadcaster?.broadcastSettings?.title,
+        thumbnailURL = live.previewImageURL,
+        createdAt = live.createdAt?.toString(),
+        viewerCount = live.viewersCount,
+        tags = live.freeformTags?.mapNotNull { tag -> tag.name },
+    )
+}
+
+internal suspend fun <T> collectLiveNotificationBatches(
+    batches: List<List<String>>,
+    load: suspend (List<String>) -> List<T>,
+): List<T> {
+    var failure: Exception? = null
+    val results = mutableListOf<T>()
+    for (batch in batches) {
+        try {
+            results.addAll(load(batch))
+        } catch (e: IOException) {
+            if (isNotificationPreferenceAuthUnavailable(e) || (e is TwitchApiException && e.statusCode == 429)) throw e
+            if (failure == null) failure = e
+        }
+    }
+    failure?.let { throw it }
+    return results
 }

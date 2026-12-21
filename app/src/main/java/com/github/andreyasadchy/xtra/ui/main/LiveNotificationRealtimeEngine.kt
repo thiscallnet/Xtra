@@ -55,6 +55,11 @@ object LiveNotificationRealtimeEngine {
         }
     }
 
+    internal fun onForeground() {
+        val runner = synchronized(lock) { current?.runner }
+        runner?.recoverIfOverdue()
+    }
+
     fun stop() {
         synchronized(lock) {
             current?.runner?.stop()
