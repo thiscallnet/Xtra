@@ -86,7 +86,8 @@ class MainViewModel(
 
     val videoUrl = MutableStateFlow<String?>(null)
     val video = MutableStateFlow<Pair<Video?, Long?>?>(null)
-    val clip = MutableStateFlow<Clip?>(null)
+    data class ResolvedClip(val clip: Clip, val fromChat: Boolean)
+    val clip = MutableStateFlow<ResolvedClip?>(null)
     val user = MutableStateFlow<User?>(null)
     val game = MutableStateFlow<Pair<Game?, String?>?>(null)
     val tag = MutableStateFlow<Tag?>(null)
@@ -287,12 +288,12 @@ class MainViewModel(
         playbackPersistence.saveOfflineVideoPosition(id, position)
     }
 
-    fun loadClip(clipId: String?, networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>) {
+    fun loadClip(clipId: String?, networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>, fromChat: Boolean = false) {
         if (clip.value == null) {
             viewModelScope.launch {
                 // Post a blank Clip (never null) so a failed resolution still
                 // emits and the UI can report it instead of stalling silently.
-                clip.value = try {
+                val result = try {
                     val response = graphQLRepository.loadQueryClip(networkLibrary, gqlHeaders, clipId!!)
                     response.data!!.clip?.let {
                         Clip(
@@ -379,6 +380,7 @@ class MainViewModel(
                         } else null
                     }
                 } ?: Clip()
+                clip.value = ResolvedClip(result, fromChat)
             }
         }
     }

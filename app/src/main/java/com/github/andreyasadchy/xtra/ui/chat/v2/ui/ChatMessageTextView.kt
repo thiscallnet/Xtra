@@ -25,8 +25,7 @@ import android.text.style.ReplacementSpan
 import android.text.style.StyleSpan
 import android.text.style.StrikethroughSpan
 import android.text.util.Linkify
-import android.content.Intent
-import android.net.Uri
+import com.github.andreyasadchy.xtra.ui.chat.openClipInApp
 import android.text.format.DateUtils
 import android.graphics.Typeface
 import android.view.Gravity
@@ -547,7 +546,9 @@ open class ChatMessageTextView private constructor(
             }
         }
         contentDescription = row.accessibilityText
-        text = output
+        clipSource = output.takeIf { row.clipPreviews.isNotEmpty() && !displayOnly }
+        renderedSlugs = emptySet()
+        if (!updateClipText()) text = output
         if (interactionSelected) applyInteractionSelectionBackground()
     }
 
@@ -691,6 +692,7 @@ open class ChatMessageTextView private constructor(
         requiresLayout = latchTerminalAssetFailures() || requiresLayout
         requiresLayout = maybeApplyStagedRow() || requiresLayout
         requiresLayout = latchFailedClipMetadata() || requiresLayout
+        requiresLayout = updateClipText() || requiresLayout
         refreshClipPreviewAssets()
         invalidateClipDrawCache()
         if (requiresLayout) {
@@ -1020,10 +1022,32 @@ open class ChatMessageTextView private constructor(
         return previews[index].first.url.takeIf { event.y >= top && event.y <= top + clipPreviewBlockHeight() && event.x >= totalPaddingLeft && event.x <= width - totalPaddingRight }
     }
 
-    /**
-     * Twitch clip links open inside Xtra (player with chat and controls) instead of a
-     * browser. The embedded preview card below uses the same entry point.
-     */
+    // Keep an unmodified copy with all spans for fallback and late metadata changes.
+    private var clipSource: SpannableStringBuilder? = null
+    private var renderedSlugs = emptySet<String>()
+
+    private fun updateClipText(): Boolean {
+        val source = clipSource ?: return false
+        val slugs = resolvedClipPreviews().mapTo(mutableSetOf()) { it.first.slug }
+        if (slugs == renderedSlugs) return false
+        renderedSlugs = slugs
+        val result = SpannableStringBuilder(source)
+        result.getSpans(0, result.length, ClipLinkSpan::class.java)
+            .sortedByDescending { result.getSpanStart(it) }
+            .forEach { span ->
+                val start = result.getSpanStart(span)
+                val end = result.getSpanEnd(span)
+                val range = collapsedClipRange(result, start, end, slugs) ?: return@forEach
+                result.delete(range.first, range.last + 1)
+            }
+        text = result
+        return true
+    }
+
+    private inner class ClipLinkSpan(val url: String) : ClickableSpan() {
+        override fun onClick(widget: android.view.View) = openClipUrl(url)
+    }
+
     private fun redirectClipUrlSpans(output: SpannableStringBuilder) {
         output.getSpans(0, output.length, URLSpan::class.java).forEach { span ->
             val url = span.url ?: return@forEach
@@ -1032,11 +1056,7 @@ open class ChatMessageTextView private constructor(
             val end = output.getSpanEnd(span)
             val flags = output.getSpanFlags(span)
             output.removeSpan(span)
-            output.setSpan(object : ClickableSpan() {
-                override fun onClick(widget: android.view.View) {
-                    openClipUrl(url)
-                }
-            }, start, end, flags)
+            output.setSpan(ClipLinkSpan(url), start, end, flags)
         }
     }
 
@@ -1044,24 +1064,7 @@ open class ChatMessageTextView private constructor(
         val normalizedUrl = if (url.startsWith("http://", ignoreCase = true) ||
             url.startsWith("https://", ignoreCase = true)
         ) url else "https://$url"
-        (onClipPreviewClick ?: ::openTwitchUrlInApp)(normalizedUrl)
-    }
-
-    private fun openTwitchUrlInApp(url: String) {
-        // MainActivity declares a browsable twitch.tv filter and loads the clip in-app,
-        // so pin the intent to our own package with a browser fallback.
-        val inApp = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-            setPackage(context.packageName)
-            if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        if (runCatching { context.startActivity(inApp) }.isSuccess) return
-        runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                    if (context !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-            )
-        }
+        onClipPreviewClick?.invoke(normalizedUrl) ?: openClipInApp(context, normalizedUrl)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -1553,6 +1556,7 @@ open class ChatMessageTextView private constructor(
         keys = emptySet()
         animatedPieceAssetKeys = emptySet()
         animatedAssetKeys = emptySet()
+        clipSource = null
         clipPreviewSlugs = emptySet()
         clipPreviewAssetKeys = emptySet()
         clipRelativeTimeRefresh?.let(mainHandler::removeCallbacks)
@@ -1643,6 +1647,7 @@ open class ChatMessageTextView private constructor(
             if (isAttachedToWindow) clipPreviewAssetKeys.forEach(::observeClipThumbnail)
             if (isAttachedToWindow) {
                 refreshClipPreviewAssets()
+                updateClipText()
                 maybeApplyStagedRow()
             }
             if (isAttachedToWindow) updateDrawableAnimations()
@@ -1705,6 +1710,7 @@ open class ChatMessageTextView private constructor(
             clipPreviewSlugs.forEach(::observeClipMetadata)
             clipPreviewAssetKeys.forEach(::observeClipThumbnail)
             refreshClipPreviewAssets()
+            updateClipText()
             maybeApplyStagedRow()
             updateDrawableAnimations()
         }

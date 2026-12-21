@@ -46,6 +46,8 @@ internal fun installLegacyClipLinkClicks(builder: SpannableStringBuilder) {
     }
 }
 
+internal const val EXTRA_CHAT_CLIP = "chatClip"
+
 /**
  * Opens a Twitch clip URL with the app's own player when possible, falling back
  * to a generic view intent. MainActivity handles twitch.tv clip links in-app.
@@ -56,6 +58,7 @@ internal fun openClipInApp(context: Context, url: String) {
     ) url else "https://$url"
     val inApp = Intent(Intent.ACTION_VIEW, Uri.parse(normalized)).apply {
         setPackage(context.packageName)
+        putExtra(EXTRA_CHAT_CLIP, true)
         if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     if (runCatching { context.startActivity(inApp) }.isSuccess) return

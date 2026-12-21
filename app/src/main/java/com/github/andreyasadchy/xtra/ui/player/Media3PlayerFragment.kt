@@ -304,7 +304,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     hideController(force = true)
                     binding.dragView.requestFocus()
                 } else {
-                    (activity as? MainActivity)?.closePlayer() ?: close()
+                    closeCurrentPlayer()
                 }
             } else minimize()
         }
@@ -729,6 +729,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     open fun startAudioOnly() {}
     open fun startBackgroundPlayback() {}
     open fun downloadVideo() {}
+    protected val clipWindow get() = parentFragment as? ChatClipDialog
+
+    // Match ChatFragment's replay prerequisites without treating a loading timeline as unavailable.
+    private val supportsChat: Boolean
+        get() = clipWindow == null || with(requireArguments()) {
+            !getString(KEY_VIDEO_ID).isNullOrBlank() && getInt(KEY_VIDEO_OFFSET_SECONDS, -1) >= 0
+        }
+
+    private fun closeCurrentPlayer() {
+        clipWindow?.let { it.dismiss(); return }
+        (activity as? MainActivity)?.closePlayer() ?: close()
+    }
+
     open fun close() {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -747,11 +760,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         } else {
             early?.request?.cancel()
         }
-        xtraModule.liveCaptionManager.setEnabled(
+        if (clipWindow == null) xtraModule.liveCaptionManager.setEnabled(
             videoType == STREAM &&
                 requireContext().prefs().getBoolean(C.PLAYER_LIVE_CAPTIONS, false),
         )
-        (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+        if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
         isPortrait = !requireContext().isTelevision() &&
             resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         hudVisibility.bindDialogLifecycle(childFragmentManager)
@@ -876,6 +889,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             val ignoreCutouts = requireContext().prefs().getBoolean(C.UI_DRAW_BEHIND_CUTOUTS, false)
             val cornerPadding = requireContext().prefs().getBoolean(C.PLAYER_ROUNDED_CORNER_PADDING, false)
             ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
+                if (clipWindow != null) return@setOnApplyWindowInsetsListener WindowInsetsCompat.CONSUMED
                 val keyboardWasShown = isKeyboardShown
                 updateKeyboardState(windowInsets)
                 val insets = if (!isPortrait && ignoreCutouts) {
@@ -959,7 +973,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 setSpeed = { setPlaybackSpeed(it) },
             )
             val moveFreely = requireContext().prefs().getBoolean(C.PLAYER_MOVE_FREELY, false)
-            val chatDoubleTapEnabled = requireContext().prefs().getBoolean(C.PLAYER_DOUBLE_TAP, true) &&
+            val chatDoubleTapEnabled = supportsChat && requireContext().prefs().getBoolean(C.PLAYER_DOUBLE_TAP, true) &&
                 requireContext().prefs().isChatEnabled()
             fun liveTapSeekGestureEnabled() = !requireContext().isTelevision() &&
                 isLiveRewindAvailable() &&
@@ -1128,7 +1142,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                                 setDuration(250L)
                                 start()
                             }
-                            (activity as? MainActivity)?.closePlayer() ?: close()
+                            closeCurrentPlayer()
                         }
                         xVelocity < -1500 -> {
                             isAnimating = true
@@ -1137,7 +1151,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                                 setDuration(250L)
                                 start()
                             }
-                            (activity as? MainActivity)?.closePlayer() ?: close()
+                            closeCurrentPlayer()
                         }
                         else -> {
                             if (isTap && (event.eventTime - tapEventTime) < longPressTimeout) {
@@ -1946,6 +1960,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     val videoId = requireArguments().getString(KEY_VIDEO_ID)
                     if (!videoId.isNullOrBlank()) {
                         binding.watchVideo.visibility = View.VISIBLE
+                        clipWindow?.bindVideoAction(binding.watchVideo, isPortrait && supportsChat)
                         binding.watchVideo.setOnClickListener {
                             viewLifecycleOwner.lifecycleScope.launch {
                                 val offset = requireArguments().getInt(KEY_VIDEO_OFFSET_SECONDS).takeIf { it != -1 }?.let {
@@ -2123,7 +2138,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                         requireArguments().getString(KEY_CREATED_AT),
                         0,
                     )
-                    CLIP -> ChatFragment.newInstance(
+                    CLIP -> if (!supportsChat) null else ChatFragment.newInstance(
                         requireArguments().getString(KEY_CHANNEL_ID),
                         requireArguments().getString(KEY_CHANNEL_LOGIN),
                         requireArguments().getString(KEY_VIDEO_ID),
@@ -2149,7 +2164,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             hideTvSecondaryActions()
             refreshHudLayout()
             dismissPlayer.setOnClickListener {
-                (activity as? MainActivity)?.closePlayer() ?: close()
+                closeCurrentPlayer()
             }
         }
     }
@@ -2227,7 +2242,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     }
                     aspectRatio.visibility = View.GONE
                     aspectRatio.setOnClickListener(null)
-                    if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) &&
+                    if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) &&
                         requireContext().prefs().isChatEnabled()
                     ) {
                         toggleChat.visibility = View.VISIBLE
@@ -2365,7 +2380,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                         aspectRatio.setOnClickListener(null)
                         aspectRatio.visibility = View.GONE
                     }
-                    if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) && requireContext().prefs().isChatEnabled()) {
+                    if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) && requireContext().prefs().isChatEnabled()) {
                         toggleChat.visibility = View.VISIBLE
                         if (isChatOpen) {
                             toggleChat.setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
@@ -2709,7 +2724,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     fun hideChat() {
         isChatOpen = false
         hideChatLayout()
-        if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
+        if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
             binding.playerControls.toggleChat.apply {
                 visibility = View.VISIBLE
                 setImageResource(R.drawable.baseline_speaker_notes_black_24)
@@ -2725,9 +2740,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun showChat() {
+        if (!supportsChat) return
         isChatOpen = true
         showChatLayout()
-        if (requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
+        if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
             binding.playerControls.toggleChat.apply {
                 visibility = View.VISIBLE
                 setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
@@ -2754,12 +2770,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     private fun saveChatOpenPreferenceForCurrentOrientation(isOpen: Boolean) {
+        if (clipWindow != null) return
         ChatVisibilityPreferences.setOpen(requireContext().prefs(), isPortrait, isOpen)
     }
 
     private fun shouldChatBeOpenForCurrentOrientation(): Boolean {
         val currentContext = requireContext()
-        return isChatOpenPreferenceForCurrentOrientation() &&
+        return supportsChat && isChatOpenPreferenceForCurrentOrientation() &&
             currentContext.prefs().isChatEnabled() &&
             (!currentContext.isTelevision() || tvChatMode(currentContext) != com.github.andreyasadchy.xtra.ui.tv.TvChatMode.HIDDEN)
     }
@@ -2795,6 +2812,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     private fun setChatLayoutVisibility(visibility: Int) {
+        clipWindow?.setReplayVisible(visibility == View.VISIBLE, isPortrait)
         binding.chatLayout.visibility = visibility
         chatFragment?.setChatLayoutVisible(visibility == View.VISIBLE)
         updatePortraitShowChatButton()
@@ -2913,7 +2931,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         chatFragment?.setOverlayBackgroundOpacityPercent(overlayOpacity)
     }
 
+    internal fun refreshWindowReplayWidth() {
+        if (_binding != null && isChatOpen && !isPortrait && !requireContext().isTelevision()) {
+            applyPhoneChatPresentation(true)
+        }
+    }
+
     private fun effectiveLandscapeChatWidth(): Int {
+        clipWindow?.let { return it.replayWidth }
         if (chatWidthLandscape <= 0) return 0
         val availableWidth = binding.slidingLayout.width - binding.slidingLayout.paddingLeft - binding.slidingLayout.paddingRight
         if (availableWidth <= 0) return chatWidthLandscape
@@ -4109,6 +4134,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     protected fun setPipActions(playing: Boolean, autoEnterEnabled: Boolean? = null) {
+        if (clipWindow != null) return
         if (playing != pipPlaying) pipActions = null
         pipPlaying = playing
         // The window keeps the shape it was entered with; only a fresh request may change it.
@@ -5130,7 +5156,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     override fun initialize() {
         if (isMaximized) {
-            (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+            if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
         }
         if (requireArguments().getString(KEY_TYPE) != OFFLINE_VIDEO) {
             viewModel.isFollowingChannel(
@@ -5425,6 +5451,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         pipActions = null
         with(binding) {
             isPortrait = newConfig.orientation == Configuration.ORIENTATION_PORTRAIT
+            if (!requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank()) {
+                clipWindow?.bindVideoAction(watchVideo, isPortrait && supportsChat)
+            }
             isChatOpen = shouldChatBeOpenForCurrentOrientation()
             if (isMaximized) {
                 enableBackground()
@@ -5484,11 +5513,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 (chatFragment?.childFragmentManager?.findFragmentByTag("messageDialog") as? BottomSheetDialogFragment)?.dismiss()
                 (chatFragment?.childFragmentManager?.findFragmentByTag("replyDialog") as? BottomSheetDialogFragment)?.dismiss()
                 (chatFragment?.childFragmentManager?.findFragmentByTag("imageDialog") as? BottomSheetDialogFragment)?.dismiss()
-                (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+                if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             } else {
                 chatFragment?.setPipMode(false)
                 updatePortraitShowChatButton()
-                (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+                if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
                 useController = true
                 refreshPipParams()
             }
@@ -5529,6 +5558,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun minimize() {
+        clipWindow?.let { it.dismiss(); return }
         if (!isAdded || view == null) return
         if (requireContext().isTelevision()) {
             (activity as? MainActivity)?.closePlayer() ?: close()
@@ -5621,7 +5651,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         with(binding) {
             isMaximized = true
             syncDismissButton()
-            (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+            if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
             if (videoType == STREAM) chatFragment?.toggleBackPressedCallback(true)
             useController = true
@@ -5891,7 +5921,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         renderedLiveRewindState = null
         velocityTracker?.recycle()
         velocityTracker = null
-        xtraModule.liveCaptionManager.resetForPlaybackTransition()
+        if (clipWindow == null) xtraModule.liveCaptionManager.resetForPlaybackTransition()
         loadedChannelAvatarUrl = null
         liveRewindDiscoveryJob?.cancel()
         liveRewindDiscoveryJob = null
