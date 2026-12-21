@@ -43,10 +43,13 @@ sealed interface TimelineOperation {
     data class Reconcile(val recent: List<ChatMessage>) : TimelineOperation
 }
 
+internal data class ScrollbackWindow(val anchor: ChatMessageId, val page: ScrollbackPage?)
+
 private class ReadScrollback(
     val anchor: ChatMessageId,
     val before: Int,
-    val result: CompletableDeferred<ScrollbackPage?>,
+    val previous: ScrollbackPage?,
+    val result: CompletableDeferred<ScrollbackWindow>,
 ) : TimelineOperation
 
 sealed interface ChatTimelineDelta {
@@ -85,9 +88,13 @@ class ChatTimelineStore(
         private set
     internal val hasScrollback = scrollbackLimit > maxSize
 
-    internal suspend fun page(anchor: ChatMessageId, before: Int): ScrollbackPage? {
-        val result = CompletableDeferred<ScrollbackPage?>()
-        operations.send(ReadScrollback(anchor, before, result))
+    internal suspend fun readWindow(
+        anchor: ChatMessageId,
+        before: Int,
+        previous: ScrollbackPage? = null,
+    ): ScrollbackWindow {
+        val result = CompletableDeferred<ScrollbackWindow>()
+        operations.send(ReadScrollback(anchor, before, previous, result))
         return result.await()
     }
 
@@ -109,7 +116,10 @@ class ChatTimelineStore(
             for (operation in operations) {
                 when (operation) {
                     is ReadScrollback -> {
-                        operation.result.complete(archive.page(operation.anchor, operation.before, items, maxSize))
+                        // Resolve the anchor and page against the same moderation state.
+                        val anchor = operation.survivingAnchor(ids, archive)
+                        val page = archive.page(anchor, operation.before, items, maxSize)
+                        operation.result.complete(ScrollbackWindow(anchor, page))
                         continue
                     }
                     is TimelineOperation.RequestSnapshot -> {
@@ -386,6 +396,21 @@ class ChatTimelineStore(
                 _version.value = version
             }
         }
+    }
+
+    private fun ReadScrollback.survivingAnchor(live: Set<ChatMessageId>, archive: ChatScrollback): ChatMessageId {
+        val rows = previous?.messages ?: return anchor
+        fun retained(id: ChatMessageId) = id in live || id in archive
+        if (retained(anchor)) return anchor
+        val index = rows.indexOfFirst { it.id == anchor }
+        if (index < 0) return anchor
+        // Prefer the following row on ties. A timeout can hide several adjacent rows.
+        for (distance in 1 until rows.size) {
+            rows.getOrNull(index + distance)?.id?.takeIf(::retained)?.let { return it }
+            rows.getOrNull(index - distance)?.id?.takeIf(::retained)?.let { return it }
+        }
+        // The entire page expired. The archive will clamp to the oldest available row.
+        return anchor
     }
 
     private fun trimToSize(

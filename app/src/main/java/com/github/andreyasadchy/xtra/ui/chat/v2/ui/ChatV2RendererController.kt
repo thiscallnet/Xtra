@@ -240,7 +240,7 @@ class ChatV2RendererController(
         val anchor = restore ?: viewport.captureAnchor(adapter) ?: viewport.state.anchor ?: return
         historyJob?.cancel()
         historyJob = lifecycleOwner?.lifecycleScope?.launch {
-            val page = store.page(anchor.messageId, before)
+            val (resolvedAnchor, page) = store.readWindow(anchor.messageId, before, historyPage)
             val compiler = presentation.snapshot()
             val rows = page?.let {
                 withContext(Dispatchers.Default) {
@@ -257,9 +257,10 @@ class ChatV2RendererController(
                 recyclerView.post { maybePage(before >= store.windowSize / 2) }
                 return@launch
             }
+            val target = if (current.messageId == anchor.messageId) current.copy(messageId = resolvedAnchor) else current
             historyPage = page
             adapter.replaceAll(next)
-            viewport.onSnapshotCommitted(current, next, 0)
+            viewport.onSnapshotCommitted(target, next, 0)
             onStateChanged(viewport.state)
         }
     }

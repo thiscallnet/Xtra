@@ -27,14 +27,34 @@ class ChatScrollbackTest {
         val input = List(2701, ::message)
         store.apply(TimelineOperation.Append(input))
         assertEquals(input.takeLast(600), store.snapshot())
-        val first = store.page(input[1270].id, 300)!!
+        val first = store.readWindow(input[1270].id, 300).page!!
         assertFalse(first.hasOlder)
         assertEquals(input.subList(1201, 1801), first.messages)
-        assertEquals(input.subList(1900, 2500), store.page(input[2200].id, 300)!!.messages)
-        assertNull(store.page(input.last().id, 300))
+        assertEquals(input.subList(1900, 2500), store.readWindow(input[2200].id, 300).page!!.messages)
+        assertNull(store.readWindow(input.last().id, 300).page)
         store.apply(TimelineOperation.Reconcile(input.takeLast(990)))
         assertEquals(input.takeLast(600), store.snapshot())
-        assertEquals(first, store.page(input[1270].id, 300))
+        assertEquals(first, store.readWindow(input[1270].id, 300).page)
+    }
+
+    @Test
+    fun hidingFirstVisibleMessageKeepsReaderInMiddleOfArchive() = runTest {
+        val store = ChatTimelineStore(backgroundScope, maxSize = 600, scrollbackLimit = 6000)
+        val input = List(6000, ::message)
+        store.apply(TimelineOperation.Append(input))
+        val anchor = input[3500].id
+        val previous = store.readWindow(anchor, 300).page!!
+        store.apply(TimelineOperation.Delete(anchor, 7000, ChatModerationDisplayMode.HIDE))
+        val (replacement, page) = store.readWindow(anchor, 300, previous)
+        assertEquals(input[3501].id, replacement)
+        assertEquals(replacement, page!!.messages[300].id)
+        assertEquals(input[3499], page.messages[299])
+        assertFalse(page.messages.any { it.id == anchor })
+
+        store.apply(TimelineOperation.Delete(replacement, 7001, ChatModerationDisplayMode.HIDE))
+        val afterBoth = store.readWindow(anchor, 300, previous)
+        assertEquals(input[3499].id, afterBoth.anchor)
+        assertEquals(afterBoth.anchor, afterBoth.page!!.messages[300].id)
     }
 
     @Test
@@ -47,14 +67,14 @@ class ChatScrollbackTest {
         store.apply(TimelineOperation.ClearUser(
             "1", null, 800, ChatModeration(ChatUserClearReason.BAN), ChatModerationDisplayMode.HIDE,
         ))
-        val page = store.page(input[180].id, 100)!!.messages
+        val page = store.readWindow(input[180].id, 100).page!!.messages
         assertEquals(ChatUserClearReason.MESSAGE_DELETED, page.first { it.id == input[160].id }.moderation?.reason)
         assertFalse(page.any { it.id == input[161].id || it.user?.id == "1" })
         store.apply(TimelineOperation.Clear(900))
-        assertNull(store.page(input[180].id, 100))
+        assertNull(store.readWindow(input[180].id, 100).page)
         store.apply(TimelineOperation.Replace(input))
         store.apply(TimelineOperation.Replace(emptyList()))
-        assertNull(store.page(input[180].id, 100))
+        assertNull(store.readWindow(input[180].id, 100).page)
     }
 
     @Test
@@ -64,7 +84,7 @@ class ChatScrollbackTest {
         store.apply(TimelineOperation.UpsertAutoMod(held))
         store.apply(TimelineOperation.Append(List(500) { message(it + 6) }))
         store.apply(TimelineOperation.UpsertAutoMod(held.copy(autoModStatus = ChatAutoModStatus.APPROVED)))
-        assertEquals(ChatAutoModStatus.APPROVED, store.page(held.id, 0)!!.messages.first().autoModStatus)
+        assertEquals(ChatAutoModStatus.APPROVED, store.readWindow(held.id, 0).page!!.messages.first().autoModStatus)
         assertFalse(store.snapshot().any { it.id == held.id })
     }
 
@@ -73,7 +93,7 @@ class ChatScrollbackTest {
         val store = ChatTimelineStore(backgroundScope, maxSize = 600, scrollbackLimit = 3000)
         repeat(3500) { i -> store.apply(TimelineOperation.Append(listOf(message(i)))) }
         val snapshot = store.versionedSnapshot()
-        val oldest = store.page(message(600).id, 300)!!
+        val oldest = store.readWindow(message(600).id, 300).page!!
         assertEquals(500L, oldest.firstPosition)
         assertEquals(500, store.discarded.toInt())
         repeat(25) { i -> store.apply(TimelineOperation.Append(listOf(message(3500 + i)))) }
@@ -82,7 +102,7 @@ class ChatScrollbackTest {
         assertEquals(25, delta.evictedCount)
         assertEquals(25, delta.messages.size)
         assertEquals(525L, store.discarded)
-        assertEquals(message(525), store.page(message(600).id, 300)!!.messages.first())
+        assertEquals(message(525), store.readWindow(message(600).id, 300).page!!.messages.first())
         assertEquals(ChatTimelineDelta.Full, store.versionedSnapshotAfter(1).delta)
         assertTrue(update.messages.isEmpty())
     }

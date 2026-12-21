@@ -34,12 +34,16 @@ object ChatAssetDimensionsResolver {
         providerWidth: Int? = null,
         providerHeight: Int? = null,
     ): ChatAssetDimensions {
+        val known = entries[key]
+        if (known?.authoritative == true &&
+            known.dimensions.width == providerWidth && known.dimensions.height == providerHeight
+        ) return known.dimensions
         val provider = dimensionsOrNull(providerWidth, providerHeight)
         if (provider != null) {
             putLocked(key, provider, authoritative = true)
             return provider
         }
-        return entries[key]?.dimensions
+        return known?.dimensions
             ?: ChatAssetDimensions(FALLBACK_WIDTH, FALLBACK_HEIGHT)
     }
 
@@ -49,8 +53,10 @@ object ChatAssetDimensionsResolver {
     /** Records a decoded asset unless provider metadata has already won for this key. */
     @Synchronized
     fun recordDecoded(key: ChatAssetKey, width: Int, height: Int) {
+        val known = entries[key]
+        if (known?.authoritative == true) return
+        if (known?.dimensions?.width == width && known.dimensions.height == height) return
         val dimensions = dimensionsOrNull(width, height) ?: return
-        if (entries[key]?.authoritative == true) return
         putLocked(key, dimensions, authoritative = false)
     }
 

@@ -38,6 +38,9 @@ class ChatAssetRepository(
     private val repositoryJob: Job? = scope.coroutineContext[Job]
     private val states = LinkedHashMap<ChatAssetKey, ChatAssetState>(maxEntries, .75f, true)
     private val listeners = HashMap<ChatAssetKey, MutableSet<() -> Unit>>()
+    // Updated under the repository lock. Attaching a row must not scan the whole LRU per asset.
+    private var observerCount = 0
+    private var decodedCount = 0
     private val retryJobs = HashMap<ChatAssetKey, Job>()
     private val loadJobs = HashMap<ChatAssetKey, Job>()
     /** Loads that have acquired a permit and are inside the loader. */
@@ -112,22 +115,23 @@ class ChatAssetRepository(
 
     fun observe(key: ChatAssetKey, listener: () -> Unit) {
         val readyImage = synchronized(this) {
-            listeners.getOrPut(key) { LinkedHashSet() }.add(listener)
-            if (states[key] == null) states[key] = ChatAssetState.Missing
+            if (listeners.getOrPut(key) { LinkedHashSet() }.add(listener)) observerCount++
+            val current = states[key]
+            if (current == null) states[key] = ChatAssetState.Missing
             trimCacheLocked()
             updateDiagnosticsLocked()
-            (states[key] as? ChatAssetState.Ready)?.image
+            (current as? ChatAssetState.Ready)?.image
         }
-        readyImage?.intrinsicDimensions()?.let { dimensions ->
+        if (readyImage == null) return request(key)
+        readyImage.intrinsicDimensions()?.let { dimensions ->
             ChatAssetDimensionsResolver.recordDecoded(key, dimensions.width, dimensions.height)
         }
-        request(key)
     }
 
     fun removeObserver(key: ChatAssetKey, listener: () -> Unit) {
         var loadJob: Job? = null
         synchronized(this) {
-            listeners[key]?.remove(listener)
+            if (listeners[key]?.remove(listener) == true) observerCount--
             if (listeners[key].isNullOrEmpty()) {
                 listeners.remove(key)
                 retryJobs.remove(key)?.cancel()
@@ -139,7 +143,7 @@ class ChatAssetRepository(
                     if (states[key] is ChatAssetState.Loading) states.remove(key)
                 }
                 if ((states[key] as? ChatAssetState.Ready)?.image?.evictWhenUnobserved() == true) {
-                    states.remove(key)
+                    if (states.remove(key).holdsDecodedHandle()) decodedCount--
                 }
             }
             trimCacheLocked()
@@ -233,6 +237,7 @@ class ChatAssetRepository(
                                 states.remove(key)
                             } else {
                                 states[key] = state
+                                if (state.holdsDecodedHandle()) decodedCount++
                             }
                             retryJobs.remove(key)
                             trimCacheLocked()
@@ -275,7 +280,7 @@ class ChatAssetRepository(
             if (listeners[key].isNullOrEmpty() || states[key] !is ChatAssetState.Ready) {
                 false
             } else {
-                states[key] = ChatAssetState.Missing
+                if (states.put(key, ChatAssetState.Missing).holdsDecodedHandle()) decodedCount--
                 updateDiagnosticsLocked()
                 true
             }
@@ -307,20 +312,22 @@ class ChatAssetRepository(
         while (states.size > maxEntries && iterator.hasNext()) {
             val entry = iterator.next()
             if (listeners[entry.key].isNullOrEmpty() && entry.value !is ChatAssetState.Loading) {
+                if (entry.value.holdsDecodedHandle()) decodedCount--
                 iterator.remove()
             }
         }
     }
 
+    private fun ChatAssetState?.holdsDecodedHandle() =
+        BuildConfig.PERF_DIAGNOSTICS && (this as? ChatAssetState.Ready)?.image?.holdsDecodedImage() == true
+
     private fun updateDiagnosticsLocked() {
         if (!BuildConfig.PERF_DIAGNOSTICS) return
         ChatRenderDiagnostics.setAssetRepositoryState(
-            activeObservers = listeners.values.sumOf { it.size },
+            activeObservers = observerCount,
             inFlightLoads = loadJobs.size,
             cachedStates = states.size,
-            decodedHandles = states.values.count { state ->
-                (state as? ChatAssetState.Ready)?.image?.holdsDecodedImage() == true
-            },
+            decodedHandles = decodedCount,
         )
     }
 }
