@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.view
 
 import android.content.Context
+import android.graphics.Canvas
 import android.text.Layout
 import android.util.AttributeSet
 import android.view.View
@@ -17,8 +18,22 @@ class ChatComposerLayout(context: Context, attrs: AttributeSet) : ViewGroup(cont
     private val actions by lazy { findViewById<ViewGroup>(R.id.composerActions) }
     private val gap by lazy { findViewById<View>(R.id.composerGap) }
     private val balance by lazy { findViewById<View>(R.id.channelPointsText) }
+    private val emotes by lazy { findViewById<View>(R.id.emotes) }
+    private val field = requireNotNull(context.getDrawable(R.drawable.chat_composer_field)).mutate()
+    private val inset = (4 * resources.displayMetrics.density).toInt()
     private var stacked = false
     private var previousOverflow = 0
+
+    override fun dispatchDraw(canvas: Canvas) {
+        // Keep the action hit boxes intact. A wrapped editor occupies its own row.
+        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
+        val edge = if (emotes.isVisible) emotes else gap
+        val start = if (stacked || !rtl) inset else edge.left - scroll.scrollX
+        val end = if (stacked || rtl) width - inset else edge.right - scroll.scrollX
+        field.setBounds(start, inset, end, (if (stacked) editor.bottom else height) - inset)
+        field.draw(canvas)
+        super.dispatchDraw(canvas)
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
@@ -61,7 +76,8 @@ class ChatComposerLayout(context: Context, attrs: AttributeSet) : ViewGroup(cont
             previousOverflow = overflow
         }
         val left = if (stacked) 0 else gap.left
-        editor.layout(left, 0, left + editor.measuredWidth, editor.measuredHeight)
+        val top = if (stacked) 0 else (height - editor.measuredHeight) / 2
+        editor.layout(left, top, left + editor.measuredWidth, top + editor.measuredHeight)
     }
 
     private fun exact(size: Int) = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)

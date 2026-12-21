@@ -1013,7 +1013,7 @@ class ChannelPointsDialog : DialogFragment() {
                 }
             }
         }.joinToString(" · ")
-        binding.predictionCardMeta.isVisible = binding.predictionCardMeta.text.isNotBlank()
+        binding.predictionCardMeta.isVisible = !isBettingOpen && binding.predictionCardMeta.text.isNotBlank()
 
         val compactPredictionLayout = outcomes.size == 2
         val wagerablePrediction = PredictionBetPolicy.isPredictionWagerable(outcomes.map { it.id })
@@ -1045,7 +1045,7 @@ class ChannelPointsDialog : DialogFragment() {
         val hint = when {
             predictionBetError != null -> predictionBetError
             betInFlight -> getString(R.string.channel_points_prediction_bet_pending)
-            confirmedOutcomeId != null -> getString(
+            confirmedOutcomeId != null && !canBet -> getString(
                 R.string.channel_points_prediction_bet_selected,
                 numberFormat.format(confirmedViewerAmount),
             )
@@ -1157,14 +1157,12 @@ class ChannelPointsDialog : DialogFragment() {
                 ).apply { if (index > 0) marginStart = dp(4) })
             }
             button.isEnabled = !pending
-            if (button.tag != option) {
-                button.tag = option
-                val amount = numbers.format(option.points)
-                button.text = when {
-                    option.maximum -> getString(R.string.prediction_max) + "\n" + amount
-                    option.percent != null -> percentages.format(option.percent / 100.0) + "\n" + amount
-                    else -> amount
-                }
+            button.tag = option
+            val amount = (if (confirmed > 0) "+" else "") + numbers.format(option.points)
+            button.text = when {
+                option.maximum -> getString(R.string.prediction_max) + "\n" + amount
+                option.percent != null -> percentages.format(option.percent / 100.0) + "\n" + amount
+                else -> amount
             }
         }
     }
@@ -1182,6 +1180,7 @@ class ChannelPointsDialog : DialogFragment() {
             val selected = outcome.id != null && outcome.id == draft.outcome
             card.isSelected = selected
             (card.background as? GradientDrawable)?.setStroke(if (selected) dp(2) else 0, primary)
+            card.alpha = if (draft.confirmed > 0 && !selected) 0.6f else 1f
             if (selected && card.isEnabled) {
                 label = predictionOutcomeLabel(outcome, index, predictionOutcomes.childCount)
             }
@@ -1189,20 +1188,21 @@ class ChannelPointsDialog : DialogFragment() {
         val valid = points != null && points in MIN_PREDICTION_POINTS..limit
         predictionRemaining.text = when {
             limit < MIN_PREDICTION_POINTS -> getString(R.string.channel_points_prediction_bet_unavailable)
-            draft.amount.isEmpty() -> getString(R.string.channel_points_prediction_bet_limit, format.format(limit))
+            draft.amount.isEmpty() -> getString(R.string.prediction_max) + " " + format.format(limit)
             !valid -> getString(R.string.channel_points_prediction_bet_range, MIN_PREDICTION_POINTS, limit)
             content.balance == null -> ""
             else -> getString(R.string.prediction_left, format.format(content.balance - points!!))
         }
-        if (draft.confirmed > 0 && !pending && content.bet.error == null) {
+        predictionAmountLabel.text = if (draft.confirmed > 0) {
             val current = format.format(draft.confirmed)
             val total = if (valid) "$current → ${format.format(draft.confirmed + points!!)}" else current
-            predictionBetHint.text = getString(R.string.channel_points_prediction_bet_selected, total)
-        }
+            getString(R.string.channel_points_prediction_bet_selected, total)
+        } else getString(R.string.channel_points)
         predictionSubmit.isEnabled = !pending && valid && label != null
         predictionSubmit.text = when {
             pending -> getString(R.string.channel_points_prediction_bet_pending)
             label == null -> getString(R.string.prediction_choose)
+            points == null && draft.confirmed > 0 -> getString(R.string.prediction_increase, "\u2026", label)
             points == null -> getString(R.string.prediction_add_points)
             else -> getString(if (draft.confirmed > 0) R.string.prediction_increase else R.string.prediction_commit,
                 format.format(points), label)

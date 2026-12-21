@@ -227,8 +227,8 @@ internal class PinnedChatMentionsController(
     private fun dismiss(id: String) {
         val mention = mentions.remove(id) ?: return
         render()
-        val root = snackbarHost() ?: return
-        Snackbar.make(root, R.string.chat_pinned_mention_dismissed, Snackbar.LENGTH_LONG)
+        val root = binding?.root ?: return
+        chatNotice(root, R.string.chat_pinned_mention_dismissed, Snackbar.LENGTH_LONG)
             .setAction(R.string.chat_pinned_mentions_undo) {
                 if (enabled) add(mention)
             }
@@ -240,8 +240,8 @@ internal class PinnedChatMentionsController(
         val previousMentions = mentions.values.toList()
         mentions.clear()
         render()
-        val root = snackbarHost() ?: return
-        Snackbar.make(root, R.string.chat_pinned_mentions_seen, Snackbar.LENGTH_LONG)
+        val root = binding?.root ?: return
+        chatNotice(root, R.string.chat_pinned_mentions_seen, Snackbar.LENGTH_LONG)
             .setAction(R.string.chat_pinned_mentions_undo) {
                 if (enabled) previousMentions.forEach(::add)
             }
@@ -255,11 +255,6 @@ internal class PinnedChatMentionsController(
             mentions.values.minByOrNull { it.timestampMs }?.let { mentions.remove(it.id) }
         }
         render()
-    }
-
-    private fun snackbarHost(): View? {
-        val decorView = binding?.root?.rootView ?: return null
-        return decorView.findViewById(android.R.id.content) ?: decorView
     }
 
     private companion object {

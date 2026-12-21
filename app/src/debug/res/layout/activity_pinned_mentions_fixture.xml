@@ -20,7 +20,19 @@
             android:textAppearance="?attr/textAppearanceHeadlineSmall"
             android:textColor="?attr/colorOnSurface" />
 
-        <include layout="@layout/view_pinned_mentions" />
+        <FrameLayout
+            android:id="@id/chatViewportFrame"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <include layout="@layout/view_pinned_mentions" />
+
+            <androidx.coordinatorlayout.widget.CoordinatorLayout
+                android:id="@id/chatNoticeHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top" />
+        </FrameLayout>
 
         <TextView
             android:layout_width="match_parent"

@@ -754,9 +754,9 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                 }
                 when (val result = listener.onModeratorAction(request)) {
                     ChatModeratorActionResult.Success ->
-                        Snackbar.make(binding.root, R.string.moderator_action_success, Snackbar.LENGTH_LONG).show()
+                        chatNotice(binding.root, R.string.moderator_action_success, Snackbar.LENGTH_LONG).show()
                     is ChatModeratorActionResult.Failure ->
-                        Snackbar.make(
+                        chatNotice(
                             binding.root,
                             getString(R.string.moderator_action_failed, result.message),
                             Snackbar.LENGTH_LONG,
@@ -770,7 +770,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
 
     private fun showModeratorVerificationError() {
         if (_binding != null) {
-            Snackbar.make(binding.root, R.string.moderator_action_could_not_verify, Snackbar.LENGTH_LONG).show()
+            chatNotice(binding.root, R.string.moderator_action_could_not_verify, Snackbar.LENGTH_LONG).show()
         }
     }
     private fun handleFollowResult(result: MessageClickedViewModel.FollowResult) {
@@ -781,7 +781,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         followRequestInFlight = false
         val errorMessage = result.errorMessage
         if (result.failed) {
-            Snackbar.make(
+            chatNotice(
                 binding.root,
                 errorMessage ?: getString(R.string.user_card_follow_failed),
                 Snackbar.LENGTH_LONG,

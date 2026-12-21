@@ -215,7 +215,7 @@ internal class HappeningNowView @JvmOverloads constructor(
         // The last dismissal also hides the inline Undo controls.
         if (isShown && visibleKeys.isEmpty()) {
             dismissal?.let { (key, label) ->
-                Snackbar.make(this, label, Snackbar.LENGTH_LONG)
+                chatNotice(this, label, Snackbar.LENGTH_LONG)
                     .setAction(R.string.search_history_undo) { onRestore(key) }
                     .show()
             }

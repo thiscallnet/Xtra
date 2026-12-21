@@ -122,6 +122,12 @@
                 android:visibility="gone"
                 tools:visibility="visible" />
 
+            <androidx.coordinatorlayout.widget.CoordinatorLayout
+                android:id="@+id/chatNoticeHost"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top" />
+
         </com.github.andreyasadchy.xtra.ui.view.FirstChildOnlyFrameLayout>
 
         <LinearLayout
@@ -431,6 +437,10 @@
 
             <com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
                 android:id="@+id/editText"
+                android:background="@null"
+                android:gravity="start|center_vertical"
+                android:paddingHorizontal="8dp"
+                android:paddingVertical="8dp"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:completionThreshold="1"
@@ -440,7 +450,7 @@
                 android:hint="@string/chat_message_hint"
                 android:ellipsize="end"
                 android:maxHeight="180dp"
-                android:minHeight="48dp"
+                android:minHeight="40dp"
                 android:scrollHorizontally="true"
                 tools:visibility="visible" />
         </com.github.andreyasadchy.xtra.ui.view.ChatComposerLayout>

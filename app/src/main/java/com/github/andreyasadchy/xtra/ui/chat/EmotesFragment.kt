@@ -502,7 +502,7 @@ class EmotesFragment : Fragment() {
 
     private fun toggleEmojiFavorite(emoji: EmojiPickerItem) {
         val added = viewModel.toggleFavorite(emoji)
-        Snackbar.make(
+        chatNotice(
             binding.root,
             getString(
                 if (added) R.string.added_emoji_to_favorites else R.string.removed_emoji_from_favorites,
@@ -644,7 +644,7 @@ class EmotesFragment : Fragment() {
 
     private fun removeFavoriteImmediately(emote: Emote) {
         if (viewModel.removeFavorite(emote) == null) return
-        Snackbar.make(
+        chatNotice(
             binding.root,
             getString(R.string.removed_emote_from_favorites, emote.name.orEmpty()),
             Snackbar.LENGTH_SHORT,
@@ -653,7 +653,7 @@ class EmotesFragment : Fragment() {
 
     private fun toggleFavoriteImmediately(emote: Emote) {
         val added = viewModel.toggleFavorite(emote) ?: return
-        Snackbar.make(
+        chatNotice(
             binding.root,
             getString(
                 if (added) R.string.added_emote_to_favorites else R.string.removed_emote_from_favorites,

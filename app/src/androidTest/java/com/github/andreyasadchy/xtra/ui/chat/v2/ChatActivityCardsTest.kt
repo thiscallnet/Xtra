@@ -180,6 +180,8 @@ class ChatActivityCardsTest {
                 assertEquals("245000", input.text.toString())
                 options.getChildAt(0).performClick()
                 assertEquals("5000", input.text.toString())
+                assertTrue(root.findViewById<TextView>(R.id.predictionAmountLabel).text.contains("\u2192"))
+                assertFalse(root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(1).isEnabled)
                 assertTrue(root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(0).isSelected)
                 root.findViewById<View>(R.id.predictionSubmit).performClick()
             }
@@ -296,7 +298,7 @@ class ChatActivityCardsTest {
                 submit.performClick()
             }
             scenario.checkDialog { root ->
-                assertTrue(root.findViewById<TextView>(R.id.predictionBetHint).text.contains("100"))
+                assertTrue(root.findViewById<TextView>(R.id.predictionAmountLabel).text.contains("100"))
                 assertFalse(root.findViewById<LinearLayout>(R.id.predictionOutcomes).getChildAt(1).isEnabled)
                 root.findViewById<LinearLayout>(R.id.pollChoices).getChildAt(0).performClick()
             }

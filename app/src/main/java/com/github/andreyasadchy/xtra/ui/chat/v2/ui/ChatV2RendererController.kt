@@ -159,6 +159,7 @@ class ChatV2RendererController(
         },
         messageTextColor = messageTextColor,
         edgePaddingDp = renderStyle.edgePaddingDp,
+        lineHeightPx = renderStyle.emoteHeightPx,
     )
     private val viewport = ChatViewportController(recyclerView, initialState)
     private var highlightSettings = resolveChatHighlightSettings(recyclerView.context)
@@ -367,9 +368,10 @@ class ChatV2RendererController(
         highlightSettings = nextHighlightSettings
         translationAppearance = nextTranslationAppearance
         presentation.replaceCompiler(createPresentationCompiler(style))
-        adapter.updateStyle(style.textSizeSp, style.animateGifs, style.edgePaddingDp)
+        adapter.updateStyle(style.textSizeSp, style.animateGifs, style.edgePaddingDp, style.emoteHeightPx)
         for (index in 0 until recyclerView.childCount) {
             (recyclerView.getChildAt(index) as? ChatMessageTextView)?.apply {
+                timelineLineHeightPx = style.emoteHeightPx
                 setEdgePaddingDp(style.edgePaddingDp)
                 setMessageTextSizeSp(style.textSizeSp)
                 setAnimateGifs(style.animateGifs)

@@ -186,6 +186,7 @@
                                 android:layout_width="0dp"
                                 android:layout_height="wrap_content"
                                 android:layout_weight="1"
+                                android:id="@+id/predictionAmountLabel"
                                 android:labelFor="@id/predictionBetAmount"
                                 android:text="@string/channel_points"
                                 android:textAppearance="?attr/textAppearanceBodyMedium" />

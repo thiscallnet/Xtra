@@ -169,7 +169,7 @@ class ChatRowCompiler(
             message.reply?.let { reply ->
                 val user = reply.parentUserName ?: reply.parentUserLogin ?: ""
                 val body = reply.parentMessageBody.orEmpty()
-                add(ChatPiece.Icon(R.drawable.ic_chat_reply, tint = mutedColor, sizeDp = 15))
+                add(ChatPiece.Icon(R.drawable.ic_chat_thread, tint = mutedColor, sizeDp = 15))
                 val replyUser = user
                 add(
                     ChatPiece.Reply(
@@ -351,7 +351,7 @@ class ChatRowCompiler(
             message.reply?.let { reply ->
                 val user = reply.parentUserName ?: reply.parentUserLogin ?: ""
                 val body = reply.parentMessageBody.orEmpty()
-                add(ChatPiece.Icon(R.drawable.ic_chat_reply, tint = mutedColor, sizeDp = 15))
+                add(ChatPiece.Icon(R.drawable.ic_chat_thread, tint = mutedColor, sizeDp = 15))
                 val replyUser = user
                 add(
                     ChatPiece.Reply(
