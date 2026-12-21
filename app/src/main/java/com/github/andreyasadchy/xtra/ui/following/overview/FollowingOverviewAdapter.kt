@@ -36,8 +36,6 @@ data class FollowingOverviewSection(
     val videos: List<VideoHistory> = emptyList(),
     val scheduledStreams: List<UpcomingStream> = emptyList(),
     val isLoading: Boolean = false,
-    val hasResolved: Boolean = false,
-    val loadingType: FollowingOverviewLoadingType = FollowingOverviewLoadingType.STREAM,
     val showSeeAll: Boolean = true,
     val isFeatured: Boolean = false,
     val status: SectionStatus? = null,
@@ -60,6 +58,16 @@ class FollowingOverviewAdapter(
     private val useFollowedStreamCardLayout: Boolean = false,
     private val onRetry: (String) -> Unit = {},
 ) : ListAdapter<FollowingOverviewSection, FollowingOverviewAdapter.ViewHolder>(DIFF_CALLBACK) {
+
+    // A cold page grows downward. Never remove an already visible row just because
+    // an earlier shelf is being retried or the trending category changes.
+    private var revealedCount = 0
+
+    fun submitSections(sections: List<FollowingOverviewSection>) {
+        val visible = revealedSections(sections, revealedCount)
+        revealedCount = visible.size
+        submitList(visible)
+    }
 
     private val shelfLayoutStates = mutableMapOf<String, Parcelable>()
 
@@ -114,7 +122,6 @@ class FollowingOverviewAdapter(
         private val feedFeaturedShelfAdapter by lazy {
             OverviewStreamsAdapter(fragment, onStreamTagClick, featuredCarousel = true)
         }
-        private val skeletonShelfAdapter by lazy(LazyThreadSafetyMode.NONE) { ShelfSkeletonAdapter() }
         private var shelfType: ShelfType? = null
         private var boundStreamShelfKey: String? = null
         private var boundVideoShelfKey: String? = null
@@ -184,9 +191,9 @@ class FollowingOverviewAdapter(
                 } else null
             }
             val hasItems = section.streams.isNotEmpty() || section.games.isNotEmpty() || section.videos.isNotEmpty() || section.scheduledStreams.isNotEmpty()
-            val showSkeleton = section.isLoading && !hasItems && !section.hasResolved
+            val status = if (section.isLoading && !hasItems) SectionStatus(loading = true) else section.status
             val compactEmptyState = binding.root.context.usesExpressiveInterface() &&
-                !hasItems && !showSkeleton && section.status == null
+                !hasItems && status == null
             binding.sectionTitle.visibility = if (compactEmptyState) android.view.View.GONE else android.view.View.VISIBLE
             if (compactEmptyState) {
                 val title = section.title ?: binding.root.context.getText(section.titleRes)
@@ -200,13 +207,13 @@ class FollowingOverviewAdapter(
             } else {
                 binding.emptyMessage.setText(section.emptyRes)
             }
-            binding.emptyMessage.visibility = if (hasItems || showSkeleton || section.status != null) android.view.View.GONE else android.view.View.VISIBLE
-            binding.sectionStatus.bindStatus(section.status, section.title ?: binding.root.context.getText(section.titleRes)) { onRetry(section.key) }
-            binding.shelfRecyclerView.visibility = if (hasItems || showSkeleton) android.view.View.VISIBLE else android.view.View.GONE
+            binding.emptyMessage.visibility = if (hasItems || status != null) android.view.View.GONE else android.view.View.VISIBLE
+            binding.sectionStatus.bindStatus(status, section.title ?: binding.root.context.getText(section.titleRes)) { onRetry(section.key) }
+            binding.shelfRecyclerView.visibility = if (hasItems) android.view.View.VISIBLE else android.view.View.GONE
             binding.seeAll.visibility = if (hasItems && section.showSeeAll) android.view.View.VISIBLE else android.view.View.GONE
             // An empty or failed section has no horizontal content. In particular,
             // don't initialize adapters and the preview machinery for a hidden shelf.
-            if (!hasItems && !showSkeleton) {
+            if (!hasItems) {
                 detachStreamShelf()
                 detachVideoShelf()
                 if (shelfType != null) {
@@ -219,7 +226,6 @@ class FollowingOverviewAdapter(
                 return
             }
             val nextShelfType = when {
-                showSkeleton -> ShelfType.SKELETON
                 section.isFeatured && section.streams.isNotEmpty() -> ShelfType.FEATURED
                 section.games.isNotEmpty() -> ShelfType.GAME
                 section.videos.isNotEmpty() -> ShelfType.VIDEO
@@ -239,7 +245,6 @@ class FollowingOverviewAdapter(
                     ShelfType.VIDEO -> submittedVideos = null
                     ShelfType.UPCOMING -> submittedScheduledStreams = null
                     ShelfType.GAME -> submittedGames = null
-                    ShelfType.SKELETON -> Unit
                 }
                 configureShelfLayout(nextShelfType)
                 // Holders schedule images through the adapter that created them.
@@ -249,7 +254,6 @@ class FollowingOverviewAdapter(
                     ShelfType.UPCOMING -> upcomingShelfAdapter
                     ShelfType.GAME -> gameShelfAdapter
                     ShelfType.FEATURED -> if (usesFollowedStreamCardLayout) feedFeaturedShelfAdapter else featuredShelfAdapter
-                    ShelfType.SKELETON -> skeletonShelfAdapter
                     ShelfType.STREAM -> if (usesFollowedStreamCardLayout) feedStreamShelfAdapter else shelfAdapter
                 }
                 shelfType = nextShelfType
@@ -311,7 +315,6 @@ class FollowingOverviewAdapter(
                         }, true)
                     }
                 }
-                ShelfType.SKELETON -> skeletonShelfAdapter.setLoadingType(section.loadingType)
                 ShelfType.STREAM -> {
                     if (usesFollowedStreamCardLayout) feedStreamShelfAdapter.updateLiveLabel(section.liveLabel)
                     else shelfAdapter.updateLiveLabel(section.liveLabel)
@@ -398,7 +401,7 @@ class FollowingOverviewAdapter(
         }
     }
 
-    private enum class ShelfType { STREAM, FEATURED, VIDEO, UPCOMING, GAME, SKELETON }
+    private enum class ShelfType { STREAM, FEATURED, VIDEO, UPCOMING, GAME }
 
     private companion object {
         val DIFF_CALLBACK = object : DiffUtil.ItemCallback<FollowingOverviewSection>() {
@@ -430,8 +433,6 @@ internal fun followingOverviewSectionContentsSame(
         old.emptyRes != new.emptyRes ||
         old.title != new.title ||
         old.isLoading != new.isLoading ||
-        old.hasResolved != new.hasResolved ||
-        old.loadingType != new.loadingType ||
         old.showSeeAll != new.showSeeAll ||
         old.isFeatured != new.isFeatured ||
         old.showingEarlierResults != new.showingEarlierResults ||
@@ -484,4 +485,13 @@ private fun tagListsSame(
     return oldTags.size == newTags.size && oldTags.indices.all { index ->
         oldTags[index].id == newTags[index].id && oldTags[index].name == newTags[index].name
     }
+}
+
+internal fun revealedSections(
+    sections: List<FollowingOverviewSection>,
+    previouslyShown: Int,
+): List<FollowingOverviewSection> {
+    val pending = sections.indexOfFirst { it.isLoading }
+    if (pending < 0) return sections
+    return sections.take(maxOf(previouslyShown, pending + 1))
 }

@@ -7,7 +7,7 @@ import org.junit.Test
 class DiscoverSectionTest {
     private val loading = DiscoverSectionState(emptyList<String>(), refreshing = true)
 
-    @Test fun firstLoadUsesOnlyTheSkeleton() {
+    @Test fun firstLoadHasNoRetryOrStaleStatus() {
         assertTrue(loading.isLoading())
         assertNull(loading.status())
         assertNull(loading.copy(error = Exception()).status())

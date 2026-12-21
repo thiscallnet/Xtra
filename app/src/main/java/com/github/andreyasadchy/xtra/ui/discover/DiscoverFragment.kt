@@ -223,7 +223,7 @@ class DiscoverFragment : BaseNetworkFragment(), Scrollable {
                     }
                 }
                 viewModel.state.collectLatest { state ->
-                    adapter.submitList(state.sections)
+                    adapter.submitSections(state.sections)
                     binding.emptyState.isVisible = false
                 }
             }

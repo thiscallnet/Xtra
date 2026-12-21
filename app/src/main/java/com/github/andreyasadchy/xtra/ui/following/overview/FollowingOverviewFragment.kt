@@ -30,6 +30,7 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.common.BaseNetworkFragment
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
+import com.github.andreyasadchy.xtra.ui.common.SectionStatus
 import com.github.andreyasadchy.xtra.ui.common.StreamFeedScreenController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreloadViewportController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreviewCandidate
@@ -103,6 +104,9 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                 )
             },
             onSeeAll = ::showAll,
+            onRetry = { key ->
+                if (key == FollowingOverviewSections.RECOMMENDED) viewModel.refreshRecommendations()
+            },
             onStreamTagClick = { tag ->
                 findNavController().navigate(
                     TopStreamsFragmentDirections.actionGlobalTopFragment(tags = arrayOf(tag)),
@@ -247,7 +251,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                 .distinctUntilChanged(::followingOverviewSectionsSame)
                 .collectLatest { sections ->
                     binding.emptyState.isVisible = sections.isEmpty()
-                    overviewAdapter.submitList(sections)
+                    overviewAdapter.submitSections(sections)
                 }
         }
     }
@@ -263,6 +267,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
             FollowingOverviewSections.LIVE -> FollowingOverviewSection(
                 key, R.string.following_live_channels, R.string.following_no_live_channels,
                 streams = feed.live,
+                isLoading = feed.live.isEmpty() && feed.status == LiveStatus.CHECKING,
                 liveLabel = when (feed.status) {
                     LiveStatus.CURRENT -> R.string.live
                     LiveStatus.CHECKING -> R.string.feed_checking
@@ -276,10 +281,12 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                 } else R.string.following_recommended_channels
                 FollowingOverviewSection(
                     key, title, R.string.following_no_recommended_channels,
-                    showingEarlierResults = recommendation.hasFailed && streams.isNotEmpty(),
+                    showingEarlierResults = (recommendation.hasFailed || recommendation.isLoading) && streams.isNotEmpty(),
+                    status = if (recommendation.hasFailed && streams.isEmpty()) {
+                        SectionStatus(loading = recommendation.isLoading)
+                    } else null,
                     streams = streams,
                     isLoading = recommendation.isLoading && streams.isEmpty() && !recommendation.hasResolved,
-                    hasResolved = recommendation.hasResolved,
                     showSeeAll = false,
                 )
             }
@@ -287,16 +294,12 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                 key, R.string.following_continue_watching, R.string.following_no_continue_watching,
                 videos = recent.videos,
                 isLoading = recent.isLoading && recent.videos.isEmpty() && !recent.hasResolved,
-                hasResolved = recent.hasResolved,
-                loadingType = FollowingOverviewLoadingType.VIDEO,
             )
             FollowingOverviewSections.UPCOMING -> FollowingOverviewSection(
                 key, R.string.following_upcoming_streams, R.string.following_no_upcoming_streams,
                 scheduledStreams = upcoming.streams,
                 isLoading = upcoming.isLoading && upcoming.streams.isEmpty() && !upcoming.hasResolved,
-                hasResolved = upcoming.hasResolved,
                 showSeeAll = false,
-                loadingType = FollowingOverviewLoadingType.UPCOMING,
             )
             FollowingOverviewSections.RECENTLY_OFFLINE -> {
                 val now = System.currentTimeMillis()
@@ -305,9 +308,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                     key, R.string.following_recently_offline, R.string.following_no_recently_offline,
                     videos = videos.mapNotNull { it.toRecentlyOfflineCard(requireContext(), now) },
                     isLoading = vods.isLoading && videos.isEmpty() && !vods.hasResolved,
-                    hasResolved = vods.hasResolved,
                     showSeeAll = false,
-                    loadingType = FollowingOverviewLoadingType.VIDEO,
                 )
             }
             FollowingOverviewSections.EXPECTED_SOON -> {
@@ -316,9 +317,7 @@ class FollowingOverviewFragment : BaseNetworkFragment(), Scrollable {
                     key, R.string.following_expected_soon, R.string.following_no_expected_soon,
                     scheduledStreams = expected,
                     isLoading = vods.isLoading && expected.isEmpty() && !vods.hasResolved,
-                    hasResolved = vods.hasResolved,
                     showSeeAll = false,
-                    loadingType = FollowingOverviewLoadingType.UPCOMING,
                 )
             }
             else -> null

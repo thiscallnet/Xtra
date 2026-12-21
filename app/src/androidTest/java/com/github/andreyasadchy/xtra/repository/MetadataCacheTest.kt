@@ -47,6 +47,32 @@ class MetadataCacheTest {
     }
 
     @Test
+    fun menuSnapshotsRespectFreshnessFailuresAndEmptyResults() = runBlocking {
+        var now = System.currentTimeMillis()
+        val store = MetadataCache(database, Json, clockMs = { now })
+        val result = RecommendationResult(
+            listOf(Stream(id = "stream", channelId = "99", title = "Live")),
+            RecommendationSource.PERSONALIZED,
+            RecommendationAuthMode.WEB,
+        )
+        val key = "OVERVIEW:WEB:42"
+        store.writeMenuRecommendations(key, result)
+        assertNull(store.readMenuRecommendations("OVERVIEW:WEB:43"))
+        store.writeMenuRecommendations(key, result.copy(streams = emptyList(), isFailure = true))
+        val snapshot = requireNotNull(store.readMenuRecommendations(key))
+        assertEquals("99", snapshot.streams.single().channelId)
+        assertEquals(result.source, snapshot.source)
+        assertTrue(snapshot.isCacheHit)
+        now += MetadataCachePolicy.ACCOUNT_BOOTSTRAP_MAX_AGE_MS
+        store.writeMenuRecommendations(key, snapshot)
+        now++
+        assertNull(store.readMenuRecommendations(key))
+        store.writeMenuRecommendations(key, result)
+        store.writeMenuRecommendations(key, result.copy(streams = emptyList()))
+        assertEquals(emptyList<Stream>(), store.readMenuRecommendations(key)?.streams)
+    }
+
+    @Test
     fun accountChannelAndGamePayloadsRoundTripThroughRoom() = runBlocking {
         val now = System.currentTimeMillis()
         cache.writeAccount(

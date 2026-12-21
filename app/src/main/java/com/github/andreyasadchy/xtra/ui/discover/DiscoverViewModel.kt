@@ -12,6 +12,7 @@ import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.repository.HelixRepository
+import com.github.andreyasadchy.xtra.repository.RecommendationMenu
 import com.github.andreyasadchy.xtra.repository.RecommendationsRepository
 import com.github.andreyasadchy.xtra.repository.datasource.withHelixBroadcasterTypes
 import com.github.andreyasadchy.xtra.repository.gamefeed.GameFeedCache
@@ -28,7 +29,6 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedSpecs
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedFreshnessPolicy
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import com.github.andreyasadchy.xtra.ui.common.SectionStatus
-import com.github.andreyasadchy.xtra.ui.following.overview.FollowingOverviewLoadingType
 import com.github.andreyasadchy.xtra.ui.following.overview.FollowingOverviewSection
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -145,7 +145,7 @@ class DiscoverViewModel(
                 isLoading = trending.isLoading(),
                 status = trending.status(),
             ),
-            section(KEY_CATEGORIES, R.string.discover_categories, games = topGames.data, loadingType = FollowingOverviewLoadingType.GAME, isLoading = topGames.isLoading(), status = topGames.status()),
+            section(KEY_CATEGORIES, R.string.discover_categories, games = topGames.data, isLoading = topGames.isLoading(), status = topGames.status()),
         )
         DiscoverState(
             sections = sections,
@@ -208,7 +208,7 @@ class DiscoverViewModel(
     }
 
     private fun refreshTopStreams(reason: RefreshReason, force: Boolean) {
-        if (!force && streamFeedRefreshCoordinator.isFreshInMemory(topStreamsSpec)) return
+        if (!force && topStreamsSection.value.hasLoadedOnce && streamFeedRefreshCoordinator.isFreshInMemory(topStreamsSpec)) return
         if (topStreamsJob?.isActive == true) return
         topStreamsJob = viewModelScope.launch {
             topStreamsSection.update { it.copy(refreshing = true) }
@@ -225,7 +225,7 @@ class DiscoverViewModel(
     }
 
     private fun refreshTopGames(reason: RefreshReason, force: Boolean) {
-        if (!force && gameFeedRefreshCoordinator.isFreshInMemory(topGamesSpec)) return
+        if (!force && topGamesSection.value.hasLoadedOnce && gameFeedRefreshCoordinator.isFreshInMemory(topGamesSpec)) return
         if (topGamesJob?.isActive == true) return
         topGamesJob = viewModelScope.launch {
             topGamesSection.update { it.copy(refreshing = true) }
@@ -256,6 +256,10 @@ class DiscoverViewModel(
                 val result = recommendationsRepository.getLiveRecommendations(
                     limit = STREAM_LIMIT,
                     excludedChannelIds = topStreamsSection.value.data.mapNotNull { it.channelId }.toSet(),
+                    menu = RecommendationMenu.DISCOVER,
+                    onBootstrap = if (recommendationsSection.value.hasLoadedOnce) null else { snapshot ->
+                        recommendationsSection.update { it.copy(data = snapshot.streams, hasLoadedOnce = true) }
+                    },
                     onCacheMiss = { recommendationsSection.update { it.copy(refreshing = true) } },
                 )
                 if (result.isFailure) {
@@ -373,7 +377,6 @@ class DiscoverViewModel(
         streams: List<Stream> = emptyList(),
         games: List<Game> = emptyList(),
         isLoading: Boolean = false,
-        loadingType: FollowingOverviewLoadingType = FollowingOverviewLoadingType.STREAM,
         status: SectionStatus? = null,
     ) = FollowingOverviewSection(
         key = key,
@@ -383,7 +386,6 @@ class DiscoverViewModel(
         streams = streams,
         games = games,
         isLoading = isLoading,
-        loadingType = loadingType,
         showSeeAll = key == KEY_TRENDING || key == KEY_CATEGORIES,
         isFeatured = key == KEY_BIG_EVENTS,
         status = status,

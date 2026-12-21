@@ -20,6 +20,7 @@ import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
 import com.github.andreyasadchy.xtra.repository.FollowingOverviewCacheSnapshot
 import com.github.andreyasadchy.xtra.repository.MetadataCache
 import com.github.andreyasadchy.xtra.repository.RecommendationAuthMode
+import com.github.andreyasadchy.xtra.repository.RecommendationMenu
 import com.github.andreyasadchy.xtra.repository.RecommendationsRepository
 import com.github.andreyasadchy.xtra.repository.RecommendationSource
 import com.github.andreyasadchy.xtra.repository.datasource.withHelixBroadcasterTypes
@@ -270,20 +271,29 @@ class FollowingOverviewViewModel(
         }
         if (recentVideosDue) lastRecentVideosRefreshAt = now
         if (upcomingStreamsDue) lastUpcomingStreamsRefreshAt = now
+        val inputs = RefreshInputs(if (channelVodsDue) CHANNEL_VODS_LIMIT else RECENT_VOD_LIMIT)
         if (!channelVodsVisible) {
             cancelChannelVods()
         } else if (channelVodsDue) {
             lastChannelVodsRefreshAt = now
-            refreshChannelVods()
+            refreshChannelVods(inputs)
         }
         refreshOverviewContent(
+            inputs,
             reloadRecentVideos = recentVideosDue,
             reloadUpcomingStreams = upcomingStreamsDue,
             force = force,
         )
     }
 
+    private inner class RefreshInputs(limit: Int) {
+        val requests = Semaphore(OVERVIEW_REQUEST_CONCURRENCY)
+        val channels = RefreshRead { loadFollowedChannels() }
+        val videos = RefreshRead { loadRecentFollowedVideos(limit, requests) { channels.get() } }
+    }
+
     private fun refreshOverviewContent(
+        inputs: RefreshInputs,
         reloadRecentVideos: Boolean,
         reloadUpcomingStreams: Boolean,
         force: Boolean,
@@ -319,16 +329,18 @@ class FollowingOverviewViewModel(
 
         overviewContentJob = viewModelScope.launch {
             try {
-                val cachedOverview = tryNetworkRequest {
+                val needsSnapshot = (loadRecentVideos && !_recentVideosResolved.value) ||
+                    (loadUpcomingStreams && (!_upcomingStreamsResolved.value || !force))
+                val cachedOverview = if (needsSnapshot) tryNetworkRequest {
                     metadataCache.readFollowingOverview(requestAccountId)
-                }
+                } else null
                 if (isCurrentOverviewRequest(generation, requestAccountId)) {
                     cachedOverview?.let { cache ->
-                        if (loadRecentVideos) {
+                        if (loadRecentVideos && !_recentVideosResolved.value) {
                             recentFollowedVideos.value = cache.recentVideos
                             _recentVideosResolved.value = true
                         }
-                        if (loadUpcomingStreams) {
+                        if (loadUpcomingStreams && !_upcomingStreamsResolved.value) {
                             _upcomingStreams.value = cache.upcomingStreams
                             _upcomingStreamsResolved.value = true
                         }
@@ -336,17 +348,14 @@ class FollowingOverviewViewModel(
                 }
                 coroutineScope {
                     val followedChannels = if (loadUpcomingStreams) {
-                        async(Dispatchers.IO) { loadFollowedChannels() }
+                        async(Dispatchers.IO) { inputs.channels.get() }
                     } else null
                     // Both shelves can finish independently, but their per-channel
                     // requests still share the same six network slots.
-                    val requests = Semaphore(OVERVIEW_REQUEST_CONCURRENCY)
+                    val requests = inputs.requests
                     val recentVideos = if (loadRecentVideos) async {
                         val videos = withContext(Dispatchers.IO) {
-                            loadRecentFollowedVideos(requests = requests) {
-                                if (followedChannels != null) followedChannels.await()
-                                else loadFollowedChannels()
-                            }
+                            inputs.videos.get()?.take(RECENT_VOD_LIMIT)
                         }
                         if (isCurrentOverviewRequest(generation, requestAccountId)) {
                             if (videos != null) recentFollowedVideos.value = videos
@@ -410,7 +419,7 @@ class FollowingOverviewViewModel(
         }
     }
 
-    private fun refreshChannelVods() {
+    private fun refreshChannelVods(inputs: RefreshInputs) {
         val keys = _overviewSectionKeys.value
         val showRecentlyOffline = FollowingOverviewSections.RECENTLY_OFFLINE in keys
         val showExpectedSoon = FollowingOverviewSections.EXPECTED_SOON in keys
@@ -423,10 +432,8 @@ class FollowingOverviewViewModel(
         channelVodsJob = viewModelScope.launch {
             try {
                 val (channels, vods) = withContext(Dispatchers.IO) {
-                    val channels = if (showExpectedSoon) loadFollowedChannels() else null
-                    channels to loadRecentFollowedVideos(CHANNEL_VODS_LIMIT) {
-                        channels ?: loadFollowedChannels()
-                    }
+                    val channels = if (showExpectedSoon) inputs.channels.get() else null
+                    channels to inputs.videos.get()
                 }
                 if (vods == null) return@launch
                 val nowMs = System.currentTimeMillis()
@@ -522,8 +529,8 @@ class FollowingOverviewViewModel(
     }
 
     private suspend fun loadRecentFollowedVideos(
-        limit: Int = RECENT_VOD_LIMIT,
-        requests: Semaphore = Semaphore(OVERVIEW_REQUEST_CONCURRENCY),
+        limit: Int,
+        requests: Semaphore,
         followedChannelsLoader: suspend () -> List<FollowedChannel>?,
     ): List<Video>? {
         val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
@@ -885,7 +892,16 @@ class FollowingOverviewViewModel(
             _recommendationsLoading.value = true
             try {
                 val liveChannelIds = allLiveChannelIds.first()
-                val result = recommendationsRepository.getLiveRecommendations(RECOMMENDED_LIMIT, liveChannelIds)
+                val result = recommendationsRepository.getLiveRecommendations(
+                    RECOMMENDED_LIMIT, liveChannelIds, RecommendationMenu.OVERVIEW,
+                    onBootstrap = if (_recommendationsResolved.value) null else { snapshot ->
+                        if (isCurrentRecommendationRequest(generation, requestAccountId)) {
+                            _recommendationSource.value = snapshot.source
+                            _recommendationAuthMode.value = snapshot.authMode
+                            _recommendedStreams.value = snapshot.streams
+                        }
+                    },
+                )
                 if (result.isFailure) {
                     if (isCurrentRecommendationRequest(generation, requestAccountId)) {
                         _recommendationsFailed.value = true

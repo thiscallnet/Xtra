@@ -32,6 +32,7 @@ class RecommendationsRepository(
     private val graphQLRepository: GraphQLRepository,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
     private val streamCreatedAtHydrator: StreamCreatedAtHydrator,
+    private val metadataCache: MetadataCache,
 ) {
 
     private val cacheMutex = Mutex()
@@ -57,15 +58,52 @@ class RecommendationsRepository(
         }
     }
 
-    suspend fun getLiveRecommendations(
+    internal suspend fun getLiveRecommendations(
         limit: Int,
-        excludedChannelIds: Set<String> = emptySet(),
+        excludedChannelIds: Set<String>,
+        menu: RecommendationMenu,
+        onBootstrap: ((RecommendationResult) -> Unit)?,
         onCacheMiss: () -> Unit = {},
+    ): RecommendationResult {
+        val request = recommendationRequestContext()
+        val key = request.accountKey.menuKey(menu)
+        val result = loadLiveRecommendations(request, limit, excludedChannelIds) {
+            onCacheMiss()
+            if (onBootstrap != null && key != null) {
+                val snapshot = bestEffort { metadataCache.readMenuRecommendations(key) }
+                if (snapshot != null && currentAccountKey() == request.accountKey) {
+                    val visible = snapshot.streams.filterNot { it.channelId in excludedChannelIds }.take(limit)
+                    if (visible.isNotEmpty()) onBootstrap(snapshot.copy(streams = visible))
+                }
+            }
+        }
+        if (currentAccountKey() != request.accountKey) {
+            return RecommendationResult(emptyList(), RecommendationSource.UNAVAILABLE, request.auth.mode, isFailure = true)
+        }
+        if (key != null && !result.isFailure && !result.isCacheHit) {
+            bestEffort { metadataCache.writeMenuRecommendations(key, result) }
+        }
+        return result
+    }
+
+    private suspend fun <T> bestEffort(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        debugFailure("Recommendation snapshot unavailable", error)
+        null
+    }
+
+    private suspend fun loadLiveRecommendations(
+        requestContext: RecommendationRequestContext,
+        limit: Int,
+        excludedChannelIds: Set<String>,
+        onCacheMiss: suspend () -> Unit,
     ): RecommendationResult {
         val now = System.currentTimeMillis()
         val webSessionManager = (context.applicationContext as? XtraApp)
             ?.xtraModule?.twitchWebSessionManager
-        val requestContext = recommendationRequestContext()
         val accountKey = requestContext.accountKey
         val cachedResult = cacheMutex.withLock {
             cache
@@ -106,7 +144,7 @@ class RecommendationsRepository(
                     },
                     result = streams,
                 ),
-                isCacheHit = false,
+                isCacheHit = fallbackStreams.isNullOrEmpty(),
             )
             lastSource = result.source
             debug("source=${result.source} auth=${result.authMode} cache-supplement count=${result.streams.size}")
@@ -326,6 +364,15 @@ private data class RecommendationCache(
     val authMode: RecommendationAuthMode,
     val expiresAt: Long,
 )
+
+internal enum class RecommendationMenu { OVERVIEW, DISCOVER }
+
+// Never persist credential identities. A partially identified account cannot use the guest slot.
+internal fun RecommendationAccountKey.menuKey(menu: RecommendationMenu): String? {
+    val owner = userId?.takeIf { it.isNotBlank() }
+        ?: if (username.isNullOrBlank() && authMode == RecommendationAuthMode.ANONYMOUS) "guest" else return null
+    return "${menu.name}:${authMode.name}:$owner"
+}
 
 internal data class RecommendationAccountKey(
     val userId: String?,
