@@ -197,7 +197,7 @@ class PlaybackService : MediaSessionService() {
         }
     }
     private var backgroundVideoSuppressed = false
-    private var backgroundRecoveryTimer: Timer? = null
+    private var backgroundRecoveryJob: Job? = null
     private var backgroundRecoveryAttempt = 0
     private var backgroundPlaybackStartedAtMs: Long? = null
     private var proxyMediaPlaylist = false
@@ -506,8 +506,8 @@ class PlaybackService : MediaSessionService() {
                     updateViewingStats(player)
                     if (isPlaying) {
                         currentMediaHasPlayed = true
-                        backgroundRecoveryTimer?.cancel()
-                        backgroundRecoveryTimer = null
+                        backgroundRecoveryJob?.cancel()
+                        backgroundRecoveryJob = null
                         backgroundPlaybackStartedAtMs = SystemClock.elapsedRealtime()
                         val seekablePlaybackType = resumptionState?.type
                         if (savePositionTimer == null &&
@@ -665,8 +665,8 @@ class PlaybackService : MediaSessionService() {
                                     playbackNetworkDiagnosticFields(player),
                             )
                         }
-                        backgroundRecoveryTimer?.cancel()
-                        backgroundRecoveryTimer = null
+                        backgroundRecoveryJob?.cancel()
+                        backgroundRecoveryJob = null
                     } else if (playbackState == Player.STATE_BUFFERING && backgroundPlayback &&
                         player.playWhenReady && viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE
                     ) {
@@ -697,8 +697,8 @@ class PlaybackService : MediaSessionService() {
                             livePriorityCatchUpSuppressed = false
                         }
                         endLiveRebufferForPause(player)
-                        backgroundRecoveryTimer?.cancel()
-                        backgroundRecoveryTimer = null
+                        backgroundRecoveryJob?.cancel()
+                        backgroundRecoveryJob = null
                         backgroundRecoveryAttempt = 0
                         backgroundPlaybackStartedAtMs = null
                     }
@@ -1978,8 +1978,8 @@ class PlaybackService : MediaSessionService() {
                                 updateHiddenStreamAudio()
                                 if (!backgroundPlayback) {
                                     restoreBackgroundVideoSuppression(session.player)
-                                    backgroundRecoveryTimer?.cancel()
-                                    backgroundRecoveryTimer = null
+                                    backgroundRecoveryJob?.cancel()
+                                    backgroundRecoveryJob = null
                                     backgroundRecoveryAttempt = 0
                                 } else if (customCommand.customExtras.getBoolean(SUPPRESS_VIDEO_IN_BACKGROUND)) {
                                     suppressVideoForBackground(session.player)
@@ -4630,8 +4630,8 @@ class PlaybackService : MediaSessionService() {
         trackedBoundary?.let { extendVaftPrimaryReturnHold(vaftBoundaryRemainingMs(player, playlist, it)) }
         vaftVerifiedRendition = diagnostics.confirmedVideoQuality(player.currentMediaItem?.mediaId, vaftAuthoritativeUri)
         promoteVaftEntryFrameOwner(trackedBoundary, player, generationBeforeStart, generation)
-        backgroundRecoveryTimer?.cancel()
-        backgroundRecoveryTimer = null
+        backgroundRecoveryJob?.cancel()
+        backgroundRecoveryJob = null
         activateVaftEntryFrameBridge(trackedBoundary)
         cancelVaftEntryFrameRelease()
         vaftOutputSuppressed = true
@@ -7055,118 +7055,103 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun scheduleBackgroundRecovery(delayOverrideMs: Long? = null) {
-        val currentPlayer = playbackPlayer ?: return
+        val player = playbackPlayer ?: return
         if (mediaSession?.player?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) return
         if (vaftCoordinatorJob?.isActive == true || vaftSourceSwitching ||
-            !backgroundPlayback || !currentPlayer.playWhenReady ||
+            !backgroundPlayback || !player.playWhenReady ||
             viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE
         ) return
-        backgroundRecoveryTimer?.cancel()
+        backgroundRecoveryJob?.cancel()
         backgroundPlaybackStartedAtMs?.let { startedAtMs ->
             if (SystemClock.elapsedRealtime() - startedAtMs >= BACKGROUND_STABLE_PLAYBACK_RESET_MS) {
                 backgroundRecoveryAttempt = 0
             }
             backgroundPlaybackStartedAtMs = null
         }
-        val delay = delayOverrideMs ?: (1500L * (1L shl backgroundRecoveryAttempt.coerceAtMost(5))).coerceAtMost(30_000L)
-        backgroundRecoveryAttempt = (backgroundRecoveryAttempt + 1).coerceAtMost(5)
+        val generation = livePlaybackSessionGeneration
+        fun stillNeeded() = generation == livePlaybackSessionGeneration && playbackPlayer === player &&
+            backgroundPlayback && player.playWhenReady && !player.isPlaying &&
+            player.playbackState != Player.STATE_READY && !liveRewindActive && !liveRewindTransitioning &&
+            mediaSession?.player?.deviceInfo?.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE &&
+            viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE &&
+            vaftCoordinatorJob?.isActive != true && !vaftSourceSwitching
+
+        val delayMs = delayOverrideMs ?: (1500L * (1L shl backgroundRecoveryAttempt.coerceAtMost(5))).coerceAtMost(30_000L)
         if (BuildConfig.DEBUG) {
             Log.d(
                 "PlaybackRecovery",
-                "event=background_recovery_queued attempt=$backgroundRecoveryAttempt delayMs=$delay " +
+                "event=background_recovery_queued attempt=${backgroundRecoveryAttempt + 1} delayMs=$delayMs " +
                     "networkValidated=${hasValidatedInternet()} " +
-                    "itemToken=${diagnosticToken(currentPlayer.currentMediaItem?.mediaId)}",
+                    "itemToken=${diagnosticToken(player.currentMediaItem?.mediaId)}",
             )
         }
-        backgroundRecoveryTimer = Timer().apply {
-            schedule(delay) {
-                Handler(Looper.getMainLooper()).post {
-                    backgroundRecoveryTimer = null
-                    val player = playbackPlayer ?: return@post
-                    if (mediaSession?.player?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) return@post
-                    if (backgroundPlayback && vaftCoordinatorJob?.isActive != true && !vaftSourceSwitching
-                        && player.playWhenReady
-                        && viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE
-                    ) {
-                        if (!hasValidatedInternet()) {
-                            if (BuildConfig.DEBUG) {
-                                Log.d("PlaybackRecovery", "event=background_recovery_waiting_for_network")
-                            }
-                            scheduleBackgroundRecovery()
-                            return@post
-                        }
-                        lifecycleScope.launch {
-                            val state = resumptionState?.takeIf { it.type == PlaybackContract.STREAM }
-                            val extras = liveStreamExtras?.let(::Bundle)
-                            if (state == null || extras == null || player.playWhenReady != true || !backgroundPlayback) {
-                                return@launch
-                            }
-                            val freshUrl = try {
-                                resolveResumptionStreamUri(state)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (error: Exception) {
-                                if (BuildConfig.DEBUG) {
-                                    Log.w("PlaybackRecovery", "event=background_fresh_url_failed", error)
-                                }
-                                null
-                            }
-                            if (player.playWhenReady != true || !backgroundPlayback) return@launch
-                            if (freshUrl.isNullOrBlank()) {
-                                val offline = isLiveStreamConfirmedOffline(state)
-                                if (BuildConfig.DEBUG) {
-                                    Log.w(
-                                        "PlaybackRecovery",
-                                        "event=background_fresh_url_unavailable confirmedOffline=$offline " +
-                                            "itemToken=${diagnosticToken(player.currentMediaItem?.mediaId)}",
-                                    )
-                                }
-                                if (offline && resumptionState?.channelLogin == state.channelLogin &&
-                                    backgroundPlayback && player.playWhenReady
-                                ) {
-                                    backgroundPlayback = false
-                                    player.pause()
-                                    resumptionState?.let { saveResumptionState(it.copy(paused = true)) }
-                                    return@launch
-                                }
-                                scheduleBackgroundRecovery()
-                                return@launch
-                            }
-                            extras.putString(URI, freshUrl)
-                            extras.putBoolean(PLAY_WHEN_READY, true)
-                            val result = try {
-                                startLiveStream(
-                                    player = player,
-                                    extras = extras,
-                                    beginNewPlayback = false,
-                                    keepBackgroundPlayback = true,
-                                )
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                if (BuildConfig.DEBUG) {
-                                    Log.w("PlaybackRecovery", "event=background_source_start_failed", error)
-                                }
-                                scheduleBackgroundRecovery()
-                                return@launch
-                            }
-                            result.addListener({
-                                val started = runCatching {
-                                    result.get().resultCode == SessionResult.RESULT_SUCCESS
-                                }.getOrDefault(false)
-                                if (BuildConfig.DEBUG) {
-                                    Log.d(
-                                        "PlaybackRecovery",
-                                        "event=background_source_start result=${if (started) "started" else "failed"} " +
-                                            "playWhenReady=${player.playWhenReady} " +
-                                            "itemToken=${diagnosticToken(player.currentMediaItem?.mediaId)}",
-                                    )
-                                }
-                                if (!started) scheduleBackgroundRecovery()
-                            }, MoreExecutors.directExecutor())
-                        }
-                    }
+        backgroundRecoveryJob = lifecycleScope.launch {
+            if (!awaitBackgroundRecovery(delayMs, ::stillNeeded, ::hasValidatedInternet)) return@launch
+            backgroundRecoveryAttempt = (backgroundRecoveryAttempt + 1).coerceAtMost(5)
+            val state = resumptionState?.takeIf { it.type == PlaybackContract.STREAM }
+            val extras = liveStreamExtras?.let(::Bundle)
+            if (state == null || extras == null) return@launch
+            val freshUrl = try {
+                resolveResumptionStreamUri(state)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (BuildConfig.DEBUG) {
+                    Log.w("PlaybackRecovery", "event=background_fresh_url_failed", error)
                 }
+                null
             }
+            if (!stillNeeded()) return@launch
+            if (freshUrl.isNullOrBlank()) {
+                val offline = isLiveStreamConfirmedOffline(state)
+                if (!stillNeeded()) return@launch
+                if (BuildConfig.DEBUG) {
+                    Log.w(
+                        "PlaybackRecovery",
+                        "event=background_fresh_url_unavailable confirmedOffline=$offline " +
+                            "itemToken=${diagnosticToken(player.currentMediaItem?.mediaId)}",
+                    )
+                }
+                if (offline && resumptionState?.channelLogin == state.channelLogin) {
+                    backgroundPlayback = false
+                    player.pause()
+                    resumptionState?.let { saveResumptionState(it.copy(paused = true)) }
+                    return@launch
+                }
+                scheduleBackgroundRecovery()
+                return@launch
+            }
+            extras.putString(URI, freshUrl)
+            extras.putBoolean(PLAY_WHEN_READY, true)
+            val result = try {
+                startLiveStream(
+                    player = player,
+                    extras = extras,
+                    beginNewPlayback = false,
+                    keepBackgroundPlayback = true,
+                )
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                if (BuildConfig.DEBUG) {
+                    Log.w("PlaybackRecovery", "event=background_source_start_failed", error)
+                }
+                scheduleBackgroundRecovery()
+                return@launch
+            }
+            result.addListener({
+                val started = runCatching {
+                    result.get().resultCode == SessionResult.RESULT_SUCCESS
+                }.getOrDefault(false)
+                if (BuildConfig.DEBUG) {
+                    Log.d(
+                        "PlaybackRecovery",
+                        "event=background_source_start result=${if (started) "started" else "failed"} " +
+                            "playWhenReady=${player.playWhenReady} " +
+                            "itemToken=${diagnosticToken(player.currentMediaItem?.mediaId)}",
+                    )
+                }
+                if (!started && stillNeeded()) scheduleBackgroundRecovery()
+            }, MoreExecutors.directExecutor())
         }
     }
 
@@ -7486,14 +7471,20 @@ class PlaybackService : MediaSessionService() {
             hiddenAudioSource = null
             return
         }
-        if (hiddenAudioSource === source && (source.hidden || hiddenAudioJob?.isActive == true)) return
+        if (hiddenAudioSource === source) {
+            // If the grace period elapsed during a stall, onIsPlayingChanged can
+            // switch immediately without another delay or probing while offline.
+            if (hiddenAudioJob == null && !source.hidden && player.isPlaying) source.setHidden(true)
+            return
+        }
         hiddenAudioJob?.cancel()
         hiddenAudioSource?.setHidden(false)
         hiddenAudioSource = source
         if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=scheduled elapsedMs=${SystemClock.elapsedRealtime()}")
         hiddenAudioJob = lifecycleScope.launch {
             delay(5_000L)
-            if (hiddenAudioSource === source && player.isPlaying) source.setHidden(true)
+            hiddenAudioJob = null
+            updateHiddenStreamAudio()
         }
     }
 
@@ -7734,8 +7725,8 @@ class PlaybackService : MediaSessionService() {
             xtraModule.viewingStatsRecorder.release(viewingStatsSourceId)
         }
         backgroundVideoSuppressed = false
-        backgroundRecoveryTimer?.cancel()
-        backgroundRecoveryTimer = null
+        backgroundRecoveryJob?.cancel()
+        backgroundRecoveryJob = null
         sleepTimer?.cancel()
         savePositionTimer?.cancel()
         viewedProgressSyncJob?.cancel()

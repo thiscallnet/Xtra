@@ -14,7 +14,9 @@ internal class LiveBufferHealthTrend {
     private var isDecreasing = false
 
     fun update(bufferMs: Long?, liveOffsetMs: Long?, nowMs: Long): Reading? {
-        if (bufferMs == null || bufferMs < 0L || liveOffsetMs == null) {
+        // During source recovery Media3 can briefly report buffered media beyond the
+        // wall-clock live edge. Do not mix those samples into the HUD or its trend.
+        if (bufferMs == null || liveOffsetMs == null || bufferMs < 0L || bufferMs > liveOffsetMs) {
             reset()
             return null
         }
@@ -29,7 +31,9 @@ internal class LiveBufferHealthTrend {
 
         val first = samples.firstOrNull()
         val last = samples.lastOrNull()
-        if (first != null && last != null && last.timeMs - first.timeMs >= MIN_TREND_DURATION_MS) {
+        if (first == null || last == null || last.timeMs - first.timeMs < MIN_TREND_DURATION_MS) {
+            isDecreasing = false
+        } else {
             val changeMs = last.bufferMs - first.bufferMs
             isDecreasing = if (isDecreasing) {
                 changeMs <= -TREND_EXIT_THRESHOLD_MS
@@ -40,7 +44,7 @@ internal class LiveBufferHealthTrend {
 
         return Reading(
             bufferSeconds = ((bufferMs + 500L) / 1_000L).toInt(),
-            liveOffsetSeconds = (liveOffsetMs.coerceAtLeast(0L) / 1_000L).toInt(),
+            liveOffsetSeconds = ((liveOffsetMs + 500L) / 1_000L).toInt(),
             isDecreasing = isDecreasing,
         )
     }

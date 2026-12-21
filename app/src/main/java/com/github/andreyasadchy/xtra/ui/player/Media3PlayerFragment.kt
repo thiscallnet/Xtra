@@ -2701,6 +2701,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     it.visibility = View.VISIBLE
                     requireContext().prefs().edit { putBoolean(C.KEY_CHAT_BAR_VISIBLE, true) }
                 }
+                chatFragment?.refreshBackPressedCallback()
             }
         }
     }
@@ -2795,7 +2796,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     private fun setChatLayoutVisibility(visibility: Int) {
         binding.chatLayout.visibility = visibility
-        chatFragment?.setV2RendererVisible(visibility == View.VISIBLE)
+        chatFragment?.setChatLayoutVisible(visibility == View.VISIBLE)
         updatePortraitShowChatButton()
     }
 
@@ -5466,9 +5467,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (!isMaximized) {
                     isMaximized = true
                     requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
-                    if (videoType == STREAM && chatFragment?.emoteMenuIsVisible() == true) {
-                        chatFragment?.toggleBackPressedCallback(true)
-                    }
+                    if (videoType == STREAM) chatFragment?.toggleBackPressedCallback(true)
                 }
                 slidingLayout.translationX = 0f
                 slidingLayout.translationY = 0f
@@ -5546,9 +5545,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     minimizedChannel = if (videoType == STREAM) arguments?.getString(KEY_CHANNEL_LOGIN) else null,
                 )
             }
-            if (videoType == STREAM && chatFragment?.emoteMenuIsVisible() == true) {
-                chatFragment?.toggleBackPressedCallback(false)
-            }
+            if (videoType == STREAM) chatFragment?.toggleBackPressedCallback(false)
             backPressedCallback.remove()
             useController = false
             hideController(true)
@@ -5626,9 +5623,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             syncDismissButton()
             (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
-            if (videoType == STREAM && chatFragment?.emoteMenuIsVisible() == true) {
-                chatFragment?.toggleBackPressedCallback(true)
-            }
+            if (videoType == STREAM) chatFragment?.toggleBackPressedCallback(true)
             useController = true
             if (showControls || !controllerHideOnTouch) {
                 showController(force = true)

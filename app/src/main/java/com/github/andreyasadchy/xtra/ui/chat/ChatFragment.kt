@@ -197,7 +197,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private val chatV2SessionSlot = ChatV2SessionSlot()
     private var chatV2ViewportState = ChatViewportState()
     private var useChatV2 = false
-    private var chatV2RendererVisible = true
+    private var chatLayoutVisible = true
     private var selectedV2Message: V2ChatMessage? = null
     private var selectedPinnedMessage: ChatMessage? = null
     private val v2Translations = mutableMapOf<String, String>()
@@ -282,6 +282,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var pinnedExpansionChangedByUser = false
     private var compactOverlayMode = false
     private var backPressedCallbackAdded = false
+    private var backAllowed = true
     private var lastSlowModeUiState = SlowModeState()
     private var dismissedDropPresentationKey: String? = null
     private var dropCalloutView: View? = null
@@ -333,7 +334,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (dismissChatIdentityPopup()) return
-            toggleEmoteMenu(false)
+            when {
+                isEmoteMenuOpen -> toggleEmoteMenu(false)
+                composerOverlayState != null -> cancelComposerOverlay()
+                replyComposerState != null -> resetMessageComposerAction()
+            }
         }
     }
 
@@ -999,7 +1004,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             onPublicationChanged = ::onV2PublicationChanged,
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
-                            it.setVisible(chatV2RendererVisible)
+                            it.setVisible(chatLayoutVisible)
                             it.attach(viewLifecycleOwner)
                         }
                     }
@@ -2251,10 +2256,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun onResume() {
         super.onResume()
+        refreshBackPressedCallback()
         updateChatEditorImeAction()
         applyChatBackgroundAppearance()
         chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
-        if (chatV2RendererVisible) chatV2Renderer?.setVisible(true)
+        if (chatLayoutVisible) chatV2Renderer?.setVisible(true)
         val args = requireArguments()
         val channelId = args.getString(KEY_CHANNEL_ID)
         val channelLogin = args.getString(KEY_CHANNEL_LOGIN)
@@ -2362,9 +2368,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // PiP stays visible while the activity is paused; stopping the renderer also stops timeline
         // collection and drops asset handles still needed by the visible chat.
         val chatRemainsVisibleInPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-            requireActivity().isInPictureInPictureMode && chatV2RendererVisible
+            requireActivity().isInPictureInPictureMode && chatLayoutVisible
         if (!chatRemainsVisibleInPip) chatV2Renderer?.setVisible(false)
         super.onPause()
+        refreshBackPressedCallback()
     }
 
     /**
@@ -2391,8 +2398,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
-    fun setV2RendererVisible(visible: Boolean) {
-        chatV2RendererVisible = visible
+    fun setChatLayoutVisible(visible: Boolean) {
+        chatLayoutVisible = visible
+        refreshBackPressedCallback()
         chatV2Renderer?.setVisible(visible)
     }
 
@@ -2641,8 +2649,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         )
     }
 
-    private fun refreshBackPressedCallback() {
-        val enabled = _binding?.emoteMenu?.isVisible == true || chatIdentityPopup?.isShowing == true
+    internal fun refreshBackPressedCallback() {
+        val composerAction = _binding?.messageView?.isVisible == true &&
+            ((composerOverlayState != null && !composerSubmissionInProgress) || replyComposerState != null)
+        val enabled = isResumed && backAllowed && chatLayoutVisible &&
+            (isEmoteMenuOpen || chatIdentityPopup?.isShowing == true || composerAction)
         if (enabled && !backPressedCallbackAdded) {
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
             backPressedCallbackAdded = true
@@ -2666,12 +2677,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     fun toggleBackPressedCallback(enable: Boolean) {
-        if (!enable && chatIdentityPopup?.isShowing != true) {
-            backPressedCallback.remove()
-            backPressedCallbackAdded = false
-        } else {
-            refreshBackPressedCallback()
-        }
+        backAllowed = enable
+        refreshBackPressedCallback()
     }
 
     fun appendEmote(emote: Emote) {
@@ -2903,6 +2910,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     private fun resetMessageComposerAction() {
         replyComposerState = null
+        refreshBackPressedCallback()
         clearReplyPreview()
         with(binding) {
             replyView.visibility = View.GONE
@@ -3015,6 +3023,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             chatBarVisible = requireContext().prefs().getBoolean(C.KEY_CHAT_BAR_VISIBLE, true),
         )
         binding.editText.isEnabled = canEditChatDraft()
+        refreshBackPressedCallback()
         binding.emotes.isEnabled = !anonymousModeActive
         updateComposerButtons()
         updateRecommendationVisibility()
@@ -3269,6 +3278,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             messageView.isVisible = true
             editText.text.clear()
             channelPointRewardOverlay.isVisible = true
+            refreshBackPressedCallback()
             when (state) {
                 is ComposerOverlayState.Reward -> {
                     channelPointRewardTitle.text = state.reward.title
@@ -3344,6 +3354,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         pendingComposerText = null
         pendingOverlaySubmission = null
         composerSubmissionInProgress = false
+        refreshBackPressedCallback()
         binding.editText.isEnabled = canEditChatDraft()
         updateComposerButtons()
     }
@@ -4155,6 +4166,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         clearReplyPreview()
         with(binding) {
             replyView.visibility = View.VISIBLE
+            refreshBackPressedCallback()
             val style = resolveCurrentChatRenderStyle()
             val assets = (requireContext().applicationContext as XtraApp).xtraModule.chatAssetRepository
             val preview = ChatMessageTextView(requireContext(), assets, displayOnly = true).apply {
