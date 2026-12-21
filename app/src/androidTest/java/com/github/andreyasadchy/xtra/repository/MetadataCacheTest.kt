@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.db.AppDatabase
+import com.github.andreyasadchy.xtra.model.gql.Error
+import com.github.andreyasadchy.xtra.model.gql.stream.StreamsResponse
 import com.github.andreyasadchy.xtra.model.helix.channel.ChannelInformation
 import com.github.andreyasadchy.xtra.model.helix.chat.ChatSettings
 import com.github.andreyasadchy.xtra.model.helix.user.BlockedUser
@@ -44,6 +46,38 @@ class MetadataCacheTest {
     @After
     fun closeDatabase() {
         database.close()
+    }
+
+    @Test
+    fun failedFallbackPreservesMenuCardsAndValidEmptyClearsThem() = runBlocking {
+        val auth = RecommendationAuthMode.ANONYMOUS
+        val saved = RecommendationResult(listOf(Stream(channelId = "99")), RecommendationSource.FALLBACK, auth)
+        val empty = StreamsResponse.Data(StreamsResponse.Streams(emptyList()))
+        val errors = listOf(Error("Unavailable"))
+        for (menu in RecommendationMenu.entries) {
+            val key = "${menu.name}:ANONYMOUS:guest"
+            cache.writeMenuRecommendations(key, saved)
+            var visible = requireNotNull(cache.readMenuRecommendations(key)).streams
+            suspend fun refresh(response: StreamsResponse, cached: List<Stream>?) {
+                val fallback = response.recommendationEdges()?.map { Stream(channelId = it.node.broadcaster?.id) }
+                val result = resolveRecommendations(
+                    cached, fallback, setOf("10"), 12, auth, cached?.let { RecommendationSource.FALLBACK },
+                )
+                if (!result.isFailure) visible = result.streams
+                cache.writeMenuRecommendations(key, result)
+            }
+            val excluded = listOf(Stream(channelId = "10"))
+            for (cached in listOf(null, excluded)) {
+                for (response in listOf(StreamsResponse(errors), StreamsResponse(errors, empty), StreamsResponse())) {
+                    refresh(response, cached)
+                    assertEquals("99", visible.single().channelId)
+                    assertEquals("99", cache.readMenuRecommendations(key)?.streams?.single()?.channelId)
+                }
+            }
+            refresh(StreamsResponse(data = empty), excluded)
+            assertTrue(visible.isEmpty())
+            assertTrue(requireNotNull(cache.readMenuRecommendations(key)).streams.isEmpty())
+        }
     }
 
     @Test

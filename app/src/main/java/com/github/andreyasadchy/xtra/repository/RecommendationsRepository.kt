@@ -132,19 +132,9 @@ class RecommendationsRepository(
                 limit = limit,
                 excludedChannelIds = excludedChannelIds,
             )
-            val streams = (cachedResult.streams + fallbackStreams.orEmpty())
-                .filterNot { it.channelId in excludedChannelIds }
-                .distinctBy { it.channelId ?: it.id }
-                .take(limit)
-            val result = cachedResult.copy(
-                streams = streams,
-                source = recommendationSourceFor(
-                    personalized = cachedResult.streams.takeIf {
-                        cachedResult.source == RecommendationSource.PERSONALIZED
-                    },
-                    result = streams,
-                ),
-                isCacheHit = fallbackStreams.isNullOrEmpty(),
+            val result = resolveRecommendations(
+                cachedResult.streams, fallbackStreams, excludedChannelIds, limit, cachedResult.authMode,
+                cachedSource = cachedResult.source,
             )
             lastSource = result.source
             debug("source=${result.source} auth=${result.authMode} cache-supplement count=${result.streams.size}")
@@ -211,18 +201,8 @@ class RecommendationsRepository(
         } else {
             emptyList()
         }
-        val streams = (personalized.orEmpty() + fallbackStreams.orEmpty())
-            .filterNot { it.channelId in excludedChannelIds }
-            .distinctBy { it.channelId ?: it.id }
-            .take(limit)
-        val resultSource = recommendationSourceFor(personalized, streams)
-        lastSource = resultSource
-        val result = RecommendationResult(
-            streams = streams,
-            source = resultSource,
-            authMode = auth.mode,
-            isFailure = personalized == null && fallbackStreams == null,
-        )
+        val result = resolveRecommendations(personalized, fallbackStreams, excludedChannelIds, limit, auth.mode)
+        lastSource = result.source
         debug("source=${result.source} auth=${result.authMode} count=${result.streams.size}")
         if (result.streams.isNotEmpty()) {
             publishCacheIfCurrent(
@@ -302,7 +282,7 @@ class RecommendationsRepository(
         headers: Map<String, String>,
         limit: Int,
         excludedChannelIds: Set<String>,
-    ): List<Stream> {
+    ): List<Stream>? {
         val followedIds = localChannelFollowsRepository.getAll().mapNotNull { it.userId }.toSet() + excludedChannelIds
         val response = graphQLRepository.loadTopStreams(
             networkLibrary = networkLibrary,
@@ -313,7 +293,8 @@ class RecommendationsRepository(
             limit = (limit * 3).coerceAtMost(30),
             cursor = null,
         )
-        val streams = response.data?.streams?.edges.orEmpty().mapNotNull { it.node.toStream() }
+        val edges = response.recommendationEdges() ?: return null
+        val streams = edges.mapNotNull { it.node.toStream() }
             .filterNot { it.channelId in followedIds }
             .filter(::hasRenderableFeedImages)
             .take(limit)
@@ -448,6 +429,36 @@ enum class RecommendationSource {
 
 private fun hasRenderableFeedImages(stream: Stream): Boolean =
     !stream.channelImageURL.isNullOrBlank() && !stream.thumbnailURL.isNullOrBlank()
+
+internal fun StreamsResponse.recommendationEdges(): List<StreamsResponse.Item>? {
+    val edges = data?.streams?.edges ?: return null
+    return edges.takeUnless { it.isEmpty() && !errors.isNullOrEmpty() }
+}
+
+internal fun resolveRecommendations(
+    primary: List<Stream>?,
+    fallback: List<Stream>?,
+    excludedChannelIds: Set<String>,
+    limit: Int,
+    authMode: RecommendationAuthMode,
+    cachedSource: RecommendationSource? = null,
+): RecommendationResult {
+    val streams = (primary.orEmpty() + fallback.orEmpty())
+        .filterNot { it.channelId in excludedChannelIds }
+        .distinctBy { it.channelId ?: it.id }
+        .take(limit)
+    // An unsuccessful supplement cannot establish that the shelf really is empty.
+    return RecommendationResult(
+        streams = streams,
+        source = recommendationSourceFor(
+            primary.takeIf { cachedSource == null || cachedSource == RecommendationSource.PERSONALIZED },
+            streams,
+        ),
+        authMode = authMode,
+        isCacheHit = cachedSource != null && streams.isNotEmpty() && fallback.isNullOrEmpty(),
+        isFailure = streams.isEmpty() && fallback == null,
+    )
+}
 
 internal fun recommendationSourceFor(
     personalized: List<Stream>?,
