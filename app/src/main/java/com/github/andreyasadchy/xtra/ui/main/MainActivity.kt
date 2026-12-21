@@ -769,11 +769,13 @@ class MainActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                viewModel.clip.collectLatest { clip ->
-                    if (clip != null) {
+                viewModel.clip.collectLatest { result ->
+                    if (result != null) {
+                        val clip = result.clip
                         if (!clip.id.isNullOrBlank()) {
                             navigateDeepLinkOnce("clip:${clip.id}") {
-                                startClip(clip)
+                                val stream = activePlayerFragment() as? Media3Fragment
+                                if (!result.fromChat || stream?.showChatClip(clip) != true) startClip(clip)
                             }
                         } else {
                             Toast.makeText(this@MainActivity, R.string.clip_not_found, Toast.LENGTH_SHORT).show()
@@ -1393,7 +1395,10 @@ class MainActivity : AppCompatActivity() {
                     else -> null
                 }
                 if (!clipId.isNullOrBlank()) {
-                    viewModel.loadClip(clipId, networkLibrary, gqlHeaders, helixHeaders)
+                    viewModel.loadClip(
+                        clipId, networkLibrary, gqlHeaders, helixHeaders,
+                        fromChat = intent.getBooleanExtra(com.github.andreyasadchy.xtra.ui.chat.EXTRA_CHAT_CLIP, false),
+                    )
                 } else when {
                     path.firstOrNull() == "videos" -> {
                         path.getOrNull(1)?.takeIf { it.isNotBlank() }?.let { id ->

@@ -304,7 +304,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     hideController(force = true)
                     binding.dragView.requestFocus()
                 } else {
-                    (activity as? MainActivity)?.closePlayer() ?: close()
+                    closeCurrentPlayer()
                 }
             } else minimize()
         }
@@ -729,6 +729,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     open fun startAudioOnly() {}
     open fun startBackgroundPlayback() {}
     open fun downloadVideo() {}
+    protected val clipWindow get() = parentFragment as? ChatClipDialog
+
+    private fun closeCurrentPlayer() {
+        clipWindow?.let { it.dismiss(); return }
+        (activity as? MainActivity)?.closePlayer() ?: close()
+    }
+
     open fun close() {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -747,11 +754,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         } else {
             early?.request?.cancel()
         }
-        xtraModule.liveCaptionManager.setEnabled(
+        if (clipWindow == null) xtraModule.liveCaptionManager.setEnabled(
             videoType == STREAM &&
                 requireContext().prefs().getBoolean(C.PLAYER_LIVE_CAPTIONS, false),
         )
-        (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+        if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
         isPortrait = !requireContext().isTelevision() &&
             resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT
         hudVisibility.bindDialogLifecycle(childFragmentManager)
@@ -1128,7 +1135,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                                 setDuration(250L)
                                 start()
                             }
-                            (activity as? MainActivity)?.closePlayer() ?: close()
+                            closeCurrentPlayer()
                         }
                         xVelocity < -1500 -> {
                             isAnimating = true
@@ -1137,7 +1144,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                                 setDuration(250L)
                                 start()
                             }
-                            (activity as? MainActivity)?.closePlayer() ?: close()
+                            closeCurrentPlayer()
                         }
                         else -> {
                             if (isTap && (event.eventTime - tapEventTime) < longPressTimeout) {
@@ -2149,7 +2156,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             hideTvSecondaryActions()
             refreshHudLayout()
             dismissPlayer.setOnClickListener {
-                (activity as? MainActivity)?.closePlayer() ?: close()
+                closeCurrentPlayer()
             }
         }
     }
@@ -4109,6 +4116,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     protected fun setPipActions(playing: Boolean, autoEnterEnabled: Boolean? = null) {
+        if (clipWindow != null) return
         if (playing != pipPlaying) pipActions = null
         pipPlaying = playing
         // The window keeps the shape it was entered with; only a fresh request may change it.
@@ -5130,7 +5138,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     override fun initialize() {
         if (isMaximized) {
-            (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+            if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
         }
         if (requireArguments().getString(KEY_TYPE) != OFFLINE_VIDEO) {
             viewModel.isFollowingChannel(
@@ -5484,11 +5492,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 (chatFragment?.childFragmentManager?.findFragmentByTag("messageDialog") as? BottomSheetDialogFragment)?.dismiss()
                 (chatFragment?.childFragmentManager?.findFragmentByTag("replyDialog") as? BottomSheetDialogFragment)?.dismiss()
                 (chatFragment?.childFragmentManager?.findFragmentByTag("imageDialog") as? BottomSheetDialogFragment)?.dismiss()
-                (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+                if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             } else {
                 chatFragment?.setPipMode(false)
                 updatePortraitShowChatButton()
-                (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+                if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
                 useController = true
                 refreshPipParams()
             }
@@ -5529,6 +5537,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     fun minimize() {
+        clipWindow?.let { it.dismiss(); return }
         if (!isAdded || view == null) return
         if (requireContext().isTelevision()) {
             (activity as? MainActivity)?.closePlayer() ?: close()
@@ -5621,7 +5630,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         with(binding) {
             isMaximized = true
             syncDismissButton()
-            (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
+            if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
             if (videoType == STREAM) chatFragment?.toggleBackPressedCallback(true)
             useController = true
@@ -5891,7 +5900,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         renderedLiveRewindState = null
         velocityTracker?.recycle()
         velocityTracker = null
-        xtraModule.liveCaptionManager.resetForPlaybackTransition()
+        if (clipWindow == null) xtraModule.liveCaptionManager.resetForPlaybackTransition()
         loadedChannelAvatarUrl = null
         liveRewindDiscoveryJob?.cancel()
         liveRewindDiscoveryJob = null

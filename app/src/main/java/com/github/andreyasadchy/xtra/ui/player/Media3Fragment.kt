@@ -54,6 +54,8 @@ import androidx.media3.common.util.Util
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionResult
+import androidx.media3.session.MediaSession
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.SessionToken
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -1178,6 +1180,39 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         return true
     }
 
+    private var windowSession: MediaSession? = null
+    private val clipAudio = ChatClipAudio()
+
+    internal fun showChatClip(clip: Clip): Boolean {
+        if (videoType != STREAM || !isAdded) return false
+        if (!childFragmentManager.isStateSaved && childFragmentManager.findFragmentByTag(ChatClipDialog.TAG) == null) {
+            ChatClipDialog().apply {
+                arguments = getClipArguments(clip).apply {
+                    putString(ChatClipDialog.STREAM_NAME, this@Media3Fragment.requireArguments().getString(KEY_CHANNEL_NAME))
+                }
+            }.showNow(childFragmentManager, ChatClipDialog.TAG)
+        }
+        return true
+    }
+
+    internal fun setStreamMutedForClip(muted: Boolean?) {
+        val controller = player ?: return
+        val target = clipAudio.update(controller.volume, muted) ?: return
+        controller.volume = target
+    }
+
+    private fun clipSession(): MediaSession {
+        windowSession?.let { return it }
+        // The stream keeps audio focus and the service notification. This session
+        // belongs only to the window and must never replace playback resumption.
+        val local = ExoPlayer.Builder(requireContext()).build()
+        local.volume = requireContext().prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
+        local.setPlaybackSpeed(requireContext().prefs().getFloat(C.PLAYER_SPEED, 1f))
+        return MediaSession.Builder(requireContext(), local)
+            .setId("chat-clip-" + java.util.UUID.randomUUID())
+            .build().also { windowSession = it }
+    }
+
     override fun onStart() {
         super.onStart()
         updateVaftAdPreview()
@@ -1185,7 +1220,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         controllerFuture?.let { MediaController.releaseFuture(it) }
         val future = MediaController.Builder(
             requireContext(),
-            SessionToken(
+            if (clipWindow != null) clipSession().token else SessionToken(
                 requireContext(),
                 ComponentName(requireContext(), PlaybackService::class.java)
             )
@@ -1222,7 +1257,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 // the disabled video track. The service can then restore video
                 // directly onto this Surface instead of racing the attachment.
                 attachVideoOutput(controller)
-                val foregroundTransition = try {
+                (childFragmentManager.findFragmentByTag(ChatClipDialog.TAG) as? ChatClipDialog)?.syncAudio()
+                val foregroundTransition = if (clipWindow != null) null else try {
                     controller.sendCustomCommand(
                         SessionCommand(
                             PlaybackService.SET_BACKGROUND_PLAYBACK,
@@ -1237,7 +1273,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     null
                 }
                 if (controllerFuture !== future || view == null || !isAdded) return@launch
-                if (foregroundTransition?.resultCode != SessionResult.RESULT_SUCCESS) {
+                if (clipWindow == null && foregroundTransition?.resultCode != SessionResult.RESULT_SUCCESS) {
                     clearForegroundVideoRestore()
                     Log.e("PlaybackResumption", "Foreground playback restore command failed")
                     if (videoType == STREAM) {
@@ -1272,6 +1308,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     }
                 }
                 val listener = object : Player.Listener {
+
+                    override fun onVolumeChanged(volume: Float) {
+                        if (clipAudio.muted && volume > 0f) player?.volume = 0f
+                    }
 
                     // Media3 can report several changes for one seek or source switch.
                     // Render the final state once, including PiP and the clip service query.
@@ -3546,6 +3586,15 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false)
                 }.build()
                 setVideoOutputVisible(true)
+            }
+            windowSession?.let { session ->
+                if (url == null) return
+                session.player.apply {
+                    setMediaItem(MediaItem.fromUri(url))
+                    prepare()
+                    play()
+                }
+                return
             }
             player.sendCustomCommand(
                 SessionCommand(
@@ -7153,6 +7202,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
             else -> false
         }
+        if (clipWindow != null) {
+            viewModel.resume = player?.playWhenReady == true
+            windowSession?.player?.pause()
+            releaseController()
+            return
+        }
+        setStreamMutedForClip(null)
         applyBackgroundPlayback(isInPIPMode)
         binding.playerControls.root.removeCallbacks(updateProgressAction)
         if (isClipEditorVisible()) {
@@ -7231,6 +7287,12 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun onDestroyView() {
+        windowSession?.let { session ->
+            val local = session.player
+            session.release()
+            local.release()
+            windowSession = null
+        }
         cancelLiveRewindStateSync()
         cancelLiveStallRecovery(resetBudget = true)
         clearPlaybackTroubleshooter()
