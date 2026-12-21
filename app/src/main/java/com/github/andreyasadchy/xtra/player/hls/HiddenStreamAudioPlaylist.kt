@@ -48,6 +48,7 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
     private val replacementTimes = ConcurrentHashMap<String, Long>()
     private val videoSegments = ConcurrentHashMap.newKeySet<String>()
     private val verified = ConcurrentHashMap<String, TransportStreamAudio.Signature>()
+    private val failedProbeSegment = ConcurrentHashMap<String, String>()
     private val incompatible = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var audioUri: Uri? = null
     @Volatile private var audioCodec: String? = null
@@ -65,6 +66,7 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         if (closed || value == hidden) return
         hidden = value
         worker?.cancel()
+        audioManifest = null
         worker = if (value) scope.launch {
             val cached = LinkedHashMap<String, Audio>()
             while (isActive) {
@@ -137,7 +139,14 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         // Audio is small, but keep both network work and memory bounded. Never wait on it in the player loader.
         for (boundary in audioBoundaries.takeLast(8).asReversed()) {
             val audio = cached[boundary.uri] ?: run {
-                val bytes = read(Uri.parse(boundary.uri), 256 * 1024)
+                val bytes = try {
+                    read(Uri.parse(boundary.uri), 256 * 1024)
+                } catch (error: IOException) {
+                    // A stale segment can expire while newer aligned audio is already available.
+                    // Stop backfilling instead of losing the entire refresh or hammering an outage.
+                    if (available.isEmpty()) throw error
+                    break
+                }
                 val signature = TransportStreamAudio.inspect(bytes) ?: continue
                 if (signature.hasVideo) continue
                 Audio(bytes, signature).also { cached[boundary.uri] = it }
@@ -159,12 +168,21 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
             if (proofKey in incompatible) continue
             val proof = verified[proofKey] ?: run {
                 val (boundary, audio) = matches.last()
+                if (failedProbeSegment[proofKey] == boundary.uri) continue
                 val signature = TransportStreamAudio.inspect(read(Uri.parse(boundary.uri), 4 * 1024 * 1024))
                 if (signature == null || !signature.hasVideo || !signature.alignedWith(audio.signature)) {
+                    // A boundary around a reconnect may be incomplete or misaligned. Keep
+                    // video until a different segment proves alignment, with one retry only.
+                    if (failedProbeSegment.putIfAbsent(proofKey, boundary.uri) == null) {
+                        log("retry_audio_probe")
+                        continue
+                    }
+                    failedProbeSegment.remove(proofKey)
                     incompatible += proofKey
                     log("incompatible_audio")
                     continue
                 }
+                failedProbeSegment.remove(proofKey)
                 verified[proofKey] = signature
                 log("audio_verified")
                 signature
@@ -372,6 +390,7 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         audioManifest = null
         videos.clear()
         verified.clear()
+        failedProbeSegment.clear()
         incompatible.clear()
     }
 

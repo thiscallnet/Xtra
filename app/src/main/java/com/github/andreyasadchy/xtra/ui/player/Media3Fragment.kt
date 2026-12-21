@@ -524,7 +524,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     private var lastLiveBufferHealthDiagnosticMs = 0L
     private var hasEstablishedLiveBufferHealth = false
-    private var lastLiveBufferHealthOffsetMs: Long? = null
     private var renderedLiveBufferHealthReading: LiveBufferHealthTrend.Reading? = null
     private val liveBufferHealthWindow = Timeline.Window()
     private val updateProgressAction = Runnable { if (view != null) updateProgress() }
@@ -4390,37 +4389,24 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         // These endpoints are needed only for the live buffer HUD. MediaController extrapolates
         // position, so use the current window to keep its displayed live offset counting down.
         val positionMs = livePlayer?.currentPosition ?: 0L
-        val bufferedPositionMs = livePlayer?.bufferedPosition
+        val bufferedPositionMs = livePlayer?.bufferedPosition?.takeIf { it >= 0L }
         val bufferMs = bufferedPositionMs?.let { (it - positionMs).coerceAtLeast(0L) }
         val currentOffsetMs = livePlayer?.let { playback ->
             val timeline = playback.currentTimeline
-            val window = if (!timeline.isEmpty) {
-                timeline.getWindow(playback.currentMediaItemIndex, liveBufferHealthWindow)
-            } else {
-                null
-            }
+            val window = playback.currentMediaItemIndex.takeIf { it in 0 until timeline.windowCount }
+                ?.let { timeline.getWindow(it, liveBufferHealthWindow) }
             if (window != null && window.windowStartTimeMs != Media3C.TIME_UNSET) {
-                (window.currentUnixTimeMs - window.windowStartTimeMs - positionMs).coerceAtLeast(0L)
-            } else playback.currentLiveOffset.takeIf { it != Media3C.TIME_UNSET && it >= 0L }
+                window.currentUnixTimeMs - window.windowStartTimeMs - positionMs
+            } else playback.currentLiveOffset
+        }?.takeIf { it >= 0L }
+        if (state == Player.STATE_READY) {
+            hasEstablishedLiveBufferHealth = bufferMs != null && currentOffsetMs != null
         }
-        if (livePlayer != null && state == Player.STATE_READY) {
-            if (bufferMs != null && currentOffsetMs != null) {
-                hasEstablishedLiveBufferHealth = true
-                lastLiveBufferHealthOffsetMs = currentOffsetMs
-            } else {
-                hasEstablishedLiveBufferHealth = false
-                lastLiveBufferHealthOffsetMs = null
-            }
-        }
-        val allowBuffering = livePlayer != null && hasEstablishedLiveBufferHealth && state == Player.STATE_BUFFERING
-        val reading = if (livePlayer != null && (state == Player.STATE_READY || allowBuffering)) {
-            val offsetMs = currentOffsetMs ?: lastLiveBufferHealthOffsetMs.takeIf { allowBuffering }
-            if (offsetMs != null && bufferMs != null) {
-                lastLiveBufferHealthOffsetMs = currentOffsetMs ?: lastLiveBufferHealthOffsetMs
-                liveBufferHealthTrend.update(bufferMs, offsetMs, nowMs)
-            } else {
-                liveBufferHealthTrend.update(null, null, nowMs)
-            }
+        val reading = if (state == Player.STATE_READY ||
+            (hasEstablishedLiveBufferHealth && state == Player.STATE_BUFFERING)
+        ) {
+            // The live edge keeps moving during a stall. A previous offset is no longer valid.
+            liveBufferHealthTrend.update(bufferMs, currentOffsetMs, nowMs)
         } else {
             resetLiveBufferHealth()
             null
@@ -4474,7 +4460,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     private fun resetLiveBufferHealth() {
         hasEstablishedLiveBufferHealth = false
-        lastLiveBufferHealthOffsetMs = null
         liveBufferHealthTrend.reset()
         renderedLiveBufferHealthReading = null
         if (view != null) binding.playerControls.bufferHealthGroup.visibility = View.GONE

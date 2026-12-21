@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import kotlinx.coroutines.delay
+
 /** Tracks retry and buffering state for an active live source. */
 internal class LivePlaybackStallRecoveryState(
     private val stallTimeoutMs: Long = DEFAULT_STALL_TIMEOUT_MS,
@@ -146,4 +148,18 @@ internal class LivePlaybackStallRecoveryState(
         private const val DECODER_FAILURE_RECOVERY_DELAY_MS = 1_500L
         private const val MAX_RECOVERY_DELAY_MS = 30_000L
     }
+}
+
+/** Wait for the network without charging offline time against the source retry budget. */
+internal suspend fun awaitBackgroundRecovery(
+    delayMs: Long,
+    stillNeeded: () -> Boolean,
+    networkValidated: () -> Boolean,
+): Boolean {
+    delay(delayMs)
+    while (stillNeeded()) {
+        if (networkValidated()) return true
+        delay(2_000L)
+    }
+    return false
 }
