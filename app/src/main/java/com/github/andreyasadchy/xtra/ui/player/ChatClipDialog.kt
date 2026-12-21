@@ -37,7 +37,7 @@ class ChatClipDialog : DialogFragment(R.layout.dialog_chat_clip) {
         view.findViewById<View>(R.id.closeClipWindow).setOnClickListener { dismiss() }
         view.findViewById<TextView>(R.id.clipTitle).text = arguments?.getString(CLIP_TITLE)
         val audio = view.findViewById<ToggleButton>(R.id.streamAudio)
-        val channel = arguments?.getString(STREAM_NAME) ?: getString(R.string.live)
+        val channel = streamName
         audio.textOn = channel
         audio.textOff = channel
         audio.text = channel
@@ -75,6 +75,7 @@ class ChatClipDialog : DialogFragment(R.layout.dialog_chat_clip) {
         action.visibility = if (belowReplay) View.GONE else View.VISIBLE
         button.visibility = if (belowReplay) View.VISIBLE else View.GONE
         action.setOnClickListener { button.performClick() }
+        resizePanel()
     }
 
     internal fun setReplayVisible(visible: Boolean, isPortrait: Boolean) {
@@ -82,6 +83,8 @@ class ChatClipDialog : DialogFragment(R.layout.dialog_chat_clip) {
         portrait = isPortrait
         resizePanel()
     }
+
+    private val streamName get() = arguments?.getString(STREAM_NAME) ?: getString(R.string.live)
 
     private fun resizePanel() {
         val root = view ?: return
@@ -93,6 +96,7 @@ class ChatClipDialog : DialogFragment(R.layout.dialog_chat_clip) {
             root.width, root.height, header, portrait, reserveReplay,
             requireContext().prefs().getInt(C.CHAT_WIDTH_PERCENT, 30),
         )
+        fitClipAudioLabel(panel, size.width, streamName)
         if (replayWidth != size.replayWidth) {
             replayWidth = size.replayWidth
             (childFragmentManager.findFragmentById(R.id.clipWindowPlayer) as? Media3PlayerFragment)
@@ -166,4 +170,25 @@ class ChatClipDialog : DialogFragment(R.layout.dialog_chat_clip) {
         const val STREAM_NAME = "streamName"
         private const val MUTED = "streamMuted"
     }
+}
+
+internal fun fitClipAudioLabel(panel: View, width: Int, streamName: String) {
+    val bar = panel.findViewById<View>(R.id.clipHeader)
+    val audio = panel.findViewById<ToggleButton>(R.id.streamAudio)
+    val video = panel.findViewById<View>(R.id.openClipVideo)
+    val close = panel.findViewById<View>(R.id.closeClipWindow)
+    val space = width - bar.paddingLeft - bar.paddingRight - close.layoutParams.width -
+        (if (video.visibility == View.VISIBLE) video.layoutParams.width else 0)
+    // Keep a full touch target for dragging even when the channel fills its maximum width.
+    val iconOnly = space < audio.maxWidth + bar.layoutParams.height
+    val label = if (iconOnly) "" else streamName
+    if (audio.textOn == label) return
+    audio.textOn = label
+    audio.textOff = label
+    audio.text = label
+    audio.updateLayoutParams {
+        this.width = if (iconOnly) bar.layoutParams.height else ViewGroup.LayoutParams.WRAP_CONTENT
+    }
+    val padding = if (iconOnly) bar.layoutParams.height / 4 else bar.layoutParams.height / 6
+    audio.setPaddingRelative(padding, audio.paddingTop, padding, audio.paddingBottom)
 }
