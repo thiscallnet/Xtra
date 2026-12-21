@@ -1719,4 +1719,5 @@
     <string name="feed_checking">Sprawdzanie…</string>
     <string name="feed_cached">Zapisane</string>
     <string name="category_less">Pokaż mniej</string>
+    <string name="settings_chat_scrollback_limit">Liczba wiadomości przechowywanych na sesję czatu na żywo</string>
 </resources>

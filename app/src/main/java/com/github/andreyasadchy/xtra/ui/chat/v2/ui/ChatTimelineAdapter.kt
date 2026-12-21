@@ -33,6 +33,17 @@ class ChatTimelineAdapter(
     val currentList: List<ChatRowUiModel>
         get() = rows
 
+    override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
+        super.onAttachedToRecyclerView(recyclerView)
+        // Keep roughly one screen of measured rows for scroll reversals. Detached views
+        // stop animations and release their asset observers until reattached.
+        recyclerView.setItemViewCacheSize(28)
+    }
+
+    override fun onViewAttachedToWindow(holder: Holder) {
+        holder.view.setRenderingActive(renderingActive)
+    }
+
     override fun getItemCount(): Int = rows.size
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(

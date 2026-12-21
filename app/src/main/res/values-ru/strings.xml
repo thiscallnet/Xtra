@@ -1721,4 +1721,5 @@
     <string name="feed_checking">Проверка…</string>
     <string name="feed_cached">Из кеша</string>
     <string name="category_less">Свернуть</string>
+    <string name="settings_chat_scrollback_limit">Количество сообщений за сеанс чата трансляции</string>
 </resources>

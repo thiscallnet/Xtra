@@ -1726,4 +1726,5 @@
     <string name="feed_checking">Comprobando…</string>
     <string name="feed_cached">En caché</string>
     <string name="category_less">Ver menos</string>
+    <string name="settings_chat_scrollback_limit">Mensajes que se conservan por sesión de chat en directo</string>
 </resources>

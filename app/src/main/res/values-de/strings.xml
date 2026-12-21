@@ -1721,4 +1721,5 @@
     <string name="feed_checking">Prüfe…</string>
     <string name="feed_cached">Gespeichert</string>
     <string name="category_less">Weniger anzeigen</string>
+    <string name="settings_chat_scrollback_limit">Gespeicherte Nachrichten pro Livechat-Sitzung</string>
 </resources>

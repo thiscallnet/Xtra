@@ -1721,4 +1721,5 @@
     <string name="feed_checking">確認中…</string>
     <string name="feed_cached">保存済み</string>
     <string name="category_less">折りたたむ</string>
+    <string name="settings_chat_scrollback_limit">ライブチャットのセッションごとに保持するメッセージ数</string>
 </resources>

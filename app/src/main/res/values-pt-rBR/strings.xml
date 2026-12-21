@@ -1721,4 +1721,5 @@
     <string name="feed_checking">Verificando…</string>
     <string name="feed_cached">Em cache</string>
     <string name="category_less">Mostrar menos</string>
+    <string name="settings_chat_scrollback_limit">Mensagens a manter por sessão de chat ao vivo</string>
 </resources>

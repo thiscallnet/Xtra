@@ -1722,4 +1722,5 @@
     <string name="feed_checking">Memeriksa…</string>
     <string name="feed_cached">Tersimpan</string>
     <string name="category_less">Lihat lebih sedikit</string>
+    <string name="settings_chat_scrollback_limit">Pesan yang disimpan per sesi chat langsung</string>
 </resources>

@@ -43,6 +43,12 @@ sealed interface TimelineOperation {
     data class Reconcile(val recent: List<ChatMessage>) : TimelineOperation
 }
 
+private class ReadScrollback(
+    val anchor: ChatMessageId,
+    val before: Int,
+    val result: CompletableDeferred<ScrollbackPage?>,
+) : TimelineOperation
+
 sealed interface ChatTimelineDelta {
     /** The messages list is the tail to append, not a replacement for the current window. */
     data class Append(
@@ -70,7 +76,21 @@ data class VersionedTimelineSnapshot(
 class ChatTimelineStore(
     scope: CoroutineScope,
     private val maxSize: Int = 600,
+    scrollbackLimit: Int = maxSize,
 ) {
+    private val archive = ChatScrollback(scrollbackLimit - maxSize)
+    internal val windowSize get() = maxSize
+    internal val discarded get() = archive.discarded
+    @Volatile internal var hasOlder = false
+        private set
+    internal val hasScrollback = scrollbackLimit > maxSize
+
+    internal suspend fun page(anchor: ChatMessageId, before: Int): ScrollbackPage? {
+        val result = CompletableDeferred<ScrollbackPage?>()
+        operations.send(ReadScrollback(anchor, before, result))
+        return result.await()
+    }
+
     private val operations = Channel<TimelineOperation>(capacity = 4096)
     private val _version = MutableStateFlow(0L)
     val versions: Flow<Long> = _version.asStateFlow()
@@ -88,6 +108,10 @@ class ChatTimelineStore(
             var version = 0L
             for (operation in operations) {
                 when (operation) {
+                    is ReadScrollback -> {
+                        operation.result.complete(archive.page(operation.anchor, operation.before, items, maxSize))
+                        continue
+                    }
                     is TimelineOperation.RequestSnapshot -> {
                         val snapshot = items.toList()
                         ChatRenderDiagnostics.recordTimelineSnapshot(items.size, snapshot.size)
@@ -134,7 +158,14 @@ class ChatTimelineStore(
                                 }
                                 return@forEach
                             }
-                            if (ids.add(item.id)) {
+                            if (hasScrollback && item.id in archive) {
+                                archive.update(item.id) { existing ->
+                                    if (existing.autoModStatus == null) existing else {
+                                        mergedExisting = true
+                                        item.copy(autoModStatus = ChatAutoModStatus.APPROVED, moderation = existing.moderation)
+                                    }
+                                }
+                            } else if (ids.add(item.id)) {
                                 val decorated = decorate(item, deletedMessages, clearedUsers)
                                 items.addLast(decorated)
                                 appended += decorated
@@ -168,18 +199,26 @@ class ChatTimelineStore(
                         val status = operation.item.autoModStatus ?: continue
                         if (isSuppressed(operation.item, deletedMessages, clearedUsers, globallyClearedAt)) continue
                         val removedFallbackNotice = removeLocalAutoModFallbackNotice(operation.item, items, ids)
+                        fun updatedMessage(existing: ChatMessage): ChatMessage = when {
+                            existing.autoModStatus == null -> existing.copy(
+                                autoModStatus = status.takeUnless { it == ChatAutoModStatus.HELD }
+                                    ?: ChatAutoModStatus.APPROVED,
+                            )
+                            existing.autoModStatus != ChatAutoModStatus.HELD &&
+                                status == ChatAutoModStatus.HELD -> existing
+                            else -> operation.item.copy(moderation = existing.moderation ?: operation.item.moderation)
+                        }
+                        if (operation.item.id in archive) {
+                            archive.update(operation.item.id, ::updatedMessage)
+                            version++
+                            recordChange(changes, TimelineChange(version, ChatTimelineDelta.Full))
+                            _version.value = version
+                            continue
+                        }
                         val existingIndex = items.indexOfFirst { it.id == operation.item.id }
                         if (existingIndex >= 0) {
                             val existing = items.elementAt(existingIndex)
-                            val updated = when {
-                                existing.autoModStatus == null -> existing.copy(
-                                    autoModStatus = status.takeUnless { it == ChatAutoModStatus.HELD }
-                                        ?: ChatAutoModStatus.APPROVED,
-                                )
-                                existing.autoModStatus != ChatAutoModStatus.HELD &&
-                                    status == ChatAutoModStatus.HELD -> existing
-                                else -> operation.item
-                            }
+                            val updated = updatedMessage(existing)
                             if (updated != existing || removedFallbackNotice) {
                                 if (updated != existing) {
                                     replaceAt(items, ids, existingIndex, decorate(updated, deletedMessages, clearedUsers))
@@ -220,7 +259,7 @@ class ChatTimelineStore(
                             }
                             continue
                         }
-                        if (ids.add(item.id)) {
+                        if ((!hasScrollback || item.id !in archive) && ids.add(item.id)) {
                             items.addFirst(decorate(item, deletedMessages, clearedUsers))
                         } else {
                             val duplicateIndex = items.indexOfFirst { it.id == item.id }
@@ -235,6 +274,7 @@ class ChatTimelineStore(
                         }
                     }
                     is TimelineOperation.Delete -> {
+                        archive.delete(operation.id, operation.displayMode)
                         when (operation.displayMode) {
                             // NOTICE leaves no tombstone: a message which was deleted before
                             // recent-history reconciliation must still be rendered with its
@@ -263,6 +303,7 @@ class ChatTimelineStore(
                     is TimelineOperation.ClearUser -> {
                         if (operation.userId == null && operation.userLogin == null) continue
                         if (operation.displayMode == ChatModerationDisplayMode.NOTICE) continue
+                        archive.clearUser(operation)
                         clearedUsers.addLast(
                             UserModeration(
                                 userId = operation.userId,
@@ -298,14 +339,16 @@ class ChatTimelineStore(
                         if (previous == null || operation.atMs > previous) {
                             globallyClearedAt = operation.atMs
                         }
+                        archive.clear()
                         items.clear(); ids.clear()
                     }
                     is TimelineOperation.Replace -> {
+                        archive.clear()
                         items.clear(); ids.clear()
                         deletedMessages.clear()
                         clearedUsers.clear()
                         globallyClearedAt = null
-                        operation.items.takeLast(maxSize).forEach { if (ids.add(it.id)) items.addLast(it) }
+                        operation.items.forEach { if (ids.add(it.id)) items.addLast(it) }
                     }
                     is TimelineOperation.Reconcile -> {
                         val mergedById = LinkedHashMap<ChatMessageId, ChatMessage>()
@@ -332,10 +375,12 @@ class ChatTimelineStore(
                         }
                         reconciled.sortBy { it.timestampMs }
                         items.clear(); ids.clear()
-                        reconciled.takeLast(maxSize).forEach { if (ids.add(it.id)) items.addLast(it) }
+                        reconciled.forEach {
+                            if ((!hasScrollback || it.id !in archive) && ids.add(it.id)) items.addLast(it)
+                        }
                     }
                 }
-                while (items.size > maxSize) items.removeFirst().also { ids.remove(it.id) }
+                trimToSize(items, ids)
                 version++
                 recordChange(changes, TimelineChange(version, ChatTimelineDelta.Full))
                 _version.value = version
@@ -349,9 +394,12 @@ class ChatTimelineStore(
     ): Int {
         var evicted = 0
         while (items.size > maxSize) {
-            items.removeFirst().also { ids.remove(it.id) }
+            val removed = items.removeFirst()
+            ids.remove(removed.id)
+            if (hasScrollback) archive.append(removed)
             evicted++
         }
+        hasOlder = archive.size > 0
         return evicted
     }
 
@@ -382,6 +430,7 @@ class ChatTimelineStore(
             kotlin.math.abs(notice.timestampMs - item.timestampMs) <= AUTOMOD_LOCAL_NOTICE_WINDOW_MS
 
     private fun recordChange(changes: ArrayDeque<TimelineChange>, change: TimelineChange) {
+        if (change.delta == ChatTimelineDelta.Full) changes.clear()
         changes.addLast(change)
         while (changes.size > TIMELINE_CHANGE_HISTORY_LIMIT) changes.removeFirst()
     }
@@ -393,15 +442,17 @@ class ChatTimelineStore(
         changes: ArrayDeque<TimelineChange>,
     ): ChatTimelineDelta {
         if (afterVersion == currentVersion) return ChatTimelineDelta.Append(emptyList(), 0, currentSize)
-        if (afterVersion > currentVersion) return ChatTimelineDelta.Full
+        if (afterVersion < 0 || afterVersion > currentVersion) return ChatTimelineDelta.Full
         val required = currentVersion - afterVersion
         if (required > changes.size) return ChatTimelineDelta.Full
 
+        if (required == 1L) return changes.last().delta
         var expectedVersion = afterVersion + 1
         var evictedCount = 0
         val appended = ArrayList<ChatMessage>()
-        changes.forEach { change ->
-            if (change.version < expectedVersion) return@forEach
+        // Versions are contiguous. Only visit the suffix the reader has missed.
+        for (index in changes.size - required.toInt() until changes.size) {
+            val change = changes[index]
             if (change.version != expectedVersion) return ChatTimelineDelta.Full
             when (val delta = change.delta) {
                 ChatTimelineDelta.Full -> return ChatTimelineDelta.Full
@@ -556,14 +607,11 @@ class ChatTimelineStore(
         index: Int,
         replacement: ChatMessage,
     ) {
-        val updated = items.toMutableList()
-        val previous = updated.set(index, replacement)
+        val previous = items.set(index, replacement)
         if (previous.id != replacement.id) {
             ids.remove(previous.id)
             ids.add(replacement.id)
         }
-        items.clear()
-        items.addAll(updated)
     }
 
     private fun trimModerationTombstones(

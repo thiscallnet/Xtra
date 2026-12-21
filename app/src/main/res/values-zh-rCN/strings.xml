@@ -1721,4 +1721,5 @@
     <string name="feed_checking">检查中…</string>
     <string name="feed_cached">已缓存</string>
     <string name="category_less">收起</string>
+    <string name="settings_chat_scrollback_limit">每次直播聊天保留的消息数</string>
 </resources>

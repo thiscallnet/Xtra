@@ -300,6 +300,7 @@ object SettingsMigration {
         C.CHAT_TIMESTAMPS,
         C.CHAT_TIMESTAMP_FORMAT,
         C.CHAT_RECENT,
+        C.CHAT_SCROLLBACK_LIMIT,
         C.CHAT_TRANSLATE,
         C.CHAT_TRANSLATE_TARGET,
         C.CHAT_SHOW_USER_NOTICE,
