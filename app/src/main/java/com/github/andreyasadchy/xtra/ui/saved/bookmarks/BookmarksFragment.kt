@@ -73,7 +73,7 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
         installSavedDeleteFeedback(view, viewModel.deleteFailed, viewModel::acknowledgeDeleteFailure)
         binding.installVisibleViewportStatePositioning(viewLifecycleOwner)
         binding.nothingHere.textAlignment = View.TEXT_ALIGNMENT_CENTER
-        adapter = BookmarksAdapter(this, {
+        adapter = BookmarksAdapter(this, { binding.recyclerView.gridSpanCount == 1 }, {
             viewModel.updateVideo(
                 requireContext().filesDir.path,
                 it,
@@ -138,6 +138,7 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
                 }
             })
             recyclerView.adapter = adapter
+            recyclerView.onSpanCountChanged = { adapter.notifyDataSetChanged() }
             recyclerView.usePageGrid(GridPage.SAVED_BOOKMARKS)
             ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
                 if (activity?.findViewById<LinearLayout>(R.id.navBarContainer)?.isVisible == false) {

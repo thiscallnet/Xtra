@@ -112,6 +112,7 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
         binding.installVisibleViewportStatePositioning(viewLifecycleOwner)
         pagingAdapter = DownloadsAdapter(
             fragment = this,
+            singleColumn = { binding.recyclerView.gridSpanCount == 1 },
             stopDownload = { video ->
                 if (video.status == OfflineVideo.STATUS_WAITING_FOR_NETWORK || video.status == OfflineVideo.STATUS_WAITING_FOR_WIFI) {
                     viewModel.updateDownloadStatus(video, false)
@@ -321,6 +322,7 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
                 }
             })
             recyclerView.adapter = pagingAdapter
+            recyclerView.onSpanCountChanged = { pagingAdapter.notifyDataSetChanged() }
             (recyclerView.itemAnimator as SimpleItemAnimator).supportsChangeAnimations = false
             ViewCompat.setOnApplyWindowInsetsListener(view) { _, windowInsets ->
                 if (activity?.findViewById<LinearLayout>(R.id.navBarContainer)?.isVisible == false) {

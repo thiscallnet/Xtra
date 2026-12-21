@@ -40,6 +40,7 @@ import kotlin.math.min
 
 class DownloadsAdapter(
     private val fragment: Fragment,
+    private val singleColumn: () -> Boolean,
     private val stopDownload: (OfflineVideo) -> Unit,
     private val resumeDownload: (OfflineVideo) -> Unit,
     private val convertVideo: (OfflineVideo) -> Unit,
@@ -59,8 +60,12 @@ class DownloadsAdapter(
         }
     }) {
 
+    override fun getItemViewType(position: Int): Int =
+        if (singleColumn()) R.layout.fragment_downloads_list_item_compact else R.layout.fragment_downloads_list_item
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagingViewHolder {
-        val binding = FragmentDownloadsListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        val view = LayoutInflater.from(parent.context).inflate(viewType, parent, false)
+        val binding = FragmentDownloadsListItemBinding.bind(view)
         return PagingViewHolder(binding, fragment)
     }
 
