@@ -54,6 +54,7 @@ internal object PredictionShortcuts {
             add(fraction(percent))
         }
         if (options.size < 2) add(PredictionShortcut(limit / 2))
-        return options.sortedBy { it.points } + PredictionShortcut(limit, maximum = true)
+        val ordered = options.sortedWith(compareBy<PredictionShortcut> { it.points != confirmed }.thenBy { it.points })
+        return ordered + PredictionShortcut(limit, maximum = true)
     }
 }

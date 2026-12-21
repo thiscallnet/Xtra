@@ -25,6 +25,7 @@ class ChatTimelineAdapter(
     private val useGesturePreferences: Boolean = false,
     private val swipeReplyAction: ((ChatMessageId) -> (() -> Unit)?)? = null,
     private var edgePaddingDp: Int? = null,
+    private var lineHeightPx: Int = 0,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
     private val rows = ArrayDeque<ChatRowUiModel>()
     var renderingActive = true
@@ -61,6 +62,7 @@ class ChatTimelineAdapter(
         messageTextColor
             ?.takeIf { it != holder.view.currentTextColor }
             ?.let(holder.view::setTextColor)
+        holder.view.timelineLineHeightPx = lineHeightPx
         holder.view.setMessageTextSizeSp(textSizeSp)
         holder.view.setAnimateGifs(animateGifs)
         holder.bind(rows[position])
@@ -140,8 +142,10 @@ class ChatTimelineAdapter(
         sizeSp: Float = textSizeSp,
         gifs: Boolean = animateGifs,
         paddingDp: Int? = edgePaddingDp,
+        heightPx: Int = lineHeightPx,
     ) {
-        if (textSizeSp == sizeSp && animateGifs == gifs && edgePaddingDp == paddingDp) return
+        if (textSizeSp == sizeSp && animateGifs == gifs && edgePaddingDp == paddingDp && heightPx == lineHeightPx) return
+        lineHeightPx = heightPx
         textSizeSp = sizeSp
         animateGifs = gifs
         edgePaddingDp = paddingDp

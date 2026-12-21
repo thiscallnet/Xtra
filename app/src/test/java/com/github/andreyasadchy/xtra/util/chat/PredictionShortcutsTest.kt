@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.util.chat
 
+import com.github.andreyasadchy.xtra.model.chat.Prediction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -37,6 +38,32 @@ class PredictionShortcutsTest {
         val shares = listOf(PredictionSample("a", 7000, 100000), PredictionSample("b", 14000, 200000))
         assertTrue(options(80000, history = shares).any { it.percent == 7 && it.points == 5600 })
         assertTrue(options(80000, history = shares.take(1) + shares.last().copy(id = "current")).none { it.percent == 7 })
+    }
+
+    @Test
+    fun repeatStakeComesFirstWhenAffordableAndStaysOnTheSameSide() {
+        val more = options(12000, confirmed = 5000)
+        assertEquals(5000, more.first().points)
+        assertEquals(10000, PredictionBetPolicy.totalAfterAdditionalBet(5000, more.first().points))
+        assertTrue(options(4999, confirmed = 5000).none { it.points == 5000 })
+        assertTrue(options(200000, confirmed = 150000).all { it.points <= 100000 })
+        fun allowed(side: String, pending: Boolean) = PredictionBetPolicy.canBetOutcome(
+            "blue", side, pending, 5000, PredictionShortcuts.MIN, PredictionShortcuts.MAX,
+        )
+        assertTrue(allowed("blue", false))
+        assertTrue(!allowed("red", false))
+        assertTrue(!allowed("blue", true))
+    }
+
+    @Test
+    fun expiredPredictionIsStillOngoingForThePointsSheet() {
+        val prediction = Prediction("id", 1000, null, 10, "ACTIVE", "title", null, locksAt = 11000)
+        assertTrue(PredictionState.isBettingOpen(prediction, 10999))
+        assertTrue(!PredictionState.isBettingOpen(prediction, 11000))
+        assertTrue(PredictionState.isOngoing(prediction))
+        val locked = prediction.copy(status = "LOCKED")
+        assertTrue(!PredictionState.isBettingOpen(locked, 10999))
+        assertTrue(PredictionState.isOngoing(locked))
     }
 
     @Test

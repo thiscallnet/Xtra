@@ -76,7 +76,7 @@ import com.github.andreyasadchy.xtra.ui.view.CenteredImageSpan
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-private const val REPLY_TEXT_SCALE = 0.82f
+private const val REPLY_TEXT_SCALE = 0.9f
 private const val REPLY_ICON_SIZE_DP = 15
 private const val CUSTOM_BACKGROUND_ROW_ALPHA = 0x80
 private const val INLINE_OBJECT_CHAR = '\uFFFC'
@@ -186,6 +186,8 @@ open class ChatMessageTextView private constructor(
     private var interactionSelected = false
     private var interactionBaseBackground: Drawable? = null
     private var hasInteractionBaseBackground = false
+    internal var timelineLineHeightPx = 0
+    private var boundLineHeightPx = 0
     private var boundTextSizePx = Float.NaN
     private var bindingRow = false
     /** Live timelines resolve the saved gesture policy at DOWN; interaction dialogs keep their own callbacks. */
@@ -275,7 +277,7 @@ open class ChatMessageTextView private constructor(
 
     fun bind(row: ChatRowUiModel) {
         if (boundRow === row && stagedRow == null && boundTextSizePx == textSize &&
-            boundEdgePaddingPx == edgePaddingPx()
+            boundLineHeightPx == timelineLineHeightPx && boundEdgePaddingPx == edgePaddingPx()
         ) return
         externalBindGeneration++
         reboundDimensionKeys.clear()
@@ -359,6 +361,7 @@ open class ChatMessageTextView private constructor(
         alpha = 1f
         boundRow = row
         boundTextSizePx = textSize
+        boundLineHeightPx = timelineLineHeightPx
         boundMessageId = row.id
         isLongClickable = onMessageLongClick != null || onEmoteLongClick != null || onEmoteMessageLongClick != null
         val oldKeys = keys
@@ -537,6 +540,12 @@ open class ChatMessageTextView private constructor(
             }
         }
         if (row.isAction) output.setSpan(StyleSpan(android.graphics.Typeface.ITALIC), 0, output.length, 0)
+        if (timelineLineHeightPx > 0 && event == null && output.isNotEmpty()) {
+            val bodyStart = if (row.pieces.any { it is ChatPiece.Reply }) output.indexOf('\n') + 1 else 0
+            if (bodyStart < output.length) {
+                output.setSpan(TimelineLineHeight(timelineLineHeightPx), bodyStart, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
         contentDescription = row.accessibilityText
         text = output
         if (interactionSelected) applyInteractionSelectionBackground()
@@ -1285,9 +1294,6 @@ open class ChatMessageTextView private constructor(
         val replyPaint = TextPaint(paint).apply {
             textSize *= REPLY_TEXT_SCALE
         }
-        val replyBoldPaint = TextPaint(replyPaint).apply {
-            typeface = Typeface.create(replyPaint.typeface, Typeface.BOLD)
-        }
         val availableWidth = if (width > 0) {
             val lineStart = output.lastIndexOf('\n') + 1
             val prefix = output.substring(lineStart)
@@ -1298,51 +1304,23 @@ open class ChatMessageTextView private constructor(
         } else {
             Float.POSITIVE_INFINITY
         }
-        val structured = piece.parentUser?.let { parentUser ->
-            val userStart = piece.value.indexOf(parentUser)
-            if (userStart < 0) {
-                null
-            } else {
-                val userEnd = userStart + parentUser.length
-                val body = piece.parentMessage.orEmpty()
-                val bodyStart = if (body.isNotEmpty()) {
-                    piece.value.lastIndexOf(body).takeIf { it >= userEnd } ?: piece.value.length
-                } else {
-                    piece.value.length
-                }
-                ReplyParts(
-                    prefix = piece.value.substring(0, userStart),
-                    user = parentUser,
-                    separator = piece.value.substring(userEnd, bodyStart),
-                    body = body.takeIf { bodyStart < piece.value.length }.orEmpty(),
-                )
+        // Keep the full localized reply in the accessibility text. Measure the bold
+        // parent and the excerpt together so even a long name fits one line.
+        val preview = piece.parentUser?.let { user ->
+            SpannableStringBuilder(" @").apply {
+                append(user)
+                setSpan(StyleSpan(Typeface.BOLD), 2, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                piece.parentMessage?.takeIf { it.isNotBlank() }?.let { append(": ").append(it.replace('\n', ' ')) }
             }
-        }
-        val rendered = if (structured != null) {
-            val fixed = structured.prefix + structured.user + structured.separator
-            val fixedWidth = replyPaint.measureText(structured.prefix + structured.separator) +
-                replyBoldPaint.measureText(structured.user)
-            val bodyWidth = (availableWidth - fixedWidth).coerceAtLeast(
-                replyPaint.measureText("…"),
-            )
-            fixed + if (bodyWidth.isFinite()) {
-                TextUtils.ellipsize(
-                    structured.body,
-                    replyPaint,
-                    bodyWidth,
-                    TextUtils.TruncateAt.END,
-                ).toString()
-            } else {
-                structured.body
-            }
-        } else if (availableWidth.isFinite()) {
-            TextUtils.ellipsize(piece.value, replyPaint, availableWidth, TextUtils.TruncateAt.END).toString()
-        } else {
-            piece.value
-        }
+        } ?: piece.value
+        val rendered = if (availableWidth.isFinite()) {
+            TextUtils.ellipsize(preview, replyPaint, availableWidth, TextUtils.TruncateAt.END)
+        } else preview
 
         val start = output.length
-        appendStyled(output, rendered, piece.color)
+        output.append(rendered)
+        if (output.length == start) return
+        output.setSpan(ForegroundColorSpan(piece.color), start, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         output.setSpan(
             RelativeSizeSpan(REPLY_TEXT_SCALE),
             start,
@@ -1359,23 +1337,7 @@ open class ChatMessageTextView private constructor(
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
             )
         }
-        structured?.let {
-            val userStart = start + it.prefix.length
-            output.setSpan(
-                StyleSpan(Typeface.BOLD),
-                userStart,
-                (userStart + it.user.length).coerceAtMost(output.length),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
-        }
     }
-
-    private data class ReplyParts(
-        val prefix: String,
-        val user: String,
-        val separator: String,
-        val body: String,
-    )
 
     private fun clickableSpansAt(event: MotionEvent): List<ClickableSpan> {
         val content = text as? Spanned ?: return emptyList()
@@ -2007,5 +1969,17 @@ private class ChatAssetSpan(
 
     private companion object {
         const val PENDING_FALLBACK_ALPHA = 0.62f
+    }
+}
+
+/** Match the space reserved by inline emotes without clipping taller fonts or media. */
+private class TimelineLineHeight(private val minimum: Int) : android.text.style.LineHeightSpan {
+    override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, v: Int, fm: Paint.FontMetricsInt) {
+        val extra = minimum - (fm.descent - fm.ascent)
+        if (extra <= 0) return
+        fm.ascent -= extra / 2
+        fm.descent += extra - extra / 2
+        fm.top = minOf(fm.top, fm.ascent)
+        fm.bottom = maxOf(fm.bottom, fm.descent)
     }
 }

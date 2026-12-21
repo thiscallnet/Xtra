@@ -677,7 +677,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         } else {
                             getString(R.string.prediction_bet_failed, suffix)
                         }
-                        Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+                        chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
                     }
                 }
                 launch {
@@ -690,7 +690,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 result.message?.takeIf { it.isNotBlank() }?.let { ": $it" }.orEmpty(),
                             )
                         }
-                        Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+                        chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
                     }
                 }
                 launch {
@@ -754,13 +754,13 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         }
                     }
                     val activeActivities = combine(
-                        viewModel.ongoingPrediction,
+                        viewModel.bettablePrediction,
                         viewModel.predictionSecondsLeft,
                         viewModel.activePoll,
                         viewModel.pollSecondsLeft,
                     ) { prediction, _, poll, _ ->
                         HappeningNowActivityState(
-                            prediction = prediction,
+                            prediction = prediction?.takeIf { PredictionState.isBettingOpen(it) },
                             poll = poll,
                             canBetPrediction = viewModel.canBetPrediction(),
                             canVotePoll = viewModel.canVotePoll(),
@@ -811,7 +811,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                         betState = viewModel.predictionBetState.value,
                                         streamId = args.getString(KEY_STREAM_ID),
                                     )
-                                    Snackbar.make(
+                                    chatNotice(
                                         binding.root,
                                         if (wasTracked) R.string.prediction_tracking_stopped else R.string.prediction_tracking_started,
                                         Snackbar.LENGTH_SHORT,
@@ -1046,7 +1046,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     }
                                     launch {
                                         viewModel.chatIdentityError.collectLatest { message ->
-                                            Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+                                            chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
                                         }
                                     }
                                 }
@@ -2704,7 +2704,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val emoji = recommendation.emoji
         if (emoji != null) {
             val added = viewModel.toggleFavorite(emoji)
-            Snackbar.make(
+            chatNotice(
                 binding.root,
                 getString(
                     if (added) R.string.added_emoji_to_favorites else R.string.removed_emoji_from_favorites,
@@ -2722,7 +2722,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.remove_emote_from_favorites) { _, _ ->
                     if (viewModel.removeFavorite(emote) != null) {
-                        Snackbar.make(
+                        chatNotice(
                             binding.root,
                             getString(R.string.removed_emote_from_favorites, emote.name),
                             Snackbar.LENGTH_SHORT,
@@ -2734,7 +2734,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
 
         val added = viewModel.toggleFavorite(emote) ?: return
-        Snackbar.make(
+        chatNotice(
             binding.root,
             getString(
                 if (added) R.string.added_emote_to_favorites else R.string.removed_emote_from_favorites,
@@ -3400,7 +3400,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         } else {
             getString(R.string.channel_points_reward_failed, result.rewardTitle, result.message.orEmpty())
         }
-        Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+        chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
     }
 
     private fun handleWatchStreakShare(result: WatchStreakShareResult) {
@@ -3421,7 +3421,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         } else {
             getString(R.string.channel_points_streak_share_failed, result.message.orEmpty())
         }
-        Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+        chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
     }
 
     private fun setupDropCallout() {
@@ -3480,7 +3480,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             val key = dropPresentationKey(drop)
             dismissedDropPresentationKey = key
             dropCalloutView?.isGone = true
-            Snackbar.make(root, dropTitleView?.text ?: getString(R.string.drops), Snackbar.LENGTH_LONG)
+            chatNotice(root, dropTitleView?.text ?: getString(R.string.drops), Snackbar.LENGTH_LONG)
                 .setAction(R.string.search_history_undo) {
                     if (dismissedDropPresentationKey == key && _binding?.root === root) {
                         dismissedDropPresentationKey = null
@@ -3649,7 +3649,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 "${getString(R.string.drops_claim_failed)}: $safeError"
             }
         }
-        Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+        chatNotice(binding.root, message, Snackbar.LENGTH_LONG).show()
     }
 
     private fun dropPresentationKey(drop: TwitchDrop): String =
@@ -3704,7 +3704,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             }
             if (ChatCommandCatalog.isModeratorCommand(text)) {
                 if (!requireContext().prefs().getBoolean(C.DEBUG_API_COMMANDS, true)) {
-                    Snackbar.make(binding.root, R.string.chat_api_commands_disabled, Snackbar.LENGTH_LONG).show()
+                    chatNotice(binding.root, R.string.chat_api_commands_disabled, Snackbar.LENGTH_LONG).show()
                     return true
                 }
                 showModeratorCommandConfirmation(text)
@@ -3844,7 +3844,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 toggleEmoteMenu(false)
                 chatV2Renderer?.jumpToNewest()
                 if (result == ChatSendResult.AutoModHeld) {
-                    Snackbar.make(
+                    chatNotice(
                         currentBinding.root,
                         getString(R.string.chat_automod_held),
                         Snackbar.LENGTH_LONG,
@@ -3866,7 +3866,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 it.contains("Bearer", ignoreCase = true)
                     }
                     ?: getString(R.string.connection_error)
-                Snackbar.make(currentBinding.root, getString(R.string.chat_send_msg_error, safeMessage), Snackbar.LENGTH_LONG).show()
+                chatNotice(currentBinding.root, getString(R.string.chat_send_msg_error, safeMessage), Snackbar.LENGTH_LONG).show()
             }
         }
         updateComposerButtons()
@@ -4030,7 +4030,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private fun showModeratorCommandConfirmation(text: String) {
         val parts = text.trim().split(Regex("\\s+"), limit = 4)
         if (parts.size < 2) {
-            Snackbar.make(binding.root, R.string.chat_command_requires_username, Snackbar.LENGTH_LONG).show()
+            chatNotice(binding.root, R.string.chat_command_requires_username, Snackbar.LENGTH_LONG).show()
             return
         }
         val command = parts[0].lowercase(Locale.ROOT)
@@ -4050,7 +4050,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 val isDuration = durationToken != null &&
                     durationToken in resources.getStringArray(R.array.moderator_timeout_durations)
                 if (durationToken != null && !isDuration && durationToken.matches(Regex("\\d+[smhd]"))) {
-                    Snackbar.make(
+                    chatNotice(
                         binding.root,
                         R.string.chat_command_timeout_duration_invalid,
                         Snackbar.LENGTH_LONG,
@@ -4093,10 +4093,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         )) {
                             ChatModeratorActionResult.Success -> {
                                 if (binding.editText.text.toString().trim() == text.trim()) binding.editText.text.clear()
-                                Snackbar.make(binding.root, R.string.moderator_action_success, Snackbar.LENGTH_LONG).show()
+                                chatNotice(binding.root, R.string.moderator_action_success, Snackbar.LENGTH_LONG).show()
                             }
                             is ChatModeratorActionResult.Failure ->
-                                Snackbar.make(
+                                chatNotice(
                                     binding.root,
                                     getString(R.string.moderator_action_failed, result.message),
                                     Snackbar.LENGTH_LONG,

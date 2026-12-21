@@ -5574,7 +5574,7 @@ class ChatViewModel(
     }
 
     private fun publishPrediction(value: Prediction) {
-        val previousOngoingId = ongoingPrediction.value?.id
+        val previousBettableId = bettablePrediction.value?.id
 
         restorePredictionBetState(value)
         prediction.value = value
@@ -5582,9 +5582,9 @@ class ChatViewModel(
         ongoingPrediction.value = ongoing
         bettablePrediction.value = value.takeIf { PredictionState.isBettingOpen(it) }
 
-        val newOngoingId = ongoing?.id?.takeIf { it.isNotBlank() }
-        if (newOngoingId != null && newOngoingId != previousOngoingId) {
-            markHappeningNowNew(HappeningNowKeys.prediction(newOngoingId))
+        val openId = bettablePrediction.value?.id?.takeIf { it.isNotBlank() }
+        if (openId != null && openId != previousBettableId) {
+            markHappeningNowNew(HappeningNowKeys.prediction(openId))
         }
 
         updatePredictionTimer(value)
