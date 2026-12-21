@@ -203,6 +203,13 @@ class ChatMessageTextViewTest {
             val normal = resolveChatSizing(context)
             prefs.edit().putInt(C.CHAT_SIZE_MODIFIER, 200).commit()
             val double = resolveChatSizing(context)
+
+            val density = context.resources.displayMetrics.density
+            prefs.edit().putInt(C.CHAT_SIZE_MODIFIER, 100).remove(C.CHAT_EMOTE_SIZE).commit()
+            assertEquals((24f * density).roundToInt(), resolveChatSizing(context).emoteHeightPx)
+            prefs.edit().putString(C.CHAT_EMOTE_SIZE, "29.5").commit()
+            assertEquals((29.5f * density).roundToInt(), resolveChatSizing(context).emoteHeightPx)
+
             assertTrue(half.textSizeSp < normal.textSizeSp)
             assertTrue(normal.textSizeSp < double.textSizeSp)
             assertTrue(half.emoteHeightPx < normal.emoteHeightPx)

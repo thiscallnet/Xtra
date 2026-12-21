@@ -56,7 +56,7 @@ internal fun resolveChatSizing(context: Context): ChatSizing {
     val prefs = context.prefs()
     val scale = prefs.getInt(C.CHAT_SIZE_MODIFIER, 100) / 100f
     val textSp = (prefs.getString(C.CHAT_TEXT_SIZE, "14")?.toFloatOrNull() ?: 14f) * scale
-    val emoteDp = (prefs.getString(C.CHAT_EMOTE_SIZE, "29.5")?.toFloatOrNull() ?: 29.5f) * scale
+    val emoteDp = (prefs.getString(C.CHAT_EMOTE_SIZE, null)?.toFloatOrNull() ?: 24f) * scale
     val badgeDp = chatBadgeSizeOrDefault(
         prefs.getString(C.CHAT_BADGE_SIZE, DEFAULT_CHAT_BADGE_SIZE_DP.toString()),
     ) * scale
