@@ -2,7 +2,9 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.domain
 
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
+import kotlinx.serialization.Serializable
 
+@Serializable
 data class ChatUser(
     val id: String?,
     val login: String?,
@@ -11,6 +13,7 @@ data class ChatUser(
 )
 
 /** Structured subscription notice metadata shared by IRC and EventSub transports. */
+@Serializable
 data class ChatSubscription(
     val tier: String? = null,
     val months: Int? = null,
@@ -59,6 +62,7 @@ object ChatSubscriptionNoticeTypes {
     fun isAnonymous(type: String?): Boolean = type?.lowercase()?.startsWith("anon") == true
 }
 
+@Serializable
 data class ChatBadgeRef(
     val setId: String,
     val versionId: String,
@@ -75,6 +79,7 @@ data class ChatBadgeRef(
     val catalogKey: String get() = "$setId:$versionId"
 }
 
+@Serializable
 data class ChatAssetSpec(
     val key: ChatAssetKey,
     val sourceWidth: Int,
@@ -123,6 +128,7 @@ data class ChatAssetSpec(
     )
 }
 
+@Serializable
 data class ChatEmoteInteraction(
     val id: String?,
     val name: String,
@@ -132,12 +138,14 @@ data class ChatEmoteInteraction(
     val scope: ChatEmoteScope?,
 )
 
+@Serializable
 data class ChatGifInteraction(
     val id: String,
     val description: String,
     val url: String,
 )
 
+@Serializable
 data class ChatReply(
     val parentMessageId: ChatMessageId,
     val parentMessageBody: String?,
@@ -153,6 +161,7 @@ data class ChatReply(
     val parentText: String? get() = parentMessageBody
 }
 
+@Serializable
 data class SharedChatSource(
     val broadcasterId: String,
     val broadcasterLogin: String?,
@@ -162,21 +171,27 @@ data class SharedChatSource(
     val sourceOnly: Boolean,
 )
 
+@Serializable
 sealed interface ChatSegment {
+    @Serializable
     data class Text(val text: String) : ChatSegment
+    @Serializable
     data class Mention(val text: String, val userId: String?, val login: String?) : ChatSegment
+    @Serializable
     data class Emote(
         val asset: ChatAssetSpec,
         val fallbackText: String,
         val animated: Boolean,
         val interaction: ChatEmoteInteraction? = null,
     ) : ChatSegment
+    @Serializable
     data class Gif(
         val gifId: String,
         val url: String,
         val fallbackText: String,
         val interaction: ChatGifInteraction = ChatGifInteraction(gifId, fallbackText, url),
     ) : ChatSegment
+    @Serializable
     data class Cheermote(
         val asset: ChatAssetSpec,
         val text: String,
@@ -186,13 +201,21 @@ sealed interface ChatSegment {
     ) : ChatSegment
 }
 
+@Serializable
 sealed interface TwitchChatMessageType {
+    @Serializable
     data object Text : TwitchChatMessageType
+    @Serializable
     data object Highlighted : TwitchChatMessageType
+    @Serializable
     data object SubscriberOnly : TwitchChatMessageType
+    @Serializable
     data object UserIntro : TwitchChatMessageType
+    @Serializable
     data object MessageEffect : TwitchChatMessageType
+    @Serializable
     data object GigantifiedEmote : TwitchChatMessageType
+    @Serializable
     data class Unknown(val raw: String) : TwitchChatMessageType
 }
 
@@ -201,6 +224,7 @@ enum class ChatMessageKind { CHAT, ACTION, NOTICE, REWARD, SYSTEM, RAID, ANNOUNC
 /** Sender-only status for a message held by Twitch AutoMod. */
 enum class ChatAutoModStatus { HELD, APPROVED, DENIED, INVALID }
 
+@Serializable
 data class ChatMessage(
     val id: ChatMessageId,
     val channelId: String,

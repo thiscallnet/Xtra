@@ -1744,6 +1744,7 @@
     <string name="feed_checking">Ověřuji…</string>
     <string name="feed_cached">Uloženo</string>
     <string name="category_less">Zobrazit méně</string>
+    <string name="settings_chat_scrollback_limit">Počet zpráv uchovaných pro každou relaci živého chatu</string>
     <string name="chat_alternating_rows">Střídat pozadí zpráv</string>
     <string name="chat_alternate_image">Vybrat druhý obrázek</string>
     <string name="chat_alternate_clear">Odebrat druhý obrázek</string>

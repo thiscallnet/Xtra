@@ -1,3 +1,4 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_recent" android:summary="@string/settings_chat_recent_summary" android:title="@string/settings_chat_recent" app:iconSpaceReserved="false" />
+    <ListPreference android:defaultValue="600" android:entries="@array/chatScrollbackLimits" android:entryValues="@array/chatScrollbackLimits" android:key="chat_scrollback_limit" android:title="@string/settings_chat_scrollback_limit" android:summary="%s" app:iconSpaceReserved="false" />
 </androidx.preference.PreferenceScreen>

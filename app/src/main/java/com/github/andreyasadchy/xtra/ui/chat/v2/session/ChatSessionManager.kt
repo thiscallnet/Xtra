@@ -94,6 +94,7 @@ class ChatSessionFactory(
     private val initialSettings: suspend (LiveChatSessionSpec) -> ChatEvent.SettingsUpdated? = { null },
     private val rewardCatalogFactory: (LiveChatSessionSpec, CoroutineScope) -> Flow<ChatRewardCatalog> = { _, _ -> flowOf(ChatRewardCatalog()) },
     private val maxTimelineSize: Int = 600,
+    private val scrollbackLimit: () -> Int = { maxTimelineSize },
     private val automaticCatalogRefreshGate: ChatCatalogRefreshGate = ChatCatalogRefreshGate(),
     private val allowMessage: suspend (ChatMessage) -> Boolean = { true },
     private val diagnosticsLogger: DiagnosticsLogger? = null,
@@ -120,6 +121,7 @@ class ChatSessionFactory(
             parentScope = scope,
             transport = transportFactory(spec),
             maxTimelineSize = maxTimelineSize,
+            scrollbackLimit = scrollbackLimit(),
             onTransportDisconnected = { _, _ -> reconcileRecent() },
             onDecorationUpdated = catalog::applyDecorationUpdate,
             allowMessage = allowMessage,
@@ -233,6 +235,7 @@ class ChatSessionManager(
     private val initialSettings: suspend (LiveChatSessionSpec) -> ChatEvent.SettingsUpdated? = { null },
     private val rewardCatalogFactory: (LiveChatSessionSpec, CoroutineScope) -> Flow<ChatRewardCatalog> = { _, _ -> flowOf(ChatRewardCatalog()) },
     private val maxTimelineSize: Int = 600,
+    private val scrollbackLimit: () -> Int = { maxTimelineSize },
     private val automaticCatalogRefreshGate: ChatCatalogRefreshGate = ChatCatalogRefreshGate(),
     private val allowMessage: suspend (ChatMessage) -> Boolean = { true },
     private val diagnosticsLogger: DiagnosticsLogger? = null,
@@ -255,6 +258,7 @@ class ChatSessionManager(
         initialSettings = initialSettings,
         rewardCatalogFactory = rewardCatalogFactory,
         maxTimelineSize = maxTimelineSize,
+        scrollbackLimit = scrollbackLimit,
         automaticCatalogRefreshGate = automaticCatalogRefreshGate,
         allowMessage = allowMessage,
         compressCommunityGiftRecipients = compressCommunityGiftRecipients,
@@ -291,6 +295,7 @@ class ChatSessionManager(
             parentScope = scope,
             transport = transportFactory(spec),
             maxTimelineSize = maxTimelineSize,
+            scrollbackLimit = scrollbackLimit(),
             onTransportDisconnected = { disconnectedKey, _ ->
                 _active.value
                     ?.takeIf { it.key == disconnectedKey }

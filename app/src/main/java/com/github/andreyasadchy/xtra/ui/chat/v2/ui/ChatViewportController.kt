@@ -30,6 +30,8 @@ class ChatViewportController(
         state = ChatViewportState()
     }
 
+    private var capturedPosition = RecyclerView.NO_POSITION
+
     fun captureAnchor(adapter: RecyclerView.Adapter<*>): ChatViewportAnchor? {
         val layout = recyclerView.layoutManager as? LinearLayoutManager ?: return null
         val position = layout.findFirstVisibleItemPosition()
@@ -38,6 +40,7 @@ class ChatViewportController(
         // Layout positions can still describe the previous snapshot while range
         // notifications are pending. Resolve the attached row in the current adapter.
         val adapterPosition = recyclerView.getChildAdapterPosition(view)
+        capturedPosition = adapterPosition
         return (adapter as? ChatTimelineAdapter)?.currentList?.getOrNull(adapterPosition)?.id?.let {
             ChatViewportAnchor(it, view.top)
         }
@@ -61,6 +64,7 @@ class ChatViewportController(
         rows: List<ChatRowUiModel>,
         appendedCount: Int,
         retainedGeometryUnchanged: Boolean = false,
+        removedAtHead: Int = 0,
     ) {
         if (state.followMode == FollowMode.FOLLOWING_BOTTOM) {
             if (rows.isNotEmpty()) recyclerView.scrollToPosition(rows.lastIndex)
@@ -69,7 +73,13 @@ class ChatViewportController(
         }
         state = state.copy(newMessageCount = state.newMessageCount + appendedCount)
         val anchor = previousAnchor ?: state.anchor
-        val position = anchor?.let { rows.indexOfFirst { row -> row.id == it.messageId } } ?: -1
+        // An append only shifts retained positions by the number of head evictions.
+        val expected = capturedPosition - removedAtHead
+        val position = when {
+            anchor == null -> -1
+            retainedGeometryUnchanged && rows.getOrNull(expected)?.id == anchor.messageId -> expected
+            else -> rows.indexOfFirst { it.id == anchor.messageId }
+        }
         if (position >= 0) {
             // Range notifications already remap attached positions after head eviction. Let
             // LinearLayoutManager keep its visible children for an unchanged retained row.

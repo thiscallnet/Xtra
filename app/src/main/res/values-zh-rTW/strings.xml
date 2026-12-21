@@ -1721,6 +1721,7 @@
     <string name="feed_checking">檢查中…</string>
     <string name="feed_cached">已快取</string>
     <string name="category_less">收合</string>
+    <string name="settings_chat_scrollback_limit">每次直播聊天室工作階段保留的訊息數</string>
     <string name="chat_alternating_rows">交替顯示訊息背景</string>
     <string name="chat_alternate_image">選擇第二張圖片</string>
     <string name="chat_alternate_clear">移除第二張圖片</string>

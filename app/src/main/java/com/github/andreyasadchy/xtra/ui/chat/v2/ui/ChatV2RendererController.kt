@@ -33,6 +33,8 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationLab
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.resolveChatEventPalette
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ActiveChatSession
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatTimelineDelta
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.ChatTimelineStore
+import com.github.andreyasadchy.xtra.ui.chat.v2.session.ScrollbackPage
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.VersionedTimelineSnapshot
 import com.github.andreyasadchy.xtra.ui.chat.ChatRenderStyle
 import com.github.andreyasadchy.xtra.ui.chat.chatTextRelativeTwitchSmilieHeightPx
@@ -145,19 +147,19 @@ class ChatV2RendererController(
         renderStyle.textSizeSp,
         renderStyle.animateGifs,
         onMessageLongClick = { id ->
-            latestMessages.firstOrNull { it.id == id }?.let(onMessageLongClick)
+            displayedMessages().firstOrNull { it.id == id }?.let(onMessageLongClick)
         },
         onMessageClick = { id ->
-            latestMessages.firstOrNull { it.id == id }?.let(onMessageLongClick)
+            displayedMessages().firstOrNull { it.id == id }?.let(onMessageLongClick)
         },
         onReplyClick = { id ->
-            latestMessages.firstOrNull { it.id == id }?.let(onReplyClick)
+            displayedMessages().firstOrNull { it.id == id }?.let(onReplyClick)
         },
         onEmoteClick = onEmoteClick,
         onGifClick = onGifClick,
         useGesturePreferences = true,
         swipeReplyAction = swipeReplyAction?.let { resolve ->
-            { id -> latestMessages.lastOrNull { it.id == id }?.let(resolve) }
+            { id -> displayedMessages().lastOrNull { it.id == id }?.let(resolve) }
         },
         messageTextColor = messageTextColor,
         edgePaddingDp = renderStyle.edgePaddingDp,
@@ -174,7 +176,7 @@ class ChatV2RendererController(
     private var hasPreviousIds = false
     private var previousTailId: ChatMessageId? = null
     private val latestMessages = ArrayDeque<ChatMessage>()
-    private val latestRows = ArrayList<ChatRowUiModel>()
+    private val latestRows = ArrayDeque<ChatRowUiModel>()
     private var latestPublication: PresentationPublication? = null
     private var committedPublication: PresentationPublication? = null
     private val reuseIndex = ChatPresentationReuseIndex()
@@ -187,6 +189,14 @@ class ChatV2RendererController(
     private var externalTimelineVersion = 0L
     private var externalTimelineDelta: ChatTimelineDelta = ChatTimelineDelta.Full
 
+    private var historyPage: ScrollbackPage? = null
+    private var historyJob: Job? = null
+    private val historyScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+            if (dy != 0) maybePage(dy < 0)
+        }
+    }
+
     init {
         recyclerView.itemAnimator = null
         // Its bounds come from the chat viewport, never from the number/height of rows.
@@ -195,15 +205,75 @@ class ChatV2RendererController(
             stackFromEnd = true
         }
         recyclerView.adapter = adapter
+        recyclerView.addOnScrollListener(historyScrollListener)
         adapter.stripes = stripes
         stripes.refresh()
     }
 
     val state: ChatViewportState
-        get() = viewport.state
+        get() {
+            val state = viewport.state
+            if (state.followMode == FollowMode.FOLLOWING_BOTTOM) return state
+            return state.copy(anchor = viewport.captureAnchor(adapter) ?: state.anchor)
+        }
 
-    internal fun currentMessages(): List<ChatMessage> = latestMessages.toList()
-    internal fun currentRows(): List<ChatRowUiModel> = latestRows
+    private fun displayedMessages(): List<ChatMessage> = historyPage?.messages ?: latestMessages
+    internal fun currentMessages(): List<ChatMessage> = displayedMessages().toList()
+    internal fun currentRows(): List<ChatRowUiModel> = adapter.currentList
+
+    // The live renderer keeps consuming deltas while the reader is on an older page.
+    // Overlapping windows leave room for a fling to continue during background compilation.
+    private fun maybePage(older: Boolean) {
+        val store = committedPublication?.store ?: return
+        if (!store.hasOlder || historyJob?.isActive == true ||
+            viewport.state.followMode != FollowMode.USER_SCROLLED_UP
+        ) return
+        val layout = recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val first = layout.findFirstVisibleItemPosition()
+        if (first < 0) return
+        val margin = store.windowSize / 5
+        if (older) {
+            if (first > margin || historyPage?.hasOlder == false) return
+        } else if (historyPage == null || layout.findLastVisibleItemPosition() < adapter.itemCount - margin) return
+        loadHistory(store.windowSize / 2)
+    }
+
+    private fun loadHistory(before: Int, restore: ChatViewportAnchor? = null) {
+        val publication = committedPublication ?: return
+        val store = publication.store ?: return
+        val anchor = restore ?: viewport.captureAnchor(adapter) ?: viewport.state.anchor ?: return
+        historyJob?.cancel()
+        historyJob = lifecycleOwner?.lifecycleScope?.launch {
+            val (resolvedAnchor, page) = store.readWindow(anchor.messageId, before, historyPage)
+            val compiler = presentation.snapshot()
+            val rows = page?.let {
+                withContext(Dispatchers.Default) {
+                    it.messages.map { message -> compiler.resolve(message, publication.catalog) }
+                }
+            }
+            if (committedPublication?.store !== store || !presentation.isCurrent(compiler) ||
+                viewport.state.followMode != FollowMode.USER_SCROLLED_UP
+            ) return@launch
+            if (page == null && historyPage == null) return@launch
+            val current = restore ?: viewport.captureAnchor(adapter) ?: anchor
+            val next = rows ?: latestRows
+            if (next.none { it.id == current.messageId } && current.messageId != anchor.messageId) {
+                recyclerView.post { maybePage(before >= store.windowSize / 2) }
+                return@launch
+            }
+            val target = if (current.messageId == anchor.messageId) current.copy(messageId = resolvedAnchor) else current
+            historyPage = page
+            adapter.replaceAll(next)
+            viewport.onSnapshotCommitted(target, next, 0)
+            onStateChanged(viewport.state)
+        }
+    }
+
+    private fun resetHistory() {
+        historyJob?.cancel()
+        historyJob = null
+        historyPage = null
+    }
 
     /** Compiles an interaction-only row with the renderer's current style and catalog. */
     internal fun compileForInteraction(message: ChatMessage): ChatRowUiModel = presentation.resolve(
@@ -338,6 +408,8 @@ class ChatV2RendererController(
         for (index in 0 until recyclerView.childCount) {
             (recyclerView.getChildAt(index) as? ChatMessageTextView)?.setRenderingActive(false)
         }
+        resetHistory()
+        recyclerView.removeOnScrollListener(historyScrollListener)
         stripes.detach()
         recyclerView.adapter = null
         adapter.dispose()
@@ -356,7 +428,12 @@ class ChatV2RendererController(
     }
 
     fun onUserScrollEnded() {
+        if (historyPage != null) {
+            maybePage(!recyclerView.canScrollVertically(-1))
+            return
+        }
         viewport.onUserScrollEnded()
+        maybePage(true)
         onStateChanged(viewport.state)
     }
 
@@ -404,8 +481,12 @@ class ChatV2RendererController(
     fun invalidatePresentation() {
         val publication = latestPublication ?: return
         val owner = lifecycleOwner ?: return
-        val currentMessages = latestMessages.toList()
         presentation.invalidate()
+        if (historyPage != null) {
+            val layout = recyclerView.layoutManager as? LinearLayoutManager
+            loadHistory(layout?.findFirstVisibleItemPosition()?.coerceAtLeast(0) ?: 0)
+        }
+        val currentMessages = latestMessages.toList()
         styleRefreshJob?.cancel()
         styleRefreshJob = owner.lifecycleScope.launch {
             val compiled = compileCurrent(publication, fullMessages = currentMessages)
@@ -430,6 +511,7 @@ class ChatV2RendererController(
                 )
                 if (uiChanged) {
                     onPublicationChanged(currentMessages, rows, null, null)
+                    if (historyPage != null) return@withContext
                     val anchor = viewport.captureAnchor(adapter)
                     adapter.replaceAll(rows)
                     viewport.onSnapshotCommitted(anchor, rows, 0)
@@ -444,6 +526,9 @@ class ChatV2RendererController(
             recyclerView.post { jumpToNewest() }
             return
         }
+        val wasBrowsing = historyPage != null
+        resetHistory()
+        if (wasBrowsing) adapter.replaceAll(latestRows)
         viewport.jumpToNewest(latestRows)
         onStateChanged(viewport.state)
     }
@@ -505,6 +590,7 @@ class ChatV2RendererController(
             if (latestPublication !== publication) return@withContext
             latestPublication = preparedPublication
             if (currentKey != preparedPublication.key) {
+                resetHistory()
                 if (currentKey != null) viewport.resetForNewSession()
                 currentKey = preparedPublication.key
                 hasPreviousIds = false
@@ -561,7 +647,7 @@ class ChatV2RendererController(
             ChatRenderDiagnostics.recordReuseIndexUpdate(incrementallyUpdated)
             val uiChanged: Boolean
             if (delta != null) {
-                latestRows.subList(0, delta.evictedCount).clear()
+                repeat(delta.evictedCount) { latestRows.removeFirst() }
                 latestRows.addAll(rows)
                 uiChanged = delta.evictedCount > 0 || rows.isNotEmpty()
             } else {
@@ -589,6 +675,34 @@ class ChatV2RendererController(
                 fullRebuild = compiled.fullRebuild,
                 uiChanged = uiChanged,
             )
+            val store = preparedPublication.store
+            val restore = if (previousPublication == null && store?.hasOlder == true &&
+                viewport.state.followMode == FollowMode.USER_SCROLLED_UP
+            ) viewport.state.anchor?.takeIf { it.messageId !in previousIds } else null
+            if (historyPage != null || historyJob?.isActive == true) {
+                if (delta == null) {
+                    val layout = recyclerView.layoutManager as? LinearLayoutManager
+                    loadHistory(layout?.findFirstVisibleItemPosition()?.coerceAtLeast(0) ?: 0)
+                }
+                val page = historyPage
+                if (page != null) {
+                    val expired = ((store?.discarded ?: 0L) - page.firstPosition)
+                        .coerceIn(0, page.messages.size.toLong()).toInt()
+                    if (expired > 0) {
+                        val retained = page.messages.subList(expired, page.messages.size)
+                        historyPage = ScrollbackPage(retained, false, page.firstPosition + expired)
+                        adapter.appendDelta(emptyList(), expired, retained.size)
+                        if (store != null && retained.size < store.windowSize / 2 && historyJob?.isActive != true) {
+                            loadHistory(store.windowSize / 2)
+                        }
+                    }
+                    if (uiChanged) onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
+                    viewport.onSnapshotCommitted(previousAnchor, adapter.currentList, appendedCount,
+                        retainedGeometryUnchanged = true, removedAtHead = expired)
+                    onStateChanged(viewport.state)
+                    return@withContext
+                }
+            }
             if (uiChanged) {
                 if (adapter.renderingActive && viewport.state.followMode == FollowMode.FOLLOWING_BOTTOM) {
                     // Start decoding before RecyclerView measures the new rows. Never warm
@@ -615,13 +729,18 @@ class ChatV2RendererController(
                     } == true
                 }
                 if (appliedIncrementally) {
-                    viewport.onSnapshotCommitted(previousAnchor, latestRows, appendedCount, retainedGeometryUnchanged = true)
+                    viewport.onSnapshotCommitted(previousAnchor, latestRows, appendedCount,
+                        retainedGeometryUnchanged = true, removedAtHead = appendInfo?.evictedCount ?: 0)
                     onStateChanged(viewport.state)
                 } else {
                     adapter.replaceAll(latestRows) {
                         viewport.onSnapshotCommitted(previousAnchor, latestRows, appendedCount)
                         onStateChanged(viewport.state)
                     }
+                }
+                if (restore != null && store != null) loadHistory(store.windowSize / 2, restore)
+                else if (store?.hasOlder == true && viewport.state.followMode == FollowMode.USER_SCROLLED_UP) {
+                    recyclerView.post { maybePage(true) }
                 }
             }
         }
@@ -865,6 +984,7 @@ class ChatV2RendererController(
                     key,
                     snapshot.messages,
                     fullSnapshot = session.timeline::versionedSnapshot,
+                    store = session.timeline,
                     timelineVersion = snapshot.version,
                     timelineDelta = snapshot.delta,
                     baseVersion = snapshot.baseVersion,
@@ -884,6 +1004,7 @@ class ChatV2RendererController(
         val key: com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey,
         val messages: List<com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage>,
         val fullSnapshot: suspend () -> VersionedTimelineSnapshot,
+        val store: ChatTimelineStore? = null,
         val timelineVersion: Long,
         val timelineDelta: ChatTimelineDelta?,
         val baseVersion: Long?,

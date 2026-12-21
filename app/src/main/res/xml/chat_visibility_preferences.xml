@@ -20,4 +20,5 @@
     <PreferenceCategory android:title="@string/settings_chat_history" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_recent" android:summary="@string/settings_chat_recent_summary" android:title="@string/settings_chat_recent" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_remember_dismissed_pinned_messages" android:summary="@string/settings_chat_remember_dismissed_pinned_messages_summary" android:title="@string/settings_chat_remember_dismissed_pinned_messages" app:iconSpaceReserved="false" />
+    <ListPreference android:defaultValue="600" android:entries="@array/chatScrollbackLimits" android:entryValues="@array/chatScrollbackLimits" android:key="chat_scrollback_limit" android:title="@string/settings_chat_scrollback_limit" android:summary="%s" app:iconSpaceReserved="false" />
 </androidx.preference.PreferenceScreen>

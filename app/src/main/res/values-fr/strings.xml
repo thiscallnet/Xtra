@@ -1721,6 +1721,7 @@
     <string name="feed_checking">Vérification…</string>
     <string name="feed_cached">En cache</string>
     <string name="category_less">Voir moins</string>
+    <string name="settings_chat_scrollback_limit">Messages à conserver par session de chat en direct</string>
     <string name="chat_alternating_rows">Alterner les arrière-plans des messages</string>
     <string name="chat_alternate_image">Choisir une deuxième image</string>
     <string name="chat_alternate_clear">Retirer la deuxième image</string>

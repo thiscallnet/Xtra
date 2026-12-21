@@ -27,6 +27,7 @@ class ChatSession(
     parentScope: CoroutineScope,
     private val transport: ChatTransport,
     maxTimelineSize: Int = 600,
+    scrollbackLimit: Int = maxTimelineSize,
     private val onTransportDisconnected: suspend (ChatSessionKey, String?) -> Unit = { _, _ -> },
     private val onDecorationUpdated: suspend (ChatDecorationUpdate) -> Unit = {},
     private val allowMessage: suspend (com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage) -> Boolean = { true },
@@ -37,7 +38,7 @@ class ChatSession(
     private val scope = CoroutineScope(parentScope.coroutineContext + job)
     suspend fun recheckViewerTimeout() = transport.recheckViewerTimeout()
     val viewerTimeoutSeconds get() = transport.viewerTimeoutSeconds
-    val timeline = ChatTimelineStore(scope, maxTimelineSize)
+    val timeline = ChatTimelineStore(scope, maxTimelineSize, scrollbackLimit)
     private val processor = ChatEventProcessor(
         scope = scope,
         store = timeline,

@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2.domain
 
+import kotlinx.serialization.Serializable
+
 enum class ChatModerationDisplayMode {
     NOTICE,
     STRIKETHROUGH,
@@ -15,6 +17,7 @@ enum class ChatModerationDisplayMode {
     }
 }
 
+@Serializable
 data class ChatModeration(
     val reason: ChatUserClearReason,
     val timeoutSeconds: Int? = null,

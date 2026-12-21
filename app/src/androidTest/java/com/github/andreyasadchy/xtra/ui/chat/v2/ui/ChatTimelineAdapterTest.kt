@@ -164,6 +164,35 @@ class ChatTimelineAdapterTest {
     }
 
     @Test
+    fun scrollWorkload() = withAdapter { adapter ->
+        val list = RecyclerView(InstrumentationRegistry.getInstrumentation().targetContext)
+        list.layoutManager = LinearLayoutManager(list.context)
+        list.itemAnimator = null
+        list.adapter = adapter
+        adapter.replaceAll(List(600) { row(it.toString(), "Viewer $it: scrolling over an earlier chat message") })
+        val exact = android.view.View.MeasureSpec.EXACTLY
+        list.measure(1080 or exact, 1200 or exact)
+        list.layout(0, 0, 1080, 1200)
+        // Stay within one screen of cached rows across different densities and font scales.
+        val step = minOf(60, list.getChildAt(0).height * 4 / 3)
+        val metrics = com.github.andreyasadchy.xtra.util.ChatRenderDiagnostics
+        repeat(6) { round ->
+            metrics.snapshotAndReset()
+            val ns = kotlin.system.measureNanoTime {
+                repeat(10) {
+                    repeat(18) { list.scrollBy(0, step) }
+                    repeat(18) { list.scrollBy(0, -step) }
+                }
+            }
+            val binds = metrics.snapshotAndReset().binds
+            android.util.Log.i("ScrollWorkload", "round=$round ns=$ns binds=$binds")
+            assertEquals(0, (list.layoutManager as LinearLayoutManager).findFirstVisibleItemPosition())
+            assertTrue("Scroll reversals should reuse measured rows", binds < 100)
+        }
+        list.adapter = null
+    }
+
+    @Test
     fun alternatingRowsStayWithMessagesAndLeaveHighlightsIntact() = withAdapter { adapter ->
         val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.DarkTheme)
         val prefs = context.prefs()

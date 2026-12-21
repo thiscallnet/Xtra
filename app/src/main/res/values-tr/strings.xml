@@ -1722,6 +1722,7 @@
     <string name="feed_checking">Kontrol ediliyor…</string>
     <string name="feed_cached">Önbellekte</string>
     <string name="category_less">Daha az göster</string>
+    <string name="settings_chat_scrollback_limit">Canlı sohbet oturumu başına saklanacak mesaj sayısı</string>
     <string name="chat_alternating_rows">Mesaj arka planlarını dönüşümlü göster</string>
     <string name="chat_alternate_image">İkinci görseli seç</string>
     <string name="chat_alternate_clear">İkinci görseli kaldır</string>

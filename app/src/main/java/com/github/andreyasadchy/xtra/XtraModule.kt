@@ -1005,6 +1005,9 @@ class XtraModule(private val application: Application) {
     val chatSessionManager by lazy {
         val appContext = application.applicationContext
         ChatSessionManager(
+            scrollbackLimit = {
+                appContext.prefs().getString(C.CHAT_SCROLLBACK_LIMIT, "600")?.toIntOrNull()?.coerceIn(600, 30000) ?: 600
+            },
             parentScope = (application as XtraApp).applicationScope,
             diagnosticsLogger = diagnosticsLogger,
             allowMessage = { message -> !isBlockedChatUser(message.user?.id, message.user?.login) },
