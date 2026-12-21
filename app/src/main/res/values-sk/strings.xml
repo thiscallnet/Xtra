@@ -1745,4 +1745,7 @@
     <string name="feed_cached">Uložené</string>
     <string name="category_less">Zobraziť menej</string>
     <string name="settings_chat_scrollback_limit">Počet správ uchovaných na jednu reláciu živého chatu</string>
+    <string name="chat_alternating_rows">Striedať pozadia správ</string>
+    <string name="chat_alternate_image">Vybrať druhý obrázok</string>
+    <string name="chat_alternate_clear">Odstrániť druhý obrázok</string>
 </resources>

@@ -27,6 +27,7 @@ import com.github.andreyasadchy.xtra.databinding.CombinedChatListItemBinding
 import com.github.andreyasadchy.xtra.databinding.FragmentCombinedChatBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
 import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripes
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterConfiguration
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterFactory
 import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
@@ -113,6 +114,9 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         binding.combinedChatRecyclerView.layoutManager = layoutManager
         binding.combinedChatRecyclerView.adapter = adapter
         binding.combinedChatRecyclerView.itemAnimator = null
+        adapter.stripes = ChatStripes(
+            binding.combinedChatRecyclerView, allowImage = false,
+        ) { it.findViewById(R.id.messageText) }
 
         viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -148,7 +152,10 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
 
     override fun onResume() {
         super.onResume()
-        if (::adapter.isInitialized) adapter.refreshChatHighlightSettings()
+        if (::adapter.isInitialized) {
+            adapter.stripes.refresh()
+            adapter.refreshChatHighlightSettings()
+        }
     }
 
     override fun onStop() {
@@ -481,6 +488,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         interactionAdapter = null
         interactionIdentity = null
         selectedV2Message = null
+        if (::adapter.isInitialized) adapter.stripes.detach()
         _binding?.combinedChatRecyclerView?.adapter = null
         if (::adapter.isInitialized) adapter.release()
         languageIdentifier?.close()
@@ -547,7 +555,10 @@ private class CombinedChatAdapter(
         CombinedChatListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false),
     )
 
+    lateinit var stripes: ChatStripes
+
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
+        holder.binding.messageText.alternatingRows = stripes.attached
         val item = getItem(position)
         holder.binding.channelChip.text = item.channelName
         holder.binding.channelChip.contentDescription = item.channelName

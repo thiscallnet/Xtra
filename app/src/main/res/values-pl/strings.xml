@@ -1720,4 +1720,7 @@
     <string name="feed_cached">Zapisane</string>
     <string name="category_less">Pokaż mniej</string>
     <string name="settings_chat_scrollback_limit">Liczba wiadomości przechowywanych na sesję czatu na żywo</string>
+    <string name="chat_alternating_rows">Naprzemienne tła wiadomości</string>
+    <string name="chat_alternate_image">Wybierz drugi obraz</string>
+    <string name="chat_alternate_clear">Usuń drugi obraz</string>
 </resources>

@@ -4,6 +4,8 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.db.AppDatabase
+import com.github.andreyasadchy.xtra.model.gql.Error
+import com.github.andreyasadchy.xtra.model.gql.stream.StreamsResponse
 import com.github.andreyasadchy.xtra.model.helix.channel.ChannelInformation
 import com.github.andreyasadchy.xtra.model.helix.chat.ChatSettings
 import com.github.andreyasadchy.xtra.model.helix.user.BlockedUser
@@ -44,6 +46,79 @@ class MetadataCacheTest {
     @After
     fun closeDatabase() {
         database.close()
+    }
+
+    @Test
+    fun failedFallbackPreservesMenuCardsAndValidEmptyClearsThem() = runBlocking {
+        val auth = RecommendationAuthMode.ANONYMOUS
+        val saved = RecommendationResult(listOf(Stream(channelId = "99")), RecommendationSource.FALLBACK, auth)
+        val empty = StreamsResponse.Data(StreamsResponse.Streams(emptyList()))
+        val errors = listOf(Error("Unavailable"))
+        fun partial(id: String, preview: String?) = StreamsResponse(
+            errors, StreamsResponse.Data(StreamsResponse.Streams(listOf(
+                StreamsResponse.Item(StreamsResponse.Stream(
+                    broadcaster = StreamsResponse.User(id = id, profileImageURL = "avatar"),
+                    previewImageURL = preview,
+                )),
+            ))),
+        )
+        val failures = listOf(
+            StreamsResponse(errors), StreamsResponse(errors, empty), StreamsResponse(),
+            partial("11", null), partial("10", "thumbnail"),
+        )
+        for (menu in RecommendationMenu.entries) {
+            val key = "${menu.name}:ANONYMOUS:guest"
+            cache.writeMenuRecommendations(key, saved)
+            var visible = requireNotNull(cache.readMenuRecommendations(key)).streams
+            suspend fun refresh(response: StreamsResponse, cached: List<Stream>?) {
+                val fallback = response.recommendationStreams(setOf("10"), 12)
+                val result = resolveRecommendations(
+                    cached, fallback, setOf("10"), 12, auth, cached?.let { RecommendationSource.FALLBACK },
+                )
+                if (!result.isFailure) visible = result.streams
+                cache.writeMenuRecommendations(key, result)
+            }
+            val excluded = listOf(Stream(channelId = "10"))
+            for (cached in listOf(null, excluded)) {
+                for (response in failures) {
+                    refresh(response, cached)
+                    assertEquals("99", visible.single().channelId)
+                    assertEquals("99", cache.readMenuRecommendations(key)?.streams?.single()?.channelId)
+                }
+            }
+            refresh(partial("11", "thumbnail"), excluded)
+            assertEquals("11", visible.single().channelId)
+            assertEquals("11", cache.readMenuRecommendations(key)?.streams?.single()?.channelId)
+            refresh(StreamsResponse(data = empty), excluded)
+            assertTrue(visible.isEmpty())
+            assertTrue(requireNotNull(cache.readMenuRecommendations(key)).streams.isEmpty())
+        }
+    }
+
+    @Test
+    fun menuSnapshotsRespectFreshnessFailuresAndEmptyResults() = runBlocking {
+        var now = System.currentTimeMillis()
+        val store = MetadataCache(database, Json, clockMs = { now })
+        val result = RecommendationResult(
+            listOf(Stream(id = "stream", channelId = "99", title = "Live")),
+            RecommendationSource.PERSONALIZED,
+            RecommendationAuthMode.WEB,
+        )
+        val key = "OVERVIEW:WEB:42"
+        store.writeMenuRecommendations(key, result)
+        assertNull(store.readMenuRecommendations("OVERVIEW:WEB:43"))
+        store.writeMenuRecommendations(key, result.copy(streams = emptyList(), isFailure = true))
+        val snapshot = requireNotNull(store.readMenuRecommendations(key))
+        assertEquals("99", snapshot.streams.single().channelId)
+        assertEquals(result.source, snapshot.source)
+        assertTrue(snapshot.isCacheHit)
+        now += MetadataCachePolicy.ACCOUNT_BOOTSTRAP_MAX_AGE_MS
+        store.writeMenuRecommendations(key, snapshot)
+        now++
+        assertNull(store.readMenuRecommendations(key))
+        store.writeMenuRecommendations(key, result)
+        store.writeMenuRecommendations(key, result.copy(streams = emptyList()))
+        assertEquals(emptyList<Stream>(), store.readMenuRecommendations(key)?.streams)
     }
 
     @Test

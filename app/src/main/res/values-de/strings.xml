@@ -1722,4 +1722,7 @@
     <string name="feed_cached">Gespeichert</string>
     <string name="category_less">Weniger anzeigen</string>
     <string name="settings_chat_scrollback_limit">Gespeicherte Nachrichten pro Livechat-Sitzung</string>
+    <string name="chat_alternating_rows">Nachrichtenhintergründe abwechseln</string>
+    <string name="chat_alternate_image">Zweites Bild auswählen</string>
+    <string name="chat_alternate_clear">Zweites Bild entfernen</string>
 </resources>

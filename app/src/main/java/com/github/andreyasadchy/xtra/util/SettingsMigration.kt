@@ -289,6 +289,8 @@ object SettingsMigration {
         C.PLAYER_METADATA_TEXT_COLOR,
         C.APPEARANCE_MIGRATION_VERSION,
         C.CHAT_TEXT_SIZE,
+        C.CHAT_ALTERNATING_ROWS,
+        C.CHAT_ALTERNATE_URI,
         C.CHAT_EDGE_PADDING,
         C.CHAT_EMOTE_SIZE,
         C.CHAT_BADGE_SIZE,
@@ -426,7 +428,7 @@ object SettingsMigration {
     )
 
     fun resetUserPreferences(context: Context) {
-        listOf(C.APP_BACKGROUND_URI, C.PLAYER_BACKGROUND_URI, C.CHAT_BACKGROUND_URI).forEach { key ->
+        listOf(C.APP_BACKGROUND_URI, C.PLAYER_BACKGROUND_URI, C.CHAT_ALTERNATE_URI, C.CHAT_BACKGROUND_URI).forEach { key ->
             context.rawPrefs().getString(key, null)?.let { value ->
                 runCatching {
                     context.contentResolver.releasePersistableUriPermission(

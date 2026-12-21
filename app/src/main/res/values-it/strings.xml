@@ -1722,4 +1722,7 @@
     <string name="feed_cached">In cache</string>
     <string name="category_less">Mostra meno</string>
     <string name="settings_chat_scrollback_limit">Messaggi da conservare per sessione di chat in diretta</string>
+    <string name="chat_alternating_rows">Alterna gli sfondi dei messaggi</string>
+    <string name="chat_alternate_image">Scegli una seconda immagine</string>
+    <string name="chat_alternate_clear">Rimuovi la seconda immagine</string>
 </resources>

@@ -659,6 +659,33 @@ class MetadataCache(
         )
     }
 
+    // Display snapshots never satisfy a network refresh or extend the live feed TTL.
+    internal suspend fun readMenuRecommendations(key: String): RecommendationResult? = withContext(Dispatchers.IO) {
+        val hit = readPayload<MenuRecommendations>(
+            kind = "menu_recommendations", keys = listOf(key), expectedStableId = key, identity = { it.key },
+        ) ?: return@withContext null
+        if (hit.readAtMs - hit.updatedAt !in 0L..MetadataCachePolicy.ACCOUNT_BOOTSTRAP_MAX_AGE_MS) {
+            return@withContext null
+        }
+        val payload = hit.payload
+        RecommendationResult(
+            streams = payload.streams.map { it.toUiStream(includeLiveState = true) },
+            source = payload.source,
+            authMode = payload.authMode,
+            isCacheHit = true,
+        )
+    }
+
+    internal suspend fun writeMenuRecommendations(key: String, result: RecommendationResult) = withContext(Dispatchers.IO) {
+        if (result.isFailure || result.isCacheHit) return@withContext
+        val now = clockMs()
+        val snapshot = MenuRecommendations(key, result.source, result.authMode, result.streams.map(Stream::toCacheStream))
+        writePayload(
+            kind = "menu_recommendations", keys = listOf(key), payload = snapshot, stableId = key,
+            identity = { it.key }, nowMs = now, mergePayload = { _, _ -> snapshot },
+        )
+    }
+
     suspend fun readFollowingOverview(userId: String?): FollowingOverviewCacheSnapshot? = withContext(Dispatchers.IO) {
         val hit = readPayload<FollowingOverviewCachePayload>(
             kind = FOLLOWING_OVERVIEW_KIND,
@@ -1378,6 +1405,14 @@ private data class CachedChannelUser(
     val followerCount: Int? = null,
     val bannerImageURL: String? = null,
     val lastBroadcast: String? = null,
+)
+
+@Serializable
+private data class MenuRecommendations(
+    val key: String,
+    val source: RecommendationSource,
+    val authMode: RecommendationAuthMode,
+    val streams: List<CachedChannelStream>,
 )
 
 @Serializable

@@ -1722,4 +1722,7 @@
     <string name="feed_cached">Из кеша</string>
     <string name="category_less">Свернуть</string>
     <string name="settings_chat_scrollback_limit">Количество сообщений за сеанс чата трансляции</string>
+    <string name="chat_alternating_rows">Чередовать фон сообщений</string>
+    <string name="chat_alternate_image">Выбрать второе изображение</string>
+    <string name="chat_alternate_clear">Убрать второе изображение</string>
 </resources>

@@ -32,6 +32,7 @@ class RecommendationsRepository(
     private val graphQLRepository: GraphQLRepository,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
     private val streamCreatedAtHydrator: StreamCreatedAtHydrator,
+    private val metadataCache: MetadataCache,
 ) {
 
     private val cacheMutex = Mutex()
@@ -57,15 +58,52 @@ class RecommendationsRepository(
         }
     }
 
-    suspend fun getLiveRecommendations(
+    internal suspend fun getLiveRecommendations(
         limit: Int,
-        excludedChannelIds: Set<String> = emptySet(),
+        excludedChannelIds: Set<String>,
+        menu: RecommendationMenu,
+        onBootstrap: ((RecommendationResult) -> Unit)?,
         onCacheMiss: () -> Unit = {},
+    ): RecommendationResult {
+        val request = recommendationRequestContext()
+        val key = request.accountKey.menuKey(menu)
+        val result = loadLiveRecommendations(request, limit, excludedChannelIds) {
+            onCacheMiss()
+            if (onBootstrap != null && key != null) {
+                val snapshot = bestEffort { metadataCache.readMenuRecommendations(key) }
+                if (snapshot != null && currentAccountKey() == request.accountKey) {
+                    val visible = snapshot.streams.filterNot { it.channelId in excludedChannelIds }.take(limit)
+                    if (visible.isNotEmpty()) onBootstrap(snapshot.copy(streams = visible))
+                }
+            }
+        }
+        if (currentAccountKey() != request.accountKey) {
+            return RecommendationResult(emptyList(), RecommendationSource.UNAVAILABLE, request.auth.mode, isFailure = true)
+        }
+        if (key != null && !result.isFailure && !result.isCacheHit) {
+            bestEffort { metadataCache.writeMenuRecommendations(key, result) }
+        }
+        return result
+    }
+
+    private suspend fun <T> bestEffort(block: suspend () -> T): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        debugFailure("Recommendation snapshot unavailable", error)
+        null
+    }
+
+    private suspend fun loadLiveRecommendations(
+        requestContext: RecommendationRequestContext,
+        limit: Int,
+        excludedChannelIds: Set<String>,
+        onCacheMiss: suspend () -> Unit,
     ): RecommendationResult {
         val now = System.currentTimeMillis()
         val webSessionManager = (context.applicationContext as? XtraApp)
             ?.xtraModule?.twitchWebSessionManager
-        val requestContext = recommendationRequestContext()
         val accountKey = requestContext.accountKey
         val cachedResult = cacheMutex.withLock {
             cache
@@ -94,19 +132,9 @@ class RecommendationsRepository(
                 limit = limit,
                 excludedChannelIds = excludedChannelIds,
             )
-            val streams = (cachedResult.streams + fallbackStreams.orEmpty())
-                .filterNot { it.channelId in excludedChannelIds }
-                .distinctBy { it.channelId ?: it.id }
-                .take(limit)
-            val result = cachedResult.copy(
-                streams = streams,
-                source = recommendationSourceFor(
-                    personalized = cachedResult.streams.takeIf {
-                        cachedResult.source == RecommendationSource.PERSONALIZED
-                    },
-                    result = streams,
-                ),
-                isCacheHit = false,
+            val result = resolveRecommendations(
+                cachedResult.streams, fallbackStreams, excludedChannelIds, limit, cachedResult.authMode,
+                cachedSource = cachedResult.source,
             )
             lastSource = result.source
             debug("source=${result.source} auth=${result.authMode} cache-supplement count=${result.streams.size}")
@@ -173,18 +201,8 @@ class RecommendationsRepository(
         } else {
             emptyList()
         }
-        val streams = (personalized.orEmpty() + fallbackStreams.orEmpty())
-            .filterNot { it.channelId in excludedChannelIds }
-            .distinctBy { it.channelId ?: it.id }
-            .take(limit)
-        val resultSource = recommendationSourceFor(personalized, streams)
-        lastSource = resultSource
-        val result = RecommendationResult(
-            streams = streams,
-            source = resultSource,
-            authMode = auth.mode,
-            isFailure = personalized == null && fallbackStreams == null,
-        )
+        val result = resolveRecommendations(personalized, fallbackStreams, excludedChannelIds, limit, auth.mode)
+        lastSource = result.source
         debug("source=${result.source} auth=${result.authMode} count=${result.streams.size}")
         if (result.streams.isNotEmpty()) {
             publishCacheIfCurrent(
@@ -264,7 +282,7 @@ class RecommendationsRepository(
         headers: Map<String, String>,
         limit: Int,
         excludedChannelIds: Set<String>,
-    ): List<Stream> {
+    ): List<Stream>? {
         val followedIds = localChannelFollowsRepository.getAll().mapNotNull { it.userId }.toSet() + excludedChannelIds
         val response = graphQLRepository.loadTopStreams(
             networkLibrary = networkLibrary,
@@ -275,30 +293,8 @@ class RecommendationsRepository(
             limit = (limit * 3).coerceAtMost(30),
             cursor = null,
         )
-        val streams = response.data?.streams?.edges.orEmpty().mapNotNull { it.node.toStream() }
-            .filterNot { it.channelId in followedIds }
-            .filter(::hasRenderableFeedImages)
-            .take(limit)
+        val streams = response.recommendationStreams(followedIds, limit) ?: return null
         return streamCreatedAtHydrator.hydrateMissingCreatedAt(streams, networkLibrary, headers)
-    }
-
-    private fun StreamsResponse.Stream.toStream(): Stream? {
-        val broadcaster = broadcaster ?: return null
-        return Stream(
-            id = id,
-            channelId = broadcaster.id,
-            channelLogin = broadcaster.login,
-            channelName = broadcaster.displayName,
-            channelImageURL = broadcaster.profileImageURL,
-            gameId = game?.id,
-            gameSlug = game?.slug,
-            gameName = game?.displayName,
-            title = title,
-            thumbnailURL = previewImageURL,
-            createdAt = createdAt,
-            viewerCount = viewersCount,
-            tags = freeformTags?.mapNotNull { it.name },
-        )
     }
 
     private fun debug(message: String) {
@@ -326,6 +322,15 @@ private data class RecommendationCache(
     val authMode: RecommendationAuthMode,
     val expiresAt: Long,
 )
+
+internal enum class RecommendationMenu { OVERVIEW, DISCOVER }
+
+// Never persist credential identities. A partially identified account cannot use the guest slot.
+internal fun RecommendationAccountKey.menuKey(menu: RecommendationMenu): String? {
+    val owner = userId?.takeIf { it.isNotBlank() }
+        ?: if (username.isNullOrBlank() && authMode == RecommendationAuthMode.ANONYMOUS) "guest" else return null
+    return "${menu.name}:${authMode.name}:$owner"
+}
 
 internal data class RecommendationAccountKey(
     val userId: String?,
@@ -401,6 +406,60 @@ enum class RecommendationSource {
 
 private fun hasRenderableFeedImages(stream: Stream): Boolean =
     !stream.channelImageURL.isNullOrBlank() && !stream.thumbnailURL.isNullOrBlank()
+
+private fun StreamsResponse.Stream.toStream(): Stream? {
+    val broadcaster = broadcaster ?: return null
+    return Stream(
+        id = id,
+        channelId = broadcaster.id,
+        channelLogin = broadcaster.login,
+        channelName = broadcaster.displayName,
+        channelImageURL = broadcaster.profileImageURL,
+        gameId = game?.id,
+        gameSlug = game?.slug,
+        gameName = game?.displayName,
+        title = title,
+        thumbnailURL = previewImageURL,
+        createdAt = createdAt,
+        viewerCount = viewersCount,
+        tags = freeformTags?.mapNotNull { it.name },
+    )
+}
+
+internal fun StreamsResponse.recommendationStreams(excludedIds: Set<String>, limit: Int): List<Stream>? {
+    val edges = data?.streams?.edges ?: return null
+    val streams = edges.mapNotNull { it.node.toStream() }
+        .filterNot { it.channelId in excludedIds }
+        .filter(::hasRenderableFeedImages)
+        .take(limit)
+    // Partial GraphQL data is useful only if a card survives the shelf filters.
+    return streams.takeUnless { it.isEmpty() && !errors.isNullOrEmpty() }
+}
+
+internal fun resolveRecommendations(
+    primary: List<Stream>?,
+    fallback: List<Stream>?,
+    excludedChannelIds: Set<String>,
+    limit: Int,
+    authMode: RecommendationAuthMode,
+    cachedSource: RecommendationSource? = null,
+): RecommendationResult {
+    val streams = (primary.orEmpty() + fallback.orEmpty())
+        .filterNot { it.channelId in excludedChannelIds }
+        .distinctBy { it.channelId ?: it.id }
+        .take(limit)
+    // An unsuccessful supplement cannot establish that the shelf really is empty.
+    return RecommendationResult(
+        streams = streams,
+        source = recommendationSourceFor(
+            primary.takeIf { cachedSource == null || cachedSource == RecommendationSource.PERSONALIZED },
+            streams,
+        ),
+        authMode = authMode,
+        isCacheHit = cachedSource != null && streams.isNotEmpty() && fallback.isNullOrEmpty(),
+        isFailure = streams.isEmpty() && fallback == null,
+    )
+}
 
 internal fun recommendationSourceFor(
     personalized: List<Stream>?,

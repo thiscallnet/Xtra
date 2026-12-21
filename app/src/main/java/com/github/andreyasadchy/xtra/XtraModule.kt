@@ -812,7 +812,7 @@ class XtraModule(private val application: Application) {
     }
 
     val recommendationsRepository by lazy {
-        RecommendationsRepository(application, graphQLRepository, localChannelFollowsRepository, streamCreatedAtHydrator)
+        RecommendationsRepository(application, graphQLRepository, localChannelFollowsRepository, streamCreatedAtHydrator, metadataCache)
     }
 
     val notificationsRepository by lazy {
