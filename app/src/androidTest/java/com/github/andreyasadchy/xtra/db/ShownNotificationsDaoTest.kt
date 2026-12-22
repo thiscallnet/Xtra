@@ -15,6 +15,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
+import com.github.andreyasadchy.xtra.util.C
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -79,15 +82,11 @@ class ShownNotificationsDaoTest {
     }
 
     @Test
-    fun observedBroadcastReachesAndroidOnce() = runBlocking {
+    fun observedBroadcastReachesAndroidOnceDuringSlowPoll() = runBlocking {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
         val notifier = LiveNotificationNotifier(app)
         assumeTrue("Notifications must be allowed on the test device", notifier.canPostNotifications())
         val manager = requireNotNull(app.getSystemService(NotificationManager::class.java))
-        val repository = NotificationsRepository(
-            database.shownNotifications(), database.notificationUsers(), database.notificationEvents(),
-            app.xtraModule.graphQLRepository, app.xtraModule.helixRepository,
-        )
         val id = "test-live-observation"
         val tag = "xtra_live:$id"
         val sample = Stream(
@@ -95,20 +94,43 @@ class ShownNotificationsDaoTest {
             title = "Painting the Alps", gameName = "Art", createdAt = java.time.Instant.now().toString(),
             channelImageURL = "file:///nonexistent-test-avatar",
         )
+        val started = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
+        val repository = NotificationsRepository(
+            database.shownNotifications(), database.notificationUsers(), database.notificationEvents(),
+            app.xtraModule.graphQLRepository, app.xtraModule.helixRepository,
+            liveNotificationStreamsProvider = {
+                started.complete(Unit)
+                release.await()
+                listOf(sample)
+            },
+        )
+        val name = "test-live-${java.util.UUID.randomUUID()}"
+        val prefs = app.getSharedPreferences(name, android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean(C.LIVE_NOTIFICATIONS_ENABLED, true)
+            .putBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, true)
+            .putString(C.LIVE_NOTIFICATIONS_MODE, C.LIVE_NOTIFICATIONS_MODE_FAST)
+            .putString(C.UI_FOLLOW_BUTTON, "1").commit()
+        val monitor = LiveNotificationMonitor(app, repository, prefs)
         database.notificationUsers().insert(NotificationUser(id))
+        val poll = async(Dispatchers.IO) { monitor.poll() }
         try {
-            repository.enqueueObservedStreams(listOf(sample))
-            assertEquals(1, notifier.deliverPending(repository))
             withTimeout(5_000) {
+                started.await()
+                monitor.observed(listOf(sample))
                 while (manager.activeNotifications.none { it.tag == tag }) delay(50)
             }
             val posted = manager.activeNotifications.single { it.tag == tag }.notification
             assertEquals(true, posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("Mira"))
-            repository.enqueueObservedStreams(listOf(sample))
+            release.complete(Unit)
+            assertEquals(0, poll.await().delivered)
             assertEquals(0, notifier.deliverPending(repository))
             assertEquals(0, repository.getPendingNotificationEvents().size)
         } finally {
+            release.complete(Unit)
+            poll.join()
             manager.cancel(tag, id.hashCode())
+            app.deleteSharedPreferences(name)
         }
     }
 

@@ -486,53 +486,21 @@ class SettingsFragment : MaterialPreferenceFragment() {
 
     private fun updateLiveNotificationsBatteryOptimization() {
         val preference = findPreference<Preference>("live_notifications_battery_optimization") ?: return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            preference.isVisible = false
-            return
-        }
-        val persistent = LiveNotificationScheduler.mode(requireContext()) == C.LIVE_NOTIFICATIONS_MODE_PERSISTENT
-        preference.isVisible = persistent
-        val powerManager = requireContext().getSystemService(PowerManager::class.java)
-        val unrestricted = powerManager?.isIgnoringBatteryOptimizations(requireContext().packageName) == true
-        preference.summary = getString(
-            if (unrestricted) {
-                R.string.live_notifications_battery_optimization_unrestricted
-            } else {
-                R.string.live_notifications_battery_optimization_optimized
-            }
-        )
-        preference.setOnPreferenceClickListener {
-            openBatteryOptimizationSettings()
-            true
-        }
-    }
-
-    private fun openBatteryOptimizationSettings() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            return
-        }
         val context = requireContext()
-        val packageUri = "package:${context.packageName}".toUri()
-        val powerManager = context.getSystemService(PowerManager::class.java)
-        val unrestricted = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-        val settingsIntent = if (unrestricted) {
-            // Android treats the request action as a no-op when the app is already
-            // exempt. Open the app's settings in that case so the tap always has
-            // a visible result and OEM-specific battery controls remain reachable.
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                data = packageUri
-            }
-        } else {
-            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = packageUri
-            }
-        }
-        runCatching {
-            startActivity(settingsIntent)
-        }.getOrElse {
+        val enabled = findPreference<SwitchPreferenceCompat>(C.LIVE_NOTIFICATIONS_ENABLED)?.isChecked == true
+        val power = context.getSystemService(PowerManager::class.java)
+        preference.isVisible = enabled && LiveNotificationScheduler.isRealtime(context) &&
+            power?.isIgnoringBatteryOptimizations(context.packageName) == false
+        preference.setOnPreferenceClickListener {
+            val uri = "package:${context.packageName}".toUri()
             runCatching {
+                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, uri))
+            }.recoverCatching {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri))
+            }.recoverCatching {
                 startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
             }
+            true
         }
     }
 
@@ -1540,7 +1508,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
                     if (newValue == "custom") {
                         val input = android.widget.EditText(requireContext()).apply {
                             inputType = InputType.TYPE_CLASS_NUMBER
-                            hint = "1–600 seconds"
+                            hint = "1â€“600 seconds"
                         }
                         val dialog = requireActivity().getAlertDialogBuilder()
                             .setTitle(title)

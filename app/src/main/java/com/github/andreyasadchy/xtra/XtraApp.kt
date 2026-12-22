@@ -268,7 +268,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                 if (wasInBackground) {
                     val awayMs = backgroundStartedElapsedMs?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
                     if (awayMs != null) {
-                        LiveNotificationRealtimeEngine.onForeground()
+                        LiveNotificationRealtimeEngine.onVisibilityChanged()
                         StreamFeedPrewarmScheduler.recordBackgroundReturn(this@XtraApp, awayMs)
                         xtraModule.streamFeedRefreshCoordinator.onAppForeground(awayMs)
                         xtraModule.gameFeedRefreshCoordinator.onAppForeground(awayMs)
@@ -284,6 +284,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                 isInForeground = startedActivityCount > 0
                 if (!isInForeground) {
                     backgroundStartedElapsedMs = SystemClock.elapsedRealtime()
+                    LiveNotificationRealtimeEngine.onVisibilityChanged()
                     StreamFeedPrewarmScheduler.schedule(this@XtraApp)
                     xtraModule.onStreamPreloadAppBackground()
                 }

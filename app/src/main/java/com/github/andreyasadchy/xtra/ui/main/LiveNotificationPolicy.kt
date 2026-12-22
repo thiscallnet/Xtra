@@ -135,3 +135,21 @@ internal fun coveredChannelsToSkip(
     reason == "periodic_partial_coverage" && coverage.connected && !coverage.suspended &&
     !coverage.complete && lastFullCheckMs > 0 && nowMs - lastFullCheckMs < FULL_EVENTSUB_RECONCILE_INTERVAL_MS
 ) coverage.coveredIds else emptySet()
+
+private const val MINUTE_MS = 60_000L
+
+/** Only applies to uncovered channels. A complete socket or an empty list keeps its longer interval. */
+internal fun smartLiveIntervalMs(
+    foreground: Boolean,
+    interactive: Boolean,
+    charging: Boolean,
+    powerSave: Boolean,
+    idle: Boolean,
+    screenOffMs: Long,
+): Long = when {
+    idle -> LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS
+    charging || (foreground && interactive) -> MINUTE_MS
+    !interactive && screenOffMs >= 30 * MINUTE_MS -> 15 * MINUTE_MS
+    powerSave || (!interactive && screenOffMs >= 5 * MINUTE_MS) -> 5 * MINUTE_MS
+    else -> 2 * MINUTE_MS
+}

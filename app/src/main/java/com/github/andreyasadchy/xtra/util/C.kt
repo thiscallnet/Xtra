@@ -498,6 +498,7 @@ object C {
     /** Legacy value kept only so old installs can be migrated to FAST. */
     const val LIVE_NOTIFICATIONS_MODE_REALTIME = "realtime"
     const val LIVE_NOTIFICATIONS_MODE_BATTERY = "battery"
+    // Smart retains the original stored value for settings and backups.
     const val LIVE_NOTIFICATIONS_MODE_FAST = "fast"
     const val LIVE_NOTIFICATIONS_MODE_PERSISTENT = "persistent"
     const val LIVE_NOTIFICATION_LAST_RUN = "live_notification_last_run"

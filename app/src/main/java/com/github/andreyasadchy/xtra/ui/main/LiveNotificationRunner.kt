@@ -8,6 +8,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
@@ -39,6 +40,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -85,12 +87,13 @@ internal class LiveNotificationWakeController {
 }
 
 /**
- * Shared Twitch monitoring runner used by Fast mode and Persistent real-time.
+ * Shared Twitch monitoring runner used by Smart and Persistent modes.
  * The owner controls Android process lifetime; this class owns EventSub,
  * Helix reconciliation, and durable notification delivery exactly once.
  */
 class LiveNotificationRunner(
     context: Context,
+    private val smart: Boolean = false,
     private val shouldContinue: () -> Boolean = { true },
     private val onMonitoringStopped: (() -> Unit)? = null,
 ) {
@@ -100,6 +103,10 @@ class LiveNotificationRunner(
     private val module = xtraApp.xtraModule
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wakeController = LiveNotificationWakeController()
+    private val environmentChanges = Channel<Unit>(Channel.CONFLATED)
+    private val power = requireNotNull(applicationContext.getSystemService(PowerManager::class.java))
+    private val battery = requireNotNull(applicationContext.getSystemService(BatteryManager::class.java))
+    private val screenOffAt = AtomicLong(if (power.isInteractive) 0L else SystemClock.elapsedRealtime())
     private val networkAvailable = AtomicBoolean(false)
     private val nextDelayMs = AtomicLong(PARTIAL_EVENTSUB_RECONCILE_INTERVAL_MS)
     private val lastPollElapsedMs = AtomicLong(0L)
@@ -147,21 +154,30 @@ class LiveNotificationRunner(
     private fun registerWakeReceiver() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
-                if (context.getSystemService(PowerManager::class.java)?.isDeviceIdleMode == true) return
-                recoverIfOverdue()
+                onEnvironmentChanged()
             }
         }
         runCatching {
             ContextCompat.registerReceiver(applicationContext, receiver, IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_ON)
+                if (smart) {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                    addAction(Intent.ACTION_POWER_DISCONNECTED)
+                    addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                }
                 addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
             }, ContextCompat.RECEIVER_NOT_EXPORTED)
             wakeReceiver = receiver
         }.onFailure { Log.w(TAG, "Unable to register live notification wake receiver", it) }
     }
 
-    internal fun recoverIfOverdue() {
-        if (monitorWaiting.get() && livePollOverdue(
+    internal fun onEnvironmentChanged() {
+        if (smart) {
+            if (power.isInteractive) screenOffAt.set(0L)
+            else screenOffAt.compareAndSet(0L, SystemClock.elapsedRealtime())
+            environmentChanges.trySend(Unit)
+        } else if (!power.isDeviceIdleMode && monitorWaiting.get() && livePollOverdue(
                 lastPollElapsedMs.get(), SystemClock.elapsedRealtime(), nextDelayMs.get(),
             )
         ) {
@@ -251,6 +267,17 @@ class LiveNotificationRunner(
             while (currentCoroutineContext().isActive && isMonitoringEnabled()) {
                 recordMonitorActivity()
                 lastPollElapsedMs.set(SystemClock.elapsedRealtime())
+                if (smart && power.isDeviceIdleMode &&
+                    !power.isIgnoringBatteryOptimizations(applicationContext.packageName)
+                ) {
+                    // Android blocks network in deep idle. Wait for a maintenance window or exit.
+                    awaitWhileMonitorWaiting {
+                        nextDelayMs.set(LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS)
+                        withTimeoutOrNull(LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS) { environmentChanges.receive() }
+                    }
+                    reconciliationReason = "device_active"
+                    continue
+                }
                 if (reconciliationReason == "device_active") networkAvailable.set(hasValidatedNetwork())
                 if (!networkAvailable.get()) {
                     if (hasValidatedNetwork()) {
@@ -309,7 +336,7 @@ class LiveNotificationRunner(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: TwitchApiException) {
-                    Log.w(TAG, "Fast live notification poll failed: ${e.message}", e)
+                    Log.w(TAG, "Live notification poll failed: ${e.message}", e)
                     retryDelayMs = applyHelixMinimumDelay(
                         coverageDelayMs = rateLimitDelay(e),
                         helixMinimumDelayMs = helixMinimumDelayMs,
@@ -319,7 +346,7 @@ class LiveNotificationRunner(
                     null
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Fast live notification poll failed", e)
+                    Log.w(TAG, "Live notification poll failed", e)
                     retryDelayMs = applyHelixMinimumDelay(
                         coverageDelayMs = NETWORK_RETRY_INTERVAL_MS,
                         helixMinimumDelayMs = helixMinimumDelayMs,
@@ -390,8 +417,9 @@ class LiveNotificationRunner(
                     }
                     reconciliationReason = wakeController.consumeReason() ?: "rate_limit_retry"
                 } else {
-                    reconciliationReason = waitForNextPoll()
-                        ?: if (coverage.complete) "periodic_safety" else "periodic_partial_coverage"
+                    reconciliationReason = waitForNextPoll(
+                        adapt = smart && result != null && result.channelCount > 0 && !coverage.complete,
+                    ) ?: if (coverage.complete) "periodic_safety" else "periodic_partial_coverage"
                 }
             }
         } finally {
@@ -424,13 +452,39 @@ class LiveNotificationRunner(
         }
     }
 
-    private suspend fun waitForNextPoll(timeoutMs: Long = nextDelayMs.get()): String? {
+    private suspend fun waitForNextPoll(adapt: Boolean = false): String? {
+        val minimum = nextDelayMs.get()
+        val started = SystemClock.elapsedRealtime()
+        lastPollElapsedMs.set(started)
         return awaitWhileMonitorWaiting {
-            val woke = withTimeoutOrNull(timeoutMs) {
-                wakeController.signal.receiveCatching()
-                true
-            } ?: false
-            if (woke) wakeController.consumeReason() else null
+            // Recompute from the original deadline. Screen and power changes must neither trigger
+            // an extra lookup nor restart a full interval every time the user switches apps.
+            var changed = false
+            while (true) {
+                val now = SystemClock.elapsedRealtime()
+                val interval = if (adapt) {
+                    maxOf(minimum, smartLiveIntervalMs(
+                        foreground = xtraApp.isInForeground,
+                        interactive = power.isInteractive,
+                        charging = battery.isCharging,
+                        powerSave = power.isPowerSaveMode,
+                        idle = power.isDeviceIdleMode,
+                        screenOffMs = screenOffAt.get().takeIf { it > 0 }?.let { now - it } ?: 0L,
+                    ))
+                } else minimum
+                nextDelayMs.set(interval)
+                val remaining = interval - (now - started)
+                if (remaining <= 0) return@awaitWhileMonitorWaiting if (changed) "device_active" else null
+                val explicit = withTimeoutOrNull(remaining) {
+                    select<Boolean> {
+                        wakeController.signal.onReceiveCatching { true }
+                        if (smart) environmentChanges.onReceive { false }
+                    }
+                } ?: break
+                if (explicit) return@awaitWhileMonitorWaiting wakeController.consumeReason()
+                changed = true
+            }
+            null
         }
     }
 

@@ -7,6 +7,22 @@ import org.junit.Test
 class LiveNotificationEventSubProtocolTest {
 
     @Test
+    fun smartBacksOffOnBatteryAndResumesWhenActive() {
+        fun minutes(
+            foreground: Boolean = false, interactive: Boolean = false, charging: Boolean = false,
+            save: Boolean = false, idle: Boolean = false, offMinutes: Long = 0,
+        ) = smartLiveIntervalMs(foreground, interactive, charging, save, idle, offMinutes * 60_000) / 60_000
+        assertEquals(1L, minutes(foreground = true, interactive = true))
+        assertEquals(2L, minutes(interactive = true))
+        assertEquals(2L, minutes(offMinutes = 4))
+        assertEquals(5L, minutes(offMinutes = 5))
+        assertEquals(15L, minutes(offMinutes = 30))
+        assertEquals(5L, minutes(interactive = true, save = true))
+        assertEquals(1L, minutes(charging = true, offMinutes = 45))
+        assertEquals(15L, minutes(idle = true))
+    }
+
+    @Test
     fun onlyOverdueChecksWakeOnResume() {
         assertEquals(false, livePollOverdue(0, 100_000, 60_000))
         assertEquals(false, livePollOverdue(1, 60_000, 60_000))

@@ -74,7 +74,9 @@ class LiveNotificationNotifier(private val context: Context) {
                 if (!prefs.getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true)) return@launch
                 val network = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
                 val headers = TwitchApiHelper.getHelixHeaders(context)
-                val details = repository.enrichOnlineEvents(deliveredEvents, network, headers)
+                val details = repository.enrichOnlineEvents(deliveredEvents, network, headers) { event ->
+                    prefs.getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true) && isActiveEvent(event)
+                }
                 val profiles = if (prefs.getBoolean(C.LIVE_NOTIFICATION_SHOW_AVATAR, true)) {
                     repository.enrichNewStreamsWithProfiles(
                         details.map { it.toStream() }, network, headers,
@@ -234,6 +236,13 @@ class LiveNotificationNotifier(private val context: Context) {
         }
     }.build()
 
+    private fun isActiveEvent(event: NotificationEvent): Boolean = runCatching {
+        notificationManager.activeNotifications.any {
+            it.tag == liveNotificationTag(event) && it.id == notificationId(event) &&
+                isLiveNotificationGenerationCurrent(it.notification.extras.getString(NOTIFICATION_EVENT_ID_EXTRA), event.eventId)
+        }
+    }.getOrDefault(false)
+
     private fun enqueueRichUpdate(event: NotificationEvent, metadataChanged: Boolean) {
         if (!context.prefs().getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true)) return
         if (!metadataChanged && !context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_AVATAR, true) &&
@@ -256,11 +265,7 @@ class LiveNotificationNotifier(private val context: Context) {
             withContext(Dispatchers.Main.immediate) {
                 runCatching {
                     synchronized(notificationLock) {
-                        val activeNotification = notificationManager.activeNotifications
-                            .firstOrNull { it.tag == liveNotificationTag(event) && it.id == notificationId(event) }
-                            ?: return@synchronized
-                        val activeEventId = activeNotification.notification.extras.getString(NOTIFICATION_EVENT_ID_EXTRA)
-                        if (!isLiveNotificationGenerationCurrent(activeEventId, event.eventId)) return@synchronized
+                        if (!isActiveEvent(event)) return@synchronized
                         notificationManager.notify(
                             liveNotificationTag(event),
                             notificationId(event),

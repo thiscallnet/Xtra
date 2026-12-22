@@ -71,6 +71,7 @@
 
     <Preference
         android:key="live_notifications_battery_optimization"
+        app:isPreferenceVisible="false"
         android:title="@string/live_notifications_battery_optimization_title"
         android:summary="@string/live_notifications_battery_optimization_summary"
         app:iconSpaceReserved="false"

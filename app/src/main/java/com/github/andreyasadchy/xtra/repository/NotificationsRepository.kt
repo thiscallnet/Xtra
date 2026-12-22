@@ -106,7 +106,7 @@ class NotificationsRepository(
         val list = mutableListOf<Stream>()
         var apiUsed = "none"
         val notificationIds = notificationUsersDao.getAll().map { it.channelId }.filterNot { it in skipIds }
-        if (isLiveNotificationBaselineAuthenticationMissing(
+        if (liveNotificationStreamsProvider == null && isLiveNotificationBaselineAuthenticationMissing(
                 cachedChannelCount = notificationIds.size,
                 gqlHeaders = gqlHeaders,
                 helixHeaders = helixHeaders,
@@ -517,12 +517,29 @@ class NotificationsRepository(
         events: List<NotificationEvent>,
         networkLibrary: String?,
         headers: Map<String, String>,
+        stillActive: (NotificationEvent) -> Boolean,
     ): List<NotificationEvent> {
-        val ids = events.filter { it.viewerCount == null && it.title == null && it.thumbnailURL == null }
-            .map { it.channelId }.distinct()
-        if (ids.isEmpty() || headers[C.HEADER_TOKEN].isNullOrBlank()) return events
+        val bare = events.filter { it.viewerCount == null && it.title == null && it.thumbnailURL == null }
+        if (bare.isEmpty() || headers[C.HEADER_TOKEN].isNullOrBlank()) return events
         val details = try {
-            helixLocal(networkLibrary, headers, ids, null).associateBy { it.channelId }
+            val ids = bare.map { it.channelId }.distinct()
+            val found = helixLocal(networkLibrary, headers, ids, null).associateBy { it.channelId }.toMutableMap()
+            val missing = bare.filter { found[it.channelId]?.id != it.streamId }
+            if (missing.isNotEmpty()) {
+                // Twitch can send stream.online before Get Streams sees that broadcast.
+                kotlinx.coroutines.delay(5_000)
+                val retry = missing.filter(stillActive).map { it.channelId }.distinct()
+                if (retry.isNotEmpty()) {
+                    try {
+                        found.putAll(helixLocal(networkLibrary, headers, retry, null).associateBy { it.channelId })
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Unable to retry online event details", e)
+                    }
+                }
+            }
+            found
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
