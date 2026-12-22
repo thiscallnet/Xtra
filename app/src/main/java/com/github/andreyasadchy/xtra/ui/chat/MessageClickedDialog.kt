@@ -1,10 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Bundle
 import android.text.InputFilter
 import android.text.InputType
@@ -15,7 +12,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
-import androidx.core.content.ContextCompat.getSystemService
 import androidx.core.view.isVisible
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -26,9 +22,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
 import coil3.load
-import coil3.request.error
-import coil3.request.placeholder
-import com.google.android.material.tabs.TabLayout
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
@@ -37,10 +30,10 @@ import coil3.transform.CircleCropTransformation
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.DialogChatMessageClickBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
-import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
-import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.ui.chat.MessageClickedViewModel.Companion.MessageClickedViewModelFactory
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -50,11 +43,11 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.snackbar.Snackbar
-import com.google.mlkit.nl.translate.TranslateLanguage
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
+import com.google.android.material.tabs.TabLayout
 import java.util.Locale
 import kotlin.time.Instant
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 private const val MODERATOR_ROLE_MAX_AGE_MS = 60_000L
 private const val MODERATOR_REASON_MAX_LENGTH = 500
@@ -103,7 +96,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             val viewerId: String?,
         )
         private val savedUsers = mutableListOf<SavedUserCard>()
-        private var selectedLanguage: String? = null
+        private val cardActions = ChatCardActions()
 
         fun newInstance(messagingEnabled: Boolean, channelId: String?, channelLogin: String?): MessageClickedDialog {
             return MessageClickedDialog().apply {
@@ -183,6 +176,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         val behavior = BottomSheetBehavior.from(view.parent as View)
+        behavior.maxWidth = (704 * resources.displayMetrics.density).toInt()
         behavior.skipCollapsed = true
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
         val initialSelectedMessage = initialMessage
@@ -221,9 +215,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             }
             initialSelectedMessage?.let(::showSelectedMessage)
             showMessageHistory(initialSelectedMessage)
-            if (requireContext().prefs().getBoolean(C.DEBUG_CHAT_FULL_MSG, false)) {
-                copyFullMsg.visibility = View.VISIBLE
-            }
         }
         val roleFlow = listener.onCurrentChatViewerRole()
         viewLifecycleOwner.lifecycleScope.launch {
@@ -249,7 +240,6 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     private fun sizeHistory(count: Int) {
         val views = _binding ?: return
         views.historyHeader.isVisible = count > 1 && !views.cardTabs.isVisible
-        views.messageSelectionHint.isVisible = count > 0
         views.cardTabs.getTabAt(0)?.text = getString(R.string.settings_chat_messages) + " ($count)"
         views.historyCount.text = count.toString()
     }
@@ -350,7 +340,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     private fun updateButtons(chatMessage: ChatMessage?) {
         with(binding) {
             // Keep the sheet stable while the user clears or changes the action target.
-            for (button in listOf(reply, copyMessage, copyClip, copyFullMsg, translateMessage, translateMessageSelectLanguage)) {
+            for (button in listOf(reply, copyMessage, copyClip, moreActions)) {
                 button.isEnabled = chatMessage != null
                 if (chatMessage == null) button.setOnClickListener(null)
             }
@@ -379,43 +369,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
                     copyMessage.visibility = View.GONE
                 }
             }
-            val clipboard = getSystemService(requireContext(), ClipboardManager::class.java)
-            copyClip.isVisible = !chatMessage.message.isNullOrBlank()
-            copyClip.setOnClickListener {
-                clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.message))
-                dismiss()
-            }
-            copyFullMsg.setOnClickListener {
-                clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.fullMsg))
-                dismiss()
-            }
-            if (requireContext().prefs().getBoolean(C.CHAT_TRANSLATE, false) && (chatMessage.message != null || chatMessage.systemMsg != null) && Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a") {
-                translateMessage.visibility = View.VISIBLE
-                translateMessage.setOnClickListener {
-                    listener.onTranslateMessageClicked(chatMessage, null)
-                }
-                translateMessageSelectLanguage.visibility = View.VISIBLE
-                translateMessageSelectLanguage.setOnClickListener {
-                    val languages = TranslateLanguage.getAllLanguages()
-                    val names = languages.map { Locale.forLanguageTag(it).displayName }.toTypedArray()
-                    requireContext().getAlertDialogBuilder()
-                        .setSingleChoiceItems(names, languages.indexOf(selectedLanguage)) { _, which ->
-                            languages.getOrNull(which)?.let { language ->
-                                selectedLanguage = language
-                            }
-                        }
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            selectedLanguage?.let {
-                                listener.onTranslateMessageClicked(chatMessage, it)
-                            }
-                        }
-                        .setNegativeButton(getString(android.R.string.cancel), null)
-                        .show()
-                }
-            } else {
-                translateMessage.visibility = View.GONE
-                translateMessageSelectLanguage.visibility = View.GONE
-            }
+            cardActions.bind(this, chatMessage, ::dismiss, listener::onTranslateMessageClicked)
         }
     }
 
@@ -426,9 +380,16 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     ) {
         with(binding) {
             userLayout.isVisible = true
-            userCover.load(user.bannerImageURL?.takeIf { it.isNotBlank() } ?: R.drawable.profile_landscape) {
-                placeholder(R.drawable.profile_landscape)
-                error(R.drawable.profile_landscape)
+            val banner = user.bannerImageURL?.takeIf { it.isNotBlank() }
+            if (userCover.tag != banner) {
+                userCover.tag = banner
+                userCover.isVisible = false
+                userCover.load(banner) {
+                    size(1200, 480)
+                    listener(onSuccess = { _, _ ->
+                        if (userCover.tag == banner && banner != null) userCover.isVisible = true
+                    })
+                }
             }
             userDetailsProgress.isVisible = isLoading
             viewProfile.isVisible = false
@@ -582,6 +543,9 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         } else {
             getString(R.string.user_card_follow)
         }
+        followButton.setIconResource(
+            if (user.viewerFollowsUser) R.drawable.baseline_favorite_black_24 else R.drawable.baseline_favorite_border_black_24,
+        )
         followButton.isEnabled = !followRequestInFlight &&
             (user.viewerFollowsUser || user.viewerCanFollowUser)
         followButton.setOnClickListener {

@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Bitmap
@@ -105,6 +106,14 @@ class ChatMessageTextViewTest {
         assertTrue(card.pieces.last() === row.pieces.last())
         assertEquals(row.moderationPieceRange, card.moderationPieceRange)
         assertEquals(Color.TRANSPARENT, card.background)
+
+        val badged = row.copy(pieces = listOf(ChatPiece.Badge(spec)) + row.pieces, moderationPieceRange = 1..2)
+        val reply = badged.forUserCard(LegacyChatMessage(userId = "2"), "1", "login")
+        assertTrue(badged.pieces.first() is ChatPiece.Badge)
+        assertEquals(ChatPiece.Text(""), reply.pieces.first())
+        assertTrue(reply.pieces[1] === row.pieces.first())
+        assertEquals(badged.moderationPieceRange, reply.moderationPieceRange)
+        assertTrue(reply.pieces.last() === row.pieces.last())
     }
 
     @Test
@@ -126,11 +135,54 @@ class ChatMessageTextViewTest {
                 assertEquals(null, badge.findViewById<View>(R.id.badgeImage).background)
                 for (id in listOf(R.id.followButton, R.id.whisperButton, R.id.viewAllBadges, R.id.reply, R.id.copyMessage, R.id.copyClip)) {
                     val button = card.findViewById<com.google.android.material.button.MaterialButton>(id)
-                    val fill = requireNotNull(button.backgroundTintList).defaultColor
-                    assertTrue(Color.alpha(fill) > 0)
-                    assertNotEquals(fill, button.currentTextColor)
+                    val surface = com.google.android.material.color.MaterialColors.getColor(
+                        button, com.google.android.material.R.attr.colorSurface,
+                    )
+                    val fill = button.backgroundTintList?.defaultColor ?: Color.TRANSPARENT
+                    assertTrue(Color.alpha(button.currentTextColor) > 0)
+                    assertNotEquals(if (Color.alpha(fill) == 0) surface else fill, button.currentTextColor)
                 }
             }
+        }
+    }
+
+    @Test
+    fun landscapeCardFitsWideBannerWithoutReservingAnEmptyHeader() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val config = Configuration(base.resources.configuration).apply {
+            orientation = Configuration.ORIENTATION_LANDSCAPE
+            screenWidthDp = 680
+            screenHeightDp = 360
+        }
+        val context = ContextThemeWrapper(base.createConfigurationContext(config), R.style.ModernTheme)
+        runOnMain {
+            val card = com.github.andreyasadchy.xtra.databinding.DialogChatMessageClickBinding.inflate(
+                android.view.LayoutInflater.from(context),
+            )
+            val density = context.resources.displayMetrics.density
+            fun layout(width: Int) {
+                card.root.measure(
+                    View.MeasureSpec.makeMeasureSpec((width * density).toInt(), View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec((360 * density).toInt(), View.MeasureSpec.AT_MOST),
+                )
+                card.root.layout(0, 0, card.root.measuredWidth, card.root.measuredHeight)
+            }
+            card.userLayout.visibility = View.VISIBLE
+            card.userImage.visibility = View.VISIBLE
+            card.userName.text = "MASTERSWAGGER"
+            card.userName.visibility = View.VISIBLE
+            layout(640)
+            assertEquals(View.GONE, card.userCover.visibility)
+            assertEquals(0, card.identityRow.top - (card.identityRow.parent as View).paddingTop)
+            assertTrue(card.contentPane.left >= card.userLayout.right || card.contentPane.right <= card.userLayout.left)
+            val banner = Bitmap.createBitmap(1200, 240, Bitmap.Config.ARGB_8888)
+            card.userCover.setImageBitmap(banner)
+            card.userCover.visibility = View.VISIBLE
+            layout(640)
+            assertTrue(kotlin.math.abs(card.userCover.width / 5f - card.userCover.height) <= 2f)
+            assertTrue(card.identityRow.top >= card.userCover.bottom)
+            layout(360)
+            assertTrue(card.contentPane.top >= card.userLayout.bottom)
         }
     }
 

@@ -194,6 +194,7 @@ open class ChatMessageTextView private constructor(
             }
         }
     private var boundRow: ChatRowUiModel? = null
+    internal var interactionSelectionColor: Int? = null
     private var interactionSelected = false
     private var interactionBaseBackground: Drawable? = null
     private var hasInteractionBaseBackground = false
@@ -571,7 +572,7 @@ open class ChatMessageTextView private constructor(
         }
         // setBackgroundColor may mutate the ColorDrawable saved for deselection.
         background = ColorDrawable(
-            com.google.android.material.color.MaterialColors.getColor(this, R.attr.chatMessageSelectedColor),
+            interactionSelectionColor ?: com.google.android.material.color.MaterialColors.getColor(this, R.attr.chatMessageSelectedColor),
         )
     }
 
