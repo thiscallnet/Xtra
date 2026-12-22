@@ -176,10 +176,9 @@ class SavedPagerFragment : Fragment(), Scrollable, FragmentHost, SavedSelectionH
             if (tabs.size <= 1) {
                 tabLayout.visibility = View.GONE
             } else {
-                if (tabs.size >= 5) {
-                    tabLayout.tabGravity = TabLayout.GRAVITY_CENTER
-                    tabLayout.tabMode = TabLayout.MODE_SCROLLABLE
-                }
+                tabLayout.tabMode = TabLayout.MODE_AUTO
+                tabLayout.isTabIndicatorFullWidth = false
+                tabLayout.isInlineLabel = true
             }
             val adapter = SavedPagerAdapter(this@SavedPagerFragment, tabs)
             val fragmentLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
@@ -222,7 +221,16 @@ class SavedPagerFragment : Fragment(), Scrollable, FragmentHost, SavedSelectionH
             }
             viewPager.configureForSmoothPaging()
             TabLayoutMediator(tabLayout, viewPager) { tab, position ->
-                tab.text = when (tabs.getOrNull(position)) {
+                val page = tabs.getOrNull(position)
+                tab.setIcon(
+                    when (page) {
+                        "1" -> R.drawable.ic_pref_cloud_download
+                        "2" -> R.drawable.ic_drop_filter
+                        "3" -> R.drawable.ic_movie_clip_black_24
+                        else -> R.drawable.ic_pref_bookmark
+                    },
+                )
+                tab.text = when (page) {
                     "0" -> getString(R.string.bookmarks)
                     "1" -> getString(R.string.downloads)
                     "2" -> getString(R.string.filters)

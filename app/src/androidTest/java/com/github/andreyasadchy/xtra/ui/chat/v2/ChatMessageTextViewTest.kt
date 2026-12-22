@@ -24,6 +24,8 @@ import android.view.ContextThemeWrapper
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoader
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoadException
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
@@ -129,6 +131,35 @@ class ChatMessageTextViewTest {
                     assertNotEquals(fill, button.currentTextColor)
                 }
             }
+        }
+    }
+
+    @Test
+    fun userCardHistoryScrollsInsideAnUnboundedSheet() {
+        val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.ModernTheme)
+        runOnMain {
+            val card = android.view.LayoutInflater.from(context).inflate(R.layout.dialog_chat_message_click, null)
+            val history = card.findViewById<RecyclerView>(R.id.recyclerView)
+            history.layoutManager = LinearLayoutManager(context)
+            history.adapter = object : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+                override fun getItemCount() = 50
+                override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) =
+                    object : RecyclerView.ViewHolder(View(parent.context).apply {
+                        layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 100)
+                    }) {}
+
+                override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = Unit
+            }
+            val width = (320 * context.resources.displayMetrics.density).toInt()
+            card.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            card.layout(0, 0, width, card.measuredHeight)
+            assertTrue(history.height > 0)
+            assertTrue(history.canScrollVertically(1))
+            history.scrollBy(0, 200)
+            assertTrue(history.canScrollVertically(-1))
         }
     }
 

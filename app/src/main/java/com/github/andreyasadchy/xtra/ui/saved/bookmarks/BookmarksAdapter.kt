@@ -44,6 +44,7 @@ import kotlin.time.Instant
 
 class BookmarksAdapter(
     private val fragment: Fragment,
+    private val singleColumn: () -> Boolean,
     private val refreshVideo: (String?) -> Unit,
     private val showDownloadDialog: (Video) -> Unit,
     private val vodIgnoreUser: (String) -> Unit,
@@ -84,8 +85,12 @@ class BookmarksAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
+    override fun getItemViewType(position: Int): Int =
+        if (singleColumn()) R.layout.fragment_videos_list_item_compact else R.layout.fragment_videos_list_item
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): PagingViewHolder {
-        val binding = FragmentVideosListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        val view = LayoutInflater.from(parent.context).inflate(viewType, parent, false)
+        val binding = FragmentVideosListItemBinding.bind(view)
         return PagingViewHolder(binding, fragment)
     }
 

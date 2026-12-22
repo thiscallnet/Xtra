@@ -25,6 +25,10 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
+import coil3.load
+import coil3.request.error
+import coil3.request.placeholder
+import com.google.android.material.tabs.TabLayout
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.target
@@ -58,10 +62,9 @@ private const val MODERATOR_REASON_MAX_LENGTH = 500
 /** The outer sheet scrolls, so give the inner list a finite viewport even on an unbounded measure. */
 class ChatHistoryLayout(context: Context, attrs: AttributeSet) : LinearLayout(context, attrs) {
     private val history by lazy { findViewById<RecyclerView>(R.id.recyclerView) }
-    private val header by lazy { findViewById<View>(R.id.historyHeader) }
 
     override fun measureChildWithMargins(child: View, widthSpec: Int, widthUsed: Int, heightSpec: Int, heightUsed: Int) {
-        if (child === history && header.isVisible) {
+        if (child === history) {
             val maxDp = (resources.configuration.screenHeightDp * 0.44f).coerceIn(120f, 400f)
             val limit = (maxDp * resources.displayMetrics.density).toInt()
             child.measure(
@@ -71,13 +74,6 @@ class ChatHistoryLayout(context: Context, attrs: AttributeSet) : LinearLayout(co
         } else {
             super.measureChildWithMargins(child, widthSpec, widthUsed, heightSpec, heightUsed)
         }
-    }
-
-    override fun getSuggestedMinimumHeight(): Int {
-        val baseline = super.getSuggestedMinimumHeight()
-        if (!header.isVisible) return baseline
-        // Preserve the two badge rows reserved by the original sheet while the profile loads.
-        return baseline + header.measuredHeight + (history.measuredHeight - history.minimumHeight).coerceAtLeast(0)
     }
 }
 
@@ -191,6 +187,19 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
         val initialSelectedMessage = initialMessage
         with(binding) {
+            cardTabs.addTab(cardTabs.newTab().setText(R.string.settings_chat_messages))
+            cardTabs.addTab(cardTabs.newTab().setText(R.string.account_profile_section))
+            cardTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+                override fun onTabSelected(tab: TabLayout.Tab) {
+                    val messages = tab.position == 0
+                    historyPanel.isVisible = messages
+                    buttonLayout.isVisible = messages
+                    cardDetails.isVisible = !messages
+                }
+
+                override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+                override fun onTabReselected(tab: TabLayout.Tab) = Unit
+            })
             badgesRecyclerView.apply {
                 layoutManager = GridLayoutManager(requireContext(), 6)
                 adapter = badgeAdapter
@@ -239,15 +248,9 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
 
     private fun sizeHistory(count: Int) {
         val views = _binding ?: return
-        views.historyHeader.isVisible = count > 1
+        views.historyHeader.isVisible = count > 1 && !views.cardTabs.isVisible
         views.messageSelectionHint.isVisible = count > 0
-        // Weighted children are measured again without the viewport limit.
-        val params = views.recyclerView.layoutParams as LinearLayout.LayoutParams
-        val weight = if (count > 1) 0f else 1f
-        if (params.weight != weight) {
-            params.weight = weight
-            views.recyclerView.layoutParams = params
-        }
+        views.cardTabs.getTabAt(0)?.text = getString(R.string.settings_chat_messages) + " ($count)"
         views.historyCount.text = count.toString()
     }
 
@@ -423,6 +426,10 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
     ) {
         with(binding) {
             userLayout.isVisible = true
+            userCover.load(user.bannerImageURL?.takeIf { it.isNotBlank() } ?: R.drawable.profile_landscape) {
+                placeholder(R.drawable.profile_landscape)
+                error(R.drawable.profile_landscape)
+            }
             userDetailsProgress.isVisible = isLoading
             viewProfile.isVisible = false
 
@@ -532,6 +539,11 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
             badgesRecyclerView.isVisible = badges.isNotEmpty()
             badgesHeader.isVisible = badges.isNotEmpty()
             viewAllBadges.isVisible = badges.size > UserCardBadgeAdapter.COLLAPSED_COUNT
+            val hasDetails = badges.isNotEmpty() || userCreated.isVisible || userFollowed.isVisible ||
+                userFollowedUnavailable.isVisible || userSubscription.isVisible || userLastBroadcast.isVisible
+            if (!hasDetails) cardTabs.getTabAt(0)?.select()
+            cardTabs.isVisible = hasDetails
+            sizeHistory(adapter?.itemCount ?: 0)
             badgeAdapter.submitBadges(badges)
             updateBadgeToggleText(badges.size)
             viewAllBadges.setOnClickListener {

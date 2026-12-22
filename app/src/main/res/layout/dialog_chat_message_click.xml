@@ -21,16 +21,31 @@
             android:paddingTop="16dp"
             android:paddingBottom="12dp"
             android:visibility="gone"
-            app:layout_constraintBottom_toTopOf="@id/messageLayout"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toTopOf="parent"
             tools:visibility="visible">
 
             <com.google.android.material.imageview.ShapeableImageView
+                android:id="@+id/userCover"
+                android:layout_width="0dp"
+                android:layout_height="80dp"
+                android:importantForAccessibility="no"
+                android:scaleType="centerCrop"
+                android:src="@drawable/profile_landscape"
+                app:shapeAppearanceOverlay="@style/ShapeAppearanceOverlay.ChannelCover"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintTop_toTopOf="parent" />
+
+            <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/userImage"
-                android:layout_width="56dp"
-                android:layout_height="56dp"
+                android:layout_width="72dp"
+                android:layout_marginStart="12dp"
+                android:layout_marginTop="54dp"
+                app:strokeWidth="3dp"
+                app:strokeColor="?attr/colorSurface"
+                android:layout_height="72dp"
                 android:contentDescription="@string/open_channel"
                 android:scaleType="centerCrop"
                 android:visibility="gone"
@@ -45,7 +60,9 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="16dp"
-                android:minHeight="56dp"
+                android:layout_marginTop="88dp"
+                android:minHeight="44dp"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toEndOf="@id/userImage"
@@ -55,7 +72,7 @@
                     android:id="@+id/userName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceTitleMedium"
+                    android:textAppearance="?attr/textAppearanceTitleLarge"
                     android:visibility="gone"
                     tools:text="@sample/games.json/top/game/name"
                     tools:visibility="visible" />
@@ -78,56 +95,6 @@
                     android:textColor="?attr/colorPrimary"
                     android:visibility="gone"
                     tools:text="Partner"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/userCreated"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:visibility="gone"
-                    tools:text="Created at 123456"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/userFollowed"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:visibility="gone"
-                    tools:text="Followed at 123456"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/userFollowedUnavailable"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/user_card_following_since_unavailable"
-                    android:textAppearance="?attr/textAppearanceBodySmall"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:visibility="gone"
-                    tools:text="Follow date unavailable"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/userSubscription"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:visibility="gone"
-                    tools:text="Subscribed for 2 months"
-                    tools:visibility="visible" />
-
-                <TextView
-                    android:id="@+id/userLastBroadcast"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:textAppearance="?attr/textAppearanceBodyMedium"
-                    android:textColor="?android:attr/textColorSecondary"
-                    android:visibility="gone"
-                    tools:text="Last broadcast Jan 1, 2025"
                     tools:visibility="visible" />
             </LinearLayout>
 
@@ -155,7 +122,7 @@
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/followButton"
-                    style="@style/Widget.Material3.Button.TonalButton"
+                    style="@style/Widget.Material3.Button"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
@@ -202,22 +169,12 @@
 
         </androidx.constraintlayout.widget.ConstraintLayout>
 
-        <!-- Collapsed badges need up to 148dp (52dp header + two 44dp rows + 8dp padding).
-             History fills the balance. Explicit expansion and large text may grow the sheet. -->
-        <com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout
+        <LinearLayout
             android:id="@+id/messageLayout"
-            android:minHeight="232dp"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="5dp"
             android:orientation="vertical"
-            android:paddingStart="?attr/dialogPadding"
-            android:paddingLeft="?attr/dialogPadding"
-            android:paddingEnd="?attr/dialogPadding"
-            android:paddingRight="?attr/dialogPadding"
-            app:layout_constraintBottom_toTopOf="@id/buttonLayout"
-            app:layout_constraintEnd_toEndOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
+            android:paddingHorizontal="?attr/dialogPadding"
             app:layout_constraintTop_toBottomOf="@id/userLayout">
 
             <TextView
@@ -235,105 +192,183 @@
                 tools:text="Couldn't verify moderator access. Tap to retry."
                 tools:visibility="visible" />
 
-            <LinearLayout
-                android:id="@+id/badgesHeader"
+            <com.google.android.material.tabs.TabLayout
+                android:id="@+id/cardTabs"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
                 android:visibility="gone"
-                tools:visibility="visible">
-
-                <TextView
-                    android:id="@+id/badgesTitle"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:text="@string/user_card_badges"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textStyle="bold" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/viewAllBadges"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="48dp"
-                    android:paddingStart="12dp"
-                    android:paddingEnd="12dp"
-                    android:textAllCaps="false"
-                    android:visibility="gone"
-                    tools:text="View all (24)"
-                    tools:visibility="visible" />
-            </LinearLayout>
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/badgesRecyclerView"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:clipToPadding="false"
-                android:nestedScrollingEnabled="false"
-                android:overScrollMode="never"
-                android:paddingTop="4dp"
-                android:paddingBottom="4dp"
-                android:visibility="gone"
-                tools:itemCount="8"
-                tools:listitem="@layout/item_user_card_badge"
-                tools:visibility="visible" />
+                app:tabMode="fixed"
+                app:tabIndicatorFullWidth="false" />
 
             <LinearLayout
-                android:id="@+id/historyHeader"
+                android:id="@+id/cardDetails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="36dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
+                android:orientation="vertical"
+                android:paddingTop="12dp"
                 android:visibility="gone">
 
                 <TextView
+                    android:id="@+id/userCreated"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="@string/settings_chat_messages"
-                    android:textAppearance="?attr/textAppearanceTitleSmall"
-                    android:textStyle="bold" />
+                    android:paddingVertical="4dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:text="Created at 123456"
+                    tools:visibility="visible" />
 
                 <TextView
-                    android:id="@+id/historyCount"
+                    android:id="@+id/userFollowed"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
-                    android:textAppearance="?attr/textAppearanceLabelMedium"
-                    android:textColor="?attr/colorPrimary"
-                    tools:text="12" />
+                    android:paddingVertical="4dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:text="Followed at 123456"
+                    tools:visibility="visible" />
 
-                <View
-                    android:layout_width="0dp"
-                    android:layout_height="1dp"
-                    android:layout_marginStart="12dp"
-                    android:layout_weight="1"
-                    android:background="?attr/colorOutlineVariant" />
+                <TextView
+                    android:id="@+id/userFollowedUnavailable"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/user_card_following_since_unavailable"
+                    android:paddingVertical="4dp"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:text="Follow date unavailable"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/userSubscription"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="4dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:visibility="gone"
+                    tools:text="Subscribed for 2 months"
+                    tools:visibility="visible" />
+
+                <TextView
+                    android:id="@+id/userLastBroadcast"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="4dp"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:textColor="?android:attr/textColorSecondary"
+                    android:visibility="gone"
+                    tools:text="Last broadcast Jan 1, 2025"
+                    tools:visibility="visible" />
+                <LinearLayout
+                    android:id="@+id/badgesHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone"
+                    tools:visibility="visible">
+
+                    <TextView
+                        android:id="@+id/badgesTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/user_card_badges"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textStyle="bold" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/viewAllBadges"
+                        style="@style/Widget.Material3.Button.TonalButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="48dp"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="12dp"
+                        android:textAllCaps="false"
+                        android:visibility="gone"
+                        tools:text="View all (24)"
+                        tools:visibility="visible" />
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/badgesRecyclerView"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clipToPadding="false"
+                    android:nestedScrollingEnabled="false"
+                    android:overScrollMode="never"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:visibility="gone"
+                    tools:itemCount="8"
+                    tools:listitem="@layout/item_user_card_badge"
+                    tools:visibility="visible" />
+
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/messageSelectionHint"
+            <com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout
+                android:id="@+id/historyPanel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingVertical="4dp"
-                android:text="@string/user_card_selection_hint"
-                android:textAppearance="?attr/textAppearanceBodySmall"
-                android:textColor="?attr/colorOnSurfaceVariant"
-                android:visibility="gone" />
+                android:orientation="vertical">
 
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/recyclerView"
-                android:scrollbars="vertical"
-                android:layout_width="match_parent"
-                android:minHeight="80dp"
-                android:layout_height="80dp"
-                android:layout_weight="1"
-                tools:listitem="@layout/chat_list_item" />
-        </com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout>
+                <LinearLayout
+                    android:id="@+id/historyHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="36dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:visibility="gone">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_chat_messages"
+                        android:textAppearance="?attr/textAppearanceTitleSmall"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/historyCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:textAppearance="?attr/textAppearanceLabelMedium"
+                        android:textColor="?attr/colorPrimary"
+                        tools:text="12" />
+
+                    <View
+                        android:layout_width="0dp"
+                        android:layout_height="1dp"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:background="?attr/colorOutlineVariant" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/messageSelectionHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingVertical="4dp"
+                    android:text="@string/user_card_selection_hint"
+                    android:textAppearance="?attr/textAppearanceBodySmall"
+                    android:textColor="?attr/colorOnSurfaceVariant"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/recyclerView"
+                    android:scrollbars="vertical"
+                    android:layout_width="match_parent"
+                    android:minHeight="80dp"
+                    android:layout_height="wrap_content"
+                    tools:listitem="@layout/chat_list_item" />
+            </com.github.andreyasadchy.xtra.ui.chat.ChatHistoryLayout>
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/buttonLayout"
@@ -345,7 +380,6 @@
             android:paddingLeft="?attr/dialogPadding"
             android:paddingEnd="?attr/dialogPadding"
             android:paddingRight="?attr/dialogPadding"
-            app:layout_constraintBottom_toBottomOf="parent"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/messageLayout">

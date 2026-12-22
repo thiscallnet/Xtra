@@ -32,6 +32,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import coil3.imageLoader
+import coil3.load
+import coil3.request.error
+import coil3.request.placeholder
 import coil3.request.ImageRequest
 import coil3.request.target
 import coil3.request.transformations
@@ -104,6 +107,7 @@ class AccountActivity : AppCompatActivity() {
     private var logoutPending = false
     private var authHealth = AuthHealth.UNKNOWN
     private var selectedSection = R.id.profileTab
+    private var coverUrl: String? = null
     private var avatarUrl: String? = null
     private var avatarInitialized = false
     private var lastProfileRowsKey: ProfileRowsKey? = null
@@ -367,6 +371,14 @@ class AccountActivity : AppCompatActivity() {
         binding.followersMetric.text = details?.followers?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
         binding.followingMetric.text = details?.following?.let { NumberFormat.getIntegerInstance().format(it) } ?: "—"
         binding.viewChannel.isEnabled = user?.id != null || !login.isNullOrBlank()
+        val cover = user?.offlineImageUrl?.takeIf { it.isNotBlank() }
+        if (cover != coverUrl) {
+            coverUrl = cover
+            binding.profileCover.load(cover ?: R.drawable.profile_landscape) {
+                placeholder(R.drawable.profile_landscape)
+                error(R.drawable.profile_landscape)
+            }
+        }
         val imageUrl = TwitchApiHelper.getProfileImage(user?.profileImageURL)
             ?: tokenPrefs().getString(C.PROFILE_IMAGE_URL, null)
         if (avatarInitialized && imageUrl == avatarUrl) return
