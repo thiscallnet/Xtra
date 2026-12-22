@@ -551,10 +551,7 @@ class MessageClickedDialog : BottomSheetDialogFragment() {
         followButton.setOnClickListener {
             if (!followRequestInFlight && !user.id.isNullOrBlank()) {
                 followRequestInFlight = true
-                followButton.setIconResource(
-            if (user.viewerFollowsUser) R.drawable.baseline_favorite_black_24 else R.drawable.baseline_favorite_border_black_24,
-        )
-        followButton.isEnabled = false
+                followButton.isEnabled = false
                 viewModel.toggleFollowUser(
                     user = user,
                     networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
