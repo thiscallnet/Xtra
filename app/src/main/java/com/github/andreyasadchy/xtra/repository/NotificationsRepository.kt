@@ -330,7 +330,12 @@ class NotificationsRepository(
     }
 
     suspend fun getPendingNotificationEvents(): List<NotificationEvent> = withContext(Dispatchers.IO) {
-        notificationEventsDao.getAll()
+        // Alerts queued before a restart can still be pending after a failed post or process death.
+        notificationEventsDao.getAll().filterNot { event ->
+            val stale = shownNotificationsDao.hasNewerBroadcast(event.channelId, event.startedAt)
+            if (stale) notificationEventsDao.delete(event.eventId)
+            stale
+        }
     }
 
     suspend fun markNotificationDelivered(eventId: String) = withContext(Dispatchers.IO) {

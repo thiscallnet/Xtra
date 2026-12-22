@@ -10,14 +10,14 @@ import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.LiveNotificationDeduplicator
 import com.github.andreyasadchy.xtra.repository.NotificationsRepository
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationNotifier
+import com.github.andreyasadchy.xtra.util.C
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
-import com.github.andreyasadchy.xtra.util.C
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -83,6 +83,32 @@ class ShownNotificationsDaoTest {
 
     @Test
     fun observedBroadcastReachesAndroidOnceDuringSlowPoll() = runBlocking {
+        checkSlowPoll(restarted = false)
+    }
+
+    @Test
+    fun latePollCannotReplaceRestartedBroadcast() = runBlocking {
+        checkSlowPoll(restarted = true)
+    }
+
+    @Test
+    fun previouslyQueuedBroadcastIsDiscardedAfterRestart() = runBlocking {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+        val repository = NotificationsRepository(
+            database.shownNotifications(), database.notificationUsers(), database.notificationEvents(),
+            app.xtraModule.graphQLRepository, app.xtraModule.helixRepository,
+        )
+        database.notificationUsers().insert(NotificationUser("42"))
+        repository.enqueueObservedStreams(listOf(stream))
+        val newer = Stream(id = "456", channelId = "42", createdAt = "2026-01-01T00:01:00Z")
+        repository.enqueueObservedStreams(listOf(newer))
+        assertEquals(2, database.notificationEvents().getAll().size)
+        assertEquals("42:456", repository.getPendingNotificationEvents().single().eventId)
+        repository.markNotificationDelivered("42:456")
+        assertEquals(0, database.notificationEvents().getAll().size)
+    }
+
+    private suspend fun checkSlowPoll(restarted: Boolean) = coroutineScope {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
         val notifier = LiveNotificationNotifier(app)
         assumeTrue("Notifications must be allowed on the test device", notifier.canPostNotifications())
@@ -94,6 +120,10 @@ class ShownNotificationsDaoTest {
             title = "Painting the Alps", gameName = "Art", createdAt = java.time.Instant.now().toString(),
             channelImageURL = "file:///nonexistent-test-avatar",
         )
+        val pollStream = if (restarted) Stream(
+            id = "previous-broadcast", channelId = id, channelName = "Mira",
+            title = "Old stream", createdAt = java.time.Instant.parse(sample.createdAt).minusSeconds(60).toString(),
+        ) else sample
         val started = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
         val repository = NotificationsRepository(
@@ -102,7 +132,7 @@ class ShownNotificationsDaoTest {
             liveNotificationStreamsProvider = {
                 started.complete(Unit)
                 release.await()
-                listOf(sample)
+                listOf(pollStream)
             },
         )
         val name = "test-live-${java.util.UUID.randomUUID()}"
@@ -124,6 +154,11 @@ class ShownNotificationsDaoTest {
             assertEquals(true, posted.extras.getCharSequence(android.app.Notification.EXTRA_TITLE).toString().contains("Mira"))
             release.complete(Unit)
             assertEquals(0, poll.await().delivered)
+            val active = manager.activeNotifications.single { it.tag == tag }.notification
+            assertEquals(
+                "$id:test-broadcast",
+                active.extras.getString("com.github.andreyasadchy.xtra.live_notification_event_id"),
+            )
             assertEquals(0, notifier.deliverPending(repository))
             assertEquals(0, repository.getPendingNotificationEvents().size)
         } finally {

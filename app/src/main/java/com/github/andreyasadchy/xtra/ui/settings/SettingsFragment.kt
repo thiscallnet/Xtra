@@ -1508,7 +1508,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
                     if (newValue == "custom") {
                         val input = android.widget.EditText(requireContext()).apply {
                             inputType = InputType.TYPE_CLASS_NUMBER
-                            hint = "1â€“600 seconds"
+                            hint = "1–600 seconds"
                         }
                         val dialog = requireActivity().getAlertDialogBuilder()
                             .setTitle(title)

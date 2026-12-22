@@ -33,6 +33,9 @@ interface ShownNotificationsDao {
     @Query("SELECT EXISTS(SELECT 1 FROM notifications WHERE channelId = :channelId)")
     fun isMonitored(channelId: String): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM shown_notifications WHERE channelId = :channelId AND startedAt > :startedAt)")
+    fun hasNewerBroadcast(channelId: String, startedAt: Long): Boolean
+
     // A crash must never leave a seen marker without its pending alert.
     @Transaction
     fun claim(item: ShownNotification, event: NotificationEvent?): Boolean {
@@ -43,7 +46,11 @@ interface ShownNotificationsDao {
             deleteList(listOf(legacy))
             return false
         }
-        if (event != null) enqueue(event)
+        if (event != null) {
+            // Remember stale IDs too. Repeated late snapshots must not re-alert after a restart.
+            if (hasNewerBroadcast(item.channelId, item.startedAt)) return false
+            enqueue(event)
+        }
         return true
     }
 
