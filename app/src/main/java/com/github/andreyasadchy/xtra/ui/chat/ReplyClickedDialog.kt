@@ -1,28 +1,21 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.content.ContextCompat.getSystemService
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.databinding.DialogChatMessageClickBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
 import com.github.andreyasadchy.xtra.util.C
-import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
-import com.google.mlkit.nl.translate.TranslateLanguage
-import java.util.Locale
 
 class ReplyClickedDialog : BottomSheetDialogFragment() {
 
@@ -35,7 +28,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
 
     companion object {
         private const val KEY_MESSAGING = "messaging"
-        private var selectedLanguage: String? = null
+        private val cardActions = ChatCardActions()
 
         fun newInstance(messagingEnabled: Boolean): ReplyClickedDialog {
             return ReplyClickedDialog().apply {
@@ -105,9 +98,6 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                     }
                 }
             }
-            if (requireContext().prefs().getBoolean(C.DEBUG_CHAT_FULL_MSG, false)) {
-                copyFullMsg.visibility = View.VISIBLE
-            }
         }
     }
 
@@ -135,43 +125,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                     copyMessage.visibility = View.GONE
                 }
             }
-            val clipboard = getSystemService(requireContext(), ClipboardManager::class.java)
-            copyClip.isVisible = !chatMessage.message.isNullOrBlank()
-            copyClip.setOnClickListener {
-                clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.message))
-                dismiss()
-            }
-            copyFullMsg.setOnClickListener {
-                clipboard?.setPrimaryClip(ClipData.newPlainText("label", chatMessage.fullMsg))
-                dismiss()
-            }
-            if (requireContext().prefs().getBoolean(C.CHAT_TRANSLATE, false) && (chatMessage.message != null || chatMessage.systemMsg != null) && Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a") {
-                translateMessage.visibility = View.VISIBLE
-                translateMessage.setOnClickListener {
-                    listener.onTranslateMessageClicked(chatMessage, null)
-                }
-                translateMessageSelectLanguage.visibility = View.VISIBLE
-                translateMessageSelectLanguage.setOnClickListener {
-                    val languages = TranslateLanguage.getAllLanguages()
-                    val names = languages.map { Locale.forLanguageTag(it).displayName }.toTypedArray()
-                    requireContext().getAlertDialogBuilder()
-                        .setSingleChoiceItems(names, languages.indexOf(selectedLanguage)) { _, which ->
-                            languages.getOrNull(which)?.let { language ->
-                                selectedLanguage = language
-                            }
-                        }
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            selectedLanguage?.let {
-                                listener.onTranslateMessageClicked(chatMessage, it)
-                            }
-                        }
-                        .setNegativeButton(getString(android.R.string.cancel), null)
-                        .show()
-                }
-            } else {
-                translateMessage.visibility = View.GONE
-                translateMessageSelectLanguage.visibility = View.GONE
-            }
+            cardActions.bind(this, chatMessage, ::dismiss, listener::onTranslateMessageClicked)
         }
     }
 

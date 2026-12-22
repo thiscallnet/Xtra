@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.chat
 
 import android.graphics.Color
 import android.view.ViewGroup
+import androidx.core.graphics.ColorUtils
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
@@ -12,6 +13,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPiece
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowBackground
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
+import com.google.android.material.color.MaterialColors
 
 internal fun isChatPopupMessageSelected(
     message: ChatMessage,
@@ -27,17 +29,24 @@ internal fun ChatMessage.matchesCardOwner(ownerId: String?, ownerLogin: String?)
     }
 
 internal fun ChatRowUiModel.forUserCard(message: ChatMessage, ownerId: String?, ownerLogin: String?): ChatRowUiModel {
-    // Event headings can name other people. Only omit the ordinary author prefix.
-    if (eventPresentation != null) return this
-    val author = if (message.matchesCardOwner(ownerId, ownerLogin)) {
+    val author = if (eventPresentation == null && message.matchesCardOwner(ownerId, ownerLogin)) {
         pieces.indexOfFirst { it is ChatPiece.Username && it.separator == ": " }
     } else -1
-    val content = if (author < 0) pieces else pieces.toMutableList().apply {
-        // Preserve piece indices used by moderation spans, and space after badges.
-        this[author] = ChatPiece.Text(if (getOrNull(author - 1) is ChatPiece.Badge) " " else "")
+    // Keep indices stable for moderation spans and retain the authors of replies and events.
+    fun List<ChatPiece>.withoutBadges() = map { if (it is ChatPiece.Badge) ChatPiece.Text("") else it }
+    val event = eventPresentation?.let {
+        it.copy(
+            titlePieces = it.titlePieces.withoutBadges(),
+            metadataPieces = it.metadataPieces.withoutBadges(),
+            bodyPieces = it.bodyPieces.withoutBadges(),
+        )
+    }
+    val content = pieces.mapIndexed { index, piece ->
+        if (index == author || piece is ChatPiece.Badge) ChatPiece.Text("") else piece
     }
     return copy(
         pieces = content,
+        eventPresentation = event,
         background = if (backgroundStyle == ChatRowBackground.NORMAL) Color.TRANSPARENT else background,
     )
 }
@@ -81,6 +90,8 @@ class MessageClickedChatAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder = ViewHolder(
         ChatMessageTextView(parent.context, v2Assets).apply {
+            val accent = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary)
+            interactionSelectionColor = ColorUtils.setAlphaComponent(accent, 44)
             setMessageTextSizeSp(messageTextSize)
             setAnimateGifs(animateGifs)
             setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.chat_history_selection, 0)
