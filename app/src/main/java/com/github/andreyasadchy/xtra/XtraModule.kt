@@ -16,6 +16,9 @@ import com.github.andreyasadchy.xtra.db.SearchHistoryMigrations
 import com.github.andreyasadchy.xtra.db.StreamFeedMigrations
 import com.github.andreyasadchy.xtra.db.GameFeedMigrations
 import com.github.andreyasadchy.xtra.db.NotificationMigrations
+import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.db.EmoteUsageMigrations
 import com.github.andreyasadchy.xtra.db.ViewingStatsMigrations
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
@@ -276,9 +279,25 @@ class XtraModule(private val application: Application) {
         StreamFeedCache(database)
     }
 
+    internal fun observeLiveStreams(streams: List<Stream>) {
+        if (streams.isEmpty() || !application.prefs().getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) ||
+            !LiveNotificationScheduler.isRealtime(application)
+        ) return
+        (application as XtraApp).applicationScope.launch(Dispatchers.IO) {
+            try {
+                LiveNotificationMonitor(application).observed(streams)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("LiveNotificationMonitor", "Stream observation failed", e)
+            }
+        }
+    }
+
     val streamFeedRefreshCoordinator by lazy {
         StreamFeedRefreshCoordinator(
             cache = streamFeedCache,
+            onLivePage = ::observeLiveStreams,
             onFollowedStreamsRefreshed = { streams ->
                 // Start history is only collected while the Expected Soon shelf is enabled.
                 val shelves = FollowingOverviewSections.visibleKeys(

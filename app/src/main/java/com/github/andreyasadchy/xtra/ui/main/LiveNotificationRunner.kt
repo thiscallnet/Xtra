@@ -1,21 +1,32 @@
 package com.github.andreyasadchy.xtra.ui.main
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.HelixRateLimit
 import com.github.andreyasadchy.xtra.repository.TwitchApiException
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.sanitizeLiveNotificationTechnicalMessage
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.max
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,12 +40,17 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
-import kotlin.math.max
+import kotlinx.coroutines.withTimeoutOrNull
+
+internal fun LiveStreamOnlineEvent.toNotificationStream() = Stream(
+    id = eventId,
+    channelId = broadcasterUserId,
+    channelLogin = broadcasterUserLogin,
+    channelName = broadcasterUserName,
+    createdAt = startedAt,
+)
 
 internal suspend fun awaitLiveNotificationRetry(
     retryDelayMs: Long,
@@ -71,12 +87,13 @@ internal class LiveNotificationWakeController {
 }
 
 /**
- * Shared Twitch monitoring runner used by Fast mode and Persistent real-time.
+ * Shared Twitch monitoring runner used by Smart and Persistent modes.
  * The owner controls Android process lifetime; this class owns EventSub,
  * Helix reconciliation, and durable notification delivery exactly once.
  */
 class LiveNotificationRunner(
     context: Context,
+    private val smart: Boolean = false,
     private val shouldContinue: () -> Boolean = { true },
     private val onMonitoringStopped: (() -> Unit)? = null,
 ) {
@@ -86,8 +103,13 @@ class LiveNotificationRunner(
     private val module = xtraApp.xtraModule
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val wakeController = LiveNotificationWakeController()
+    private val environmentChanges = Channel<Unit>(Channel.CONFLATED)
+    private val power = requireNotNull(applicationContext.getSystemService(PowerManager::class.java))
+    private val battery = requireNotNull(applicationContext.getSystemService(BatteryManager::class.java))
+    private val screenOffAt = AtomicLong(if (power.isInteractive) 0L else SystemClock.elapsedRealtime())
     private val networkAvailable = AtomicBoolean(false)
     private val nextDelayMs = AtomicLong(PARTIAL_EVENTSUB_RECONCILE_INTERVAL_MS)
+    private val lastPollElapsedMs = AtomicLong(0L)
     private val lastMonitorActivityElapsedMs = AtomicLong(0L)
     private val monitorWaiting = AtomicBoolean(false)
     private val eventSubStarted = AtomicBoolean(false)
@@ -100,8 +122,18 @@ class LiveNotificationRunner(
         helixHeaders = { TwitchApiHelper.getHelixHeaders(applicationContext) },
         channelIds = { module.notificationsRepository.getNotificationUserIds() },
         scope = scope,
-        onStreamOnline = {
-            requestImmediateReconciliation("eventsub_online")
+        onStreamOnline = { event ->
+            // Never block the socket processor (including its keepalive) on a poll.
+            scope.launch {
+                try {
+                    monitor.observed(listOf(event.toNotificationStream()))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "Unable to deliver online event", e)
+                    requestImmediateReconciliation("eventsub_recovery")
+                }
+            }
         },
         onRevocation = { revocation ->
             recordRevocation(revocation)
@@ -117,6 +149,41 @@ class LiveNotificationRunner(
     private var monitorJob: Job? = null
     private var heartbeatJob: Job? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var wakeReceiver: BroadcastReceiver? = null
+
+    private fun registerWakeReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                onEnvironmentChanged()
+            }
+        }
+        runCatching {
+            ContextCompat.registerReceiver(applicationContext, receiver, IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                if (smart) {
+                    addAction(Intent.ACTION_SCREEN_OFF)
+                    addAction(Intent.ACTION_POWER_CONNECTED)
+                    addAction(Intent.ACTION_POWER_DISCONNECTED)
+                    addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+                }
+                addAction(PowerManager.ACTION_DEVICE_IDLE_MODE_CHANGED)
+            }, ContextCompat.RECEIVER_NOT_EXPORTED)
+            wakeReceiver = receiver
+        }.onFailure { Log.w(TAG, "Unable to register live notification wake receiver", it) }
+    }
+
+    internal fun onEnvironmentChanged() {
+        if (smart) {
+            if (power.isInteractive) screenOffAt.set(0L)
+            else screenOffAt.compareAndSet(0L, SystemClock.elapsedRealtime())
+            environmentChanges.trySend(Unit)
+        } else if (!power.isDeviceIdleMode && monitorWaiting.get() && livePollOverdue(
+                lastPollElapsedMs.get(), SystemClock.elapsedRealtime(), nextDelayMs.get(),
+            )
+        ) {
+            requestImmediateReconciliation("device_active")
+        }
+    }
 
     fun start() {
         synchronized(lifecycleLock) {
@@ -129,7 +196,7 @@ class LiveNotificationRunner(
                     }
                     heartbeatJob?.cancel()
                     heartbeatJob = null
-                    unregisterNetworkCallback()
+                    unregisterCallbacks()
                     state = State.NEW
                 }
                 State.NEW -> Unit
@@ -139,6 +206,7 @@ class LiveNotificationRunner(
             monitorWaiting.set(false)
             networkAvailable.set(hasValidatedNetwork())
             registerNetworkCallback()
+            registerWakeReceiver()
             heartbeatJob = scope.launch { ownerHeartbeatLoop() }
             monitorJob = scope.launch { monitorLoop() }
         }
@@ -150,7 +218,7 @@ class LiveNotificationRunner(
                 return
             }
             state = State.STOPPED
-            unregisterNetworkCallback()
+            unregisterCallbacks()
             monitorJob?.cancel()
             monitorJob = null
             heartbeatJob?.cancel()
@@ -169,7 +237,10 @@ class LiveNotificationRunner(
         liveNotificationOwnerIsHealthy(
             runnerRunning = state == State.RUNNING && monitorJob?.isActive == true,
             networkWakeAvailable = networkCallbackRegistered.get(),
-            heartbeatFresh = isHeartbeatFresh(),
+            heartbeatFresh = isHeartbeatFresh() && !(monitorWaiting.get() && livePollOverdue(
+                lastPollElapsedMs.get(), SystemClock.elapsedRealtime(),
+                nextDelayMs.get() + LIVE_NOTIFICATION_OWNER_HEALTH_TIMEOUT_MS,
+            )),
         )
     }
 
@@ -191,11 +262,25 @@ class LiveNotificationRunner(
     private suspend fun monitorLoop() {
         var notifyOwner = false
         var reconciliationReason = "startup"
+        var lastFullCheckMs = 0L
         try {
             while (currentCoroutineContext().isActive && isMonitoringEnabled()) {
                 recordMonitorActivity()
+                lastPollElapsedMs.set(SystemClock.elapsedRealtime())
+                if (smart && power.isDeviceIdleMode &&
+                    !power.isIgnoringBatteryOptimizations(applicationContext.packageName)
+                ) {
+                    // Android blocks network in deep idle. Wait for a maintenance window or exit.
+                    awaitWhileMonitorWaiting {
+                        nextDelayMs.set(LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS)
+                        withTimeoutOrNull(LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS) { environmentChanges.receive() }
+                    }
+                    reconciliationReason = "device_active"
+                    continue
+                }
+                if (reconciliationReason == "device_active") networkAvailable.set(hasValidatedNetwork())
                 if (!networkAvailable.get()) {
-                    if (!networkCallbackRegistered.get() && hasValidatedNetwork()) {
+                    if (hasValidatedNetwork()) {
                         networkAvailable.set(true)
                         reconciliationReason = "network_recovered"
                         continue
@@ -235,8 +320,11 @@ class LiveNotificationRunner(
                 var retryDelayMs: Long? = null
                 var retryDelayInterruptible = false
                 var helixMinimumDelayMs: Long? = null
+                val skipIds = coveredChannelsToSkip(
+                    reconciliationReason, coverage, lastFullCheckMs, SystemClock.elapsedRealtime(),
+                )
                 val result = try {
-                    monitor.poll(onHelixRateLimit = { rateLimit ->
+                    monitor.poll(skipIds = skipIds, onHelixRateLimit = { rateLimit ->
                         val minimumDelayMs = helixRateLimitMinimumDelayMs(rateLimit)
                         if (minimumDelayMs != null) {
                             helixMinimumDelayMs = maxOf(
@@ -248,7 +336,7 @@ class LiveNotificationRunner(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: TwitchApiException) {
-                    Log.w(TAG, "Fast live notification poll failed: ${e.message}", e)
+                    Log.w(TAG, "Live notification poll failed: ${e.message}", e)
                     retryDelayMs = applyHelixMinimumDelay(
                         coverageDelayMs = rateLimitDelay(e),
                         helixMinimumDelayMs = helixMinimumDelayMs,
@@ -258,7 +346,7 @@ class LiveNotificationRunner(
                     null
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Fast live notification poll failed", e)
+                    Log.w(TAG, "Live notification poll failed", e)
                     retryDelayMs = applyHelixMinimumDelay(
                         coverageDelayMs = NETWORK_RETRY_INTERVAL_MS,
                         helixMinimumDelayMs = helixMinimumDelayMs,
@@ -268,6 +356,7 @@ class LiveNotificationRunner(
                     null
                 }
                 result?.let {
+                    if (skipIds.isEmpty()) lastFullCheckMs = SystemClock.elapsedRealtime()
                     recordSuccess(it.delivered, it.api)
                     var postPollRefreshSucceeded = true
                     if (eventSubStarted.get()) {
@@ -295,6 +384,10 @@ class LiveNotificationRunner(
                             helixMinimumDelayMs = helixMinimumDelayMs,
                         )
                     )
+                    applicationContext.prefs().edit {
+                        putInt(C.LIVE_NOTIFICATION_LAST_COVERAGE, coverage.activeSubscriptionCount)
+                        putString(C.LIVE_NOTIFICATION_LAST_REASON, reconciliationReason)
+                    }
                     if (BuildConfig.PERF_DIAGNOSTICS) {
                         val coverageState = liveNotificationCoverageState(
                             desiredChannelCount = coverage.desiredChannelCount,
@@ -314,6 +407,7 @@ class LiveNotificationRunner(
                     }
                 }
                 if (retryDelayMs != null) {
+                    nextDelayMs.set(retryDelayMs)
                     awaitWhileMonitorWaiting {
                         awaitLiveNotificationRetry(
                             retryDelayMs,
@@ -323,8 +417,9 @@ class LiveNotificationRunner(
                     }
                     reconciliationReason = wakeController.consumeReason() ?: "rate_limit_retry"
                 } else {
-                    reconciliationReason = waitForNextPoll()
-                        ?: if (coverage.complete) "periodic_safety" else "periodic_partial_coverage"
+                    reconciliationReason = waitForNextPoll(
+                        adapt = smart && result != null && result.channelCount > 0 && !coverage.complete,
+                    ) ?: if (coverage.complete) "periodic_safety" else "periodic_partial_coverage"
                 }
             }
         } finally {
@@ -338,7 +433,7 @@ class LiveNotificationRunner(
                 synchronized(lifecycleLock) {
                     if (state == State.RUNNING && monitorJob === loopJob) {
                         monitorJob = null
-                        unregisterNetworkCallback()
+                        unregisterCallbacks()
                         state = State.NEW
                         notifyOwner = true
                     }
@@ -357,13 +452,39 @@ class LiveNotificationRunner(
         }
     }
 
-    private suspend fun waitForNextPoll(timeoutMs: Long = nextDelayMs.get()): String? {
+    private suspend fun waitForNextPoll(adapt: Boolean = false): String? {
+        val minimum = nextDelayMs.get()
+        val started = SystemClock.elapsedRealtime()
+        lastPollElapsedMs.set(started)
         return awaitWhileMonitorWaiting {
-            val woke = withTimeoutOrNull(timeoutMs) {
-                wakeController.signal.receiveCatching()
-                true
-            } ?: false
-            if (woke) wakeController.consumeReason() else null
+            // Recompute from the original deadline. Screen and power changes must neither trigger
+            // an extra lookup nor restart a full interval every time the user switches apps.
+            var changed = false
+            while (true) {
+                val now = SystemClock.elapsedRealtime()
+                val interval = if (adapt) {
+                    maxOf(minimum, smartLiveIntervalMs(
+                        foreground = xtraApp.isInForeground,
+                        interactive = power.isInteractive,
+                        charging = battery.isCharging,
+                        powerSave = power.isPowerSaveMode,
+                        idle = power.isDeviceIdleMode,
+                        screenOffMs = screenOffAt.get().takeIf { it > 0 }?.let { now - it } ?: 0L,
+                    ))
+                } else minimum
+                nextDelayMs.set(interval)
+                val remaining = interval - (now - started)
+                if (remaining <= 0) return@awaitWhileMonitorWaiting if (changed) "device_active" else null
+                val explicit = withTimeoutOrNull(remaining) {
+                    select<Boolean> {
+                        wakeController.signal.onReceiveCatching { true }
+                        if (smart) environmentChanges.onReceive { false }
+                    }
+                } ?: break
+                if (explicit) return@awaitWhileMonitorWaiting wakeController.consumeReason()
+                changed = true
+            }
+            null
         }
     }
 
@@ -487,7 +608,9 @@ class LiveNotificationRunner(
         }
     }
 
-    private fun unregisterNetworkCallback() {
+    private fun unregisterCallbacks() {
+        wakeReceiver?.let { runCatching { applicationContext.unregisterReceiver(it) } }
+        wakeReceiver = null
         networkCallback?.let { callback ->
             runCatching {
                 (applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager)

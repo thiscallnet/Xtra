@@ -20,7 +20,7 @@ internal fun shouldContinueProcessRunner(
         mode == C.LIVE_NOTIFICATIONS_MODE_PERSISTENT && !persistentServiceRunning
 }
 
-/** Owns the shared process runner for Fast mode or a failed Persistent-service start. */
+/** Owns the shared process runner for Smart mode or a failed Persistent-service start. */
 object LiveNotificationRealtimeEngine {
 
     private val lock = Any()
@@ -40,6 +40,7 @@ object LiveNotificationRealtimeEngine {
                 owner = owner,
                 runner = LiveNotificationRunner(
                     context = applicationContext,
+                    smart = owner == LiveNotificationProcessOwner.FAST,
                     shouldContinue = {
                         shouldContinueProcessRunner(
                             owner = owner,
@@ -53,6 +54,11 @@ object LiveNotificationRealtimeEngine {
             ).also { current = it }
             ownedRunner.runner.start()
         }
+    }
+
+    internal fun onVisibilityChanged() {
+        val runner = synchronized(lock) { current?.runner }
+        runner?.onEnvironmentChanged()
     }
 
     fun stop() {

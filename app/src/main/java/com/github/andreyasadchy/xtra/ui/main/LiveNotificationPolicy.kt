@@ -114,8 +114,42 @@ internal fun shouldRunLiveNotificationWatchdog(
 internal fun offlineLiveNotificationRetryDelayMs(
     cachedChannelCount: Int,
     networkWakeAvailable: Boolean,
-): Long = if (cachedChannelCount == 0 && networkWakeAvailable) {
-    NO_CHANNELS_RECONCILE_INTERVAL_MS
-} else {
-    NETWORK_RETRY_INTERVAL_MS
+): Long = when {
+    !networkWakeAvailable -> NETWORK_RETRY_INTERVAL_MS
+    cachedChannelCount == 0 -> NO_CHANNELS_RECONCILE_INTERVAL_MS
+    // Connectivity callbacks normally resume us immediately. Keep a safety check for missed callbacks.
+    else -> LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS
+}
+
+// elapsedRealtime includes sleep. Coroutine delays can still have time left after wake.
+internal fun livePollOverdue(lastAttemptMs: Long, nowMs: Long, intervalMs: Long): Boolean =
+    lastAttemptMs > 0 && nowMs - lastAttemptMs >= intervalMs
+
+// Always run a full check on startup, on explicit wakes and when the safety interval expires.
+internal fun coveredChannelsToSkip(
+    reason: String,
+    coverage: LiveEventSubCoverage,
+    lastFullCheckMs: Long,
+    nowMs: Long,
+): Set<String> = if (
+    reason == "periodic_partial_coverage" && coverage.connected && !coverage.suspended &&
+    !coverage.complete && lastFullCheckMs > 0 && nowMs - lastFullCheckMs < FULL_EVENTSUB_RECONCILE_INTERVAL_MS
+) coverage.coveredIds else emptySet()
+
+private const val MINUTE_MS = 60_000L
+
+/** Only applies to uncovered channels. A complete socket or an empty list keeps its longer interval. */
+internal fun smartLiveIntervalMs(
+    foreground: Boolean,
+    interactive: Boolean,
+    charging: Boolean,
+    powerSave: Boolean,
+    idle: Boolean,
+    screenOffMs: Long,
+): Long = when {
+    idle -> LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS
+    charging || (foreground && interactive) -> MINUTE_MS
+    !interactive && screenOffMs >= 30 * MINUTE_MS -> 15 * MINUTE_MS
+    powerSave || (!interactive && screenOffMs >= 5 * MINUTE_MS) -> 5 * MINUTE_MS
+    else -> 2 * MINUTE_MS
 }

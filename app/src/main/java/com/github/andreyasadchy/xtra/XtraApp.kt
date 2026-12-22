@@ -45,6 +45,7 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedPrewarmScheduler
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
+import com.github.andreyasadchy.xtra.ui.main.LiveNotificationRealtimeEngine
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -267,6 +268,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                 if (wasInBackground) {
                     val awayMs = backgroundStartedElapsedMs?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0L) }
                     if (awayMs != null) {
+                        LiveNotificationRealtimeEngine.onVisibilityChanged()
                         StreamFeedPrewarmScheduler.recordBackgroundReturn(this@XtraApp, awayMs)
                         xtraModule.streamFeedRefreshCoordinator.onAppForeground(awayMs)
                         xtraModule.gameFeedRefreshCoordinator.onAppForeground(awayMs)
@@ -282,6 +284,7 @@ class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Confi
                 isInForeground = startedActivityCount > 0
                 if (!isInForeground) {
                     backgroundStartedElapsedMs = SystemClock.elapsedRealtime()
+                    LiveNotificationRealtimeEngine.onVisibilityChanged()
                     StreamFeedPrewarmScheduler.schedule(this@XtraApp)
                     xtraModule.onStreamPreloadAppBackground()
                 }

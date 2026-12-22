@@ -1,10 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.main
 
 import android.content.Context
-import android.util.Log
-import com.github.andreyasadchy.xtra.XtraApp
-import com.github.andreyasadchy.xtra.repository.HelixRateLimit
+import android.content.SharedPreferences
 import com.github.andreyasadchy.xtra.repository.NotificationsRepository
+import android.util.Log
+import androidx.core.content.edit
+import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.HelixRateLimit
 import com.github.andreyasadchy.xtra.repository.NotificationUserSyncResult
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -13,7 +16,6 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import androidx.core.content.edit
 
 internal const val LIVE_NOTIFICATION_FOLLOW_SYNC_INTERVAL_MS = 6 * 60 * 60 * 1000L
 internal const val LIVE_NOTIFICATION_FOLLOW_SYNC_RETRY_INTERVAL_MS = 30 * 60 * 1000L
@@ -24,19 +26,33 @@ internal const val LIVE_NOTIFICATION_FOLLOW_SYNC_RETRY_INTERVAL_MS = 30 * 60 * 1
  * Both WorkManager and the opportunistic EventSub engine use this class so they cannot
  * race while updating the live-state and pending-event tables.
  */
-class LiveNotificationMonitor(context: Context) {
+class LiveNotificationMonitor(
+    context: Context,
+    private val repository: NotificationsRepository = (context.applicationContext as XtraApp).xtraModule.notificationsRepository,
+    private val prefs: SharedPreferences = context.applicationContext.prefs(),
+) {
 
     private val context = context.applicationContext
     private val notifier = LiveNotificationNotifier(this.context)
     private val watchStreakNotifier = WatchStreakReminderNotifier(this.context)
     private val xtraApp = this.context as XtraApp
 
+    // Only positive, fresh observations enter here. A page is never a full offline snapshot.
+    internal suspend fun observed(streams: List<Stream>) = deliveryMutex.withLock {
+        if (!prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) ||
+            !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false) ||
+            LiveNotificationScheduler.normalizeMode(prefs.getString(C.LIVE_NOTIFICATIONS_MODE, null)) ==
+                C.LIVE_NOTIFICATIONS_MODE_BATTERY || !notifier.canPostNotifications()
+        ) return@withLock
+        repository.enqueueObservedStreams(streams)
+        if (prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)) notifier.deliverPending(repository)
+    }
+
     suspend fun poll(
         baselineOnly: Boolean = false,
+        skipIds: Set<String> = emptySet(),
         onHelixRateLimit: ((HelixRateLimit) -> Unit)? = null,
-    ): PollResult = mutex.withLock {
-        val prefs = context.prefs()
-        val repository = xtraApp.xtraModule.notificationsRepository
+    ): PollResult = pollMutex.withLock {
         val liveNotificationsEnabled = prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)
         val watchStreakProtectionEnabled = prefs.getBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false)
         if (!liveNotificationsEnabled && !watchStreakProtectionEnabled) {
@@ -86,25 +102,39 @@ class LiveNotificationMonitor(context: Context) {
 
             val effectiveBaselineOnly = baselineOnly &&
                 !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false)
-            repository.getNewStreams(
-                networkLibrary = networkLibrary,
-                gqlHeaders = gqlHeaders,
-                helixHeaders = helixHeaders,
-                includeFollowedStreams = false,
-                preferHelix = gqlHeaders[C.HEADER_TOKEN].isNullOrBlank(),
-                enqueueNotificationEvents = !effectiveBaselineOnly,
-                onHelixRateLimit = onHelixRateLimit,
-                onApiUsed = { apiUsed = it },
-            )
-            if (!prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) || !notifier.canPostNotifications()) {
-                repository.clearPendingNotificationEvents()
-                notifier.cancelLiveNotifications()
-            } else {
-                delivered = notifier.deliverPending(repository)
-                if (effectiveBaselineOnly) {
-                    prefs.edit { putBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, true) }
+            val lookupFailure = try {
+                repository.getNewStreams(
+                    networkLibrary = networkLibrary,
+                    gqlHeaders = gqlHeaders,
+                    helixHeaders = helixHeaders,
+                    includeFollowedStreams = false,
+                    skipIds = skipIds,
+                    preferHelix = gqlHeaders[C.HEADER_TOKEN].isNullOrBlank(),
+                    enqueueNotificationEvents = !effectiveBaselineOnly,
+                    onHelixRateLimit = onHelixRateLimit,
+                    onApiUsed = { apiUsed = it },
+                )
+                null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A failed lookup must not strand previously committed or partially loaded alerts.
+                e
+            }
+            deliveryMutex.withLock {
+                if (!prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) || !notifier.canPostNotifications()) {
+                    repository.clearPendingNotificationEvents()
+                    notifier.cancelLiveNotifications()
+                } else {
+                    delivered = notifier.deliverPending(repository)
+                    if (lookupFailure == null && apiUsed != "none" &&
+                        !prefs.getBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, false)
+                    ) {
+                        prefs.edit { putBoolean(C.LIVE_NOTIFICATION_BASELINE_INITIALIZED, true) }
+                    }
                 }
             }
+            lookupFailure?.let { throw it }
             channelCount = repository.getNotificationUserIds().size
             prefs.edit { putInt(C.LIVE_NOTIFICATION_CACHED_CHANNEL_COUNT, channelCount) }
         }
@@ -126,7 +156,6 @@ class LiveNotificationMonitor(context: Context) {
     }
 
     internal fun nextNotificationUserSyncDelayMs(now: Long = System.currentTimeMillis()): Long {
-        val prefs = context.prefs()
         val useLocalFollows = (prefs.getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0) != 0
         if (useLocalFollows) return NO_CHANNELS_RECONCILE_INTERVAL_MS
         return nextNotificationUserSyncDelayMs(
@@ -139,7 +168,6 @@ class LiveNotificationMonitor(context: Context) {
     private fun shouldSyncNotificationUsers(): Boolean = shouldSyncNotificationUsers(System.currentTimeMillis())
 
     private fun shouldSyncNotificationUsers(now: Long): Boolean {
-        val prefs = context.prefs()
         val lastSuccess = prefs.getLong(C.LIVE_NOTIFICATION_LAST_SYNC_SUCCESS, 0L)
         val lastAttempt = prefs.getLong(C.LIVE_NOTIFICATION_LAST_SYNC_ATTEMPT, 0L)
         return nextNotificationUserSyncDelayMs(lastSuccess, lastAttempt, now) == 0L
@@ -154,7 +182,9 @@ class LiveNotificationMonitor(context: Context) {
 
     companion object {
         private const val TAG = "LiveNotificationMonitor"
-        private val mutex = Mutex()
+        // A slow network poll must never delay an independent live observation.
+        private val pollMutex = Mutex()
+        private val deliveryMutex = Mutex()
     }
 }
 

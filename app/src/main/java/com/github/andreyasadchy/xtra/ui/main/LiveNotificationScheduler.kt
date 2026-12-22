@@ -360,7 +360,10 @@ object LiveNotificationScheduler {
         }
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val triggerAt = SystemClock.elapsedRealtime() + LIVE_NOTIFICATION_WATCHDOG_INTERVAL_MS
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (selectedMode == C.LIVE_NOTIFICATIONS_MODE_FAST) {
+            // Smart can catch up at the next wake. Never wake a sleeping phone just to check the runner.
+            alarmManager.set(AlarmManager.ELAPSED_REALTIME, triggerAt, watchdogPendingIntent(context))
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             alarmManager.setAndAllowWhileIdle(
                 AlarmManager.ELAPSED_REALTIME_WAKEUP,
                 triggerAt,

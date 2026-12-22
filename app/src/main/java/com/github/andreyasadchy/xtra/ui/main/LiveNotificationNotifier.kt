@@ -68,7 +68,28 @@ class LiveNotificationNotifier(private val context: Context) {
         }
         // All durable text alerts are posted before any avatar request starts. An image CDN
         // failure must never delay or duplicate the live alert itself.
-        deliveredEvents.forEach(::enqueueRichUpdate)
+        if (deliveredEvents.isNotEmpty()) {
+            richUpdateScope.launch(Dispatchers.IO) {
+                val prefs = context.prefs()
+                if (!prefs.getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true)) return@launch
+                val network = prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP)
+                val headers = TwitchApiHelper.getHelixHeaders(context)
+                val details = repository.enrichOnlineEvents(deliveredEvents, network, headers) { event ->
+                    prefs.getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true) && isActiveEvent(event)
+                }
+                val profiles = if (prefs.getBoolean(C.LIVE_NOTIFICATION_SHOW_AVATAR, true)) {
+                    repository.enrichNewStreamsWithProfiles(
+                        details.map { it.toStream() }, network, headers,
+                    ).associate { it.channelId to it.channelImageURL }
+                } else emptyMap()
+                details.forEachIndexed { index, event ->
+                    enqueueRichUpdate(
+                        event.copy(channelImageURL = profiles[event.channelId] ?: event.channelImageURL),
+                        metadataChanged = event != deliveredEvents[index],
+                    )
+                }
+            }
+        }
         firstError?.let { throw it }
         return delivered
     }
@@ -142,7 +163,7 @@ class LiveNotificationNotifier(private val context: Context) {
         val showCategory = !richContent || context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_CATEGORY, true)
         val showViewers = richContent && context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_VIEWERS, false)
         val streamTitle = event.title?.takeIf { it.isNotBlank() && showTitle }
-            ?: gameName?.let { context.getString(R.string.live_notification_streaming, it) }
+            ?: gameName?.takeIf { showCategory }?.let { context.getString(R.string.live_notification_streaming, it) }
             ?: context.getString(R.string.live_notification_live_now)
         val notificationSubtext = listOfNotNull(
             gameName?.takeIf { showCategory },
@@ -174,6 +195,8 @@ class LiveNotificationNotifier(private val context: Context) {
         notificationIntent.setClassName(context, MainActivity::class.java.name)
         notificationIntent.flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
         notificationIntent.action = MainActivity.INTENT_LIVE_NOTIFICATION
+        // Extras do not participate in PendingIntent identity.
+        notificationIntent.data = android.net.Uri.fromParts("xtra-live", event.channelId, null)
         notificationIntent.putExtra(MainActivity.KEY_VIDEO, event.toStream())
         setContentIntent(
             PendingIntent.getActivity(
@@ -213,9 +236,16 @@ class LiveNotificationNotifier(private val context: Context) {
         }
     }.build()
 
-    private fun enqueueRichUpdate(event: NotificationEvent) {
+    private fun isActiveEvent(event: NotificationEvent): Boolean = runCatching {
+        notificationManager.activeNotifications.any {
+            it.tag == liveNotificationTag(event) && it.id == notificationId(event) &&
+                isLiveNotificationGenerationCurrent(it.notification.extras.getString(NOTIFICATION_EVENT_ID_EXTRA), event.eventId)
+        }
+    }.getOrDefault(false)
+
+    private fun enqueueRichUpdate(event: NotificationEvent, metadataChanged: Boolean) {
         if (!context.prefs().getBoolean(C.LIVE_NOTIFICATION_RICH_CONTENT, true)) return
-        if (!context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_AVATAR, true) &&
+        if (!metadataChanged && !context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_AVATAR, true) &&
             !context.prefs().getBoolean(C.LIVE_NOTIFICATION_SHOW_PREVIEW, true)
         ) return
         richUpdateScope.launch(Dispatchers.IO) {
@@ -231,15 +261,11 @@ class LiveNotificationNotifier(private val context: Context) {
             }
             val preview = previewDeferred.await()
             val avatar = avatarDeferred.await()
-            if (preview == null && avatar == null) return@launch
+            if (!metadataChanged && preview == null && avatar == null) return@launch
             withContext(Dispatchers.Main.immediate) {
                 runCatching {
                     synchronized(notificationLock) {
-                        val activeNotification = notificationManager.activeNotifications
-                            .firstOrNull { it.tag == liveNotificationTag(event) && it.id == notificationId(event) }
-                            ?: return@synchronized
-                        val activeEventId = activeNotification.notification.extras.getString(NOTIFICATION_EVENT_ID_EXTRA)
-                        if (!isLiveNotificationGenerationCurrent(activeEventId, event.eventId)) return@synchronized
+                        if (!isActiveEvent(event)) return@synchronized
                         notificationManager.notify(
                             liveNotificationTag(event),
                             notificationId(event),
