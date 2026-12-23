@@ -33,7 +33,6 @@ import androidx.core.net.toUri
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.DeviceInfo
 import androidx.media3.common.ForwardingSimpleBasePlayer
-import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -46,8 +45,10 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.C as Media3C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.cast.Cast
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.RemoteCastPlayer
+import com.google.android.gms.cast.MediaLoadRequestData
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
@@ -1283,22 +1284,15 @@ class PlaybackService : MediaSessionService() {
             CastPlayer.Builder(this)
                 .setLocalPlayer(player)
                 .setTransferCallback { sourcePlayer, targetPlayer ->
-                    val metadataSource = object : ForwardingPlayer(sourcePlayer) {
-                        override fun getMediaItemAt(index: Int): MediaItem {
-                            val item = super.getMediaItemAt(index)
-                            return if (index == sourcePlayer.currentMediaItemIndex && viewingContentType != null &&
-                                prefs().getBoolean(C.SYSTEM_MEDIA_CONTROLS_ENABLED, true)
-                            ) {
-                                item.buildUpon().setMediaMetadata(systemMediaMetadata()).build()
-                            } else {
-                                item
-                            }
-                        }
+                    transferCastPlayback(sourcePlayer, targetPlayer, ::sendLiveCastLoad) {
+                        if (viewingContentType != null && prefs().getBoolean(C.SYSTEM_MEDIA_CONTROLS_ENABLED, true)) {
+                            systemMediaMetadata()
+                        } else null
                     }
-                    CastPlayer.TransferCallback.DEFAULT.transferState(metadataSource, targetPlayer)
                 }
                 .setRemotePlayer(
                     RemoteCastPlayer.Builder(this)
+                        .setMediaItemConverter(TwitchCastMediaItemConverter())
                         .setSeekBackIncrementMs(player.seekBackIncrement)
                         .setSeekForwardIncrementMs(player.seekForwardIncrement)
                         .build(),
@@ -1756,7 +1750,10 @@ class PlaybackService : MediaSessionService() {
                                         channelLogo = channelLogo,
                                     )
                                 }
-                                setPlaybackSource(player, runtime.createHlsMediaSource(mediaItem), position)
+                                setPlaybackSource(
+                                    player, runtime.createHlsMediaSource(mediaItem),
+                                    customCommand.customExtras.getBoolean(PLAY_WHEN_READY, true), position,
+                                )
                                 runtime.setPrimaryPlaybackMediaItem(mediaItem)
                                 vodClipMediaItemId = mediaItem.mediaId
                                 vodClipMediaItemUri = mediaItem.localConfiguration?.uri?.toString()
@@ -1841,7 +1838,8 @@ class PlaybackService : MediaSessionService() {
                                                 }.build()
                                             )
                                         }.build()
-                                    )
+                                    ),
+                                    customCommand.customExtras.getBoolean(PLAY_WHEN_READY, true),
                                 )
                                 xtraModule.streamMedia3Runtime.setPrimaryPlaybackMediaItem(null)
                                 session.player.volume = prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
@@ -3253,6 +3251,7 @@ class PlaybackService : MediaSessionService() {
             val activePlayer = setPlaybackSource(
                 player,
                 createVodMediaSource(uri, "$LIVE_REWIND_MEDIA_ID_PREFIX$vodId"),
+                extras.getBoolean(PLAY_WHEN_READY, true),
                 if (extras.containsKey(PLAYBACK_POSITION)) {
                     extras.getLong(PLAYBACK_POSITION)
                 } else {
@@ -6224,7 +6223,7 @@ class PlaybackService : MediaSessionService() {
         )
         val playbackSource = preloaded?.mediaSource ?: runtime.createLiveMediaSource(mediaItem, desired)
         updateLiveClipSource(playbackMediaItem)
-        val activePlayer = setPlaybackSource(player, playbackSource)
+        val activePlayer = setPlaybackSource(player, playbackSource, extras.getBoolean(PLAY_WHEN_READY, true))
         runtime.setVaftEvidenceAlternateSource(playbackMediaItem, isAlternate = false)
         runtime.setPrimaryPlaybackMediaItem(playbackMediaItem)
         activePlayer.volume = if (extras.getBoolean(SUPPRESS_VAFT_OUTPUT)) 0f else prefs().getInt(C.PLAYER_VOLUME, 100) / 100f
@@ -6272,9 +6271,20 @@ class PlaybackService : MediaSessionService() {
     private fun isCasting(): Boolean =
         castPlayer?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
 
+    private fun sendLiveCastLoad(request: MediaLoadRequestData): Boolean {
+        val client = Cast.getSingletonInstance(this).currentCastSession?.remoteMediaClient ?: return false
+        client.load(request).setResultCallback { result ->
+            if (!result.status.isSuccess) {
+                Log.w("PlaybackService", "Cast live LOAD failed with status ${result.status.statusCode}")
+            }
+        }
+        return true
+    }
+
     private fun setPlaybackSource(
         localPlayer: ExoPlayer,
         source: MediaSource,
+        playWhenReady: Boolean,
         positionMs: Long = Media3C.TIME_UNSET,
     ): Player {
         val activePlayer = mediaSession?.player ?: localPlayer
@@ -6286,7 +6296,7 @@ class PlaybackService : MediaSessionService() {
                     setMediaMetadata(systemMediaMetadata())
                 }
             }.build()
-            activePlayer.setMediaItem(item, positionMs)
+            loadCastItem(activePlayer, item, positionMs, playWhenReady, ::sendLiveCastLoad)
         } else {
             localPlayer.setMediaSource(source, positionMs)
         }
