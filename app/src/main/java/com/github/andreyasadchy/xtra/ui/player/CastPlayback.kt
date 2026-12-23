@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import androidx.annotation.OptIn
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.DefaultMediaItemConverter
 import androidx.media3.cast.MediaItemConverter
@@ -10,6 +11,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import com.google.android.gms.cast.MediaInfo
 import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaQueueItem
@@ -39,6 +41,7 @@ private fun sendLiveAtEdge(
     return send(MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(autoplay).build())
 }
 
+@OptIn(UnstableApi::class)
 internal fun transferCastPlayback(
     source: Player,
     target: Player,
@@ -65,6 +68,7 @@ internal fun transferCastPlayback(
     CastPlayer.TransferCallback.DEFAULT.transferState(transferring, destination)
 }
 
+@OptIn(UnstableApi::class)
 internal class TwitchCastMediaItemConverter : MediaItemConverter {
     private val delegate = DefaultMediaItemConverter()
 
