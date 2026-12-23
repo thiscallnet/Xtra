@@ -154,8 +154,15 @@ jobs:
         else
           status=$?
         fi
-        grep -Fq 'Received status code 429 from server' "$log" || exit "$status"
-        echo "::warning::Dependency download rate limited. Retrying lint once in 60 seconds."
+        if grep -Fq 'Received status code 429 from server' "$log"; then
+          reason="Dependency download rate limited"
+        elif grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:" "$log"; then
+          reason="Kotlin plugin resolution failed"
+          lint+=(--refresh-dependencies)
+        else
+          exit "$status"
+        fi
+        echo "::warning::$reason. Retrying lint once in 60 seconds."
         sleep 60
         "${lint[@]}"
 
