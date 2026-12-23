@@ -10,6 +10,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.platform.app.InstrumentationRegistry
 import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadRequestData
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -62,11 +63,17 @@ class CastPlaybackTest {
     fun transferStartsLiveAtReceiverDefaultAndPreservesVodPosition() = withPlayers { source, receiver ->
         source.playWhenReady = true
         source.setMediaItem(live, 42000)
-        transferCastPlayback(source, receiver) { MediaMetadata.Builder().setTitle("Channel").build() }
-        assertEquals(Load(true, C.TIME_UNSET, "Channel"), receiver.load)
+        transferCastPlayback(source, receiver, receiver::sendLive) { MediaMetadata.Builder().setTitle("Channel").build() }
+        assertEquals(null, receiver.load)
+        val request = requireNotNull(receiver.request)
+        assertEquals(MediaLoadRequestData.PLAY_POSITION_UNASSIGNED, request.currentTime)
+        assertEquals(null, request.queueData)
+        assertEquals(true, request.autoplay)
+        assertEquals(MediaInfo.STREAM_TYPE_LIVE, request.mediaInfo?.streamType)
+        assertEquals("Channel", request.mediaInfo?.metadata?.getString(com.google.android.gms.cast.MediaMetadata.KEY_TITLE))
         source.playWhenReady = false
         source.setMediaItem(MediaItem.fromUri("https://example.org/vod.m3u8"), 25000)
-        transferCastPlayback(source, receiver) { null }
+        transferCastPlayback(source, receiver, receiver::sendLive) { null }
         assertEquals(Load(false, 25000, null), receiver.load)
     }
 
@@ -77,10 +84,20 @@ class CastPlaybackTest {
         receiver.playWhenReady = true
         assertEquals(false, receiver.load?.autoplay)
         receiver.playWhenReady = false
-        loadCastItem(receiver, live, C.TIME_UNSET, true)
+        loadCastItem(receiver, live, C.TIME_UNSET, true) { false }
         assertEquals(Load(true, C.TIME_UNSET, null), receiver.load)
-        loadCastItem(receiver, MediaItem.fromUri("https://example.org/clip.mp4"), 8000, false)
+        loadCastItem(receiver, MediaItem.fromUri("https://example.org/clip.mp4"), 8000, false, receiver::sendLive)
         assertEquals(Load(false, 8000, null), receiver.load)
+    }
+
+    @Test
+    fun connectedLiveLoadOmitsQueueAndSeekEvenWhenPaused() = withPlayers { _, receiver ->
+        loadCastItem(receiver, live, C.TIME_UNSET, false, receiver::sendLive)
+        val request = requireNotNull(receiver.request)
+        assertEquals(false, request.autoplay)
+        assertEquals(null, request.queueData)
+        assertEquals(MediaLoadRequestData.PLAY_POSITION_UNASSIGNED, request.currentTime)
+        assertEquals(null, receiver.load)
     }
 
     private fun withPlayers(block: (ExoPlayer, RecordingReceiver) -> Unit) {
@@ -98,6 +115,12 @@ class CastPlaybackTest {
     private data class Load(val autoplay: Boolean, val position: Long, val title: String?)
 
     private class RecordingReceiver(player: ExoPlayer) : ForwardingPlayer(player) {
+        var request: MediaLoadRequestData? = null
+        fun sendLive(data: MediaLoadRequestData): Boolean {
+            request = data
+            return true
+        }
+
         private var autoplay = false
         var load: Load? = null
         override fun getDeviceInfo() = DeviceInfo.Builder(DeviceInfo.PLAYBACK_TYPE_REMOTE).build()

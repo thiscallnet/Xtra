@@ -45,8 +45,10 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.VideoSize
 import androidx.media3.common.C as Media3C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.cast.Cast
 import androidx.media3.cast.CastPlayer
 import androidx.media3.cast.RemoteCastPlayer
+import com.google.android.gms.cast.MediaLoadRequestData
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.HttpDataSource
@@ -1282,7 +1284,7 @@ class PlaybackService : MediaSessionService() {
             CastPlayer.Builder(this)
                 .setLocalPlayer(player)
                 .setTransferCallback { sourcePlayer, targetPlayer ->
-                    transferCastPlayback(sourcePlayer, targetPlayer) {
+                    transferCastPlayback(sourcePlayer, targetPlayer, ::sendLiveCastLoad) {
                         if (viewingContentType != null && prefs().getBoolean(C.SYSTEM_MEDIA_CONTROLS_ENABLED, true)) {
                             systemMediaMetadata()
                         } else null
@@ -6269,6 +6271,16 @@ class PlaybackService : MediaSessionService() {
     private fun isCasting(): Boolean =
         castPlayer?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE
 
+    private fun sendLiveCastLoad(request: MediaLoadRequestData): Boolean {
+        val client = Cast.getSingletonInstance(this).currentCastSession?.remoteMediaClient ?: return false
+        client.load(request).setResultCallback { result ->
+            if (!result.status.isSuccess) {
+                Log.w("PlaybackService", "Cast live LOAD failed with status ${result.status.statusCode}")
+            }
+        }
+        return true
+    }
+
     private fun setPlaybackSource(
         localPlayer: ExoPlayer,
         source: MediaSource,
@@ -6284,7 +6296,7 @@ class PlaybackService : MediaSessionService() {
                     setMediaMetadata(systemMediaMetadata())
                 }
             }.build()
-            loadCastItem(activePlayer, item, positionMs, playWhenReady)
+            loadCastItem(activePlayer, item, positionMs, playWhenReady, ::sendLiveCastLoad)
         } else {
             localPlayer.setMediaSource(source, positionMs)
         }

@@ -11,24 +11,41 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import com.google.android.gms.cast.MediaInfo
+import com.google.android.gms.cast.MediaLoadRequestData
 import com.google.android.gms.cast.MediaQueueItem
 
-internal fun loadCastItem(player: Player, item: MediaItem, positionMs: Long, autoplay: Boolean) {
+internal fun loadCastItem(
+    player: Player,
+    item: MediaItem,
+    positionMs: Long,
+    autoplay: Boolean,
+    sendLive: (MediaLoadRequestData) -> Boolean,
+) {
+    if (positionMs == C.TIME_UNSET && sendLiveAtEdge(item, autoplay, sendLive)) return
     // RemoteCastPlayer snapshots playWhenReady into LOAD. PLAY before the first status can be lost.
     player.playWhenReady = autoplay
     player.setMediaItem(item, positionMs)
 }
 
-internal fun transferCastPlayback(source: Player, target: Player, metadata: () -> MediaMetadata?) {
-    val transferring = object : ForwardingPlayer(source) {
-        override fun getCurrentPosition(): Long {
-            // A phone position is relative to a different sliding window than the TV's.
-            val live = source.currentMediaItem?.liveConfiguration
-            return if (target.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE &&
-                live != null && live != MediaItem.LiveConfiguration.UNSET
-            ) C.TIME_UNSET else super.getCurrentPosition()
-        }
+// RemoteCastPlayer 1.11.1 turns TIME_UNSET into zero in both queue and LOAD.
+// A single live LOAD without either timestamp lets the receiver choose its own live edge.
+private fun sendLiveAtEdge(
+    item: MediaItem,
+    autoplay: Boolean,
+    send: (MediaLoadRequestData) -> Boolean,
+): Boolean {
+    if (item.liveConfiguration == MediaItem.LiveConfiguration.UNSET || item.localConfiguration == null) return false
+    val info = requireNotNull(TwitchCastMediaItemConverter().toMediaQueueItem(item).media)
+    return send(MediaLoadRequestData.Builder().setMediaInfo(info).setAutoplay(autoplay).build())
+}
 
+internal fun transferCastPlayback(
+    source: Player,
+    target: Player,
+    sendLive: (MediaLoadRequestData) -> Boolean,
+    metadata: () -> MediaMetadata?,
+) {
+    val transferring = object : ForwardingPlayer(source) {
         override fun getMediaItemAt(index: Int): MediaItem {
             val item = super.getMediaItemAt(index)
             if (index != source.currentMediaItemIndex) return item
@@ -36,7 +53,16 @@ internal fun transferCastPlayback(source: Player, target: Player, metadata: () -
             return item.buildUpon().setMediaMetadata(replacement).build()
         }
     }
-    CastPlayer.TransferCallback.DEFAULT.transferState(transferring, target)
+    val destination = if (target.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) {
+        object : ForwardingPlayer(target) {
+            override fun setMediaItems(mediaItems: List<MediaItem>, startIndex: Int, startPositionMs: Long) {
+                val item = mediaItems.singleOrNull()
+                if (item != null && sendLiveAtEdge(item, source.playWhenReady, sendLive)) return
+                super.setMediaItems(mediaItems, startIndex, startPositionMs)
+            }
+        }
+    } else target
+    CastPlayer.TransferCallback.DEFAULT.transferState(transferring, destination)
 }
 
 internal class TwitchCastMediaItemConverter : MediaItemConverter {
