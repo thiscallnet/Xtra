@@ -6,6 +6,7 @@ import com.github.andreyasadchy.xtra.model.chat.TwitchEmote
 import com.github.andreyasadchy.xtra.model.chat.VideoChatMessage
 import com.github.andreyasadchy.xtra.model.gql.video.nextCursor
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
+import com.github.andreyasadchy.xtra.util.C
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,37 @@ internal fun VideoChatMessage.replayTimestampMs(vodStartTimestampMs: Long?): Lon
         offsetSeconds?.toLong()?.times(1000L)?.let { offset -> start + offset }
     }
 
+/** Time-based replay pages can include several seconds of already queued comments. */
+internal class ReplayWindow(startSecond: Int) {
+    var nextSecond = startSecond + 1
+        private set
+    private var tail: VideoChatMessage? = null
+
+    fun append(messages: List<VideoChatMessage>, requestedSecond: Int?): List<VideoChatMessage> {
+        val previous = tail
+        val fresh = if (requestedSecond == null || previous == null) messages else {
+            val boundary = previous.id?.takeIf { it.isNotBlank() }?.let { id ->
+                messages.indexOfLast { it.id == id }
+            } ?: -1
+            if (boundary >= 0) {
+                messages.drop(boundary + 1)
+            } else {
+                // A disjoint window can start in the same second as the previous one.
+                val through = previous.replayTimestampMs(null)
+                messages.filter { message ->
+                    val timestamp = message.replayTimestampMs(null)
+                    if (through != null && timestamp != null) timestamp > through
+                    else (message.offsetSeconds ?: -1) > (previous.offsetSeconds ?: -1)
+                }
+            }
+        }
+        fresh.lastOrNull()?.let { tail = it }
+        // Adjacent offsets can return exactly the same window. Always advance the next probe.
+        nextSecond = maxOf(nextSecond, (requestedSecond ?: -1) + 1, (tail?.offsetSeconds ?: -1) + 1)
+        return fresh
+    }
+}
+
 class ChatReplayManager(
     private val networkLibrary: String?,
     private val gqlHeaders: Map<String, String>,
@@ -42,6 +74,8 @@ class ChatReplayManager(
     private val listener: Listener,
 ) {
     private var cursor: String? = null
+    private var useTimeWindows = false
+    private var window = ReplayWindow(0)
     private val list = mutableListOf<VideoChatMessage>()
     private var started = false
     private var isLoading = false
@@ -75,12 +109,16 @@ class ChatReplayManager(
     }
 
     private data class ReplayPage(val messages: List<VideoChatMessage>, val nextCursor: String?)
+    private class CursorUnavailable : Exception()
 
     private fun load(position: Long? = null) {
         if (!isActive) return
         loadJob?.cancel()
         val generation = ++loadGeneration
-        val requestedCursor = cursor
+        if (position != null) {
+            cursor = null
+            window = ReplayWindow((position / 1000).toInt())
+        }
         isLoading = true
         // All replay state belongs to the caller's UI scope. Repository calls move network I/O
         // to their own dispatcher, so they cannot race the message ticker or a seek.
@@ -89,18 +127,28 @@ class ChatReplayManager(
             try {
                 while (isActive && generation == loadGeneration) {
                     try {
-                        val page = loadPage(position, requestedCursor)
+                        val second = when {
+                            position != null -> (position / 1000).toInt()
+                            useTimeWindows -> awaitNextWindow()
+                            else -> null
+                        }
+                        val requestedCursor = if (second == null) cursor else null
+                        val page = loadPage(second, requestedCursor)
                         currentCoroutineContext().ensureActive()
                         if (generation != loadGeneration) return@launch
                         check(requestedCursor == null || page.nextCursor != requestedCursor) {
                             "Replay pagination did not advance"
                         }
                         messageJob?.cancel()
-                        list.addAll(page.messages)
+                        list.addAll(window.append(page.messages, second))
                         cursor = page.nextCursor
                         isLoading = false
                         if (list.isEmpty() && !cursor.isNullOrBlank()) load() else startJob()
                         return@launch
+                    } catch (_: CursorUnavailable) {
+                        currentCoroutineContext().ensureActive()
+                        // Keep using the normal playback-time query for this replay session.
+                        useTimeWindows = true
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
@@ -114,14 +162,19 @@ class ChatReplayManager(
         }
     }
 
-    private suspend fun loadPage(position: Long?, requestedCursor: String?): ReplayPage = withContext(Dispatchers.Default) {
+    private suspend fun awaitNextWindow(): Int {
+        // Prefetch at most two seconds ahead, even when paused or during a quiet stretch.
+        val second = window.nextSecond
+        while (second * 1000L > (getCurrentPosition() ?: lastCheckedPosition) + startTime + 2_000L) {
+            delay(500L)
+        }
+        return second
+    }
+
+    private suspend fun loadPage(second: Int?, requestedCursor: String?): ReplayPage = withContext(Dispatchers.Default) {
         try {
-            val response = if (position != null) {
-                graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, offset = position.div(1000).toInt())
-            } else {
-                graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, cursor = requestedCursor)
-            }
-            val comments = response.data!!.video!!.comments!!
+            val response = graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, offset = second, cursor = requestedCursor)
+            val comments = response.data?.video?.comments ?: error("Replay comments were unavailable")
             val messages = comments.edges!!.mapNotNull { comment ->
                 comment?.node.let { item ->
                     item?.message?.let { message ->
@@ -171,10 +224,11 @@ class ChatReplayManager(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            val response = if (position != null) {
-                graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, offset = position.div(1000).toInt())
-            } else {
-                graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, cursor = requestedCursor)
+            val response = graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, offset = second, cursor = requestedCursor)
+            if (requestedCursor != null && response.data?.video?.comments == null &&
+                response.errors.orEmpty().any { it.message?.trim().equals(C.FAILED_INTEGRITY_CHECK, ignoreCase = true) }
+            ) {
+                throw CursorUnavailable()
             }
             val comments = response.data?.video?.comments
                 ?: error("Replay comments were unavailable")
