@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">Открывать ветки развёрнутыми</string>
     <string name="chat_below_count">Показывать число сообщений ниже</string>
     <string name="chat_below">↓ %1$s ниже</string>
+    <string name="pip_chat">Чат в режиме «Картинка в картинке»</string>
+    <string name="pip_chat_summary">Показывать чат трансляции или его запись под видео в более высоком плавающем окне. Чат доступен только для чтения.</string>
 </resources>

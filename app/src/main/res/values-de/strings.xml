@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">Threads erweitert öffnen</string>
     <string name="chat_below_count">Anzahl der Nachrichten weiter unten anzeigen</string>
     <string name="chat_below">↓ %1$s darunter</string>
+    <string name="pip_chat">Chat im Bild-in-Bild-Modus</string>
+    <string name="pip_chat_summary">Livechat oder Chatwiedergabe unter dem Video in einem höheren schwebenden Fenster anzeigen. Der Chat ist dort schreibgeschützt.</string>
 </resources>

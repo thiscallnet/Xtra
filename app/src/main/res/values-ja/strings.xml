@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">スレッドを展開して開く</string>
     <string name="chat_below_count">下にあるメッセージ数を表示</string>
     <string name="chat_below">↓ 下に%1$s件</string>
+    <string name="pip_chat">ピクチャー イン ピクチャーでのチャット</string>
+    <string name="pip_chat_summary">縦長のフローティングウィンドウで動画の下にライブチャットまたはチャットのリプレイを表示します。チャットは閲覧専用です。</string>
 </resources>

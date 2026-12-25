@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">Abrir os fíos expandidos</string>
     <string name="chat_below_count">Amosar cantas mensaxes hai debaixo</string>
     <string name="chat_below">↓ %1$s debaixo</string>
+    <string name="pip_chat">Chat no modo imaxe dentro de imaxe</string>
+    <string name="pip_chat_summary">Amosar o chat en directo ou a súa repetición baixo o vídeo nunha xanela flotante máis alta. O chat é de só lectura.</string>
 </resources>

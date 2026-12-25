@@ -1751,4 +1751,6 @@
     <string name="chat_thread_focus">Otevřít vlákna rozbalená</string>
     <string name="chat_below_count">Zobrazit počet zpráv níže</string>
     <string name="chat_below">↓ %1$s níže</string>
+    <string name="pip_chat">Chat v režimu obraz v obraze</string>
+    <string name="pip_chat_summary">Zobrazit živý chat nebo jeho záznam pod videem ve vyšším plovoucím okně. Chat je v něm jen pro čtení.</string>
 </resources>

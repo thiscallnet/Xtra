@@ -1726,4 +1726,6 @@
     <string name="chat_thread_focus">Otwieraj rozwinięte wątki</string>
     <string name="chat_below_count">Pokazuj liczbę wiadomości poniżej</string>
     <string name="chat_below">↓ %1$s poniżej</string>
+    <string name="pip_chat">Czat w trybie obrazu w obrazie</string>
+    <string name="pip_chat_summary">Pokazuj czat na żywo lub jego powtórkę pod filmem w wyższym oknie pływającym. Czat jest tam tylko do odczytu.</string>
 </resources>

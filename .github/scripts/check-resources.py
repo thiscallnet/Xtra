@@ -195,9 +195,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "remove_emoji_from_favorites",
     "added_emoji_to_favorites",
     "removed_emoji_from_favorites",
-    # Picture-in-Picture chat setting ships with the default English wording until translated.
-    "pip_chat",
-    "pip_chat_summary",
     # The send-on-Enter setting ships with default English wording until translated.
     "settings_chat_send_on_enter",
     "settings_chat_send_on_enter_summary",

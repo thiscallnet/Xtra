@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">Abrir conversas expandidas</string>
     <string name="chat_below_count">Mostrar a quantidade de mensagens abaixo</string>
     <string name="chat_below">↓ %1$s abaixo</string>
+    <string name="pip_chat">Chat no modo imagem na imagem</string>
+    <string name="pip_chat_summary">Mostrar o chat ao vivo ou o replay do chat abaixo do vídeo em uma janela flutuante mais alta. O chat fica disponível apenas para leitura.</string>
 </resources>

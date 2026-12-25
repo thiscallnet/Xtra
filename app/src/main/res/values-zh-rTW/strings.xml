@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">開啟時展開回覆串</string>
     <string name="chat_below_count">顯示下方訊息數量</string>
     <string name="chat_below">↓ 下方 %1$s 則</string>
+    <string name="pip_chat">子母畫面聊天室</string>
+    <string name="pip_chat_summary">在較高的浮動視窗中，於影片下方顯示直播聊天室或聊天重播。聊天內容僅供閱讀。</string>
 </resources>

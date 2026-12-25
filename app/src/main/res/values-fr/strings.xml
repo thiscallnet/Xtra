@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">Ouvrir les fils en grand</string>
     <string name="chat_below_count">Afficher le nombre de messages plus bas</string>
     <string name="chat_below">↓ %1$s plus bas</string>
+    <string name="pip_chat">Chat en mode image dans l\'image</string>
+    <string name="pip_chat_summary">Afficher le chat en direct ou sa rediffusion sous la vidéo dans une fenêtre flottante plus haute. Le chat y est en lecture seule.</string>
 </resources>

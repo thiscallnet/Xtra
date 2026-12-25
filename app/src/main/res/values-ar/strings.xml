@@ -1728,4 +1728,6 @@
     <string name="chat_thread_focus">فتح سلاسل الردود موسعة</string>
     <string name="chat_below_count">عرض عدد الرسائل بالأسفل</string>
     <string name="chat_below">↓ %1$s بالأسفل</string>
+    <string name="pip_chat">الدردشة في وضع صورة داخل صورة</string>
+    <string name="pip_chat_summary">اعرض الدردشة المباشرة أو إعادة الدردشة أسفل الفيديو في نافذة عائمة أطول. الدردشة فيها للقراءة فقط.</string>
 </resources>

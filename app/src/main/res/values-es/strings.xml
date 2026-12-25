@@ -1733,4 +1733,6 @@
     <string name="chat_thread_focus">Abrir hilos expandidos</string>
     <string name="chat_below_count">Mostrar cuántos mensajes hay debajo</string>
     <string name="chat_below">↓ %1$s debajo</string>
+    <string name="pip_chat">Chat en modo imagen en imagen</string>
+    <string name="pip_chat_summary">Mostrar el chat en directo o su repetición debajo del vídeo en una ventana flotante más alta. El chat es de solo lectura.</string>
 </resources>

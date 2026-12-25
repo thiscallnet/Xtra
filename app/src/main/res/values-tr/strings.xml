@@ -1729,4 +1729,6 @@
     <string name="chat_thread_focus">Konuları genişletilmiş aç</string>
     <string name="chat_below_count">Aşağıdaki mesaj sayısını göster</string>
     <string name="chat_below">↓ Aşağıda %1$s</string>
+    <string name="pip_chat">Pencere İçinde Pencere modunda sohbet</string>
+    <string name="pip_chat_summary">Canlı sohbeti veya sohbet tekrarını daha uzun bir kayan pencerede videonun altında göster. Burada sohbet salt okunurdur.</string>
 </resources>
