@@ -1723,4 +1723,6 @@
     <string name="chat_alternating_rows">Alterner les arrière-plans des messages</string>
     <string name="chat_alternate_image">Choisir une deuxième image</string>
     <string name="chat_alternate_clear">Retirer la deuxième image</string>
+    <string name="pip_chat">Chat en mode image dans l\'image</string>
+    <string name="pip_chat_summary">Afficher le chat en direct ou sa rediffusion sous la vidéo dans une fenêtre flottante plus haute. Le chat y est en lecture seule.</string>
 </resources>

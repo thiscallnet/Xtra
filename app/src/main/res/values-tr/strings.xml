@@ -1724,4 +1724,6 @@
     <string name="chat_alternating_rows">Mesaj arka planlarını dönüşümlü göster</string>
     <string name="chat_alternate_image">İkinci görseli seç</string>
     <string name="chat_alternate_clear">İkinci görseli kaldır</string>
+    <string name="pip_chat">Pencere İçinde Pencere modunda sohbet</string>
+    <string name="pip_chat_summary">Canlı sohbeti veya sohbet tekrarını daha uzun bir kayan pencerede videonun altında göster. Burada sohbet salt okunurdur.</string>
 </resources>

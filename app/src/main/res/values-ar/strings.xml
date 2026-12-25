@@ -1723,4 +1723,6 @@
     <string name="chat_alternating_rows">تبديل خلفيات الرسائل بالتناوب</string>
     <string name="chat_alternate_image">اختيار صورة ثانية</string>
     <string name="chat_alternate_clear">إزالة الصورة الثانية</string>
+    <string name="pip_chat">الدردشة في وضع صورة داخل صورة</string>
+    <string name="pip_chat_summary">اعرض الدردشة المباشرة أو إعادة الدردشة أسفل الفيديو في نافذة عائمة أطول. الدردشة فيها للقراءة فقط.</string>
 </resources>

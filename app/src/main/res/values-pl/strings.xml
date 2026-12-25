@@ -1721,4 +1721,6 @@
     <string name="chat_alternating_rows">Naprzemienne tła wiadomości</string>
     <string name="chat_alternate_image">Wybierz drugi obraz</string>
     <string name="chat_alternate_clear">Usuń drugi obraz</string>
+    <string name="pip_chat">Czat w trybie obrazu w obrazie</string>
+    <string name="pip_chat_summary">Pokazuj czat na żywo lub jego powtórkę pod filmem w wyższym oknie pływającym. Czat jest tam tylko do odczytu.</string>
 </resources>

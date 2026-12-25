@@ -1746,4 +1746,6 @@
     <string name="chat_alternating_rows">Střídat pozadí zpráv</string>
     <string name="chat_alternate_image">Vybrat druhý obrázek</string>
     <string name="chat_alternate_clear">Odebrat druhý obrázek</string>
+    <string name="pip_chat">Chat v režimu obraz v obraze</string>
+    <string name="pip_chat_summary">Zobrazit živý chat nebo jeho záznam pod videem ve vyšším plovoucím okně. Chat je v něm jen pro čtení.</string>
 </resources>

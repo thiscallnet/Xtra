@@ -1724,4 +1724,6 @@
     <string name="chat_alternating_rows">Selang-seling latar pesan</string>
     <string name="chat_alternate_image">Pilih gambar kedua</string>
     <string name="chat_alternate_clear">Hapus gambar kedua</string>
+    <string name="pip_chat">Chat dalam mode Gambar-dalam-Gambar</string>
+    <string name="pip_chat_summary">Tampilkan chat langsung atau pemutaran ulang chat di bawah video dalam jendela mengambang yang lebih tinggi. Chat di sana hanya bisa dibaca.</string>
 </resources>
