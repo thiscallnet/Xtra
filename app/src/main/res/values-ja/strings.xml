@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">メッセージの背景を交互に変更</string>
     <string name="chat_alternate_image">2枚目の画像を選択</string>
     <string name="chat_alternate_clear">2枚目の画像を削除</string>
+    <string name="chat_thread">スレッド</string>
+    <string name="chat_thread_dock">返信スレッドをチャット下部に固定</string>
+    <string name="chat_thread_focus">スレッドを展開して開く</string>
+    <string name="chat_below_count">下にあるメッセージ数を表示</string>
+    <string name="chat_below">↓ 下に%1$s件</string>
 </resources>

@@ -331,6 +331,26 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val recommendations: List<UsernameRecommendation>,
     )
 
+    private var threadDockController: ChatThreadDock? = null
+    private var showBelowCount = true
+    private var chatPaused = false
+
+    private fun updateBelowCount() {
+        val views = _binding ?: return
+        val button = views.btnDown
+        button.isVisible = chatPaused && threadDockController?.focused != true
+        if (!button.isVisible) return
+        val layout = views.recyclerView.layoutManager as? LinearLayoutManager ?: return
+        val below = if (showBelowCount) chatV2Renderer?.messagesBelow(layout.findLastVisibleItemPosition()) ?: 0L else 0L
+        val label = getString(R.string.scroll_down)
+        val count = if (below > 999) "999+" else below.toString()
+        val text = if (below > 0) getString(R.string.chat_below, count) else label
+        if (button.text != text) {
+            button.text = text
+            button.contentDescription = if (below > 0) "$label, $count" else label
+        }
+    }
+
     private val backPressedCallback = object : OnBackPressedCallback(true) {
         override fun handleOnBackPressed() {
             if (dismissChatIdentityPopup()) return
@@ -338,6 +358,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 isEmoteMenuOpen -> toggleEmoteMenu(false)
                 composerOverlayState != null -> cancelComposerOverlay()
                 replyComposerState != null -> resetMessageComposerAction()
+                threadDockController?.isOpen == true -> threadDockController?.back()
             }
         }
     }
@@ -529,6 +550,12 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        chatPaused = false
+        showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)
+        threadDockController = ChatThreadDock(binding, {
+            refreshBackPressedCallback()
+            updateBelowCount()
+        }) { onReplyClicked(it.id, it.userLogin, it.userName, it.message) }
         applyChatBackgroundAppearance()
         // A rebuilt view while the window is still in PiP must come back chrome-free.
         applyPipChrome()
@@ -540,6 +567,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // pick up a changed edge padding until the player is reopened.
         chatPreferenceListener?.let { requireContext().prefs().unregisterOnSharedPreferenceChangeListener(it) }
         chatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == C.CHAT_THREAD_DOCK) threadDockController?.close()
+            if (key == C.CHAT_BELOW_COUNT) {
+                showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)
+                updateBelowCount()
+            }
             if (key == C.CHAT_ALTERNATING_ROWS || key == C.CHAT_ALTERNATE_URI) {
                 _binding?.recyclerView?.post { chatV2Renderer?.stripes?.refresh() }
             }
@@ -971,7 +1003,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                 },
                             ),
                             onStateChanged = { state ->
-                                btnDown.isVisible = state.followMode == com.github.andreyasadchy.xtra.ui.chat.v2.ui.FollowMode.USER_SCROLLED_UP
+                                chatPaused = state.followMode == com.github.andreyasadchy.xtra.ui.chat.v2.ui.FollowMode.USER_SCROLLED_UP
+                                updateBelowCount()
                             },
                             rewardCatalog = viewModel.channelPoints.map { points ->
                                 val rewards = points?.rewards.orEmpty()
@@ -1016,6 +1049,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                         it.itemAnimator = null
                         it.layoutManager = LinearLayoutManager(context).apply { stackFromEnd = true }
                         it.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                                if (chatPaused) updateBelowCount()
+                            }
+
                             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
                                 super.onScrollStateChanged(recyclerView, newState)
                                 if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
@@ -1030,6 +1067,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     }
                     btnDown.setOnClickListener {
                         view.post {
+                            threadDockController?.close()
                             chatV2Renderer?.jumpToNewest()
                             it.visibility = View.GONE
                         }
@@ -2386,6 +2424,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     fun setPipMode(enabled: Boolean) {
         if (pipMode == enabled) return
         pipMode = enabled
+        if (enabled) threadDockController?.close()
         applyPipChrome()
         if (context == null) return
         chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
@@ -2658,7 +2697,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         val composerAction = _binding?.messageView?.isVisible == true &&
             ((composerOverlayState != null && !composerSubmissionInProgress) || replyComposerState != null)
         val enabled = isResumed && backAllowed && chatLayoutVisible &&
-            (isEmoteMenuOpen || chatIdentityPopup?.isShowing == true || composerAction)
+            (isEmoteMenuOpen || chatIdentityPopup?.isShowing == true || composerAction || threadDockController?.isOpen == true)
         if (enabled && !backPressedCallbackAdded) {
             requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner, backPressedCallback)
             backPressedCallbackAdded = true
@@ -3773,6 +3812,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         selectedPinnedMessage = null
         selectedV2Message = message
         interactionAdapterFactory?.selectReplyThread(v2MessageToLegacy(message))
+        val prefs = requireContext().prefs()
+        if (prefs.getBoolean(C.CHAT_THREAD_DOCK, true)) {
+            val dock = threadDockController
+            val source = onCreateReplyClickedChatAdapter()
+            if (dock != null && source != null) {
+                messageDialog?.dismiss()
+                dock.show(source, prefs.getBoolean(C.CHAT_THREAD_FOCUS, false), messagingEnabled)
+                return
+            }
+        }
         hideChatInputForDialog()
         if (childFragmentManager.findFragmentByTag("replyDialog") == null) {
             ReplyClickedDialog.newInstance(messagingEnabled).show(childFragmentManager, "replyDialog")
@@ -3814,6 +3863,15 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     ) {
         pinnedChatMentionsController.onChatMessages(messages, appendedCount)
         viewModel.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
+        threadDockController?.adapter?.threadParentId?.let { root ->
+            val history = chatV2Renderer?.takeIf { it.browsingHistory }
+            val thread = (history?.currentMessages().orEmpty().asSequence() + messages.asSequence())
+                .filter { it.id.value == root || it.reply?.legacyThreadParentId() == root }
+                .associateBy { it.id }
+            val compiled = (history?.currentRows().orEmpty().asSequence() + rows.asSequence())
+                .filter { it.id in thread }.associateBy { it.id }
+            threadDockController?.update(thread.values.map(::v2MessageToLegacy), compiled.values.toList())
+        }
         if (selectedV2Message == null) return
         messageDialog?.let { dialog ->
             val owner = dialog.adapter ?: return@let
@@ -4416,6 +4474,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onDestroyView() {
+        threadDockController?.close()
+        threadDockController = null
         clearReplyPreview()
         usernameAutocompleteActive = false
         viewModel.setChatUsernameAutocompleteActive(false)

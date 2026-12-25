@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">Чередовать фон сообщений</string>
     <string name="chat_alternate_image">Выбрать второе изображение</string>
     <string name="chat_alternate_clear">Убрать второе изображение</string>
+    <string name="chat_thread">Ветка</string>
+    <string name="chat_thread_dock">Закреплять ветки ответов внизу чата</string>
+    <string name="chat_thread_focus">Открывать ветки развёрнутыми</string>
+    <string name="chat_below_count">Показывать число сообщений ниже</string>
+    <string name="chat_below">↓ %1$s ниже</string>
 </resources>

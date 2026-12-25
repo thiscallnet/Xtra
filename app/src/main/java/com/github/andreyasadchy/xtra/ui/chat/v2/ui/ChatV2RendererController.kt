@@ -218,6 +218,14 @@ class ChatV2RendererController(
         }
 
     private fun displayedMessages(): List<ChatMessage> = historyPage?.messages ?: latestMessages
+    internal val browsingHistory get() = historyPage != null
+
+    internal fun messagesBelow(lastVisible: Int): Long {
+        val page = historyPage
+        val archiveEnd = committedPublication?.store?.archiveEnd ?: 0L
+        return countBelow(lastVisible, adapter.itemCount, page?.firstPosition, archiveEnd, latestMessages.size)
+    }
+
     internal fun currentMessages(): List<ChatMessage> = displayedMessages().toList()
     internal fun currentRows(): List<ChatRowUiModel> = adapter.currentList
 

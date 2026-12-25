@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">تبديل خلفيات الرسائل بالتناوب</string>
     <string name="chat_alternate_image">اختيار صورة ثانية</string>
     <string name="chat_alternate_clear">إزالة الصورة الثانية</string>
+    <string name="chat_thread">سلسلة الردود</string>
+    <string name="chat_thread_dock">تثبيت سلاسل الردود في الدردشة</string>
+    <string name="chat_thread_focus">فتح سلاسل الردود موسعة</string>
+    <string name="chat_below_count">عرض عدد الرسائل بالأسفل</string>
+    <string name="chat_below">↓ %1$s بالأسفل</string>
 </resources>

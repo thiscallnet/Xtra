@@ -1724,4 +1724,9 @@
     <string name="chat_alternating_rows">Selang-seling latar pesan</string>
     <string name="chat_alternate_image">Pilih gambar kedua</string>
     <string name="chat_alternate_clear">Hapus gambar kedua</string>
+    <string name="chat_thread">Utas</string>
+    <string name="chat_thread_dock">Sematkan utas balasan di obrolan</string>
+    <string name="chat_thread_focus">Buka utas dalam tampilan diperluas</string>
+    <string name="chat_below_count">Tampilkan jumlah pesan di bawah</string>
+    <string name="chat_below">↓ %1$s di bawah</string>
 </resources>

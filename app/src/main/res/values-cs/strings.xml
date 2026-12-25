@@ -1746,4 +1746,9 @@
     <string name="chat_alternating_rows">Střídat pozadí zpráv</string>
     <string name="chat_alternate_image">Vybrat druhý obrázek</string>
     <string name="chat_alternate_clear">Odebrat druhý obrázek</string>
+    <string name="chat_thread">Vlákno</string>
+    <string name="chat_thread_dock">Ukotvit vlákna odpovědí v chatu</string>
+    <string name="chat_thread_focus">Otevřít vlákna rozbalená</string>
+    <string name="chat_below_count">Zobrazit počet zpráv níže</string>
+    <string name="chat_below">↓ %1$s níže</string>
 </resources>

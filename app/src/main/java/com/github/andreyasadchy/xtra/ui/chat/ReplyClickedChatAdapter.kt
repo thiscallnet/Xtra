@@ -24,7 +24,7 @@ class ReplyClickedChatAdapter(
     val threadParentId = selectedMessage?.reply?.threadParentId ?: selectedMessage?.replyParent?.id
     val messages = synchronized(sourceMessages) {
         sourceMessages.filter {
-            (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
+            threadParentId != null && (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
                 it.type != ChatMessage.REPLY_MESSAGE
         }.toMutableList()
     }.ifEmpty { selectedMessage?.let(::mutableListOf) ?: mutableListOf() }
@@ -55,23 +55,27 @@ class ReplyClickedChatAdapter(
             onGifClick = v2GifClick,
         )
         holder.textView.setMessageClickCallback {
-            if (chatMessage != selectedMessage) {
+            if (chatMessage.id != selectedMessage?.id) {
                 val previous = selectedMessage
                 selectedMessage = chatMessage
                 messageClickListener?.invoke(chatMessage, previous)
                 setChatInteractionSelection(holder.textView, true)
             }
         }
-        setChatInteractionSelection(holder.textView, chatMessage == selectedMessage)
+        setChatInteractionSelection(holder.textView, chatMessage.id == selectedMessage?.id)
         holder.textView.bind(row)
-        setChatInteractionSelection(holder.textView, chatMessage == selectedMessage)
+        setChatInteractionSelection(holder.textView, chatMessage.id == selectedMessage?.id)
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.textView.recycle()
     }
 
     override fun getItemCount(): Int = synchronized(messages) { messages.size }
 
     fun updateV2Messages(sourceMessages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
         val threadMessages = sourceMessages.filter {
-            (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
+            threadParentId != null && (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
                 it.type != ChatMessage.REPLY_MESSAGE
         }
         val rowIds = rows.mapTo(HashSet()) { it.id.value }

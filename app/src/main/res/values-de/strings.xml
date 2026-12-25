@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">Nachrichtenhintergründe abwechseln</string>
     <string name="chat_alternate_image">Zweites Bild auswählen</string>
     <string name="chat_alternate_clear">Zweites Bild entfernen</string>
+    <string name="chat_thread">Thread</string>
+    <string name="chat_thread_dock">Antworten im Chat andocken</string>
+    <string name="chat_thread_focus">Threads erweitert öffnen</string>
+    <string name="chat_below_count">Anzahl der Nachrichten weiter unten anzeigen</string>
+    <string name="chat_below">↓ %1$s darunter</string>
 </resources>

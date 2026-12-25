@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">Alterna gli sfondi dei messaggi</string>
     <string name="chat_alternate_image">Scegli una seconda immagine</string>
     <string name="chat_alternate_clear">Rimuovi la seconda immagine</string>
+    <string name="chat_thread">Discussione</string>
+    <string name="chat_thread_dock">Ancora le discussioni nella chat</string>
+    <string name="chat_thread_focus">Apri le discussioni espanse</string>
+    <string name="chat_below_count">Mostra il numero di messaggi più in basso</string>
+    <string name="chat_below">↓ %1$s sotto</string>
 </resources>

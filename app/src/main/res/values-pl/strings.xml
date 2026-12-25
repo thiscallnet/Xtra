@@ -1721,4 +1721,9 @@
     <string name="chat_alternating_rows">Naprzemienne tła wiadomości</string>
     <string name="chat_alternate_image">Wybierz drugi obraz</string>
     <string name="chat_alternate_clear">Usuń drugi obraz</string>
+    <string name="chat_thread">Wątek</string>
+    <string name="chat_thread_dock">Przypnij wątki odpowiedzi w czacie</string>
+    <string name="chat_thread_focus">Otwieraj rozwinięte wątki</string>
+    <string name="chat_below_count">Pokazuj liczbę wiadomości poniżej</string>
+    <string name="chat_below">↓ %1$s poniżej</string>
 </resources>

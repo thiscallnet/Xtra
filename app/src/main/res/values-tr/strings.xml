@@ -1724,4 +1724,9 @@
     <string name="chat_alternating_rows">Mesaj arka planlarını dönüşümlü göster</string>
     <string name="chat_alternate_image">İkinci görseli seç</string>
     <string name="chat_alternate_clear">İkinci görseli kaldır</string>
+    <string name="chat_thread">Konu</string>
+    <string name="chat_thread_dock">Yanıt dizilerini sohbetin altına sabitle</string>
+    <string name="chat_thread_focus">Konuları genişletilmiş aç</string>
+    <string name="chat_below_count">Aşağıdaki mesaj sayısını göster</string>
+    <string name="chat_below">↓ Aşağıda %1$s</string>
 </resources>

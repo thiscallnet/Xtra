@@ -1723,4 +1723,9 @@
     <string name="chat_alternating_rows">Alternar fondos das mensaxes</string>
     <string name="chat_alternate_image">Escoller unha segunda imaxe</string>
     <string name="chat_alternate_clear">Quitar a segunda imaxe</string>
+    <string name="chat_thread">Fío</string>
+    <string name="chat_thread_dock">Ancorar os fíos de respostas no chat</string>
+    <string name="chat_thread_focus">Abrir os fíos expandidos</string>
+    <string name="chat_below_count">Amosar cantas mensaxes hai debaixo</string>
+    <string name="chat_below">↓ %1$s debaixo</string>
 </resources>
