@@ -1723,4 +1723,6 @@
     <string name="chat_alternating_rows">交替显示消息背景</string>
     <string name="chat_alternate_image">选择第二张图片</string>
     <string name="chat_alternate_clear">移除第二张图片</string>
+    <string name="pip_chat">子母画面聊天</string>
+    <string name="pip_chat_summary">在更高的悬浮窗中，在视频下方显示直播聊天或聊天回放。聊天仅供阅读。</string>
 </resources>

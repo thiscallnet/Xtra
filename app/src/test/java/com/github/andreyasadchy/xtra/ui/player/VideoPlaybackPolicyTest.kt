@@ -2,9 +2,27 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import androidx.media3.common.Player
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoPlaybackPolicyTest {
+
+    @Test
+    fun vodAndLiveCarryOnlyOpenPortraitChatIntoPip() {
+        for (type in listOf(PlaybackContract.VIDEO, PlaybackContract.STREAM)) {
+            assertTrue(shouldIncludePipChat(type, isPortrait = true, isMaximized = true, isChatOpen = true))
+            assertFalse(shouldIncludePipChat(type, isPortrait = true, isMaximized = true, isChatOpen = false))
+            assertFalse(shouldIncludePipChat(type, isPortrait = false, isMaximized = true, isChatOpen = true))
+            assertFalse(shouldIncludePipChat(type, isPortrait = true, isMaximized = false, isChatOpen = true))
+        }
+    }
+
+    @Test
+    fun otherPlayersKeepVideoOnlyPip() {
+        for (type in listOf(PlaybackContract.CLIP, PlaybackContract.OFFLINE_VIDEO, null)) {
+            assertFalse(shouldIncludePipChat(type, isPortrait = true, isMaximized = true, isChatOpen = true))
+        }
+    }
 
     @Test
     fun pipKeepsVideoEnabled() {

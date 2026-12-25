@@ -1723,4 +1723,6 @@
     <string name="chat_alternating_rows">メッセージの背景を交互に変更</string>
     <string name="chat_alternate_image">2枚目の画像を選択</string>
     <string name="chat_alternate_clear">2枚目の画像を削除</string>
+    <string name="pip_chat">ピクチャー イン ピクチャーでのチャット</string>
+    <string name="pip_chat_summary">縦長のフローティングウィンドウで動画の下にライブチャットまたはチャットのリプレイを表示します。チャットは閲覧専用です。</string>
 </resources>

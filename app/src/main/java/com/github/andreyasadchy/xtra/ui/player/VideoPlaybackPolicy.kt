@@ -2,6 +2,15 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import androidx.media3.common.Player
 
+/** Only carry chat into PiP when it was open under the full-size player. */
+internal fun shouldIncludePipChat(
+    videoType: String?,
+    isPortrait: Boolean,
+    isMaximized: Boolean,
+    isChatOpen: Boolean,
+): Boolean = (videoType == PlaybackContract.STREAM || videoType == PlaybackContract.VIDEO) &&
+    isPortrait && isMaximized && isChatOpen
+
 internal fun shouldApplyBackgroundPlaybackTransition(
     isInPictureInPicture: Boolean,
 ): Boolean = !isInPictureInPicture

@@ -1723,4 +1723,6 @@
     <string name="chat_alternating_rows">Чередовать фон сообщений</string>
     <string name="chat_alternate_image">Выбрать второе изображение</string>
     <string name="chat_alternate_clear">Убрать второе изображение</string>
+    <string name="pip_chat">Чат в режиме «Картинка в картинке»</string>
+    <string name="pip_chat_summary">Показывать чат трансляции или его запись под видео в более высоком плавающем окне. Чат доступен только для чтения.</string>
 </resources>

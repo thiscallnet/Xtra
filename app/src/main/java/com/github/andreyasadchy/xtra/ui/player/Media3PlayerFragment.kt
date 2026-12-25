@@ -4080,12 +4080,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         else -> false
     }
 
-    /** Live chat can ride under the video only while portrait chat is on screen to begin with. */
     private fun canShowChatInPictureInPicture(): Boolean =
-        videoType == STREAM &&
-            isPortrait &&
-            isMaximized &&
-            isChatOpen &&
+        shouldIncludePipChat(videoType, isPortrait, isMaximized, isChatOpen) &&
             chatFragment?.supportsPipMode() == true &&
             !requireContext().isTelevision() &&
             requireContext().prefs().let { it.getBoolean(C.PLAYER_PIP_CHAT, true) && it.isChatEnabled() }
