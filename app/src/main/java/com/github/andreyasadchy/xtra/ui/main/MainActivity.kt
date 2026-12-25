@@ -154,6 +154,7 @@ class MainActivity : AppCompatActivity() {
         const val INTENT_OPEN_DOWNLOADED_VIDEO = "com.github.andreyasadchy.xtra.OPEN_DOWNLOADED_VIDEO"
         const val INTENT_OPEN_PLAYER = "com.github.andreyasadchy.xtra.OPEN_PLAYER"
         const val INTENT_START_AUDIO_ONLY = "com.github.andreyasadchy.xtra.START_AUDIO_ONLY"
+        const val INTENT_TOGGLE_PIP_CHAT = "com.github.andreyasadchy.xtra.TOGGLE_PIP_CHAT"
         const val INTENT_PLAY_PAUSE_PLAYER = "com.github.andreyasadchy.xtra.PLAY_PAUSE_PLAYER"
         const val INTENT_OPEN_OWN_PROFILE = "com.github.andreyasadchy.xtra.OPEN_OWN_PROFILE"
         const val INTENT_OPEN_DROPS = "com.github.andreyasadchy.xtra.OPEN_DROPS"
@@ -712,6 +713,9 @@ class MainActivity : AppCompatActivity() {
                             }
                         }
                     }
+                    INTENT_TOGGLE_PIP_CHAT -> {
+                        (playerFragment as? Media3PlayerFragment)?.togglePipChat()
+                    }
                     INTENT_PLAY_PAUSE_PLAYER -> {
                         (playerFragment as? Media3PlayerFragment)?.playPause()
                     }
@@ -724,6 +728,7 @@ class MainActivity : AppCompatActivity() {
             IntentFilter().apply {
                 addAction(INTENT_START_AUDIO_ONLY)
                 addAction(INTENT_PLAY_PAUSE_PLAYER)
+                addAction(INTENT_TOGGLE_PIP_CHAT)
             },
             ContextCompat.RECEIVER_NOT_EXPORTED
         )

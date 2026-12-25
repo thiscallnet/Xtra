@@ -193,7 +193,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     protected open fun onPlayerExpanded() {}
     private var isChatOpen = true
-    private var pipChatRequested = false
+    private var pipChat = PipChat.UNAVAILABLE
+        set(value) {
+            if (field != value) pipActions = null
+            field = value
+        }
+    private var pipChatSourceRectHint: Rect? = null
     private var pipAspectRatio: Rational? = null
     private var pipSourceRectHint: Rect? = null
     private var pipChatPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
@@ -4080,11 +4085,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         else -> false
     }
 
-    private fun canShowChatInPictureInPicture(): Boolean =
-        shouldIncludePipChat(videoType, isPortrait, isMaximized, isChatOpen) &&
-            chatFragment?.supportsPipMode() == true &&
+    private fun pipChatEnabled(): Boolean =
+        chatFragment?.supportsPipMode() == true &&
             !requireContext().isTelevision() &&
             requireContext().prefs().let { it.getBoolean(C.PLAYER_PIP_CHAT, true) && it.isChatEnabled() }
+
+    fun togglePipChat() {
+        if (!isAdded || _binding == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            !requireActivity().isInPictureInPictureMode || pipChat == PipChat.UNAVAILABLE
+        ) return
+        pipChat = if (pipChatEnabled()) pipChat.toggled() else PipChat.UNAVAILABLE
+        applyPictureInPictureChat()
+        setPipActions(pipPlaying)
+    }
 
     private fun refreshPipParams() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isAdded && _binding != null && !isInPictureInPicture()) {
@@ -4094,10 +4107,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
 
     /** Switches an already shrunk window between the chat layout and the video-only one. */
     private fun applyPictureInPictureChat() {
-        if (pipChatRequested) {
+        if (pipChat == PipChat.VISIBLE) {
             setChatLayoutVisibility(View.VISIBLE)
             chatFragment?.setPipMode(true)
-        } else if (isPortrait) {
+        } else if (pipChat == PipChat.HIDDEN || isPortrait) {
             setChatLayoutVisibility(View.GONE)
         } else {
             hideChatLayout()
@@ -4116,7 +4129,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 ),
             )
         }
-        return listOf(
+        return listOfNotNull(
             action(
                 R.drawable.baseline_audiotrack_black_24, R.string.audio_only,
                 REQUEST_CODE_AUDIO_ONLY, MainActivity.INTENT_START_AUDIO_ONLY,
@@ -4126,6 +4139,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (playing) R.string.pause else R.string.resume,
                 REQUEST_CODE_PLAY_PAUSE, MainActivity.INTENT_PLAY_PAUSE_PLAYER,
             ),
+            if (pipChat == PipChat.UNAVAILABLE) null else action(
+                if (pipChat == PipChat.VISIBLE) R.drawable.ic_pip_chat_off else R.drawable.ic_settings_chat,
+                if (pipChat == PipChat.VISIBLE) R.string.player_hide_chat else R.string.player_show_chat,
+                REQUEST_CODE_TOGGLE_CHAT, MainActivity.INTENT_TOGGLE_PIP_CHAT,
+            ),
         )
     }
 
@@ -4133,9 +4151,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         if (clipWindow != null) return
         if (playing != pipPlaying) pipActions = null
         pipPlaying = playing
-        // The window keeps the shape it was entered with; only a fresh request may change it.
+        // PiP resizing changes the reported orientation. Keep the entry policy until expansion.
         val isInPip = isInPictureInPicture()
-        if (!isInPip) pipChatRequested = canShowChatInPictureInPicture()
+        if (!isInPip) pipChat = initialPipChat(videoType, isPortrait, isMaximized, isChatOpen, pipChatEnabled())
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
             requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
             requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)
@@ -4143,30 +4161,24 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             val builder = PictureInPictureParams.Builder().apply {
                 // Buffering, layout and chat changes only need fresh PiP geometry and auto-entry.
                 setActions(pipActions ?: buildPipActions(playing).also { pipActions = it })
-                if (!isInPip || pipAspectRatio == null || pipSourceRectHint == null) {
-                    if (binding.playerLayout.width > 0 && binding.playerLayout.height > 0) {
-                        val aspectRatio = binding.playerLayout.width.toFloat() / binding.playerLayout.height
-                        val sourceRect = Rect()
-                        if (pipChatRequested) {
-                            pipAspectRatio = PIP_CHAT_ASPECT_RATIO
-                            // The window is video plus chat, so hint the matching slice from the top.
-                            if (binding.slidingLayout.getGlobalVisibleRect(sourceRect) && sourceRect.width() > 0) {
-                                val height = (sourceRect.width() * PIP_CHAT_ASPECT_RATIO.denominator / PIP_CHAT_ASPECT_RATIO.numerator)
-                                sourceRect.bottom = minOf(sourceRect.bottom, sourceRect.top + height)
-                                if (sourceRect.height() > 0) pipSourceRectHint = Rect(sourceRect)
-                            }
-                        } else {
-                            if (aspectRatio in 0.42f..2.39f) {
-                                pipAspectRatio = Rational(binding.playerLayout.width, binding.playerLayout.height)
-                            }
-                            if (binding.playerLayout.getGlobalVisibleRect(sourceRect) && sourceRect.width() > 0 && sourceRect.height() > 0) {
-                                pipSourceRectHint = Rect(sourceRect)
-                            }
+                // Capture both source bounds before shrinking. The toggle must not measure the PiP window.
+                if (!isInPip && binding.playerLayout.width > 0 && binding.playerLayout.height > 0) {
+                    val video = binding.playerLayout
+                    pipAspectRatio = Rational(video.width, video.height).takeIf { it.toFloat() in 0.42f..2.39f }
+                    pipSourceRectHint = Rect().takeIf { video.getGlobalVisibleRect(it) && !it.isEmpty }
+                    pipChatSourceRectHint = if (pipChat == PipChat.UNAVAILABLE) null else {
+                        Rect().takeIf { binding.slidingLayout.getGlobalVisibleRect(it) && !it.isEmpty }?.apply {
+                            bottom = minOf(bottom, top + width())
                         }
                     }
                 }
-                pipAspectRatio?.let(::setAspectRatio)
-                pipSourceRectHint?.let(::setSourceRectHint)
+                if (pipChat == PipChat.VISIBLE) {
+                    setAspectRatio(PIP_CHAT_ASPECT_RATIO)
+                    pipChatSourceRectHint?.let(::setSourceRectHint)
+                } else {
+                    pipAspectRatio?.let(::setAspectRatio)
+                    pipSourceRectHint?.let(::setSourceRectHint)
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                     setAutoEnterEnabled(autoEnterEnabled ?: (playing && canEnterPictureInPicture()))
                 }
@@ -5512,6 +5524,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
             } else {
                 chatFragment?.setPipMode(false)
+                if (isPortrait) setChatLayoutVisibility(if (isChatOpen) View.VISIBLE else View.GONE)
                 updatePortraitShowChatButton()
                 if (clipWindow == null) (activity as? MainActivity)?.onPlayerEnteredPlayback(isLive = videoType == STREAM)
                 useController = true
@@ -5956,6 +5969,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         private const val REQUEST_CODE_SPEED = 1
         private const val REQUEST_CODE_AUDIO_ONLY = 2
         private const val REQUEST_CODE_PLAY_PAUSE = 3
+        private const val REQUEST_CODE_TOGGLE_CHAT = 4
 
         internal const val STREAM = "stream"
         internal const val VIDEO = "video"
