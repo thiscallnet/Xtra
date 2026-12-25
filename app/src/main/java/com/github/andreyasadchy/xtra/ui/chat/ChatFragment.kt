@@ -1037,6 +1037,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             swipeReplyAction = ::swipeReplyAction,
                             onEmoteClick = ::onV2EmoteClick,
                             onGifClick = ::onV2GifClick,
+                            onHistoryChanged = ::refreshReplyThread,
                             onPublicationChanged = ::onV2PublicationChanged,
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
@@ -3863,15 +3864,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     ) {
         pinnedChatMentionsController.onChatMessages(messages, appendedCount)
         viewModel.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
-        threadDockController?.adapter?.threadParentId?.let { root ->
-            val history = chatV2Renderer?.takeIf { it.browsingHistory }
-            val thread = (history?.currentMessages().orEmpty().asSequence() + messages.asSequence())
-                .filter { it.id.value == root || it.reply?.legacyThreadParentId() == root }
-                .associateBy { it.id }
-            val compiled = (history?.currentRows().orEmpty().asSequence() + rows.asSequence())
-                .filter { it.id in thread }.associateBy { it.id }
-            threadDockController?.update(thread.values.map(::v2MessageToLegacy), compiled.values.toList())
-        }
+        refreshReplyThread()
         if (selectedV2Message == null) return
         messageDialog?.let { dialog ->
             val owner = dialog.adapter ?: return@let
@@ -3883,7 +3876,18 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 dialog.updateHistory(messages.filter { it.profileAuthor == null }, rows, ::v2MessageToLegacy)
             }
         }
-        replyDialog?.updateV2Messages(messages.map(::v2MessageToLegacy), rows)
+    }
+
+    private fun refreshReplyThread() {
+        val dock = threadDockController?.takeIf { it.isOpen }
+        val dialog = if (dock == null && selectedV2Message != null) replyDialog else null
+        val adapter = dock?.adapter ?: dialog?.adapter ?: return
+        val root = adapter.threadParentId ?: return
+        val thread = chatV2Renderer?.replyThread(root) ?: return
+        if (adapter.matchesThread(thread)) return
+        val messages = thread.map { v2MessageToLegacy(it.message) }
+        val rows = thread.map { it.row }
+        if (dock != null) dock.update(messages, rows) else dialog?.updateV2Messages(messages, rows)
     }
 
     private fun handleChatSendResult(result: ChatSendResult, submittedText: String, submittedReplyId: String?) {
@@ -4196,10 +4200,15 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun onCreateReplyClickedChatAdapter(): ReplyClickedChatAdapter? {
         val app = requireContext().applicationContext as XtraApp
+        val selected = selectedV2Message ?: return null
+        val root = selected.reply?.legacyThreadParentId() ?: return null
+        val thread = chatV2Renderer?.replyThread(root) ?: return null
+        val messages = thread.map { v2MessageToLegacy(it.message) }
+        val target = messages.firstOrNull { it.id == selected.id.value } ?: return null
         return interactionAdapterFactory?.createReplyClickedChatAdapter(
-            sourceMessages = chatV2Renderer?.currentMessages().orEmpty().map(::v2MessageToLegacy),
-            selectedMessageOverride = selectedV2Message?.let(::v2MessageToLegacy),
-            v2Rows = chatV2Renderer?.currentRows().orEmpty(),
+            sourceMessages = messages,
+            selectedMessageOverride = target,
+            v2Rows = thread.map { it.row },
             v2Assets = app.xtraModule.chatAssetRepository,
             v2EmoteClick = ::onV2EmoteClick,
             v2GifClick = ::onV2GifClick,
@@ -4210,6 +4219,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         if (replyId.isNullOrBlank()) return
         cancelComposerOverlay()
         val row = chatV2Renderer?.currentRows()?.firstOrNull { it.id.value == replyId }
+            ?: threadDockController?.adapter?.replyRow(replyId)
             ?: replyDialog?.adapter?.replyRow(replyId)
             ?: messageDialog?.adapter?.replyRow(replyId)
             ?: selectedV2Message?.takeIf { it.id.value == replyId }?.let { chatV2Renderer?.compileForInteraction(it) }

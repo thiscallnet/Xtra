@@ -40,6 +40,7 @@ import com.github.andreyasadchy.xtra.ui.chat.ChatRenderStyle
 import com.github.andreyasadchy.xtra.ui.chat.chatTextRelativeTwitchSmilieHeightPx
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatTranslationAppearance
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatHighlightSettings
+import com.github.andreyasadchy.xtra.util.chat.legacyThreadParentId
 import com.github.andreyasadchy.xtra.util.ChatBatchingPreferences
 import com.github.andreyasadchy.xtra.util.ChatRenderDiagnostics
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.google.android.material.color.MaterialColors
+
+internal data class ChatThreadEntry(val message: ChatMessage, val row: ChatRowUiModel)
 
 internal fun countNewLiveMessages(
     previousIds: Set<ChatMessageId>?,
@@ -123,6 +126,7 @@ class ChatV2RendererController(
     private val onEmoteClick: (ChatEmoteInteraction) -> Unit = {},
     private val onGifClick: (ChatGifInteraction) -> Unit = {},
     private val swipeReplyAction: ((ChatMessage) -> (() -> Unit)?)? = null,
+    private val onHistoryChanged: () -> Unit = {},
     private val onPublicationChanged: (List<ChatMessage>, List<ChatRowUiModel>, Int?, Int?) -> Unit = { _, _, _, _ -> },
 ) {
     private var effectiveRowBackgroundColor = rowBackgroundColor
@@ -218,7 +222,23 @@ class ChatV2RendererController(
         }
 
     private fun displayedMessages(): List<ChatMessage> = historyPage?.messages ?: latestMessages
-    internal val browsingHistory get() = historyPage != null
+
+    // A scrollback page can overlap the live window. Keep chronological order and
+    // prefer the live copy of an overlapping message and its compiled row.
+    internal fun replyThread(root: String): List<ChatThreadEntry> {
+        val entries = linkedMapOf<ChatMessageId, ChatThreadEntry>()
+        fun collect(messages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
+            messages.forEachIndexed { index, message ->
+                if (message.id.value == root || message.reply?.legacyThreadParentId() == root) {
+                    val row = rows.getOrNull(index) ?: return@forEachIndexed
+                    if (row.id == message.id) entries[message.id] = ChatThreadEntry(message, row)
+                }
+            }
+        }
+        historyPage?.let { collect(it.messages, adapter.currentList) }
+        collect(latestMessages, latestRows)
+        return entries.values.toList()
+    }
 
     internal fun messagesBelow(lastVisible: Int): Long {
         val page = historyPage
@@ -272,6 +292,8 @@ class ChatV2RendererController(
             val target = if (current.messageId == anchor.messageId) current.copy(messageId = resolvedAnchor) else current
             historyPage = page
             adapter.replaceAll(next)
+            // Archive moderation can replace only this page, with no change to the live tail.
+            onHistoryChanged()
             viewport.onSnapshotCommitted(target, next, 0)
             onStateChanged(viewport.state)
         }
@@ -536,7 +558,10 @@ class ChatV2RendererController(
         }
         val wasBrowsing = historyPage != null
         resetHistory()
-        if (wasBrowsing) adapter.replaceAll(latestRows)
+        if (wasBrowsing) {
+            adapter.replaceAll(latestRows)
+            onHistoryChanged()
+        }
         viewport.jumpToNewest(latestRows)
         onStateChanged(viewport.state)
     }
@@ -705,6 +730,7 @@ class ChatV2RendererController(
                         }
                     }
                     if (uiChanged) onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
+                    else if (expired > 0) onHistoryChanged()
                     viewport.onSnapshotCommitted(previousAnchor, adapter.currentList, appendedCount,
                         retainedGeometryUnchanged = true, removedAtHead = expired)
                     onStateChanged(viewport.state)

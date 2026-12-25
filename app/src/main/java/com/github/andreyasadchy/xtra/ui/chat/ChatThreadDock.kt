@@ -33,8 +33,8 @@ internal class ChatThreadDock(
         panel.threadExpand.setOnClickListener { expand(!expanded) }
         panel.threadReply.setOnClickListener {
             adapter?.selectedMessage?.let { message ->
-                close()
                 reply(message)
+                close()
             }
         }
         bindHandle()
@@ -79,7 +79,6 @@ internal class ChatThreadDock(
 
     fun update(messages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
         val source = adapter ?: return
-        if (source.itemCount == rows.size && rows.all { source.replyRow(it.id.value) == it }) return
         val following = !panel.threadList.canScrollVertically(1)
         source.updateV2Messages(messages, rows)
         if (source.itemCount == 0) return close()

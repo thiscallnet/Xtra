@@ -8,6 +8,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatThreadEntry
 
 /** Reply popout adapter backed exclusively by compiled Chat v2 rows. */
 class ReplyClickedChatAdapter(
@@ -30,6 +31,11 @@ class ReplyClickedChatAdapter(
     }.ifEmpty { selectedMessage?.let(::mutableListOf) ?: mutableListOf() }
 
     var messageClickListener: ((ChatMessage, ChatMessage?) -> Unit)? = null
+
+    internal fun matchesThread(thread: List<ChatThreadEntry>): Boolean =
+        messages.size == thread.size && v2Rows.size == thread.size && thread.indices.all { i ->
+            messages[i].id == thread[i].message.id.value && v2Rows[i] == thread[i].row
+        }
 
     internal fun replyRow(id: String) = v2Rows.firstOrNull { it.id.value == id }
 
@@ -81,7 +87,7 @@ class ReplyClickedChatAdapter(
         val rowIds = rows.mapTo(HashSet()) { it.id.value }
         val filteredMessages = threadMessages.filter { it.id in rowIds }
         val selectedId = selectedMessage?.id
-        selectedMessage = selectedId?.let { id -> filteredMessages.firstOrNull { it.id == id } } ?: selectedMessage
+        selectedMessage = selectedId?.let { id -> filteredMessages.firstOrNull { it.id == id } }
         synchronized(messages) {
             messages.clear()
             messages.addAll(filteredMessages)
