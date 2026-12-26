@@ -29,6 +29,13 @@ internal fun VideoChatMessage.replayTimestampMs(vodStartTimestampMs: Long?): Lon
         offsetSeconds?.toLong()?.times(1000L)?.let { offset -> start + offset }
     }
 
+private fun VideoChatMessage.playbackOffsetMs(vodStartTimestampMs: Long?): Long? {
+    val elapsed = vodStartTimestampMs?.let { start -> replayTimestampMs(null)?.minus(start) }
+    val second = offsetSeconds?.times(1000L) ?: return elapsed
+    // Wall clocks can drift from the VOD timeline. Only use their precision within the reported second.
+    return elapsed?.takeIf { it in second until second + 1000L } ?: second
+}
+
 /** Time-based replay pages can include several seconds of already queued comments. */
 internal class ReplayWindow(startSecond: Int) {
     var nextSecond = startSecond + 1
@@ -296,11 +303,7 @@ class ChatReplayManager(
         messageJob = coroutineScope.launch {
             while (isActive) {
                 val message = list.firstOrNull() ?: break
-                val messageOffset = if (createdAt != null && !message.createdAt.isNullOrBlank()) {
-                    Instant.parseOrNull(message.createdAt)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.minus(createdAt)
-                } else {
-                    null
-                } ?: message.offsetSeconds?.times(1000L)
+                val messageOffset = message.playbackOffsetMs(createdAt)
                 if (messageOffset != null) {
                     var currentPosition: Long
                     while (
@@ -347,7 +350,10 @@ class ChatReplayManager(
 
     fun updatePosition(position: Long) {
         if (started && lastCheckedPosition != position) {
-            if (position - lastCheckedPosition !in 0..20000) {
+            // Even a single skip can span several pages in a busy chat.
+            val beyondBuffer = (isLoading || !cursor.isNullOrBlank()) &&
+                (list.lastOrNull()?.playbackOffsetMs(createdAt) ?: Long.MIN_VALUE) < position + startTime
+            if (position - lastCheckedPosition !in 0..20000 || beyondBuffer) {
                 loadJob?.cancel()
                 messageJob?.cancel()
                 list.clear()

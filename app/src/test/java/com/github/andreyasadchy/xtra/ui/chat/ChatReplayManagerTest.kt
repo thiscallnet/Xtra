@@ -21,6 +21,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.time.Instant
 
 class ChatReplayManagerTest {
     @Test
@@ -86,14 +87,48 @@ class ChatReplayManagerTest {
     }
 
     @Test
+    fun pausedSkipDoesNotDrainSkippedPagesOrReleaseFutureComments() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val client = replayClient(requests) { key ->
+            when (key) {
+                "30608" -> page("before", *Array(25) { "skipped$it" }, offset = 30608, remainingOffset = 30609)
+                "30618" -> page("paused", "future", more = false, offset = 30618, remainingOffset = 30619, skew = -5)
+                else -> error("Unexpected request $key")
+            }
+        }
+        val json = Json { ignoreUnknownKeys = true }
+        val repository = GraphQLRepository(lazy { null }, lazy { error("Unused transport") }, lazy { client }, json)
+        val received = Channel<String?>(Channel.UNLIMITED)
+        var position = 30_608_000L
+        val manager = ChatReplayManager(C.OKHTTP, emptyMap(), repository, json, "fixture",
+            Instant.parse("2026-10-07T00:00:00Z").toEpochMilliseconds(), 0L,
+            { position }, { 1f }, this, object : ChatReplayManager.Listener {
+                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+            })
+        try {
+            manager.start()
+            assertEquals("before", withTimeout(5_000) { received.receive() })
+            position += 10_000
+            manager.updatePosition(position)
+            assertEquals("paused", withTimeout(5_000) { received.receive() })
+            assertEquals(listOf("30608", "30618"), requests)
+            delay(1_100) // Let the replay ticker wake while the player remains paused.
+            assertEquals(true, received.tryReceive().isFailure)
+            position += 1_000
+            manager.updatePosition(position)
+            assertEquals("future", withTimeout(5_000) { received.receive() })
+        } finally {
+            manager.stop()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
     fun rejectedCursorUsesOverlappingTimeWindowsUntilEnd() = runBlocking {
         val requests = CopyOnWriteArrayList<String>()
-        val client = OkHttpClient.Builder().addInterceptor { chain ->
-            val body = Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
-            val variables = Json.parseToJsonElement(body).jsonObject.getValue("variables").jsonObject
-            val key = (variables["offset"] ?: variables["after"] ?: variables.getValue("cursor")).jsonPrimitive.content
-            requests += key
-            val response = when (key) {
+        val client = replayClient(requests) { key ->
+            when (key) {
                 "10" -> page("first", "boundary")
                 "boundary" -> """{"errors":[{"message":"failed integrity check"}]}"""
                 "11" -> page("first", "boundary")
@@ -101,9 +136,7 @@ class ChatReplayManagerTest {
                 "0" -> page("first", more = false, offset = 0)
                 else -> error("Unexpected request $key")
             }
-            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
-                .body(response.toResponseBody("application/json".toMediaType())).build()
-        }.build()
+        }
         val json = Json { ignoreUnknownKeys = true }
         val repository = GraphQLRepository(
             httpEngine = lazy { null },
@@ -134,10 +167,22 @@ class ChatReplayManagerTest {
         }
     }
 
-    private fun page(vararg ids: String, more: Boolean = true, offset: Int = 10): String {
-        val edges = ids.joinToString(",") { id ->
+    private fun replayClient(requests: MutableList<String>, respond: (String) -> String) = OkHttpClient.Builder().addInterceptor { chain ->
+        val body = Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
+        val variables = Json.parseToJsonElement(body).jsonObject.getValue("variables").jsonObject
+        val key = (variables["offset"] ?: variables["after"] ?: variables.getValue("cursor")).jsonPrimitive.content
+        requests += key
+        val response = respond(key)
+        Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+            .body(response.toResponseBody("application/json".toMediaType())).build()
+    }.build()
+
+    private fun page(vararg ids: String, more: Boolean = true, offset: Int = 10, remainingOffset: Int = offset, skew: Int = 0): String {
+        val edges = ids.withIndex().joinToString(",") { (index, id) ->
+            val second = if (index == 0) offset else remainingOffset
+            val created = Instant.fromEpochSeconds(Instant.parse("2026-10-07T00:00:00Z").epochSeconds + second + skew)
             """{"cursor":"$id","node":{"__typename":"VideoComment","id":"$id",
-                "contentOffsetSeconds":$offset,"createdAt":"2026-10-07T00:00:${offset.toString().padStart(2, '0')}Z","commenter":null,
+                "contentOffsetSeconds":$second,"createdAt":"$created","commenter":null,
                 "message":{"__typename":"VideoCommentMessage","fragments":[],"userBadges":[],"userColor":null}}}"""
         }
         return """{"data":{"video":{"__typename":"Video","comments":{"__typename":"VideoCommentConnection",
