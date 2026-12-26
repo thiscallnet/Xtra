@@ -51,7 +51,9 @@ jobs:
           | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
+      id: kvm
     - name: Assemble test APKs while the emulator starts
+      if: steps.kvm.outcome == 'success'
       shell: bash
       run: |
         # Leave the daemon warm for connectedDebugAndroidTest. Redirect all three
