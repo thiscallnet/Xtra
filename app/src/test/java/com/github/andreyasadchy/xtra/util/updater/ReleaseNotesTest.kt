@@ -73,6 +73,23 @@ class ReleaseNotesTest {
     }
 
     @Test
+    fun packagingFeatureSurvivesFilteringAndCompactHistoryReload() {
+        val feature = "Reduce app download size using Gradle packaging"
+        val body = """
+            * feat: $feature by @author in https://github.com/owner/repo/pull/42
+            * Reduce Gradle startup time by @author in https://github.com/owner/repo/pull/43
+            * Rearrange callbacks by @author in https://github.com/owner/repo/pull/44 <!-- xtra-internal -->
+        """.trimIndent()
+        val release = parse(42, body)
+        val expected = listOf(ChangeItem(feature, ChangeKind.NEW))
+        assertEquals(expected, release.structuredReleaseNotes.items)
+        val saved = Json.encodeToString(release.toCachedHistory())
+        val restored = Json.decodeFromString<CachedUpdateRelease>(saved).toUpdateRelease()
+        assertEquals(expected, restored.structuredReleaseNotes.items)
+        assertEquals(listOf(restored), UpdateReleaseHistory.notesForUpdate(true, listOf(restored), restored))
+    }
+
+    @Test
     fun internalBodyDoesNotFallBackToImplementationCommits() {
         val commits = listOf("Rearrange callbacks")
         val marked = "* Wait for the next frame by @a in https://github.com/org/repo/pull/4 <!-- xtra-internal -->"

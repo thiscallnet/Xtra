@@ -54,6 +54,8 @@ object ReleaseNotes {
                     return@forEach
                 }
                 val parsed = parseLine(line) ?: return@forEach
+                if (isBoilerplate(parsed.text)) return@forEach
+                if (parsed.explicitKind != ChangeKind.NEW && InternalReleaseNotes.matches(parsed.text)) return@forEach
                 val finalKind = if (kind != ChangeKind.OTHER) kind else parsed.explicitKind ?: kindFor(parsed.text)
                 items += ChangeItem(parsed.text, finalKind)
             }
@@ -62,17 +64,15 @@ object ReleaseNotes {
         // not bring those changes back via the more detailed compare commit messages.
         parseLines(if (hasUsefulBody) lines else commits)
         val merged = mutableListOf<ChangeItem>()
-        items.asSequence()
-            .filterNot { isBoilerplate(it.text) || InternalReleaseNotes.matches(it.text) }
-            .forEach { item ->
-                val duplicate = merged.firstOrNull { existing -> areDuplicates(existing, item) }
-                if (duplicate == null) {
-                    merged += item
-                } else if (duplicate.kind == ChangeKind.OTHER && item.kind != ChangeKind.OTHER) {
-                    val index = merged.indexOf(duplicate)
-                    merged[index] = duplicate.copy(kind = item.kind)
-                }
+        items.forEach { item ->
+            val duplicate = merged.firstOrNull { existing -> areDuplicates(existing, item) }
+            if (duplicate == null) {
+                merged += item
+            } else if (duplicate.kind == ChangeKind.OTHER && item.kind != ChangeKind.OTHER) {
+                val index = merged.indexOf(duplicate)
+                merged[index] = duplicate.copy(kind = item.kind)
             }
+        }
         return StructuredReleaseNotes(merged)
     }
 

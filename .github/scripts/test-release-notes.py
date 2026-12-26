@@ -29,7 +29,7 @@ class ReleaseNotesTest(unittest.TestCase):
         self.assertEqual(annotate(marked, self.repo, lambda *_: []), marked)
 
     def test_feature_can_ship_through_packaging_alone(self):
-        body = self.line.replace("Wait for the next frame", "feat: Smaller offline captions")
+        body = self.line.replace("Wait for the next frame", "feat: Reduce app download size using Gradle packaging")
         self.assertEqual(annotate(body, self.repo, Mock(side_effect=AssertionError)), body)
 
     def test_renames_check_both_paths(self):

@@ -28,6 +28,7 @@ data class UpdateRelease(
     val expectedSha256: String? = null,
     val artifactSha256: Map<String, String> = emptyMap(),
     val releaseNoteKinds: List<ChangeKind> = emptyList(),
+    val releaseNotesFiltered: Boolean = false,
 ) {
     val id: String
         get() = tagName
@@ -39,12 +40,12 @@ data class UpdateRelease(
     fun expectedSha256For(asset: UpdateAsset): String? = artifactSha256[asset.name]
         ?: expectedSha256.takeIf { asset.name == "app-release.apk" }
 
-    // Older compact histories only have text and parallel kinds. Filter after pairing
-    // them, without invalidating the cache or changing the release used for updates.
+    // Only legacy entries need a second look. Newly parsed notes have already honored
+    // explicit feature prefixes, which no longer appear in the display text.
     val structuredReleaseNotes: StructuredReleaseNotes by lazy {
         StructuredReleaseNotes(
             releaseNotes.mapIndexedNotNull { index, text ->
-                if (InternalReleaseNotes.matches(text)) return@mapIndexedNotNull null
+                if (!releaseNotesFiltered && InternalReleaseNotes.matches(text)) return@mapIndexedNotNull null
                 ChangeItem(text, releaseNoteKinds.getOrNull(index) ?: ReleaseNotes.kindFor(text))
             },
         )
@@ -59,6 +60,7 @@ data class CachedUpdateRelease(
     val releaseNotes: List<String>,
     val releaseNoteKinds: List<ChangeKind> = emptyList(),
     val publishedAt: String? = null,
+    val releaseNotesFiltered: Boolean = false,
 )
 
 fun UpdateRelease.toCachedHistory(): CachedUpdateRelease = CachedUpdateRelease(
@@ -67,6 +69,7 @@ fun UpdateRelease.toCachedHistory(): CachedUpdateRelease = CachedUpdateRelease(
     buildNumber = buildNumber,
     releaseNotes = releaseNotes,
     releaseNoteKinds = releaseNoteKinds,
+    releaseNotesFiltered = releaseNotesFiltered,
     publishedAt = publishedAt,
 )
 
@@ -77,6 +80,7 @@ fun CachedUpdateRelease.toUpdateRelease(): UpdateRelease = UpdateRelease(
     title = "",
     releaseNotes = releaseNotes,
     releaseNoteKinds = releaseNoteKinds,
+    releaseNotesFiltered = releaseNotesFiltered,
     publishedAt = publishedAt,
     rawBody = "",
     releaseUrl = "",
