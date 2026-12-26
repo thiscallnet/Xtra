@@ -21,21 +21,60 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-    - name: Checkout sources
+    - &checkout
+      name: Checkout sources
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        fetch-depth: 2
         persist-credentials: false
-    - name: Setup Java
+    # Check the PR merge tree inside each job so app changes never wait for
+    # a separate routing job. Missing history and diff errors run the full job.
+    - &inputs
+      name: Check Android build inputs
+      id: inputs
+      if: github.event_name == 'pull_request'
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+        JOB: ${{ github.job }}
+      shell: bash
+      run: |
+        if [[ -z "$BASE" || "$(git rev-parse HEAD^1)" != "$BASE" ]]; then
+          exit 0
+        fi
+        unrelated=(
+          ':(exclude,glob)*.md' ':(exclude)docs/' ':(exclude)fastlane/' ':(exclude)tools/'
+          ':(exclude).github/workflows/codeql.yml' ':(exclude).github/workflows/publish-release.yml'
+          ':(exclude).github/workflows/caption-runtime.yml' ':(exclude).github/workflows/custom-geckoview.yml'
+        )
+        # Only packaging reads the pinned GeckoView recipe. Keep lint for
+        # changes to any Android source set, including tests.
+        case "$JOB" in
+          clip-instrumentation) unrelated+=(':(exclude)geckoview/' ':(exclude)app/src/test/') ;;
+          unit_tests) unrelated+=(':(exclude)geckoview/' ':(exclude)app/src/androidTest/') ;;
+          api_compatibility) unrelated+=(':(exclude)geckoview/') ;;
+          release_package) unrelated+=(':(exclude)app/src/test/' ':(exclude)app/src/androidTest/' ':(exclude)app/src/debug/') ;;
+          *) exit 0 ;;
+        esac
+        if git diff --quiet --no-renames "$BASE" HEAD -- . "${unrelated[@]}"; then
+          echo 'skip=true' >> "$GITHUB_OUTPUT"
+          echo "Skipped $JOB because this PR changes none of its inputs." >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - &java
+      name: Setup Java
+      if: steps.inputs.outputs.skip != 'true'
       uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
       with:
         java-version: '21'
         distribution: 'temurin'
-    - name: Setup Gradle
+    - &gradle
+      name: Setup Gradle
+      if: steps.inputs.outputs.skip != 'true'
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in the Gradle daemon to avoid a second compiler heap
@@ -46,12 +85,14 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Enable KVM group perms
+      if: steps.inputs.outputs.skip != 'true'
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
           | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
     - name: Run instrumentation tests
+      if: steps.inputs.outputs.skip != 'true'
       uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
       with:
         api-level: 28
@@ -82,22 +123,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -107,32 +138,24 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Run JVM tests
+      if: steps.inputs.outputs.skip != 'true'
       timeout-minutes: 12
       run: ./gradlew testDebugUnitTest --console=plain
 
     - name: Check resource localization hygiene
+      if: steps.inputs.outputs.skip != 'true'
       run: python3 .github/scripts/check-resources.py
 
   api_compatibility:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -142,6 +165,7 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Check Android API compatibility
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         lint=(./gradlew :app:lintRelease -PxtraLintErrorsOnly=true --console=plain)
@@ -167,22 +191,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -194,7 +208,7 @@ jobs:
     - name: Download and verify pinned Android runtimes
       # Use the production AARs on trusted PRs too. Forks keep Maven dependencies.
       if: >-
-        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (steps.inputs.outputs.skip != 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
         (github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
       env:
         GH_TOKEN: ${{ github.token }}
@@ -216,6 +230,7 @@ jobs:
         fi
 
     - name: Build with Gradle
+      if: steps.inputs.outputs.skip != 'true'
       id: build
       env:
         TWITCH_PUBLIC_CLIENT_ID: ${{ vars.TWITCH_PUBLIC_CLIENT_ID }}
@@ -249,6 +264,7 @@ jobs:
           :app:writeReleaseMetadata :app:assembleRelease "${build_args[@]}"
 
     - name: Read release metadata
+      if: steps.inputs.outputs.skip != 'true'
       id: version
       shell: bash
       run: |
@@ -280,7 +296,7 @@ jobs:
         } >> "$GITHUB_OUTPUT"
 
     - name: Inspect release APKs
-      if: always()
+      if: always() && steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -293,6 +309,7 @@ jobs:
           xargs -0 -r ls -lh
 
     - name: Verify release metadata against APK
+      if: steps.inputs.outputs.skip != 'true'
       id: verify-release-apk
       env:
         VERSION_NAME: ${{ steps.version.outputs.name }}
