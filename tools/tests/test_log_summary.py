@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 import tempfile
@@ -40,6 +41,16 @@ class LogSummaryTest(unittest.TestCase):
         self.assertNotIn("private-value", result.stdout)
         self.assertNotEqual(self.invoke("--run", sys.executable, "--version").returncode, 0)
         self.assertIn("private-value", self.log.read_text())
+
+    def test_restricted_stdout_preserves_child_status(self):
+        result = subprocess.run(
+            [sys.executable, TOOL, self.log, "--run", sys.executable, "-c",
+             "import sys; sys.stdout.buffer.write(bytes.fromhex('e29883')); sys.exit(7)"],
+            env={**os.environ, "PYTHONIOENCODING": "ascii:strict"}, capture_output=True,
+        )
+        self.assertEqual(result.returncode, 7)
+        self.assertIn(br"1: \u2603", result.stdout)
+        self.assertEqual(self.log.read_bytes(), bytes.fromhex("e29883"))
 
 
 if __name__ == "__main__":

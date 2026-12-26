@@ -3,8 +3,9 @@
 python tools/log_summary.py ../build.log --run ./gradlew :app:testDebugUnitTest
 python tools/log_summary.py ../build.log --lines 120 150
 
---run creates a new raw file. Keep it private, outside the checkout. The summary
-masks common credentials on a best-effort basis. Review it before sharing.
+--run creates a new raw file. Use a user-private directory outside the checkout.
+On Windows the file inherits directory permissions. Masking common credentials
+is best-effort. Review the summary before sharing.
 """
 import argparse
 import collections
@@ -86,6 +87,8 @@ def main():
 
 
 if __name__ == "__main__":
+    # A redirected Windows console can have a narrower encoding than the log.
+    sys.stdout.reconfigure(errors="backslashreplace")
     try:
         raise SystemExit(main())
     except OSError as error:
