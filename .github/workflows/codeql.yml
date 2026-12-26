@@ -22,13 +22,43 @@ jobs:
       contents: read
       security-events: write
     steps:
-      - name: Checkout repository
+      - &checkout
+        name: Checkout repository
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+      # Compare the complete merge tree with its base in each parallel job.
+      # Missing history, a changed base or a diff error keeps both scans enabled.
+      - &changes
+        name: Check CodeQL inputs
+        id: changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          if [[ -z "$BASE" || "$(git rev-parse HEAD^1)" != "$BASE" ]]; then
+            exit 0
+          fi
+          # The manual extraction compiles just the release source set. Keep
+          # build scripts, new paths and changes to this workflow in scope.
+          if git diff --quiet --no-renames "$BASE" HEAD -- . \
+            ':(exclude)docs/' ':(exclude)fastlane/' ':(exclude)geckoview/' ':(exclude)tools/' \
+            ':(exclude)README.md' ':(exclude)CONTRIBUTING.md' \
+            ':(exclude)app/src/test/' ':(exclude)app/src/androidTest/' ':(exclude)app/src/debug/' \
+            ':(exclude).github/workflows/android.yml' ':(exclude).github/workflows/caption-runtime.yml' \
+            ':(exclude).github/workflows/custom-geckoview.yml' ':(exclude).github/workflows/publish-release.yml'; then
+            echo 'skip=java-kotlin' >> "$GITHUB_OUTPUT"
+          elif [[ $? == 1 ]] && git diff --quiet --no-renames "$BASE" HEAD -- .github/ ':(icase)*.yml' ':(icase)*.yaml'; then
+            echo 'skip=actions' >> "$GITHUB_OUTPUT"
+          fi
       - name: Initialize CodeQL
+        if: steps.changes.outputs.skip != 'actions'
         uses: github/codeql-action/init@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
         with:
           languages: actions
       - name: Perform CodeQL Analysis
+        if: steps.changes.outputs.skip != 'actions'
         uses: github/codeql-action/analyze@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
         with:
           category: /language:actions
@@ -43,23 +73,27 @@ jobs:
       packages: read
       security-events: write
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - *checkout
+      - *changes
       - name: Initialize CodeQL
+        if: steps.changes.outputs.skip != 'java-kotlin'
         uses: github/codeql-action/init@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
         with:
           languages: java-kotlin
           build-mode: manual
       - name: Setup Java
+        if: steps.changes.outputs.skip != 'java-kotlin'
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           java-version: '21'
           distribution: temurin
       - name: Setup Gradle
+        if: steps.changes.outputs.skip != 'java-kotlin'
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
         with:
           cache-provider: basic
       - name: Build for CodeQL
+        if: steps.changes.outputs.skip != 'java-kotlin'
         # Compile production sources without packaging an APK. Do not reuse cached compiler outputs:
         # CodeQL must observe the compiler invocations to extract source code.
         # Keep the build single-worker because CodeQL tracing increases memory pressure.
@@ -73,6 +107,7 @@ jobs:
             :app:compileReleaseKotlin :app:compileReleaseJavaWithJavac \
             -PtwitchPublicClientId=codeql-placeholder
       - name: Perform CodeQL Analysis
+        if: steps.changes.outputs.skip != 'java-kotlin'
         uses: github/codeql-action/analyze@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
         with:
           category: /language:java-kotlin
