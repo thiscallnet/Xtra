@@ -115,6 +115,7 @@
     <string name="channels">Channel</string>
     <string name="watch_video">Tonton video lengkap</string>
     <string name="animated_emotes">Emote animasi</string>
+    <string name="native_animated_emotes">Emot animasi native (eksperimental)</string>
     <string name="sleep_timer">Waktu tidur</string>
     <string name="start">Mulai</string>
     <string name="set">Atur</string>

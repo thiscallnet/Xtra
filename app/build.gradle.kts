@@ -110,7 +110,7 @@ android {
         applicationId = "com.github.andreyasadchy.xtra"
         // GeckoView 150's AAR manifest requires API 26.
         minSdk = 26
-        externalNativeBuild.cmake.arguments += "-DANDROID_STL=none"
+        externalNativeBuild.cmake.arguments += "-DANDROID_STL=c++_static"
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = applicationVersionCode

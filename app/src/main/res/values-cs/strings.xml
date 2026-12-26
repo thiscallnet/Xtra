@@ -674,6 +674,7 @@
     <string name="select_media_tab">Vybrat kartu médií</string>
     <string name="select_storage">Vybrat úložiště</string>
     <string name="animated_emotes">Animované emotikony</string>
+    <string name="native_animated_emotes">Nativní animované emotikony (experimentální)</string>
     <string name="sleep_timer">Časovač spánku</string>
     <string name="start">Start</string>
     <string name="set">Nastavit</string>

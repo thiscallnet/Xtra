@@ -1,5 +1,12 @@
 cmake_minimum_required(VERSION 3.22.1)
-project(xtra_ts LANGUAGES C)
+project(xtra_ts LANGUAGES C CXX)
 add_library(xtra_ts SHARED transport.c)
 target_compile_options(xtra_ts PRIVATE -Wall -Wextra -Werror -O3)
 target_link_options(xtra_ts PRIVATE -Wl,-z,max-page-size=16384)
+
+add_library(xtra_atlas SHARED atlas.cpp)
+target_compile_features(xtra_atlas PRIVATE cxx_std_17)
+target_compile_definitions(xtra_atlas PRIVATE __ANDROID_UNAVAILABLE_SYMBOLS_ARE_WEAK__)
+target_compile_options(xtra_atlas PRIVATE -Wall -Wextra -Werror -O3)
+target_link_options(xtra_atlas PRIVATE -Wl,-z,max-page-size=16384)
+target_link_libraries(xtra_atlas PRIVATE jnigraphics)

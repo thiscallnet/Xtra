@@ -21,6 +21,7 @@
 
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_animate_picker_emotes" android:summary="@string/chat_animate_picker_emotes_summary" android:title="@string/chat_animate_picker_emotes" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="animatedGifEmotes" android:title="@string/animated_emotes" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat android:defaultValue="false" android:key="nativeAnimatedEmotes" android:dependency="animatedGifEmotes" android:title="@string/native_animated_emotes" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_input_emotes" android:title="@string/render_emotes_in_input" android:summary="@string/render_emotes_in_input_summary" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="chat_zerowidth" android:title="@string/overlay_emotes" app:iconSpaceReserved="false" />
 </androidx.preference.PreferenceScreen>
