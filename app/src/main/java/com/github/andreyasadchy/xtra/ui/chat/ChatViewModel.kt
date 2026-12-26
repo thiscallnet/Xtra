@@ -55,6 +55,7 @@ import com.github.andreyasadchy.xtra.model.chat.TwitchEmoteGroup
 import com.github.andreyasadchy.xtra.model.stats.ViewingPlaybackMetadata
 import com.github.andreyasadchy.xtra.model.gql.chat.ChannelPointContextResponse
 import com.github.andreyasadchy.xtra.model.gql.chat.WatchStreakResponse
+import com.github.andreyasadchy.xtra.model.helix.chat.SendChatMessageResult
 import com.github.andreyasadchy.xtra.model.ui.ChannelPoints
 import com.github.andreyasadchy.xtra.model.ui.ChannelPointReward as ChannelPointRewardInfo
 import com.github.andreyasadchy.xtra.model.ui.ChannelPointRewardInput
@@ -207,6 +208,19 @@ sealed interface ChatSendResult {
     data class Success(val messageId: String? = null) : ChatSendResult
     data object AutoModHeld : ChatSendResult
     data class Failure(val message: String) : ChatSendResult
+}
+
+internal fun SendChatMessageResult.toChatSendResult(): ChatSendResult = when {
+    dropReasonCode.equals("automod_held", ignoreCase = true) -> ChatSendResult.AutoModHeld
+    isSent -> ChatSendResult.Success(messageId)
+    else -> ChatSendResult.Failure(
+        dropReasonMessage?.takeIf { it.isNotBlank() }
+            ?: errorMessage?.takeIf { it.isNotBlank() }
+            ?: dropReasonCode?.takeIf { DIAGNOSTIC_CHAT_REJECTION_CODE.matches(it) }?.let {
+                "Twitch rejected the message ($it)."
+            }
+            ?: "Twitch rejected the message",
+    )
 }
 
 internal fun updatePredictionCountdownState(
@@ -7523,107 +7537,40 @@ class ChatViewModel(
             var attemptedTransport: DiagnosticsTransport? = null
             val result = try {
                 if (useApiChatMessages) {
-                    when {
-                        canUseHelixForStatus -> {
-                            attemptedTransport = DiagnosticsTransport.HELIX
-                            val response = helixRepository.sendMessage(
-                                networkLibrary,
-                                helixHeaders,
-                                accountId,
-                                channelId,
-                                message.toString(),
-                                replyId,
-                            )
-                            if (response.isSent) {
-                                recordChatSendStatus(DiagnosticsTransport.HELIX, "message_sent", "sent")
+                    val transport = when {
+                        canUseHelixForStatus -> DiagnosticsTransport.HELIX
+                        !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank() -> DiagnosticsTransport.GQL
+                        !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() -> DiagnosticsTransport.HELIX
+                        else -> null
+                    }
+                    attemptedTransport = transport
+                    if (transport == null) {
+                        ChatSendResult.Failure("Login required to send chat messages")
+                    } else {
+                        val response = if (transport == DiagnosticsTransport.GQL) {
+                            graphQLRepository.sendMessage(networkLibrary, gqlHeaders, channelId, message.toString(), replyId)
+                        } else {
+                            helixRepository.sendMessage(networkLibrary, helixHeaders, accountId, channelId, message.toString(), replyId)
+                        }
+                        val outcome = response.toChatSendResult()
+                        when (outcome) {
+                            is ChatSendResult.Success -> {
+                                val state = if (transport == DiagnosticsTransport.GQL) "accepted" else "sent"
+                                recordChatSendStatus(transport, "message_sent", state)
                                 onAcceptedOwnChatMessage(
-                                    SlowModeMessageIdentity(
-                                        messageId = response.messageId,
-                                        message = message.toString(),
-                                        replyId = replyId,
-                                    ),
+                                    SlowModeMessageIdentity(outcome.messageId, message.toString(), replyId),
                                 )
-                                ChatSendResult.Success(response.messageId)
-                            } else {
-                                val heldByAutoMod = response.dropReasonCode.equals("automod_held", ignoreCase = true)
-                                recordChatSendStatus(
-                                    DiagnosticsTransport.HELIX,
-                                    if (heldByAutoMod) "message_held" else "message_rejected",
-                                    if (heldByAutoMod) "automod_held" else "rejected",
-                                    response.dropReasonCode,
-                                )
-                                val dropMessage = response.dropReasonMessage?.takeIf { it.isNotBlank() }
-                                    ?: response.dropReasonCode?.takeIf { it.isNotBlank() }?.let {
-                                        "Twitch rejected the message ($it)."
-                                    }
-                                    ?: response.errorMessage
-                                    ?: "Twitch rejected the message"
-                                publishChatNotice(dropMessage, channelId, response.dropReasonCode)
-                                if (heldByAutoMod) ChatSendResult.AutoModHeld else ChatSendResult.Failure(dropMessage)
+                            }
+                            ChatSendResult.AutoModHeld -> {
+                                recordChatSendStatus(transport, "message_held", "automod_held", response.dropReasonCode)
+                                publishChatNotice(applicationContext.getString(R.string.chat_automod_held), channelId, "automod_held")
+                            }
+                            is ChatSendResult.Failure -> {
+                                recordChatSendStatus(transport, "message_rejected", "rejected", response.dropReasonCode)
+                                publishChatNotice(outcome.message, channelId, response.dropReasonCode)
                             }
                         }
-                        !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
-                            attemptedTransport = DiagnosticsTransport.GQL
-                            val response = graphQLRepository.sendMessage(
-                                networkLibrary,
-                                gqlHeaders,
-                                channelId,
-                                message.toString(),
-                                replyId,
-                            )
-                            if (response.errors.isNullOrEmpty()) {
-                                recordChatSendStatus(DiagnosticsTransport.GQL, "message_sent", "accepted")
-                                onAcceptedOwnChatMessage(
-                                    SlowModeMessageIdentity(message = message.toString(), replyId = replyId),
-                                )
-                                ChatSendResult.Success()
-                            } else {
-                                val error = response.errors.firstOrNull()?.message
-                                    ?: "Twitch rejected the message"
-                                recordChatSendStatus(DiagnosticsTransport.GQL, "message_rejected", "rejected")
-                                publishChatNotice(error, channelId)
-                                ChatSendResult.Failure(error)
-                            }
-                        }
-                        !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() -> {
-                            attemptedTransport = DiagnosticsTransport.HELIX
-                            val response = helixRepository.sendMessage(
-                                networkLibrary,
-                                helixHeaders,
-                                accountId,
-                                channelId,
-                                message.toString(),
-                                replyId,
-                            )
-                            if (response.isSent) {
-                                recordChatSendStatus(DiagnosticsTransport.HELIX, "message_sent", "sent")
-                                onAcceptedOwnChatMessage(
-                                    SlowModeMessageIdentity(
-                                        messageId = response.messageId,
-                                        message = message.toString(),
-                                        replyId = replyId,
-                                    ),
-                                )
-                                ChatSendResult.Success(response.messageId)
-                            } else {
-                                val heldByAutoMod = response.dropReasonCode.equals("automod_held", ignoreCase = true)
-                                recordChatSendStatus(
-                                    DiagnosticsTransport.HELIX,
-                                    if (heldByAutoMod) "message_held" else "message_rejected",
-                                    if (heldByAutoMod) "automod_held" else "rejected",
-                                    response.dropReasonCode,
-                                )
-                                val dropMessage = response.dropReasonMessage?.takeIf { it.isNotBlank() }
-                                    ?: response.dropReasonCode?.takeIf { it.isNotBlank() }?.let {
-                                        "Twitch rejected the message ($it)."
-                                    }
-                                    ?: response.errorMessage
-                                    ?: "Twitch rejected the message"
-                                publishChatNotice(dropMessage, channelId, response.dropReasonCode)
-                                if (heldByAutoMod) ChatSendResult.AutoModHeld else ChatSendResult.Failure(dropMessage)
-                            }
-                        }
-                        else -> ChatSendResult.Failure("Login required to send chat messages")
+                        outcome
                     }
                 } else {
                     val writeTransport = when {

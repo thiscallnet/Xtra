@@ -110,8 +110,9 @@ class ChatSwipeComposerTest {
                 fun links(view: TextView) = (view.text as Spanned).getSpans(0, view.length(), ClickableSpan::class.java)
                 assertTrue(links(row).isNotEmpty())
                 assertTrue(links(quote).isEmpty())
-                // Simulate the smaller chat viewport above an open keyboard.
+                // Constrain both dimensions so the quote also overflows on landscape devices.
                 root.layoutParams = root.layoutParams.apply {
+                    width = (320 * root.resources.displayMetrics.density).toInt()
                     height = (220 * root.resources.displayMetrics.density).toInt()
                 }
             }
