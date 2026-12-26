@@ -1724,6 +1724,12 @@
     <string name="chat_alternate_image">选择第二张图片</string>
     <string name="chat_alternate_clear">移除第二张图片</string>
     <string name="chat_thread">回复串</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="other">%1$d 条回复</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="other">%1$d 条新回复</item>
+    </plurals>
     <string name="chat_thread_dock">将回复串固定在聊天底部</string>
     <string name="chat_thread_focus">展开打开回复串</string>
     <string name="chat_below_count">显示下方消息数量</string>

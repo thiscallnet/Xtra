@@ -54,11 +54,28 @@
             app:tint="?attr/colorOnSurface" />
     </LinearLayout>
 
-    <androidx.recyclerview.widget.RecyclerView
-        android:id="@+id/threadList"
+    <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
-        android:paddingHorizontal="10dp"
-        android:scrollbars="vertical" />
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/threadList"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:paddingHorizontal="10dp"
+            android:scrollbars="vertical" />
+
+        <Button
+            android:id="@+id/threadNewReplies"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginHorizontal="8dp"
+            android:layout_marginBottom="4dp"
+            android:minHeight="48dp"
+            android:visibility="gone"
+            app:icon="@drawable/ic_happening_now_chevron_down"
+            app:iconGravity="textStart" />
+    </FrameLayout>
 </LinearLayout>

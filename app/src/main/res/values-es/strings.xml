@@ -1729,6 +1729,16 @@
     <string name="chat_alternate_image">Elegir una segunda imagen</string>
     <string name="chat_alternate_clear">Quitar la segunda imagen</string>
     <string name="chat_thread">Hilo</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d respuesta</item>
+        <item quantity="many">%1$d respuestas</item>
+        <item quantity="other">%1$d respuestas</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d respuesta nueva</item>
+        <item quantity="many">%1$d respuestas nuevas</item>
+        <item quantity="other">%1$d respuestas nuevas</item>
+    </plurals>
     <string name="chat_thread_dock">Anclar hilos de respuestas en el chat</string>
     <string name="chat_thread_focus">Abrir hilos expandidos</string>
     <string name="chat_below_count">Mostrar cuántos mensajes hay debajo</string>

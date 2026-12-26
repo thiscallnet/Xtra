@@ -1037,7 +1037,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             swipeReplyAction = ::swipeReplyAction,
                             onEmoteClick = ::onV2EmoteClick,
                             onGifClick = ::onV2GifClick,
-                            onHistoryChanged = ::refreshReplyThread,
+                            onThreadWindowChanged = ::refreshReplyThread,
                             onPublicationChanged = ::onV2PublicationChanged,
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
@@ -3864,7 +3864,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     ) {
         pinnedChatMentionsController.onChatMessages(messages, appendedCount)
         viewModel.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
-        refreshReplyThread()
         if (selectedV2Message == null) return
         messageDialog?.let { dialog ->
             val owner = dialog.adapter ?: return@let
@@ -3878,16 +3877,21 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
-    private fun refreshReplyThread() {
+    private fun refreshReplyThread(appendedCount: Int) {
         val dock = threadDockController?.takeIf { it.isOpen }
         val dialog = if (dock == null && selectedV2Message != null) replyDialog else null
         val adapter = dock?.adapter ?: dialog?.adapter ?: return
         val root = adapter.threadParentId ?: return
-        val thread = chatV2Renderer?.replyThread(root) ?: return
+        val thread = chatV2Renderer?.replyThread(root, appendedCount) ?: return
         if (adapter.matchesThread(thread)) return
         val messages = thread.map { v2MessageToLegacy(it.message) }
         val rows = thread.map { it.row }
-        if (dock != null) dock.update(messages, rows) else dialog?.updateV2Messages(messages, rows)
+        if (dock != null) {
+            val arrivals = thread.mapNotNullTo(mutableSetOf()) { if (it.appended) it.message.id.value else null }
+            dock.update(messages, rows, arrivals)
+        } else {
+            dialog?.updateV2Messages(messages, rows)
+        }
     }
 
     private fun handleChatSendResult(result: ChatSendResult, submittedText: String, submittedReplyId: String?) {

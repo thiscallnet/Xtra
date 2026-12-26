@@ -1725,6 +1725,14 @@
     <string name="chat_alternate_image">İkinci görseli seç</string>
     <string name="chat_alternate_clear">İkinci görseli kaldır</string>
     <string name="chat_thread">Konu</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d yanıt</item>
+        <item quantity="other">%1$d yanıt</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d yeni yanıt</item>
+        <item quantity="other">%1$d yeni yanıt</item>
+    </plurals>
     <string name="chat_thread_dock">Yanıt dizilerini sohbetin altına sabitle</string>
     <string name="chat_thread_focus">Konuları genişletilmiş aç</string>
     <string name="chat_below_count">Aşağıdaki mesaj sayısını göster</string>

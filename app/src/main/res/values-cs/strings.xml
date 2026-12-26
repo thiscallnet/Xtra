@@ -1747,6 +1747,18 @@
     <string name="chat_alternate_image">Vybrat druhý obrázek</string>
     <string name="chat_alternate_clear">Odebrat druhý obrázek</string>
     <string name="chat_thread">Vlákno</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d odpověď</item>
+        <item quantity="few">%1$d odpovědi</item>
+        <item quantity="many">%1$d odpovědi</item>
+        <item quantity="other">%1$d odpovědí</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nová odpověď</item>
+        <item quantity="few">%1$d nové odpovědi</item>
+        <item quantity="many">%1$d nové odpovědi</item>
+        <item quantity="other">%1$d nových odpovědí</item>
+    </plurals>
     <string name="chat_thread_dock">Ukotvit vlákna odpovědí v chatu</string>
     <string name="chat_thread_focus">Otevřít vlákna rozbalená</string>
     <string name="chat_below_count">Zobrazit počet zpráv níže</string>

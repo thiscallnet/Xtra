@@ -1724,6 +1724,12 @@
     <string name="chat_alternate_image">2枚目の画像を選択</string>
     <string name="chat_alternate_clear">2枚目の画像を削除</string>
     <string name="chat_thread">スレッド</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="other">返信%1$d件</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="other">新しい返信%1$d件</item>
+    </plurals>
     <string name="chat_thread_dock">返信スレッドをチャット下部に固定</string>
     <string name="chat_thread_focus">スレッドを展開して開く</string>
     <string name="chat_below_count">下にあるメッセージ数を表示</string>
