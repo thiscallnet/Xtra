@@ -22,11 +22,33 @@
 
     <include layout="@layout/view_drop_callout" />
 
+    <TextView
+        android:id="@+id/replayReconnectNotice"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="6dp"
+        android:layout_marginTop="4dp"
+        android:accessibilityLiveRegion="polite"
+        android:background="@drawable/bg_replay_reconnect"
+        android:gravity="center"
+        android:paddingHorizontal="10dp"
+        android:paddingVertical="3dp"
+        android:text="@string/chat_reconnecting"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorOnSurfaceVariant"
+        android:visibility="gone"
+        app:layout_constrainedWidth="true"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/dropCallout" />
+
     <com.github.andreyasadchy.xtra.ui.view.FirstChildOnlyLinearLayout
         android:id="@+id/chatContentColumn"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        app:layout_constraintTop_toBottomOf="@id/dropCallout"
+        android:layout_marginTop="4dp"
+        app:layout_goneMarginTop="0dp"
+        app:layout_constraintTop_toBottomOf="@id/replayReconnectNotice"
         app:layout_constraintBottom_toBottomOf="parent"
         android:animateLayoutChanges="true"
         android:background="?attr/colorSurface"

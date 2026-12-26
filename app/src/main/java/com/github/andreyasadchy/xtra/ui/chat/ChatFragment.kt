@@ -684,6 +684,20 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch {
+                    viewModel.replayReconnecting.collect { visible ->
+                        val notice = binding.replayReconnectNotice
+                        notice.animate().cancel()
+                        if (visible) {
+                            if (!notice.isVisible) notice.alpha = 0f
+                            notice.isVisible = true
+                            notice.animate().alpha(1f).setDuration(180L).start()
+                        } else if (notice.isVisible) {
+                            notice.animate().alpha(0f).setDuration(140L)
+                                .withEndAction { notice.isVisible = false }.start()
+                        }
+                    }
+                }
+                launch {
                     viewModel.channelPointRedemption.collectLatest(::handleChannelPointRedemption)
                 }
                 launch {
@@ -2439,6 +2453,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         _binding?.let {
             it.chatContentColumn.firstChildOnly = pipMode
             it.chatViewportFrame.firstChildOnly = pipMode
+            it.replayReconnectNotice.textSize = if (pipMode) 10f else 12f
             updateDropCallout(viewModel.dropsUiState.value)
         }
     }
