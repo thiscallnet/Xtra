@@ -375,6 +375,7 @@ object C {
     const val APPEARANCE_MIGRATION_VERSION = "appearance_migration_version"
     const val CHAT_TEXT_SIZE = "chat_text_size"
     const val CHAT_ALTERNATING_ROWS = "chat_alternating_rows"
+    const val CHAT_ALTERNATE_COLOR = "chat_alternate_color"
     const val CHAT_ALTERNATE_URI = "chat_alternate_uri"
     const val CHAT_EDGE_PADDING = "chat_edge_padding"
     const val CHAT_EMOTE_SIZE = "chat_emote_size"

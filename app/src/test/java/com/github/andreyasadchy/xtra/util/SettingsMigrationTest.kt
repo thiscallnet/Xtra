@@ -149,6 +149,7 @@ class SettingsMigrationTest {
     @Test
     fun `reset allowlist excludes account credentials and app data`() {
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.SETTINGS_THEME_MODE))
+        assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.CHAT_ALTERNATE_COLOR))
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.SETTINGS_DEVELOPER_ENABLED))
         assertTrue(
             SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(
