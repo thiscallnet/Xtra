@@ -2813,4 +2813,17 @@ Tap to search everywhere</string>
     <string name="chat_alternating_rows">Alternate message backgrounds</string>
     <string name="chat_alternate_image">Choose a second image</string>
     <string name="chat_alternate_clear">Remove second image</string>
+    <string name="chat_thread">Thread</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d reply</item>
+        <item quantity="other">%1$d replies</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d new reply</item>
+        <item quantity="other">%1$d new replies</item>
+    </plurals>
+    <string name="chat_thread_dock">Dock reply threads in chat</string>
+    <string name="chat_thread_focus">Open threads expanded</string>
+    <string name="chat_below_count">Show message count below</string>
+    <string name="chat_below">↓ %1$s below</string>
 </resources>

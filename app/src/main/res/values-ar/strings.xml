@@ -1723,6 +1723,27 @@
     <string name="chat_alternating_rows">تبديل خلفيات الرسائل بالتناوب</string>
     <string name="chat_alternate_image">اختيار صورة ثانية</string>
     <string name="chat_alternate_clear">إزالة الصورة الثانية</string>
+    <string name="chat_thread">سلسلة الردود</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="zero">%1$d ردود</item>
+        <item quantity="one">%1$d رد</item>
+        <item quantity="two">ردّان</item>
+        <item quantity="few">%1$d ردود</item>
+        <item quantity="many">%1$d ردًا</item>
+        <item quantity="other">%1$d رد</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="zero">%1$d ردود جديدة</item>
+        <item quantity="one">%1$d رد جديد</item>
+        <item quantity="two">ردّان جديدان</item>
+        <item quantity="few">%1$d ردود جديدة</item>
+        <item quantity="many">%1$d ردًا جديدًا</item>
+        <item quantity="other">%1$d رد جديد</item>
+    </plurals>
+    <string name="chat_thread_dock">تثبيت سلاسل الردود في الدردشة</string>
+    <string name="chat_thread_focus">فتح سلاسل الردود موسعة</string>
+    <string name="chat_below_count">عرض عدد الرسائل بالأسفل</string>
+    <string name="chat_below">↓ %1$s بالأسفل</string>
     <string name="pip_chat">الدردشة في وضع صورة داخل صورة</string>
     <string name="pip_chat_summary">اعرض الدردشة المباشرة أو إعادة الدردشة أسفل الفيديو في نافذة عائمة أطول. الدردشة فيها للقراءة فقط.</string>
 </resources>

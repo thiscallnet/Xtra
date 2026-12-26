@@ -1746,6 +1746,23 @@
     <string name="chat_alternating_rows">Striedať pozadia správ</string>
     <string name="chat_alternate_image">Vybrať druhý obrázok</string>
     <string name="chat_alternate_clear">Odstrániť druhý obrázok</string>
+    <string name="chat_thread">Vlákno</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d odpoveď</item>
+        <item quantity="few">%1$d odpovede</item>
+        <item quantity="many">%1$d odpovede</item>
+        <item quantity="other">%1$d odpovedí</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nová odpoveď</item>
+        <item quantity="few">%1$d nové odpovede</item>
+        <item quantity="many">%1$d nové odpovede</item>
+        <item quantity="other">%1$d nových odpovedí</item>
+    </plurals>
+    <string name="chat_thread_dock">Ukotviť vlákna odpovedí v čete</string>
+    <string name="chat_thread_focus">Otvárať vlákna rozbalené</string>
+    <string name="chat_below_count">Zobraziť počet správ nižšie</string>
+    <string name="chat_below">↓ %1$s nižšie</string>
     <string name="pip_chat">Čet v režime obraz v obraze</string>
     <string name="pip_chat_summary">Zobraziť živý čet alebo jeho záznam pod videom vo vyššom plávajúcom okne. Čet je v ňom iba na čítanie.</string>
 </resources>

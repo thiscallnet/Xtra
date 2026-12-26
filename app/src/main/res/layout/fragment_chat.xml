@@ -128,6 +128,8 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="top" />
 
+            <include android:id="@+id/threadDock" layout="@layout/chat_thread_dock" />
+
         </com.github.andreyasadchy.xtra.ui.view.FirstChildOnlyFrameLayout>
 
         <LinearLayout

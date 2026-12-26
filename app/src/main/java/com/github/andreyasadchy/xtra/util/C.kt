@@ -386,6 +386,9 @@ object C {
     const val CHAT_FIRST_MSG_VISIBILITY = "chat_firstmsg_visibility"
     const val CHAT_TIMESTAMPS = "chat_timestamps"
     const val CHAT_TIMESTAMP_FORMAT = "chat_timestamp_format"
+    const val CHAT_THREAD_DOCK = "chat_thread_dock"
+    const val CHAT_THREAD_FOCUS = "chat_thread_focus"
+    const val CHAT_BELOW_COUNT = "chat_below_count"
     const val CHAT_SCROLLBACK_LIMIT = "chat_scrollback_limit"
     const val CHAT_RECENT = "chat_recent"
     const val CHAT_RECENT_DEFAULT = true

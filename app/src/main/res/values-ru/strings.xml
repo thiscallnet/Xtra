@@ -1723,6 +1723,23 @@
     <string name="chat_alternating_rows">Чередовать фон сообщений</string>
     <string name="chat_alternate_image">Выбрать второе изображение</string>
     <string name="chat_alternate_clear">Убрать второе изображение</string>
+    <string name="chat_thread">Ветка</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d ответ</item>
+        <item quantity="few">%1$d ответа</item>
+        <item quantity="many">%1$d ответов</item>
+        <item quantity="other">%1$d ответа</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d новый ответ</item>
+        <item quantity="few">%1$d новых ответа</item>
+        <item quantity="many">%1$d новых ответов</item>
+        <item quantity="other">%1$d нового ответа</item>
+    </plurals>
+    <string name="chat_thread_dock">Закреплять ветки ответов внизу чата</string>
+    <string name="chat_thread_focus">Открывать ветки развёрнутыми</string>
+    <string name="chat_below_count">Показывать число сообщений ниже</string>
+    <string name="chat_below">↓ %1$s ниже</string>
     <string name="pip_chat">Чат в режиме «Картинка в картинке»</string>
     <string name="pip_chat_summary">Показывать чат трансляции или его запись под видео в более высоком плавающем окне. Чат доступен только для чтения.</string>
 </resources>
