@@ -81,6 +81,8 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
     override fun onDisplayPreferenceDialog(preference: Preference) {
         val editor = when (preference.key) {
             C.CHAT_TEXT_SIZE, C.CHAT_EMOTE_SIZE, C.CHAT_EDGE_PADDING, C.CHAT_BADGE_SIZE -> ChatSizesDialog()
+            C.PLAYER_REWIND, C.PLAYER_FORWARD -> SeekIntervalDialog()
+            C.DOWNLOAD_STREAM_START_WAIT, C.DOWNLOAD_STREAM_END_WAIT -> RecordingWaitDialog()
             C.PLAYER_BUFFER_MIN, C.PLAYER_BUFFER_MAX -> BufferRangeDialog()
             C.PLAYER_LIVE_CAPTION_TEXT_OFFSET_SECONDS -> CaptionOffsetDialog()
             else -> null
@@ -138,6 +140,8 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
             defaultAction,
             savedState,
             previewAlternateRows = preference.key == C.CHAT_ALTERNATE_COLOR,
+            previewMessage = preference.key in setOf(C.PLAYER_MESSAGE_TEXT_COLOR, C.PLAYER_METADATA_TEXT_COLOR,
+                C.CHAT_HIGHLIGHT_COLOR, C.CHAT_TRANSLATION_TEXT_COLOR),
         )
     }
 

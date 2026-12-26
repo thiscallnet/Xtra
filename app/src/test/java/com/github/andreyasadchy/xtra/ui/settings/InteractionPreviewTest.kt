@@ -4,11 +4,39 @@ import com.github.andreyasadchy.xtra.ui.download.estimatedVideoBytes
 import com.github.andreyasadchy.xtra.ui.player.SwipeControlAction
 import com.github.andreyasadchy.xtra.ui.player.SwipeControlOrientation
 import com.github.andreyasadchy.xtra.ui.player.SwipeControlsSettings
+import com.github.andreyasadchy.xtra.ui.saved.filters.filterValues
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class InteractionPreviewTest {
+    @Test
+    fun skipPreviewClampsToTimelineAndUsesEachDirection() {
+        assertEquals(0, previewSeek(5, -10))
+        assertEquals(790, previewSeek(760, 30))
+        assertEquals(1500, previewSeek(1490, 60))
+    }
+
+    @Test
+    fun unsuccessfulTransfersPreserveInstalledModelsAndIndependentRequests() {
+        val pending = LanguageState(setOf("sk", "cs"), pending = setOf("sk", "fr", "it"))
+        val result = pending.completed("sk", remove = true, success = false)
+            .completed("fr", remove = false, success = true)
+            .completed("it", remove = false, success = false)
+        assertEquals(setOf("sk", "cs", "fr"), result.installed)
+        assertEquals(setOf("sk", "it"), result.failed)
+        assertEquals(emptySet<String>(), result.pending)
+        val retried = result.completed("sk", remove = true, success = true)
+        assertEquals(setOf("cs", "fr"), retried.installed)
+        assertEquals(setOf("it"), retried.failed)
+    }
+
+    @Test
+    fun removedFiltersOverrideRememberedDefaultsWithAnEmptyArray() {
+        assertEquals(emptyList<String>(), null.filterValues().toList())
+        assertEquals(listOf("en", "sk"), "en,sk".filterValues().toList())
+    }
+
     @Test
     fun sizeUsesOnlyKnownPositiveBitratesAndSelectedMilliseconds() {
         assertNull(estimatedVideoBytes(1000, null))

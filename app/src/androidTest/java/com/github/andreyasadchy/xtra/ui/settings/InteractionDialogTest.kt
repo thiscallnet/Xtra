@@ -20,6 +20,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.SortBarBinding
+import com.github.andreyasadchy.xtra.model.ui.SavedFilter
+import com.github.andreyasadchy.xtra.ui.saved.filters.FiltersAdapter
 import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTestActivity
@@ -38,6 +40,146 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InteractionDialogTest {
+    @Test
+    fun seekEditorTriesBothDirectionsAndRejectsInvalidCustomValues() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                host.navController.navigate(R.id.playerSeekFragment)
+                host.childFragmentManager.executePendingTransactions()
+                val settings = host.childFragmentManager.primaryNavigationFragment as SettingsFragment
+                val prefs = activity.prefs()
+                val before = prefs.getString(C.PLAYER_REWIND, null)
+                settings.onDisplayPreferenceDialog(requireNotNull(settings.findPreference<Preference>(C.PLAYER_FORWARD)))
+                settings.childFragmentManager.executePendingTransactions()
+                val editor = settings.childFragmentManager.findFragmentByTag("precision") as SeekIntervalDialog
+                val dialog = editor.requireDialog() as AlertDialog
+                val views = (dialog.window!!.decorView as ViewGroup).descendants
+                val timeline = views.filterIsInstance<Slider>().single()
+                val jumps = views.filterIsInstance<com.google.android.material.button.MaterialButton>()
+                    .filter { it.icon != null }.toList()
+                assertEquals(2, jumps.size)
+                val (back, forward) = views.filterIsInstance<EditText>().toList()
+                back.setText("601")
+                assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                back.setText("12")
+                forward.setText("30")
+                jumps.first().performClick()
+                assertEquals(748f, timeline.value, 0f)
+                jumps.last().performClick()
+                assertEquals(778f, timeline.value, 0f)
+                dialog.cancel()
+                assertEquals(before, prefs.getString(C.PLAYER_REWIND, null))
+            }
+        }
+    }
+
+    @Test
+    fun recordingWaitDraftSurvivesRecreationAndCancel() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            fun editor(activity: SettingsActivity, open: Boolean): AlertDialog {
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                if (open) host.navController.navigate(R.id.downloadLiveFragment)
+                host.childFragmentManager.executePendingTransactions()
+                val settings = host.childFragmentManager.primaryNavigationFragment as SettingsFragment
+                if (open) settings.onDisplayPreferenceDialog(requireNotNull(settings.findPreference<Preference>(C.DOWNLOAD_STREAM_START_WAIT)))
+                settings.childFragmentManager.executePendingTransactions()
+                return (settings.childFragmentManager.findFragmentByTag("precision") as RecordingWaitDialog)
+                    .requireDialog() as AlertDialog
+            }
+            fun first(dialog: AlertDialog) = (dialog.window!!.decorView as ViewGroup)
+                .descendants.filterIsInstance<ChipGroup>().first().getChildAt(0) as Chip
+            var original: String? = null
+            scenario.onActivity {
+                val dialog = editor(it, true)
+                // Inflating the screen persists ListPreference defaults on first use.
+                original = it.prefs().getString(C.DOWNLOAD_STREAM_START_WAIT, null)
+                first(dialog).performClick()
+            }
+            scenario.recreate()
+            scenario.onActivity {
+                val current = editor(it, false)
+                assertTrue(first(current).isChecked)
+                current.cancel()
+                assertEquals(original, it.prefs().getString(C.DOWNLOAD_STREAM_START_WAIT, null))
+            }
+        }
+    }
+
+    @Test
+    fun savingFilterEditsKeepsIdentityAndDoesNotMutateTheSource() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val source = SavedFilter(gameId = "42", tags = "Action,RPG", languages = "en").apply { id = 25 }
+                var updated: SavedFilter? = null
+                val drafts = mutableMapOf<Int, com.github.andreyasadchy.xtra.ui.saved.filters.FilterDraft>()
+                fun newHolder() = FiltersAdapter(androidx.fragment.app.Fragment(), drafts, { updated = it }, {})
+                    .onCreateViewHolder(android.widget.FrameLayout(activity), 0).also { it.bind(source) }
+                val group = newHolder().itemView.findViewById<ChipGroup>(R.id.criteria)
+                assertEquals(3, group.childCount)
+                group.getChildAt(0).performClick()
+                group.getChildAt(2).performClick()
+                val holder = newHolder()
+                val restored = holder.itemView.findViewById<ChipGroup>(R.id.criteria)
+                assertFalse((restored.getChildAt(0) as Chip).isChecked)
+                holder.itemView.findViewById<View>(R.id.updateFilter).performClick()
+                val result = requireNotNull(updated)
+                assertEquals(25, result.id)
+                assertEquals("42", result.gameId)
+                assertEquals("RPG", result.tags)
+                assertEquals(null, result.languages)
+                assertEquals("Action,RPG", source.tags)
+                holder.itemView.findViewById<View>(R.id.resetFilters).performClick()
+                assertTrue((restored.getChildAt(0) as Chip).isChecked)
+                assertTrue(drafts.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun failedLanguageRowsRetryTheirOwnOperationAfterRecycling() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val parent = android.widget.ListView(activity)
+                val calls = mutableListOf<Pair<String, Boolean>>()
+                val adapter = LanguageAdapter { code, remove -> calls += code to remove }
+                adapter.codes = listOf("sk", "cs", "it")
+                adapter.state = LanguageState(setOf("cs"), pending = setOf("it"), failed = setOf("sk", "cs"))
+                val row = adapter.getView(0, null, parent) as ViewGroup
+                (row.getChildAt(1) as TextView).performClick()
+                adapter.getView(1, row, parent)
+                row.getChildAt(1).performClick()
+                adapter.getView(2, row, parent)
+                assertEquals(View.GONE, row.getChildAt(1).visibility)
+                assertEquals(View.VISIBLE, row.getChildAt(2).visibility)
+                adapter.getView(0, row, parent)
+                assertEquals(View.GONE, row.getChildAt(2).visibility)
+                assertEquals(listOf("sk" to false, "cs" to true), calls)
+            }
+        }
+    }
+
+    @Test
+    fun mediaPreviewSwitchesBetweenLiveAndVideoWithoutChangingPlaybackSettings() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                host.navController.navigate(R.id.systemMediaNotificationSettingsFragment)
+                host.childFragmentManager.executePendingTransactions()
+                val settings = host.childFragmentManager.primaryNavigationFragment as SettingsFragment
+                val pref = requireNotNull(settings.findPreference<SystemMediaPreviewPreference>("system_media_preview"))
+                val root = activity.layoutInflater.inflate(pref.layoutResource, null)
+                val holder = androidx.preference.PreferenceViewHolder.createInstanceForTests(root)
+                pref.onBindViewHolder(holder)
+                assertEquals("MiraLoops", root.findViewById<TextView>(R.id.mediaTitle).text.toString())
+                root.findViewById<View>(R.id.videoExample).performClick()
+                pref.onBindViewHolder(holder)
+                assertEquals(activity.getString(R.string.settings_app_background_preview_stream_title),
+                    root.findViewById<TextView>(R.id.mediaTitle).text.toString())
+            }
+        }
+    }
+
     @Test
     fun interruptedCaptionDragRestoresPositionAtLargeFontScale() {
         ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->

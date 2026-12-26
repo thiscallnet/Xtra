@@ -3,8 +3,6 @@ package com.github.andreyasadchy.xtra.ui.settings
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.drawable.GradientDrawable
-import android.text.SpannableStringBuilder
-import android.text.style.ImageSpan
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
@@ -65,9 +63,9 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
     private val rows: LinearLayout
     private var previewTint: Int? = null
     private val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-    private val message = TextView(context)
+    private val message = ChatSampleLine(context)
     private val metadata = TextView(context)
-    private val notice = TextView(context)
+    private val notice = ChatSampleLine(context, reply = true)
     private var imageRequest: Disposable? = null
     private var imageRequestGeneration = 0
 
@@ -109,7 +107,7 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         addView(rows, LayoutParams(-1, -2).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
         })
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     // Dragging in the picker should only redraw the rows, never reload either photo.
@@ -170,23 +168,9 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
 
     internal fun showSizes(sizing: ChatSizing, edge: Int) {
         (message.parent as View).setPadding(dp(edge), dp(4), dp(edge), dp(4))
-        fun SpannableStringBuilder.icon(res: Int, size: Int) {
-            val icon = requireNotNull(context.getDrawable(res)).mutate()
-            icon.setBounds(0, 0, size, size)
-            if (res == R.drawable.ic_picker_star_24) icon.setTint(message.currentTextColor)
-            append("\uFFFC", ImageSpan(icon), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-        message.text = SpannableStringBuilder().apply {
-            icon(R.drawable.ic_picker_star_24, sizing.badgeHeightPx)
-            append(" Mira: ").append(context.getString(R.string.settings_chat_preview_message))
-        }
-        notice.text = SpannableStringBuilder().apply {
-            append("Kai: ").append(context.getString(R.string.settings_chat_preview_notice)).append(" ")
-            icon(R.drawable.preview_emote, sizing.emoteHeightPx)
-        }
-        message.textSize = sizing.textSizeSp
+        message.showSize(sizing)
+        notice.showSize(sizing)
         metadata.textSize = sizing.textSizeSp * 12f / 14f
-        notice.textSize = sizing.textSizeSp
         image.invalidate()
     }
 

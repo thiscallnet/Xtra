@@ -31,7 +31,7 @@ class FiltersFragment : PagedListFragment(), Scrollable {
 
     private var _binding: CommonRecyclerViewLayoutBinding? = null
     private val binding get() = _binding!!
-    private val viewModel: FiltersViewModel by viewModels { FiltersViewModelFactory }
+    private val viewModel: FiltersViewModel by viewModels(ownerProducer = { requireParentFragment() }) { FiltersViewModelFactory }
     private lateinit var pagingAdapter: PagingDataAdapter<SavedFilter, out RecyclerView.ViewHolder>
     override var enableNetworkCheck = false
     override val initializeOfflineOncePerView = true
@@ -46,7 +46,19 @@ class FiltersFragment : PagedListFragment(), Scrollable {
         binding.nothingHere.text = getString(R.string.saved_filters_empty, getString(R.string.save_filters))
         binding.nothingHere.textAlignment = View.TEXT_ALIGNMENT_CENTER
         binding.installVisibleViewportStatePositioning(viewLifecycleOwner)
-        pagingAdapter = FiltersAdapter(this) {
+        pagingAdapter = FiltersAdapter(this, viewModel.drafts, saveChanges = { item ->
+            viewLifecycleOwner.lifecycleScope.launch {
+                val updated = try {
+                    viewModel.update(item)
+                } catch (_: android.database.sqlite.SQLiteException) {
+                    false
+                }
+                com.google.android.material.snackbar.Snackbar.make(
+                    view, if (updated) R.string.saved else R.string.filter_update_failed,
+                    com.google.android.material.snackbar.Snackbar.LENGTH_SHORT,
+                ).show()
+            }
+        }) {
             val delete = getString(R.string.delete)
             requireActivity().getAlertDialogBuilder()
                 .setTitle(delete)

@@ -2,8 +2,20 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <PreferenceCategory
         android:key="live_caption_settings"
-        android:title="@string/settings_live_caption_category"
+        android:title="@string/experimental_label"
+        android:layout="@layout/preference_category_experimental"
         app:iconSpaceReserved="false">
+        <com.github.andreyasadchy.xtra.ui.settings.CaptionPreviewPreference
+            android:key="caption_preview"
+            android:title="@string/settings_layout_preview"
+            android:selectable="false"
+            app:iconSpaceReserved="false" />
+        <EditTextPreference
+            android:defaultValue="0.0"
+            android:key="player_live_caption_text_offset_seconds"
+            android:summary="@string/live_caption_text_offset_description"
+            android:title="@string/live_caption_text_offset"
+            app:iconSpaceReserved="false" />
         <Preference
             android:selectable="false"
             android:summary="@string/live_caption_settings_summary"
@@ -38,16 +50,6 @@
             app:iconSpaceReserved="false"
             app:seekBarIncrement="250"
             app:showSeekBarValue="true" />
-        <com.github.andreyasadchy.xtra.ui.settings.CaptionPreviewPreference
-            android:key="caption_preview"
-            android:selectable="false"
-            app:iconSpaceReserved="false" />
-        <EditTextPreference
-            android:defaultValue="0.0"
-            android:key="player_live_caption_text_offset_seconds"
-            android:summary="@string/live_caption_text_offset_description"
-            android:title="@string/live_caption_text_offset"
-            app:iconSpaceReserved="false" />
         <ListPreference
             android:defaultValue="black"
             android:entries="@array/liveCaptionBackgroundEntries"

@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">Vorschau</string>
     <string name="settings_chat_appearance_preview_summary">Farben für Player und Chat</string>
     <string name="settings_chat_preview_message">Noch eine Runde?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Antwort an Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · Antwort an MiraLoops</string>
     <string name="settings_chat_preview_notice">Wir schlagen die Zeit!</string>
     <string name="settings_color_picker_hex">Hex-Farbcode</string>
     <string name="settings_color_picker_preview_value">Farbvorschau %1$s</string>
@@ -1778,4 +1778,21 @@
     <string name="alert_collapse">Einklappen</string>
     <string name="tile_try">Tippe auf einen Stream, um ihn hervorzuheben.</string>
     <string name="filter_clear_all">Alle entfernen</string>
+    <string name="try_filters">In „Entdecken“ testen</string>
+    <string name="update_filter">Änderungen speichern</string>
+    <string name="reset_filters">Zurücksetzen</string>
+    <string name="filter_update_failed">Der gespeicherte Filter konnte nicht aktualisiert werden.</string>
+    <string name="wait_example">Eingereiht um %1$s · Warten bis %2$s</string>
+    <string name="restart_example">Stream endet um %1$s · Auf Neustart warten bis %2$s</string>
+    <string name="preview_caption_title">Live-Untertitel</string>
+    <string name="experimental_label">Experimentell</string>
+    <string name="caption_in_sync">Synchron</string>
+    <string name="preview_behind">Zeitversetzt</string>
+    <string name="remove_language">Offline-Sprachmodell für %1$s entfernen?</string>
+    <string name="removing_language">Wird entfernt…</string>
+    <string name="remove_language_failed">Entfernen fehlgeschlagen</string>
+    <string name="language_failed">Download fehlgeschlagen</string>
+    <string name="language_ready">Offline verfügbar</string>
+    <string name="preview_moderator">Moderator</string>
+    <string name="preview_verified">Verifiziert</string>
 </resources>

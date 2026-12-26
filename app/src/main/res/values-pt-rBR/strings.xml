@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">Prévia</string>
     <string name="settings_chat_appearance_preview_summary">Cores do player e do chat</string>
     <string name="settings_chat_preview_message">Mais uma rodada?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Respondendo a Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · Respondendo a MiraLoops</string>
     <string name="settings_chat_preview_notice">Vamos bater esse tempo!</string>
     <string name="settings_color_picker_hex">Cor hexadecimal</string>
     <string name="settings_color_picker_preview_value">Prévia da cor %1$s</string>
@@ -1780,4 +1780,21 @@
     <string name="alert_collapse">Recolher</string>
     <string name="tile_try">Toque em uma transmissão para destacá-la.</string>
     <string name="filter_clear_all">Limpar tudo</string>
+    <string name="try_filters">Testar em Explorar</string>
+    <string name="update_filter">Salvar alterações</string>
+    <string name="reset_filters">Redefinir</string>
+    <string name="filter_update_failed">Não foi possível atualizar o filtro salvo.</string>
+    <string name="wait_example">Na fila às %1$s · Aguardar até %2$s</string>
+    <string name="restart_example">Fim às %1$s · Aguardar reinício até %2$s</string>
+    <string name="preview_caption_title">Legendas ao vivo</string>
+    <string name="experimental_label">Experimental</string>
+    <string name="caption_in_sync">Sincronizado</string>
+    <string name="preview_behind">Com atraso</string>
+    <string name="remove_language">Remover o modelo de idioma offline de %1$s?</string>
+    <string name="removing_language">Removendo…</string>
+    <string name="remove_language_failed">Falha ao remover</string>
+    <string name="language_failed">Falha no download</string>
+    <string name="language_ready">Disponível offline</string>
+    <string name="preview_moderator">Moderador</string>
+    <string name="preview_verified">Verificado</string>
 </resources>

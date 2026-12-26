@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">Aperçu</string>
     <string name="settings_chat_appearance_preview_summary">Couleurs du lecteur et du chat</string>
     <string name="settings_chat_preview_message">Encore un tour ?</string>
-    <string name="settings_chat_preview_metadata">12:42 · En réponse à Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · En réponse à MiraLoops</string>
     <string name="settings_chat_preview_notice">Battons ce temps !</string>
     <string name="settings_color_picker_hex">Couleur hexadécimale</string>
     <string name="settings_color_picker_preview_value">Aperçu de la couleur %1$s</string>
@@ -1780,4 +1780,21 @@
     <string name="alert_collapse">Réduire</string>
     <string name="tile_try">Touchez un flux pour le mettre en avant.</string>
     <string name="filter_clear_all">Tout effacer</string>
+    <string name="try_filters">Essayer dans Parcourir</string>
+    <string name="update_filter">Enregistrer les modifications</string>
+    <string name="reset_filters">Réinitialiser</string>
+    <string name="filter_update_failed">Impossible de mettre à jour le filtre enregistré.</string>
+    <string name="wait_example">En file à %1$s · Attendre jusqu’à %2$s</string>
+    <string name="restart_example">Fin à %1$s · Attendre une reprise jusqu’à %2$s</string>
+    <string name="preview_caption_title">Sous-titres en direct</string>
+    <string name="experimental_label">Expérimental</string>
+    <string name="caption_in_sync">Synchrone</string>
+    <string name="preview_behind">En différé</string>
+    <string name="remove_language">Supprimer le modèle hors ligne pour la langue %1$s ?</string>
+    <string name="removing_language">Suppression…</string>
+    <string name="remove_language_failed">Échec de la suppression</string>
+    <string name="language_failed">Échec du téléchargement</string>
+    <string name="language_ready">Disponible hors ligne</string>
+    <string name="preview_moderator">Modérateur</string>
+    <string name="preview_verified">Vérifié</string>
 </resources>

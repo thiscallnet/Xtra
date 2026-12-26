@@ -23,6 +23,7 @@ import com.github.andreyasadchy.xtra.ui.chat.renderPinnedExpansion
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatCommunityGift
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatBadgeRef
+import com.github.andreyasadchy.xtra.ui.settings.ChatSampleLine
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogBadge
@@ -290,7 +291,7 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         val fixtureBadge = ChatCatalogBadge(
             name = "Fixture badge",
             asset = ChatAssetSpec(
-                ChatAssetKey("https://static-cdn.jtvnw.net/badges/v1/3267646d-33f0-4b17-b3df-f923a41db1d0/3"),
+                ChatAssetKey(ChatSampleLine.MODERATOR_BADGE),
                 72, 72, dp(18),
             ),
             provider = ChatAssetProvider.TWITCH,
@@ -312,7 +313,14 @@ class ChatEventFixtureActivity : AppCompatActivity() {
                 ChatUserDecoration(badgeId = "fixture-badge", paintId = "fixture-paint")
             },
             namePaints = mapOf("fixture-paint" to ChatNamePaint(colors = listOf(Color.CYAN, Color.MAGENTA))),
-        ) else catalog
+        ) else if (intent.getBooleanExtra("mixed_chat", false)) {
+            catalog.copy(badges = catalog.badges + mapOf(
+                ChatBadgeRef("moderator", "1").catalogKey to fixtureBadge.copy(name = "Moderator"),
+                ChatBadgeRef("partner", "1").catalogKey to fixtureBadge.copy(
+                    name = "Verified", asset = ChatAssetSpec(ChatAssetKey(ChatSampleLine.VERIFIED_BADGE), 72, 72, dp(18)),
+                ),
+            ))
+        } else catalog
         fixtureMessages.forEach { original ->
             val message = if (badgesFixture) original.copy(badges = listOf(ChatBadgeRef("subscriber", "1"))) else original
             ChatMessageTextView(this, (application as XtraApp).xtraModule.chatAssetRepository).also { view ->
@@ -340,30 +348,39 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         val events = fixtureMessages().associateBy { it.id.value }
         fun line(name: String, text: String, color: Int): ChatMessage {
             val row = message(text, name, text)
-            return row.copy(user = row.user?.copy(color = color))
+            val moderator = name == "MiraLoops"
+            val sevenTv = !moderator && prefs().getBoolean(C.CHAT_ENABLE_STV, true)
+            val url = if (sevenTv) ChatSampleLine.PEEPO_HAPPY else ChatSampleLine.KAPPA
+            val emote = ChatSegment.Emote(ChatAssetSpec(ChatAssetKey(url), 96, 96, dp(24)),
+                if (sevenTv) "peepoHappy" else "Kappa", animated = false)
+            return row.copy(
+                user = row.user?.copy(color = color),
+                badges = listOf(ChatBadgeRef(if (moderator) "moderator" else "partner", "1")),
+                segments = listOf(ChatSegment.Text("$text "), emote),
+            )
         }
         val mint = Color.rgb(38, 190, 155)
         val coral = Color.rgb(246, 122, 91)
         val blue = Color.rgb(89, 160, 247)
         return listOf(
-            line("Niko", "that save was wild", mint),
-            line("Mira", "one more run?", coral),
+            line("PixelMochi", "that save was wild", mint),
+            line("MiraLoops", "one more run?", coral),
             events.getValue("paid"),
-            line("Fox", "welcome back!", blue),
+            line("FoxOnCooldown", "welcome back!", blue),
             events.getValue("streak"),
-            line("Niko", "seven already?", mint),
+            line("PixelMochi", "seven already?", mint),
             events.getValue("reward"),
-            line("Mira", "water break everyone", coral),
+            line("MiraLoops", "water break everyone", coral),
             events.getValue("prime"),
             events.getValue("gift"),
-            line("Fox", "thank you for the gift!", blue),
+            line("FoxOnCooldown", "thank you for the gift!", blue),
             events.getValue("first"),
-            line("Niko", "hey welcome in", mint),
+            line("PixelMochi", "hey welcome in", mint),
             events.getValue("highlight"),
             events.getValue("announcement"),
             communityGiftFixtureMessage(),
             events.getValue("raid"),
-            line("Mira", "hi raiders!", coral),
+            line("MiraLoops", "hi raiders!", coral),
             events.getValue("notice").copy(user = null),
             message("moderation", "System", "", ChatMessageKind.SYSTEM, noticeType = "moderator_action",
                 systemText = "A moderator timed out River for 10 minutes.").copy(user = null),

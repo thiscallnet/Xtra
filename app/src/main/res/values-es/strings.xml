@@ -1734,7 +1734,7 @@
     <string name="settings_chat_appearance_preview">Vista previa</string>
     <string name="settings_chat_appearance_preview_summary">Colores del reproductor y del chat</string>
     <string name="settings_chat_preview_message">¿Otra ronda?</string>
-    <string name="settings_chat_preview_metadata">12:42 · En respuesta a Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · En respuesta a MiraLoops</string>
     <string name="settings_chat_preview_notice">¡Mejoremos ese tiempo!</string>
     <string name="settings_color_picker_hex">Color hexadecimal</string>
     <string name="settings_color_picker_preview_value">Vista previa del color %1$s</string>
@@ -1785,4 +1785,21 @@
     <string name="alert_collapse">Contraer</string>
     <string name="tile_try">Toca una transmisión para destacarla.</string>
     <string name="filter_clear_all">Borrar todo</string>
+    <string name="try_filters">Probar en Explorar</string>
+    <string name="update_filter">Guardar cambios</string>
+    <string name="reset_filters">Restablecer</string>
+    <string name="filter_update_failed">No se pudo actualizar el filtro guardado.</string>
+    <string name="wait_example">En cola a las %1$s · Esperar hasta las %2$s</string>
+    <string name="restart_example">Fin a las %1$s · Esperar la reanudación hasta las %2$s</string>
+    <string name="preview_caption_title">Subtítulos en vivo</string>
+    <string name="experimental_label">Experimental</string>
+    <string name="caption_in_sync">Sin desfase</string>
+    <string name="preview_behind">Con retraso</string>
+    <string name="remove_language">¿Eliminar el modelo sin conexión de %1$s?</string>
+    <string name="removing_language">Eliminando…</string>
+    <string name="remove_language_failed">Error al eliminar</string>
+    <string name="language_failed">Error de descarga</string>
+    <string name="language_ready">Disponible sin conexión</string>
+    <string name="preview_moderator">Moderador</string>
+    <string name="preview_verified">Verificado</string>
 </resources>

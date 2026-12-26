@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">Vista previa</string>
     <string name="settings_chat_appearance_preview_summary">Cores do reprodutor e do chat</string>
     <string name="settings_chat_preview_message">Outra rolda?</string>
-    <string name="settings_chat_preview_metadata">12:42 · En resposta a Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · En resposta a MiraLoops</string>
     <string name="settings_chat_preview_notice">Melloremos ese tempo!</string>
     <string name="settings_color_picker_hex">Cor hexadecimal</string>
     <string name="settings_color_picker_preview_value">Vista previa da cor %1$s</string>
@@ -1778,4 +1778,21 @@
     <string name="alert_collapse">Contraer</string>
     <string name="tile_try">Toca unha emisión para destacala.</string>
     <string name="filter_clear_all">Borrar todo</string>
+    <string name="try_filters">Probar en Explorar</string>
+    <string name="update_filter">Gardar cambios</string>
+    <string name="reset_filters">Restablecer</string>
+    <string name="filter_update_failed">Non se puido actualizar o filtro gardado.</string>
+    <string name="wait_example">Na cola ás %1$s · Agardar ata as %2$s</string>
+    <string name="restart_example">Remata ás %1$s · Agardar a que se retome ata as %2$s</string>
+    <string name="preview_caption_title">Subtítulos en directo</string>
+    <string name="experimental_label">Experimental</string>
+    <string name="caption_in_sync">Sen desfase</string>
+    <string name="preview_behind">En diferido</string>
+    <string name="remove_language">Eliminar o modelo sen conexión de %1$s?</string>
+    <string name="removing_language">Eliminando…</string>
+    <string name="remove_language_failed">Erro ao eliminar</string>
+    <string name="language_failed">Erro de descarga</string>
+    <string name="language_ready">Dispoñible sen conexión</string>
+    <string name="preview_moderator">Moderador</string>
+    <string name="preview_verified">Verificado</string>
 </resources>

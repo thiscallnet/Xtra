@@ -1730,7 +1730,7 @@
     <string name="settings_chat_appearance_preview">Önizleme</string>
     <string name="settings_chat_appearance_preview_summary">Oynatıcı ve sohbet renkleri</string>
     <string name="settings_chat_preview_message">Bir tur daha mı?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Mira’ya yanıt</string>
+    <string name="settings_chat_preview_metadata">12:42 · MiraLoops’ya yanıt</string>
     <string name="settings_chat_preview_notice">Bu süreyi geçelim!</string>
     <string name="settings_color_picker_hex">Hex renk kodu</string>
     <string name="settings_color_picker_preview_value">Renk önizlemesi %1$s</string>
@@ -1779,4 +1779,21 @@
     <string name="alert_collapse">Daralt</string>
     <string name="tile_try">Odaklanmak için yayına dokunun.</string>
     <string name="filter_clear_all">Tümünü temizle</string>
+    <string name="try_filters">Göz at bölümünde dene</string>
+    <string name="update_filter">Değişiklikleri kaydet</string>
+    <string name="reset_filters">Sıfırla</string>
+    <string name="filter_update_failed">Kayıtlı filtre güncellenemedi.</string>
+    <string name="wait_example">Kuyruğa giriş %1$s · %2$s saatine kadar bekle</string>
+    <string name="restart_example">Yayın sonu %1$s · Yeniden başlaması için %2$s saatine kadar bekle</string>
+    <string name="preview_caption_title">Canlı altyazılar</string>
+    <string name="experimental_label">Deneysel</string>
+    <string name="caption_in_sync">Eş zamanlı</string>
+    <string name="preview_behind">Gecikmeli</string>
+    <string name="remove_language">%1$s çevrimdışı dil modeli kaldırılsın mı?</string>
+    <string name="removing_language">Kaldırılıyor…</string>
+    <string name="remove_language_failed">Kaldırılamadı</string>
+    <string name="language_failed">İndirilemedi</string>
+    <string name="language_ready">Çevrimdışı kullanılabilir</string>
+    <string name="preview_moderator">Moderatör</string>
+    <string name="preview_verified">Doğrulanmış</string>
 </resources>

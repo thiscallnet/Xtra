@@ -5,6 +5,7 @@ import androidx.room.Dao
 import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
+import androidx.room.Update
 import com.github.andreyasadchy.xtra.model.ui.SavedFilter
 
 @Dao
@@ -15,6 +16,9 @@ interface SavedFiltersDao {
 
     @Insert
     fun insert(item: SavedFilter)
+
+    @Update
+    fun update(item: SavedFilter): Int
 
     @Delete
     fun delete(item: SavedFilter)

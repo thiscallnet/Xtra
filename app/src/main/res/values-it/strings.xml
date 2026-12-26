@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">Anteprima</string>
     <string name="settings_chat_appearance_preview_summary">Colori del lettore e della chat</string>
     <string name="settings_chat_preview_message">Un altro giro?</string>
-    <string name="settings_chat_preview_metadata">12:42 · In risposta a Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · In risposta a MiraLoops</string>
     <string name="settings_chat_preview_notice">Battiamo quel tempo!</string>
     <string name="settings_color_picker_hex">Colore esadecimale</string>
     <string name="settings_color_picker_preview_value">Anteprima colore %1$s</string>
@@ -1780,4 +1780,21 @@
     <string name="alert_collapse">Comprimi</string>
     <string name="tile_try">Tocca una diretta per metterla in primo piano.</string>
     <string name="filter_clear_all">Cancella tutto</string>
+    <string name="try_filters">Prova in Sfoglia</string>
+    <string name="update_filter">Salva modifiche</string>
+    <string name="reset_filters">Ripristina</string>
+    <string name="filter_update_failed">Impossibile aggiornare il filtro salvato.</string>
+    <string name="wait_example">In coda alle %1$s · Attendi fino alle %2$s</string>
+    <string name="restart_example">Fine alle %1$s · Attendi il riavvio fino alle %2$s</string>
+    <string name="preview_caption_title">Sottotitoli in diretta</string>
+    <string name="experimental_label">Sperimentale</string>
+    <string name="caption_in_sync">Sincronizzato</string>
+    <string name="preview_behind">In differita</string>
+    <string name="remove_language">Rimuovere il modello offline per %1$s?</string>
+    <string name="removing_language">Rimozione…</string>
+    <string name="remove_language_failed">Rimozione non riuscita</string>
+    <string name="language_failed">Download non riuscito</string>
+    <string name="language_ready">Disponibile offline</string>
+    <string name="preview_moderator">Moderatore</string>
+    <string name="preview_verified">Verificato</string>
 </resources>

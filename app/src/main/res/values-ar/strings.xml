@@ -1729,7 +1729,7 @@
     <string name="settings_chat_appearance_preview">معاينة</string>
     <string name="settings_chat_appearance_preview_summary">ألوان المشغّل والدردشة</string>
     <string name="settings_chat_preview_message">جولة أخرى؟</string>
-    <string name="settings_chat_preview_metadata">12:42 · ردًا على ميرا</string>
+    <string name="settings_chat_preview_metadata">12:42 · ردًا على MiraLoops</string>
     <string name="settings_chat_preview_notice">لِنحطّم هذا الرقم!</string>
     <string name="settings_color_picker_hex">لون سداسي عشري</string>
     <string name="settings_color_picker_preview_value">معاينة اللون %1$s</string>
@@ -1786,4 +1786,21 @@
     <string name="alert_collapse">طي</string>
     <string name="tile_try">اضغط على بث للتركيز عليه.</string>
     <string name="filter_clear_all">مسح الكل</string>
+    <string name="try_filters">تجربة في التصفح</string>
+    <string name="update_filter">حفظ التغييرات</string>
+    <string name="reset_filters">إعادة ضبط</string>
+    <string name="filter_update_failed">تعذّر تحديث الفلتر المحفوظ.</string>
+    <string name="wait_example">في قائمة الانتظار من %1$s · الانتظار حتى %2$s</string>
+    <string name="restart_example">ينتهي البث في %1$s · انتظار استئنافه حتى %2$s</string>
+    <string name="preview_caption_title">الترجمة النصية المباشرة</string>
+    <string name="experimental_label">تجريبي</string>
+    <string name="caption_in_sync">متزامن</string>
+    <string name="preview_behind">متأخر عن البث</string>
+    <string name="remove_language">هل تريد إزالة نموذج اللغة %1$s المتاح بلا إنترنت؟</string>
+    <string name="removing_language">جارٍ الإزالة…</string>
+    <string name="remove_language_failed">تعذّرت الإزالة</string>
+    <string name="language_failed">تعذّر التنزيل</string>
+    <string name="language_ready">متاح بلا إنترنت</string>
+    <string name="preview_moderator">مشرف</string>
+    <string name="preview_verified">موثّق</string>
 </resources>

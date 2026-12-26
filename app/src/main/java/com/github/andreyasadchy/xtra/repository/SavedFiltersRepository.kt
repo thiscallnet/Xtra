@@ -15,6 +15,10 @@ class SavedFiltersRepository(
         savedFiltersDao.insert(item)
     }
 
+    suspend fun update(item: SavedFilter) = withContext(Dispatchers.IO) {
+        savedFiltersDao.update(item) == 1
+    }
+
     suspend fun delete(item: SavedFilter) = withContext(Dispatchers.IO) {
         savedFiltersDao.delete(item)
     }

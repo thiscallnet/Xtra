@@ -1730,7 +1730,7 @@
     <string name="settings_chat_appearance_preview">Pratinjau</string>
     <string name="settings_chat_appearance_preview_summary">Warna pemutar dan obrolan</string>
     <string name="settings_chat_preview_message">Satu putaran lagi?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Membalas Mira</string>
+    <string name="settings_chat_preview_metadata">12:42 · Membalas MiraLoops</string>
     <string name="settings_chat_preview_notice">Ayo kalahkan waktu itu!</string>
     <string name="settings_color_picker_hex">Warna heksadesimal</string>
     <string name="settings_color_picker_preview_value">Pratinjau warna %1$s</string>
@@ -1777,4 +1777,21 @@
     <string name="alert_collapse">Ciutkan</string>
     <string name="tile_try">Ketuk siaran untuk memfokuskannya.</string>
     <string name="filter_clear_all">Hapus semua</string>
+    <string name="try_filters">Coba di Jelajahi</string>
+    <string name="update_filter">Simpan perubahan</string>
+    <string name="reset_filters">Setel ulang</string>
+    <string name="filter_update_failed">Filter tersimpan tidak dapat diperbarui.</string>
+    <string name="wait_example">Dalam antrean pukul %1$s · Tunggu hingga %2$s</string>
+    <string name="restart_example">Siaran selesai pukul %1$s · Tunggu mulai ulang hingga %2$s</string>
+    <string name="preview_caption_title">Teks langsung</string>
+    <string name="experimental_label">Eksperimental</string>
+    <string name="caption_in_sync">Sinkron</string>
+    <string name="preview_behind">Tertunda</string>
+    <string name="remove_language">Hapus model bahasa offline untuk %1$s?</string>
+    <string name="removing_language">Menghapus…</string>
+    <string name="remove_language_failed">Gagal menghapus</string>
+    <string name="language_failed">Gagal mengunduh</string>
+    <string name="language_ready">Tersedia offline</string>
+    <string name="preview_moderator">Moderator</string>
+    <string name="preview_verified">Terverifikasi</string>
 </resources>

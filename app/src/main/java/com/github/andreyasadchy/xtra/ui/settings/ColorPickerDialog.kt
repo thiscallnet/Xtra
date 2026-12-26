@@ -56,7 +56,7 @@ internal object ColorPickerDialog {
         allowAlpha: Boolean,
         onColorSelected: (String) -> Boolean,
         onDefault: (() -> Boolean)? = null,
-    ): AlertDialog = create(context, title, initialColor, defaultColor, allowAlpha, onColorSelected, onDefault)
+    ): AlertDialog = create(context, title, initialColor, defaultColor, allowAlpha, onColorSelected, onDefault, previewName = true)
         .dialog.also { it.show() }
 
     fun create(
@@ -69,6 +69,8 @@ internal object ColorPickerDialog {
         onDefault: (() -> Boolean)? = null,
         savedState: Bundle? = null,
         previewAlternateRows: Boolean = false,
+        previewName: Boolean = false,
+        previewMessage: Boolean = false,
     ): Session {
         val state = PickerState(initialColor, allowAlpha)
         savedState?.getFloatArray("pickerHsv")?.takeIf { it.size == 4 }?.let {
@@ -101,10 +103,13 @@ internal object ColorPickerDialog {
         val chatPreview = if (previewAlternateRows) ChatAppearancePreviewView(context).apply {
             setPadding(0, 0, 0, 0)
         } else null
-        val sample = if (chatPreview == null) TextView(context).apply {
-            text = context.getString(R.string.settings_color_picker_sample)
+        val sample = when {
+            chatPreview != null -> null
+            previewName || previewMessage -> ChatSampleLine(context, reply = true)
+            else -> TextView(context).apply { setText(R.string.settings_color_picker_sample) }
+        }?.apply {
             setPadding(dp(density, 14), dp(density, 10), dp(density, 14), dp(density, 10))
-        } else null
+        }
         val sampleBackground = GradientDrawable().apply { cornerRadius = 12 * density }
         sample?.background = sampleBackground
         controls.addView(chatPreview ?: sample, LinearLayout.LayoutParams(
@@ -181,7 +186,12 @@ internal object ColorPickerDialog {
                 val background = if (allowAlpha) ColorUtils.compositeColors(color, surface) else surface
                 val foreground = if (allowAlpha) onSurface else color
                 sampleBackground.setColor(background)
-                sample?.setTextColor(foreground)
+                if (previewName && sample is ChatSampleLine) {
+                    sample.setTextColor(onSurface)
+                    sample.showNameColor(foreground)
+                } else {
+                    sample?.setTextColor(foreground)
+                }
                 ColorUtils.calculateContrast(foreground, background)
             }
             contrastWarning.visibility = if (contrast < 4.5) View.VISIBLE else View.INVISIBLE

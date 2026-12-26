@@ -1752,7 +1752,7 @@
     <string name="settings_chat_appearance_preview">Ukážka</string>
     <string name="settings_chat_appearance_preview_summary">Farby prehrávača a četu</string>
     <string name="settings_chat_preview_message">Ešte jedno kolo?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Odpoveď pre Miru</string>
+    <string name="settings_chat_preview_metadata">12:42 · Odpoveď pre MiraLoops</string>
     <string name="settings_chat_preview_notice">Prekonajme ten čas!</string>
     <string name="settings_color_picker_hex">Hex kód farby</string>
     <string name="settings_color_picker_preview_value">Ukážka farby %1$s</string>
@@ -1805,4 +1805,21 @@
     <string name="alert_collapse">Zbaliť</string>
     <string name="tile_try">Ťuknutím na prenos ho zvýrazníte.</string>
     <string name="filter_clear_all">Vymazať všetko</string>
+    <string name="try_filters">Vyskúšať v prehliadaní</string>
+    <string name="update_filter">Uložiť zmeny</string>
+    <string name="reset_filters">Obnoviť</string>
+    <string name="filter_update_failed">Uložený filter sa nepodarilo aktualizovať.</string>
+    <string name="wait_example">V rade od %1$s · Čakať do %2$s</string>
+    <string name="restart_example">Stream končí o %1$s · Čakať na obnovenie do %2$s</string>
+    <string name="preview_caption_title">Živé titulky</string>
+    <string name="experimental_label">Experimentálne</string>
+    <string name="caption_in_sync">Bez posunu</string>
+    <string name="preview_behind">S oneskorením</string>
+    <string name="remove_language">Odstrániť offline jazykový model pre jazyk %1$s?</string>
+    <string name="removing_language">Odstraňovanie…</string>
+    <string name="remove_language_failed">Odstránenie zlyhalo</string>
+    <string name="language_failed">Sťahovanie zlyhalo</string>
+    <string name="language_ready">Dostupné offline</string>
+    <string name="preview_moderator">Moderátor</string>
+    <string name="preview_verified">Overený účet</string>
 </resources>

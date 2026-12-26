@@ -41,12 +41,15 @@ internal fun <T> SortBarBinding.showFilterChips(
         chip("#" + tagName(tag)) { applyFilters(tags.filterIndexed { i, _ -> i != index }, languages) }
     }
     if (languages.isNotEmpty()) {
-        val codes = context.resources.getStringArray(R.array.gqlUserLanguageValues)
-        val names = context.resources.getStringArray(R.array.gqlUserLanguageEntries)
         languages.forEachIndexed { index, code ->
-            chip(names.getOrNull(codes.indexOf(code)) ?: code) {
+            chip(context.filterLanguageName(code)) {
                 applyFilters(tags, languages.filterIndexed { i, _ -> i != index })
             }
         }
     }
+}
+
+internal fun android.content.Context.filterLanguageName(code: String): String {
+    val index = resources.getStringArray(R.array.gqlUserLanguageValues).indexOf(code)
+    return resources.getStringArray(R.array.gqlUserLanguageEntries).getOrNull(index) ?: code
 }

@@ -94,14 +94,9 @@ import io.noties.markwon.Markwon
 import io.noties.markwon.linkify.LinkifyPlugin
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.snackbar.Snackbar
-import com.google.mlkit.common.model.DownloadConditions
-import com.google.mlkit.common.model.RemoteModelManager
-import com.google.mlkit.nl.translate.TranslateLanguage
-import com.google.mlkit.nl.translate.TranslateRemoteModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 class SettingsFragment : MaterialPreferenceFragment() {
 
@@ -1110,7 +1105,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
         }
         if (settingsScreen == SCREEN_CHAT_TRANSLATION) configureTranslationPreferences()
         if (settingsScreen == SCREEN_CHAT_EMOTES) configureChatEmotesAndBadgesPreferences()
-        if (settingsScreen == SCREEN_PLAYER_SEEK) configureSeekPreferences()
+        if (settingsScreen == SCREEN_PLAYER_SEEK) configureIntervals()
         if (settingsScreen == SCREEN_CHAT_APPEARANCE) {
             configureChatAppearancePreferences()
             configureChatSizePreferences()
@@ -1118,7 +1113,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
         }
         if (settingsScreen == SCREEN_CHAT_FEATURES) configureChatHighlightPreferences()
         if (settingsScreen == SCREEN_CHAT_VISIBILITY) configureChatVisibilityPreferences()
-        if (settingsScreen == SCREEN_DOWNLOAD_LIVE) configureLiveDownloadPreferences()
+        if (settingsScreen == SCREEN_DOWNLOAD_LIVE) configureIntervals()
         if (settingsScreen == SCREEN_PREDICTION_LIVE_UPDATES || settingsScreen == SCREEN_DROPS_LIVE_UPDATES) {
             configureLiveUpdateSettings()
         }
@@ -1480,31 +1475,6 @@ class SettingsFragment : MaterialPreferenceFragment() {
         }
     }
 
-    private fun configureLiveDownloadPreferences() {
-        val start = findPreference<ListPreference>(C.DOWNLOAD_STREAM_START_WAIT)
-        val end = findPreference<ListPreference>(C.DOWNLOAD_STREAM_END_WAIT)
-        appendCustomListValue(start, "minutes")
-        appendCustomListValue(end, "minutes")
-        updateLiveDownloadSummary(start, "Minutes to wait for a queued live download to start.")
-        updateLiveDownloadSummary(end, "Keep waiting briefly after a stream ends so a quick restart can continue the capture.")
-        start?.setOnPreferenceChangeListener { preference, newValue ->
-            updateLiveDownloadSummary(preference as ListPreference, "Minutes to wait for a queued live download to start.", newValue.toString())
-            true
-        }
-        end?.setOnPreferenceChangeListener { preference, newValue ->
-            updateLiveDownloadSummary(preference as ListPreference, "Keep waiting briefly after a stream ends so a quick restart can continue the capture.", newValue.toString())
-            true
-        }
-    }
-
-    private fun updateLiveDownloadSummary(preference: ListPreference?, explanation: String, value: String? = preference?.value) {
-        preference ?: return
-        val index = preference.findIndexOfValue(value)
-        val selected = preference.entries.getOrNull(index)?.toString()
-            ?: value?.let { "$it minutes (custom)" }
-        preference.summary = listOfNotNull(selected, explanation).joinToString("\n")
-    }
-
     private fun appendCustomListValue(preference: ListPreference?, unit: String) {
         preference ?: return
         val current = preference.value ?: return
@@ -1518,43 +1488,6 @@ class SettingsFragment : MaterialPreferenceFragment() {
         preference.summary = "$current $unit (custom)"
     }
 
-    private fun configureSeekPreferences() {
-        listOf("playerRewindV2", "playerForwardV2").forEach { key ->
-            findPreference<ListPreference>(key)?.apply {
-                val seekPreference = this
-                if (value !in entryValues) summary = "${value} sec (custom)"
-                setOnPreferenceChangeListener { preference, newValue ->
-                    if (newValue == "custom") {
-                        val input = android.widget.EditText(requireContext()).apply {
-                            inputType = InputType.TYPE_CLASS_NUMBER
-                            hint = "1–600 seconds"
-                        }
-                        val dialog = requireActivity().getAlertDialogBuilder()
-                            .setTitle(title)
-                            .setView(input)
-                            .setPositiveButton(android.R.string.ok, null)
-                            .setNegativeButton(android.R.string.cancel, null)
-                            .show()
-                        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                            val seconds = input.text.toString().toIntOrNull()
-                            if (seconds == null || seconds !in 1..600) {
-                                input.error = "Enter a value from 1 to 600 seconds."
-                            } else {
-                                seekPreference.value = seconds.toString()
-                                seekPreference.summary = "${seconds} sec"
-                                dialog.dismiss()
-                            }
-                        }
-                        false
-                    } else {
-                        preference.summary = "${newValue} sec"
-                        true
-                    }
-                }
-            }
-        }
-    }
-
     private fun configureTranslationPreferences() {
         if (Build.SUPPORTED_64_BIT_ABIS.firstOrNull() != "arm64-v8a") {
             findPreference<SwitchPreferenceCompat>("chat_translate")?.isVisible = false
@@ -1563,42 +1496,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
             findPreference<PreferenceCategory>("chat_translation_appearance")?.isVisible = false
             return
         }
-        val languages = TranslateLanguage.getAllLanguages()
-        val names = languages.map { Locale.forLanguageTag(it).displayLanguage }.toTypedArray()
-        findPreference<Preference>("downloaded_languages")?.setOnPreferenceClickListener {
-            val modelManager = RemoteModelManager.getInstance()
-            modelManager.getDownloadedModels(TranslateRemoteModel::class.java)
-                .addOnSuccessListener { models ->
-                    val downloaded = models.map { it.language }
-                    val checked = languages.map { downloaded.contains(it) }.toBooleanArray()
-                    val selectedItems = downloaded.toMutableList()
-                    requireActivity().getAlertDialogBuilder()
-                        .setMultiChoiceItems(names, checked) { _, which, isChecked ->
-                            languages.getOrNull(which)?.let { language ->
-                                if (isChecked) {
-                                    if (!selectedItems.contains(language)) selectedItems.add(language)
-                                } else {
-                                    selectedItems.remove(language)
-                                }
-                            }
-                        }
-                        .setPositiveButton(android.R.string.ok) { _, _ ->
-                            downloaded.filter { !selectedItems.contains(it) }.forEach {
-                                modelManager.deleteDownloadedModel(TranslateRemoteModel.Builder(it).build())
-                            }
-                            selectedItems.filter { !downloaded.contains(it) }.forEach {
-                                modelManager.download(TranslateRemoteModel.Builder(it).build(), DownloadConditions.Builder().build())
-                            }
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                }
-            true
-        }
-        findPreference<ListPreference>("chat_translate_target")?.apply {
-            entries = names
-            entryValues = languages.toTypedArray()
-        }
+        configureOfflineLanguages()
         findPreference<EditTextPreference>(C.CHAT_TRANSLATION_TEXT_COLOR)?.summary = requireContext().prefs()
             .getString(C.CHAT_TRANSLATION_TEXT_COLOR, null)
             ?: getString(R.string.settings_chat_translation_color_default_summary)

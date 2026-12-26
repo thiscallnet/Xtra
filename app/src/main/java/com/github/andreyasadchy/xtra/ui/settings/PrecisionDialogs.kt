@@ -32,7 +32,7 @@ import java.text.NumberFormat
 import kotlin.math.roundToInt
 
 /** Keep draft values local to the dialog, including across configuration changes. */
-abstract class PrecisionDialog(private val title: Int) : DialogFragment() {
+abstract class PrecisionDialog(private val title: Int, private val resetTitle: Int = R.string.settings_color_picker_default) : DialogFragment() {
     protected val host get() = requireParentFragment() as PreferenceFragmentCompat
     protected lateinit var panel: LinearLayout
     protected var valid = true
@@ -59,7 +59,7 @@ abstract class PrecisionDialog(private val title: Int) : DialogFragment() {
                 (activity as? SettingsActivity)?.setResult()
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(R.string.settings_color_picker_default, null)
+            .setNeutralButton(resetTitle, null)
             .create()
     }
 
@@ -192,7 +192,7 @@ class BufferRangeDialog : PrecisionDialog(R.string.settings_live_tuning) {
     }
 }
 
-class CaptionOffsetDialog : PrecisionDialog(R.string.live_caption_text_offset) {
+class CaptionOffsetDialog : PrecisionDialog(R.string.live_caption_text_offset, R.string.caption_in_sync) {
     private val pref get() = requireNotNull(host.findPreference<EditTextPreference>(C.PLAYER_LIVE_CAPTION_TEXT_OFFSET_SECONDS))
     private lateinit var input: TextInputEditText
     private val value get() = input.text.toString().trim().replace(',', '.')
@@ -320,7 +320,7 @@ class ChatSizesDialog : PrecisionDialog(R.string.settings_chat_size) {
 
     override fun reset() {
         defaults.forEach { (key, value) ->
-            sliders.getValue(key).value = host.findPreference<ListPreference>(key)!!.findIndexOfValue(value).toFloat()
+            sliders.getValue(key).value = requireNotNull(host.findPreference<ListPreference>(key)).findIndexOfValue(value).toFloat()
         }
         badge.setText(DEFAULT_CHAT_BADGE_SIZE_DP.toString())
     }

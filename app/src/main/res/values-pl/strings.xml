@@ -1727,7 +1727,7 @@
     <string name="settings_chat_appearance_preview">Podgląd</string>
     <string name="settings_chat_appearance_preview_summary">Kolory odtwarzacza i czatu</string>
     <string name="settings_chat_preview_message">Jeszcze jedna runda?</string>
-    <string name="settings_chat_preview_metadata">12:42 · Odpowiedź dla Miry</string>
+    <string name="settings_chat_preview_metadata">12:42 · Odpowiedź dla MiraLoops</string>
     <string name="settings_chat_preview_notice">Pobijmy ten czas!</string>
     <string name="settings_color_picker_hex">Kolor HEX</string>
     <string name="settings_color_picker_preview_value">Podgląd koloru %1$s</string>
@@ -1780,4 +1780,21 @@
     <string name="alert_collapse">Zwiń</string>
     <string name="tile_try">Dotknij transmisji, aby ją wyróżnić.</string>
     <string name="filter_clear_all">Wyczyść wszystko</string>
+    <string name="try_filters">Wypróbuj w Przeglądaj</string>
+    <string name="update_filter">Zapisz zmiany</string>
+    <string name="reset_filters">Resetuj</string>
+    <string name="filter_update_failed">Nie udało się zaktualizować zapisanego filtra.</string>
+    <string name="wait_example">W kolejce od %1$s · Czekaj do %2$s</string>
+    <string name="restart_example">Koniec transmisji o %1$s · Czekaj na wznowienie do %2$s</string>
+    <string name="preview_caption_title">Napisy na żywo</string>
+    <string name="experimental_label">Eksperymentalne</string>
+    <string name="caption_in_sync">Bez przesunięcia</string>
+    <string name="preview_behind">Z opóźnieniem</string>
+    <string name="remove_language">Usunąć model offline języka %1$s?</string>
+    <string name="removing_language">Usuwanie…</string>
+    <string name="remove_language_failed">Usuwanie nie powiodło się</string>
+    <string name="language_failed">Pobieranie nie powiodło się</string>
+    <string name="language_ready">Dostępny offline</string>
+    <string name="preview_moderator">Moderator</string>
+    <string name="preview_verified">Zweryfikowany</string>
 </resources>
