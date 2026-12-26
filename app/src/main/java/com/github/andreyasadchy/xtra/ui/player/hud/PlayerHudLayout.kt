@@ -163,19 +163,19 @@ class PlayerHudLayout @JvmOverloads constructor(
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
         // Keep feedback inside each control's existing visible/touch bounds.
-        // Transport buttons need their own backing when dragged onto bright video.
+        // Any movable icon can land on bright video outside the edge gradients.
         fun styleControls(view: View) {
-            if (view is android.widget.ImageButton || view.id == R.id.rewind || view.id == R.id.fastForward) {
-                androidx.core.view.ViewCompat.setBackgroundTintList(view, null)
-                val seekIcon = if (view.id == R.id.rewind || view.id == R.id.fastForward) {
+            val seekButton = view.id == R.id.rewind || view.id == R.id.fastForward
+            if (view is android.widget.ImageButton || view.id == R.id.hudCastButton || seekButton) {
+                ViewCompat.setBackgroundTintList(view, null)
+                val seekIcon = if (seekButton) {
                     view.background?.constantState?.newDrawable(view.resources)?.mutate()
                 } else {
                     null
                 }
-                val transport = view.id == R.id.playPause || view.id == R.id.rewind || view.id == R.id.fastForward
                 val shape = GradientDrawable().apply {
                     this.shape = GradientDrawable.OVAL
-                    setColor(if (transport) 0x66000000 else 0x00000000)
+                    setColor(0x66000000)
                 }
                 val mask = GradientDrawable().apply {
                     this.shape = GradientDrawable.OVAL

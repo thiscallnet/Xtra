@@ -13,8 +13,6 @@ class HudScrimView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
 ) : View(context, attrs) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var topGradient: Shader? = null
-    private var bottomGradient: Shader? = null
 
     init {
         isClickable = false
@@ -23,23 +21,18 @@ class HudScrimView @JvmOverloads constructor(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val height = h.toFloat().coerceAtLeast(1f)
-        topGradient = LinearGradient(0f, 0f, 0f, height * 0.42f,
-            0xB3000000.toInt(), 0x00000000, Shader.TileMode.CLAMP)
-        bottomGradient = LinearGradient(0f, height * 0.66f, 0f, height,
-            0x00000000, 0x99000000.toInt(), Shader.TileMode.CLAMP)
+        // Encode the final opacity in one pass so the center dim cannot attenuate
+        // the edges. Replay timestamps sit 24dp above the bottom of the picture.
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, h.coerceAtLeast(1).toFloat(),
+            intArrayOf(0xBE000000.toInt(), 0x24000000, 0x24000000, 0xCC000000.toInt()),
+            floatArrayOf(0f, 0.42f, 0.58f, 1f),
+            Shader.TileMode.CLAMP,
+        )
     }
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val height = height.toFloat()
-        paint.shader = null
-        paint.color = 0x24000000
-        canvas.drawRect(0f, 0f, width.toFloat(), height, paint)
-        paint.shader = topGradient
-        canvas.drawRect(0f, 0f, width.toFloat(), height * 0.42f, paint)
-        paint.shader = bottomGradient
-        canvas.drawRect(0f, height * 0.66f, width.toFloat(), height, paint)
-        paint.shader = null
+        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
     }
 }

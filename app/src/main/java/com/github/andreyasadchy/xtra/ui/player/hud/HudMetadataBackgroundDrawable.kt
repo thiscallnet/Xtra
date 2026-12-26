@@ -2,11 +2,9 @@ package com.github.andreyasadchy.xtra.ui.player.hud
 
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ComposeShader
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -21,7 +19,8 @@ class HudMetadataBackgroundDrawable(
     private val density: Float,
 ) : Drawable() {
     private companion object {
-        const val BACKGROUND_ALPHA = 0x4D
+        // Keep even the secondary (80% white) labels readable over white video.
+        const val BACKGROUND_ALPHA = 0xA0
     }
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -37,48 +36,25 @@ class HudMetadataBackgroundDrawable(
             return
         }
 
-        val horizontalFade = min(14f * density, width / 2f)
-        val verticalFade = min(10f * density, height / 2f)
-        val horizontalShader = LinearGradient(
+        // Hardware rendering on Android 8 cannot compose two linear gradients.
+        // Keep the fade inside the compact clock's 4dp horizontal padding.
+        val fade = min(4f * density / width, 0.5f)
+        paint.shader = LinearGradient(
             bounds.left.toFloat(),
             0f,
             bounds.right.toFloat(),
             0f,
             intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-            floatArrayOf(
-                0f,
-                (horizontalFade / width).coerceIn(0f, 0.5f),
-                (1f - horizontalFade / width).coerceIn(0.5f, 1f),
-                1f,
-            ),
+            floatArrayOf(0f, fade, 1f - fade, 1f),
             Shader.TileMode.CLAMP,
         )
-        val verticalShader = LinearGradient(
-            0f,
-            bounds.top.toFloat(),
-            0f,
-            bounds.bottom.toFloat(),
-            intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-            floatArrayOf(
-                0f,
-                (verticalFade / height).coerceIn(0f, 0.5f),
-                (1f - verticalFade / height).coerceIn(0.5f, 1f),
-                1f,
-            ),
-            Shader.TileMode.CLAMP,
-        )
-        paint.shader = ComposeShader(horizontalShader, verticalShader, PorterDuff.Mode.MULTIPLY)
     }
 
     override fun draw(canvas: Canvas) {
         if (drawingBounds.isEmpty) return
         paint.alpha = BACKGROUND_ALPHA * drawableAlpha / 255
-        canvas.drawRoundRect(
-            drawingBounds,
-            16f * density,
-            16f * density,
-            paint,
-        )
+        val radius = min(16f * density, drawingBounds.height() / 4f)
+        canvas.drawRoundRect(drawingBounds, radius, radius, paint)
     }
 
     override fun setAlpha(alpha: Int) {

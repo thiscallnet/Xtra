@@ -43,6 +43,7 @@ import androidx.core.content.edit
 import androidx.core.content.res.use
 import androidx.core.os.LocaleListCompat
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -126,6 +127,7 @@ import com.github.andreyasadchy.xtra.util.isRecentChatHistoryEnabled
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.util.isTelevision
+import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.snackbar.Snackbar
 import java.util.Locale
@@ -386,6 +388,17 @@ class MainActivity : AppCompatActivity() {
         }
         PerfFrameMetricsDiagnostics.attach(this)
         fragmentLifecycleCallbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentStarted(fragmentManager: FragmentManager, fragment: Fragment) {
+                // Sheets have their own window. Android 8.0 supports dark navigation
+                // icons but only picks up windowLightNavigationBar from XML in 8.1.
+                if (Build.VERSION.SDK_INT != Build.VERSION_CODES.O || fragment !is BottomSheetDialogFragment) return
+                val sheet = fragment.dialog?.window ?: return
+                val light = sheet.context.obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.isLightTheme)).use {
+                    it.getBoolean(0, false)
+                }
+                WindowCompat.getInsetsController(sheet, sheet.decorView).isAppearanceLightNavigationBars = light
+            }
+
             override fun onFragmentViewCreated(
                 fragmentManager: FragmentManager,
                 fragment: Fragment,
