@@ -184,8 +184,6 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
             append("Kai: ").append(context.getString(R.string.settings_chat_preview_notice)).append(" ")
             icon(R.drawable.preview_emote, sizing.emoteHeightPx)
         }
-        val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-        background.setTint(surface)
         message.textSize = sizing.textSizeSp
         metadata.textSize = sizing.textSizeSp * 12f / 14f
         notice.textSize = sizing.textSizeSp

@@ -242,7 +242,11 @@ class ChatSizesDialog : PrecisionDialog(R.string.settings_chat_size) {
     private lateinit var badge: TextInputEditText
 
     override fun populate(state: Bundle?) {
-        val preview = ChatAppearancePreviewView(requireContext())
+        val preview = ChatAppearancePreviewView(requireContext()).apply {
+            // Reserve room for larger badges and emotes so the sliders stay under the finger.
+            setPadding(0, 0, 0, 0)
+            minimumHeight = (136 * resources.displayMetrics.density).roundToInt()
+        }
         panel.addView(preview, LinearLayout.LayoutParams(-1, -2))
         preview.render()
         val prefs = requireContext().prefs()
@@ -254,11 +258,20 @@ class ChatSizesDialog : PrecisionDialog(R.string.settings_chat_size) {
                 draft.getString(C.CHAT_EDGE_PADDING)?.toIntOrNull() ?: 8,
             )
         }
+        val compact = resources.configuration.let { it.screenWidthDp >= 360 && it.fontScale <= 1.15f }
+        fun sliderRow() = LinearLayout(requireContext()).apply {
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            panel.addView(this)
+        }
+        fun sliderParams() = LinearLayout.LayoutParams(0, -2, 1.5f)
         for ((key, default) in defaults) {
             val preference = requireNotNull(host.findPreference<ListPreference>(key))
             val values = preference.entryValues.map { it.toString() }
             val initial = state?.getString(key) ?: preference.value ?: default
-            val title = label()
+            val row = if (compact) sliderRow() else panel
+            val title = if (compact) TextView(requireContext()).also {
+                row.addView(it, LinearLayout.LayoutParams(0, -2, 1f))
+            } else label()
             val slider = Slider(requireContext()).apply {
                 valueTo = values.lastIndex.toFloat()
                 stepSize = 1f
@@ -267,16 +280,16 @@ class ChatSizesDialog : PrecisionDialog(R.string.settings_chat_size) {
                 setLabelFormatter { preference.entries[it.roundToInt()].toString() }
             }
             fun update(index: Int) {
-                title.text = "${preference.title}  ·  ${preference.entries[index]}"
+                title.text = listOf(preference.title, preference.entries[index])
+                    .joinToString(if (compact) "\n" else "  ·  ")
                 draft.putString(key, values[index])
             }
             update(slider.value.roundToInt())
             slider.addOnChangeListener { _, n, _ -> update(n.roundToInt()); refresh() }
             sliders[key] = slider
-            panel.addView(slider)
+            if (compact) row.addView(slider, sliderParams()) else row.addView(slider)
         }
-        val badgeRow = LinearLayout(requireContext()).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
-        panel.addView(badgeRow)
+        val badgeRow = if (compact) sliderRow() else panel
         badge = field(R.string.chat_badge_size, state?.getString(C.CHAT_BADGE_SIZE)
             ?: prefs.getString(C.CHAT_BADGE_SIZE, null) ?: DEFAULT_CHAT_BADGE_SIZE_DP.toString(),
             InputType.TYPE_NUMBER_FLAG_DECIMAL, badgeRow)
@@ -286,7 +299,7 @@ class ChatSizesDialog : PrecisionDialog(R.string.settings_chat_size) {
             contentDescription = getString(R.string.chat_badge_size)
             setLabelFormatter { "${(it * 2).roundToInt() / 2f} dp" }
         }
-        badgeRow.addView(slider, LinearLayout.LayoutParams(0, -2, 1.5f))
+        if (compact) badgeRow.addView(slider, sliderParams()) else badgeRow.addView(slider)
         slider.addOnChangeListener { _, n, user -> if (user) badge.setText(((n * 2).roundToInt() / 2f).toString()) }
         fun updateBadge() {
             val raw = badge.text.toString()

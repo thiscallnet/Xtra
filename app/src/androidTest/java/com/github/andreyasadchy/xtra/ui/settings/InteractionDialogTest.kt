@@ -1,6 +1,12 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
+import android.content.res.Configuration
+import android.os.SystemClock
+import android.view.ContextThemeWrapper
+import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.NumberPicker
@@ -18,6 +24,7 @@ import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTestActivity
 import com.github.andreyasadchy.xtra.ui.player.SleepTimerDialog
+import com.github.andreyasadchy.xtra.ui.player.captions.LiveCaptionOverlayView
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.chip.Chip
@@ -31,6 +38,52 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class InteractionDialogTest {
+    @Test
+    fun interruptedCaptionDragRestoresPositionAtLargeFontScale() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            lateinit var overlay: LiveCaptionOverlayView
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            scenario.onActivity { activity ->
+                val context = ContextThemeWrapper(activity, R.style.DarkTheme).apply {
+                    applyOverrideConfiguration(Configuration().apply { fontScale = 1.6f })
+                }
+                val preview = LayoutInflater.from(context).inflate(R.layout.preference_caption_preview, null)
+                activity.setContentView(preview)
+                overlay = preview.findViewById(R.id.captionExample)
+                overlay.submitCaption("One more run?\nLet's beat that time!", 0L)
+            }
+            instrumentation.waitForIdleSync()
+            val keys = listOf(C.PLAYER_LIVE_CAPTION_POSITION_CENTER_X, C.PLAYER_LIVE_CAPTION_POSITION_CENTER_Y)
+            fun saved() = keys.map { overlay.context.prefs().all[it] }
+            val original = saved()
+            val start = SystemClock.uptimeMillis()
+            fun touch(action: Int, y: Float) {
+                val event = MotionEvent.obtain(start, SystemClock.uptimeMillis(), action, 10f, y, 0)
+                try {
+                    overlay.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+            scenario.onActivity {
+                assertTrue(overlay.height > 0)
+                assertTrue(overlay.height < (overlay.parent as View).height)
+                touch(MotionEvent.ACTION_DOWN, 10f)
+            }
+            SystemClock.sleep(ViewConfiguration.getLongPressTimeout() + 150L)
+            scenario.onActivity {
+                val before = overlay.translationY
+                val parent = overlay.parent as View
+                val move = if (overlay.y > (parent.height - overlay.height) / 2f) -50f else 50f
+                touch(MotionEvent.ACTION_MOVE, 10f + move)
+                assertTrue(overlay.translationY != before)
+                touch(MotionEvent.ACTION_CANCEL, 10f + move)
+                assertEquals(before, overlay.translationY, 0.01f)
+                assertEquals(original, saved())
+            }
+        }
+    }
+
     @Test
     fun chatSizePreviewRejectsInvalidBadgesAndCancelsWithoutPersisting() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->

@@ -123,7 +123,8 @@ class LiveCaptionOverlayView @JvmOverloads constructor(
                 MotionEvent.ACTION_UP,
                 MotionEvent.ACTION_CANCEL -> {
                     if (positioning) {
-                        finishPositioning()
+                        finishPositioning(commit = event.actionMasked == MotionEvent.ACTION_UP)
+                        return@setOnTouchListener true
                     }
                 }
             }
@@ -465,10 +466,12 @@ class LiveCaptionOverlayView @JvmOverloads constructor(
         )
     }
 
-    private fun finishPositioning() {
+    private fun finishPositioning(commit: Boolean) {
         parent?.requestDisallowInterceptTouchEvent(false)
         val parent = parent as? android.view.ViewGroup
-        if (parent != null && parent.width > 0 && parent.height > 0) {
+        if (!commit) {
+            applySavedPosition()
+        } else if (parent != null && parent.width > 0 && parent.height > 0) {
             preferences.edit()
                 .putFloat(
                     C.PLAYER_LIVE_CAPTION_POSITION_CENTER_X,
