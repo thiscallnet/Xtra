@@ -52,6 +52,11 @@ gradle_command=(
   "$@"
 )
 
+# Keep both attempts under the same release timeout and diagnostic log.
+if [[ "$label" == release ]]; then
+  gradle_command=(bash .github/scripts/retry-gradle-resolution.sh "${gradle_command[@]}")
+fi
+
 echo "Starting $label build with a ${timeout_minutes} minute timeout"
 echo "Gradle JVM arguments: $jvm_args"
 system_snapshot | tee "$log_file.system"
