@@ -2235,7 +2235,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 with(playerControls) {
                     if (requireContext().prefs().getBoolean(C.PLAYER_FULLSCREEN, true)) {
                         fullscreen.visibility = View.VISIBLE
-                        fullscreen.setImageResource(R.drawable.baseline_fullscreen_black_24)
+                        fullscreen.setImageResource(R.drawable.ic_hud_fullscreen)
                         fullscreen.contentDescription = getString(R.string.player_enter_fullscreen)
                         fullscreen.setOnClickListener {
                             showController(force = true)
@@ -2252,14 +2252,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     ) {
                         toggleChat.visibility = View.VISIBLE
                         if (isChatOpen) {
-                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
+                            toggleChat.setImageResource(R.drawable.ic_hud_chat_off)
                             toggleChat.contentDescription = getString(R.string.player_hide_chat)
                             toggleChat.setOnClickListener {
                                 showController(force = true)
                                 hideChat()
                             }
                         } else {
-                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_black_24)
+                            toggleChat.setImageResource(R.drawable.ic_hud_chat)
                             toggleChat.contentDescription = getString(R.string.player_show_chat)
                             toggleChat.setOnClickListener {
                                 showController(force = true)
@@ -2364,7 +2364,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                 with(playerControls) {
                     if (requireContext().prefs().getBoolean(C.PLAYER_FULLSCREEN, true)) {
                         fullscreen.visibility = View.VISIBLE
-                        fullscreen.setImageResource(R.drawable.baseline_fullscreen_exit_black_24)
+                        fullscreen.setImageResource(R.drawable.ic_hud_fullscreen_exit)
                         fullscreen.contentDescription = getString(R.string.player_exit_fullscreen)
                         fullscreen.setOnClickListener {
                             showController(force = true)
@@ -2388,14 +2388,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true) && requireContext().prefs().isChatEnabled()) {
                         toggleChat.visibility = View.VISIBLE
                         if (isChatOpen) {
-                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
+                            toggleChat.setImageResource(R.drawable.ic_hud_chat_off)
                             toggleChat.contentDescription = getString(R.string.player_hide_chat)
                             toggleChat.setOnClickListener {
                                 showController(force = true)
                                 hideChat()
                             }
                         } else {
-                            toggleChat.setImageResource(R.drawable.baseline_speaker_notes_black_24)
+                            toggleChat.setImageResource(R.drawable.ic_hud_chat)
                             toggleChat.contentDescription = getString(R.string.player_show_chat)
                             toggleChat.setOnClickListener {
                                 showController(force = true)
@@ -2732,7 +2732,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
             binding.playerControls.toggleChat.apply {
                 visibility = View.VISIBLE
-                setImageResource(R.drawable.baseline_speaker_notes_black_24)
+                setImageResource(R.drawable.ic_hud_chat)
                 contentDescription = getString(R.string.player_show_chat)
                 setOnClickListener {
                     showController(force = true)
@@ -2751,7 +2751,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         if (supportsChat && requireContext().prefs().getBoolean(C.PLAYER_CHAT_TOGGLE, true)) {
             binding.playerControls.toggleChat.apply {
                 visibility = View.VISIBLE
-                setImageResource(R.drawable.baseline_speaker_notes_off_black_24)
+                setImageResource(R.drawable.ic_hud_chat_off)
                 contentDescription = getString(R.string.player_hide_chat)
                 setOnClickListener {
                     showController(force = true)
@@ -3841,8 +3841,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             playerControls.root.interactionLocked = locked
             playerLayout.interactionLocked = locked
             playerControls.interactionLock.setImageResource(
-                if (locked) R.drawable.baseline_lock_open_black_24
-                else R.drawable.baseline_lock_black_24,
+                if (locked) R.drawable.ic_hud_unlock
+                else R.drawable.ic_hud_lock,
             )
             playerControls.interactionLock.contentDescription = getString(
                 if (locked) R.string.player_unlock_controls

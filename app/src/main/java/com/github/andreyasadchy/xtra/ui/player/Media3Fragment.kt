@@ -4566,10 +4566,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             if (showPlayButton) R.string.player_play else R.string.player_pause_action,
         )
         if (showPlayButton) {
-            binding.playerControls.playPause.setImageResource(R.drawable.baseline_play_arrow_black_48)
+            binding.playerControls.playPause.setImageResource(R.drawable.ic_hud_play)
             binding.playerControls.playPause.visibility = View.VISIBLE
         } else {
-            binding.playerControls.playPause.setImageResource(R.drawable.baseline_pause_black_48)
+            binding.playerControls.playPause.setImageResource(R.drawable.ic_hud_pause)
             if (!canPause) {
                 binding.playerControls.playPause.visibility = View.GONE
             }

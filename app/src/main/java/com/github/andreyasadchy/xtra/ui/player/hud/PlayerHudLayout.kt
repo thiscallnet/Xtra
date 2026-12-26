@@ -2,13 +2,10 @@ package com.github.andreyasadchy.xtra.ui.player.hud
 
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Trace
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -162,32 +159,6 @@ class PlayerHudLayout @JvmOverloads constructor(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        // Keep feedback inside each control's existing visible/touch bounds.
-        // Transport buttons need their own backing when dragged onto bright video.
-        fun styleControls(view: View) {
-            if (view is android.widget.ImageButton || view.id == R.id.rewind || view.id == R.id.fastForward) {
-                androidx.core.view.ViewCompat.setBackgroundTintList(view, null)
-                val seekIcon = if (view.id == R.id.rewind || view.id == R.id.fastForward) {
-                    view.background?.constantState?.newDrawable(view.resources)?.mutate()
-                } else {
-                    null
-                }
-                val transport = view.id == R.id.playPause || view.id == R.id.rewind || view.id == R.id.fastForward
-                val shape = GradientDrawable().apply {
-                    this.shape = GradientDrawable.OVAL
-                    setColor(if (transport) 0x66000000 else 0x00000000)
-                }
-                val mask = GradientDrawable().apply {
-                    this.shape = GradientDrawable.OVAL
-                    setColor(android.graphics.Color.WHITE)
-                }
-                val content = seekIcon?.let { LayerDrawable(arrayOf(shape, it)) } ?: shape
-                view.background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), content, mask)
-            } else if (view is ViewGroup) {
-                for (index in 0 until view.childCount) styleControls(view.getChildAt(index))
-            }
-        }
-        frames.values.forEach(::styleControls)
         availability = runtimeAvailability()
         updateInteractionAccessibility()
     }
