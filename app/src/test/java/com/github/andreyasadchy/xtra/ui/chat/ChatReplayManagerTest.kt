@@ -22,6 +22,21 @@ import org.junit.Test
 
 class ChatReplayManagerTest {
     @Test
+    fun disjointWindowsKeepUnseenIdsAtEqualTimestampsAndWholeSecondOffsets() {
+        for (timestamp in listOf("2026-10-07T00:00:42.500Z", null)) {
+            fun message(id: String) = VideoChatMessage(
+                id, 42, timestamp, null, null, null, null, null, null, null, null,
+            )
+            val window = ReplayWindow(42)
+            window.append(listOf(message("a"), message("b")), requestedSecond = 42)
+            val next = window.append(listOf(message("a"), message("c")), requestedSecond = 43)
+            assertEquals(listOf("c"), next.map { it.id })
+            val later = window.append(listOf(message("b"), message("d")), requestedSecond = 44)
+            assertEquals(listOf("d"), later.map { it.id })
+        }
+    }
+
+    @Test
     fun disjointWindowsDiscardOlderRowsButKeepLaterMessagesInTheSameSecond() {
         fun message(id: String, millis: Int) = VideoChatMessage(
             id, 42, "2026-10-07T00:00:42.${millis}Z", null, null, null, null, null, null, null, null,

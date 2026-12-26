@@ -34,6 +34,8 @@ internal class ReplayWindow(startSecond: Int) {
     var nextSecond = startSecond + 1
         private set
     private var tail: VideoChatMessage? = null
+    // Keep two full query pages of IDs. A timestamp (or whole-second offset) is not unique.
+    private val recentIds = linkedSetOf<String>()
 
     fun append(messages: List<VideoChatMessage>, requestedSecond: Int?): List<VideoChatMessage> {
         val previous = tail
@@ -48,10 +50,16 @@ internal class ReplayWindow(startSecond: Int) {
                 val through = previous.replayTimestampMs(null)
                 messages.filter { message ->
                     val timestamp = message.replayTimestampMs(null)
-                    if (through != null && timestamp != null) timestamp > through
-                    else (message.offsetSeconds ?: -1) > (previous.offsetSeconds ?: -1)
+                    val order = if (through != null && timestamp != null) timestamp.compareTo(through)
+                    else compareValues(message.offsetSeconds, previous.offsetSeconds)
+                    order > 0 || (order == 0 && !message.id.isNullOrBlank() && message.id !in recentIds)
                 }
             }
+        }
+        for (message in fresh) {
+            val id = message.id ?: continue
+            recentIds.add(id)
+            if (recentIds.size > 200) recentIds.remove(recentIds.first())
         }
         fresh.lastOrNull()?.let { tail = it }
         // Adjacent offsets can return exactly the same window. Always advance the next probe.
