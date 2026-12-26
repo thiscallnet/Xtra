@@ -90,12 +90,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "chat_anonymous_mode_hint",
     "chat_anonymous_mode_accessibility",
     "chat_anonymous_send_blocked",
-    # Sender-side AutoMod status messages use English fallback wording until
-    # reviewed translations are available.
-    "chat_automod_held",
-    "chat_automod_approved",
-    "chat_automod_denied",
-    "chat_automod_invalid",
     "anonymous_mode",
     "anonymous_mode_summary",
     "anonymous_mode_profile_description",

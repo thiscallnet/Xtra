@@ -1580,6 +1580,10 @@
     <string name="chat_highlight_title">Meine Nachricht hervorheben</string>
     <string name="chat_watch_streak_reached">Watch-Streak erreicht</string>
     <string name="chat_watch_streak_status">%1$s · %2$s Streams in Folge</string>
+    <string name="chat_automod_held">Wird geprüft. Noch nicht gesendet.</string>
+    <string name="chat_automod_approved">Vom Mod-Team freigegeben</string>
+    <string name="chat_automod_denied">Vom Mod-Team abgelehnt</string>
+    <string name="chat_automod_invalid">Nachrichtenstatus unbekannt</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

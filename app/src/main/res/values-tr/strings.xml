@@ -1581,6 +1581,10 @@
     <string name="chat_highlight_title">Mesajımı öne çıkar</string>
     <string name="chat_watch_streak_reached">İzleme serisine ulaşıldı</string>
     <string name="chat_watch_streak_status">%1$s · art arda %2$s yayın</string>
+    <string name="chat_automod_held">İnceleme bekliyor. Henüz gönderilmedi.</string>
+    <string name="chat_automod_approved">Moderatör mesajı onayladı</string>
+    <string name="chat_automod_denied">Moderatör mesajı reddetti</string>
+    <string name="chat_automod_invalid">Mesajın durumu bilinmiyor</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

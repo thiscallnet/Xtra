@@ -221,11 +221,15 @@ object TwitchChatEventParser {
         )
     }
 
-    /** Normalizes a legacy system notice emitted by a supplemental Hermes listener. */
-    fun fromLegacyNotice(message: LegacyChatMessage, channelId: String): ChatEvent.Notice {
+    /** Normalizes system notices from supplemental listeners and local send responses. */
+    fun fromLegacyNotice(
+        message: LegacyChatMessage,
+        channelId: String,
+        autoModSubmission: String? = null,
+    ): ChatEvent.Notice {
         val normalized = fromLegacy(message, channelId, forceNotice = true)
         return ChatEvent.Notice(
-            message = normalized,
+            message = if (autoModSubmission == null) normalized else normalized.copy(autoModSubmission = autoModSubmission),
             eventId = normalized.id.value,
             receivedAtMs = normalized.timestampMs,
         )

@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import android.animation.LayoutTransition
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.ColorStateList
@@ -559,6 +560,13 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         applyChatBackgroundAppearance()
         // A rebuilt view while the window is still in PiP must come back chrome-free.
         applyPipChrome()
+        // Keep the fades, but don't animate sibling bounds. When suggestions change as
+        // the draft wraps, the old bounds would clip the newly laid out Send row.
+        binding.chatContentColumn.layoutTransition?.apply {
+            disableTransitionType(LayoutTransition.CHANGE_APPEARING)
+            disableTransitionType(LayoutTransition.CHANGE_DISAPPEARING)
+            setStartDelay(LayoutTransition.APPEARING, 0)
+        }
         binding.chatContentColumn.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             updateChatComposerMaxHeight()
         }
@@ -1391,6 +1399,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             if (emoteRecommendationsEnabled || usernameRecommendationsEnabled) updateRecommendationInput()
                             chatInputEmoteRenderer?.render()
                             updateComposerButtons()
+                            messageView.onDraftChanged()
                         })
                         editText.onSelectionChangedListener = { _, _ ->
                             updateCommandRecommendations()

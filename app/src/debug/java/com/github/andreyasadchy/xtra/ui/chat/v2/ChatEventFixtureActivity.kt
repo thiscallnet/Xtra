@@ -276,6 +276,10 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         val compiler = ChatRowCompiler(
             labels = com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatPresentationLabels(
                 watchStreakStatus = { user, count -> getString(R.string.chat_watch_streak_status, user, count) },
+                autoModHeld = getString(R.string.chat_automod_held),
+                autoModDenied = getString(R.string.chat_automod_denied),
+                autoModApproved = getString(R.string.chat_automod_approved),
+                autoModInvalid = getString(R.string.chat_automod_invalid),
             ),
             showBadges = showBadges,
             showThirdPartyBadges = intent.getBooleanExtra("show_third_party_badges", true),
@@ -790,8 +794,9 @@ class ChatEventFixtureActivity : AppCompatActivity() {
             badges = emptyList(),
             segments = emptyList(),
             kind = ChatMessageKind.NOTICE,
-            systemText = "Your message has been held for review by Automod.",
+            systemText = getString(R.string.chat_automod_held),
             noticeType = "automod_held",
+            autoModSubmission = held.message.rawText,
         )
         processor.submit(
             session,
@@ -810,8 +815,18 @@ class ChatEventFixtureActivity : AppCompatActivity() {
         processor.submit(session, approvedHold)
         processor.submit(session, approved)
         processor.submit(session, publicMessage)
+        processor.submit(session, requireNotNull(TwitchChatEventParser.fromEventSubAutoModUpdate(
+            event("automod-invalid", "Did that go through?", "invalid"),
+            timestamp,
+        )))
+        val standalone = localFallbackNotice.copy(
+            id = ChatMessageId("local-automod-standalone"),
+            timestampMs = timestampMs + 2_000,
+            autoModSubmission = "A different submission",
+        )
+        processor.submit(session, ChatEvent.Notice(standalone, standalone.id.value, standalone.timestampMs))
         return awaitTimeline(timeline) { messages ->
-            messages.size == 3 && messages.any { it.id.value == "automod-approved" && it.autoModStatus != null }
+            messages.size == 5 && messages.any { it.id == standalone.id }
         }
     }
 

@@ -1580,6 +1580,10 @@
     <string name="chat_highlight_title">突出显示我的消息</string>
     <string name="chat_watch_streak_reached">达成观看连胜</string>
     <string name="chat_watch_streak_status">%1$s 已连续观看 %2$s 场直播</string>
+    <string name="chat_automod_held">正在等待审核，消息尚未发送。</string>
+    <string name="chat_automod_approved">版主已批准你的消息</string>
+    <string name="chat_automod_denied">版主已拒绝你的消息</string>
+    <string name="chat_automod_invalid">消息状态未知</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

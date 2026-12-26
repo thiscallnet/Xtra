@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.domain
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
 @Serializable
 data class ChatUser(
@@ -260,4 +261,11 @@ data class ChatMessage(
     val subscriptionTier: String? = null,
     val isPrimeSubscription: Boolean? = null,
     val subscription: ChatSubscription? = null,
-)
+    /** Match a local send response to EventSub without exposing the draft as a public chat body. */
+    @Transient val autoModSubmission: String? = null,
+) {
+    // Twitch distinguishes the IRC hold (msg_rejected) from a final rejection (msg_rejected_mandatory).
+    val isAutoModHoldNotice: Boolean
+        get() = kind == ChatMessageKind.NOTICE &&
+            (noticeType.equals("automod_held", ignoreCase = true) || noticeType.equals("msg_rejected", ignoreCase = true))
+}

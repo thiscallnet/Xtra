@@ -1581,6 +1581,10 @@
     <string name="chat_highlight_title">Sorot Pesan Saya</string>
     <string name="chat_watch_streak_reached">Streak Menonton Tercapai</string>
     <string name="chat_watch_streak_status">%1$s · %2$s stream berturut-turut</string>
+    <string name="chat_automod_held">Menunggu peninjauan. Belum dikirim.</string>
+    <string name="chat_automod_approved">Disetujui moderator</string>
+    <string name="chat_automod_denied">Ditolak moderator</string>
+    <string name="chat_automod_invalid">Status pesan tidak diketahui</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

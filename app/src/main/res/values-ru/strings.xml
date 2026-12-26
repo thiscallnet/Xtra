@@ -1580,6 +1580,10 @@
     <string name="chat_highlight_title">Выделить моё сообщение</string>
     <string name="chat_watch_streak_reached">Достигнута серия просмотров</string>
     <string name="chat_watch_streak_status">%1$s · %2$s стримов подряд</string>
+    <string name="chat_automod_held">На проверке. Пока не отправлено.</string>
+    <string name="chat_automod_approved">Модератор одобрил сообщение</string>
+    <string name="chat_automod_denied">Модератор отклонил сообщение</string>
+    <string name="chat_automod_invalid">Статус сообщения неизвестен</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

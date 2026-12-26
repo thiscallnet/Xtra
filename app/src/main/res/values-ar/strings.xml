@@ -1580,6 +1580,10 @@
     <string name="chat_highlight_title">إبراز رسالتي</string>
     <string name="chat_watch_streak_reached">تم الوصول إلى سلسلة المشاهدة</string>
     <string name="chat_watch_streak_status">%1$s · سلسلة مشاهدة من %2$s بثًا</string>
+    <string name="chat_automod_held">الرسالة قيد المراجعة ولم تُرسل بعد.</string>
+    <string name="chat_automod_approved">وافق مشرف على الرسالة</string>
+    <string name="chat_automod_denied">رفض مشرف الرسالة</string>
+    <string name="chat_automod_invalid">حالة الرسالة غير معروفة</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>
