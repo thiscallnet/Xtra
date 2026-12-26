@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import android.content.Context
 import android.os.Bundle
+import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.media3.common.ForwardingSimpleBasePlayer
@@ -9,9 +10,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.XtraModule
+import com.github.andreyasadchy.xtra.db.AppDatabase
 import com.github.andreyasadchy.xtra.model.stats.ViewingPlaybackMetadata
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,13 +23,24 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class ViewingStatsPlaybackIntegrationTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+    private val database = Room.inMemoryDatabaseBuilder(app, AppDatabase::class.java).build()
+    private val module = XtraModule(app, databaseOverride = database)
+    private val recorder = module.viewingStatsRecorder
+
+    @After
+    fun closeFixture() = runBlocking {
+        try {
+            recorder.release("playback-service:primary")
+            recorder.awaitIdle()
+        } finally {
+            recorder.close()
+            database.close()
+        }
+    }
 
     @Test
     fun playbackServiceMetadataRefreshSplitsLiveAttributionWithoutStartingSession() = runBlocking {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
-        val module = app.xtraModule
-        val recorder = module.viewingStatsRecorder
-        recorder.reset()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         lateinit var player: AlwaysPlayingPlayer
         instrumentation.runOnMainSync {
@@ -77,18 +92,16 @@ class ViewingStatsPlaybackIntegrationTest {
             recorder.release("playback-service:primary")
             recorder.awaitIdle()
 
-            val intervals = module.database.viewingStats().getRecentIntervals(
+            val intervals = database.viewingStats().getRecentIntervals(
                 fromInclusive = 0L,
                 toExclusive = System.currentTimeMillis() + 1_000L,
                 limit = 10,
             )
             assertEquals(2, intervals.size)
             assertEquals(setOf("game-1", "game-2"), intervals.map { it.categoryId }.toSet())
-            assertEquals(1L, module.database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount)
+            assertEquals(1L, database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount)
             assertTrue(intervals.all { it.watchedMs > 0L })
         } finally {
-            recorder.release("playback-service:primary")
-            recorder.reset()
             instrumentation.runOnMainSync {
                 player.release()
             }
@@ -97,10 +110,6 @@ class ViewingStatsPlaybackIntegrationTest {
 
     @Test
     fun partialLiveMetadataRefreshKeepsExistingAttribution() = runBlocking {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
-        val module = app.xtraModule
-        val recorder = module.viewingStatsRecorder
-        recorder.reset()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         lateinit var player: AlwaysPlayingPlayer
         instrumentation.runOnMainSync {
@@ -164,7 +173,7 @@ class ViewingStatsPlaybackIntegrationTest {
             recorder.release("playback-service:primary")
             recorder.awaitIdle()
 
-            val intervals = module.database.viewingStats().getRecentIntervals(
+            val intervals = database.viewingStats().getRecentIntervals(
                 fromInclusive = 0L,
                 toExclusive = System.currentTimeMillis() + 1_000L,
                 limit = 10,
@@ -175,11 +184,9 @@ class ViewingStatsPlaybackIntegrationTest {
             assertEquals("Updated title", intervals.single().streamTitle)
             assertEquals(
                 1L,
-                module.database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount,
+                database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount,
             )
         } finally {
-            recorder.release("playback-service:primary")
-            recorder.reset()
             instrumentation.runOnMainSync {
                 player.release()
             }
@@ -188,10 +195,6 @@ class ViewingStatsPlaybackIntegrationTest {
 
     @Test
     fun media3MetadataCommandPatchKeepsExistingAttribution() = runBlocking {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
-        val module = app.xtraModule
-        val recorder = module.viewingStatsRecorder
-        recorder.reset()
 
         val service = PlaybackService().apply {
             xtraModule = module
@@ -258,7 +261,7 @@ class ViewingStatsPlaybackIntegrationTest {
             recorder.release("playback-service:primary")
             recorder.awaitIdle()
 
-            val intervals = module.database.viewingStats().getRecentIntervals(
+            val intervals = database.viewingStats().getRecentIntervals(
                 fromInclusive = 0L,
                 toExclusive = System.currentTimeMillis() + 1_000L,
                 limit = 10,
@@ -269,11 +272,9 @@ class ViewingStatsPlaybackIntegrationTest {
             assertEquals("Updated title", intervals.single().streamTitle)
             assertEquals(
                 1L,
-                module.database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount,
+                database.viewingStats().getOverview(0L, System.currentTimeMillis() + 1_000L).sessionCount,
             )
         } finally {
-            recorder.release("playback-service:primary")
-            recorder.reset()
             instrumentation.runOnMainSync {
                 player.release()
             }

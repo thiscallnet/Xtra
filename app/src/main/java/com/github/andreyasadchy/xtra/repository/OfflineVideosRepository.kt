@@ -15,7 +15,7 @@ class OfflineVideosRepository(
     private val filesDir: File,
 ) {
 
-    // Saved hosts share a repository, so concurrent deletes must inspect shared files in sequence.
+    // Deletes and conversions must inspect shared playlists in sequence, even across Saved hosts.
     val deletionMutex = Mutex()
 
     fun getAll() = offlineVideosDao.getAll()
@@ -84,6 +84,23 @@ class OfflineVideosRepository(
 
     suspend fun update(video: OfflineVideo) = withContext(Dispatchers.IO) {
         offlineVideosDao.update(video)
+    }
+
+    suspend fun getMediaPaths() = withContext(Dispatchers.IO) {
+        offlineVideosDao.getMediaPaths()
+    }
+
+    suspend fun updateConversionProgress(id: Int, source: String, expectedStatus: Int, progress: Int, maximum: Int, status: Int) =
+        withContext(Dispatchers.IO) {
+            check(offlineVideosDao.updateConversionProgress(id, source, expectedStatus, progress, maximum, status) == 1) {
+                "The playlist changed during conversion"
+            }
+        }
+
+    suspend fun completeConversion(id: Int, source: String, target: String, thumbnail: String, count: Int) = withContext(Dispatchers.IO) {
+        check(offlineVideosDao.completeConversion(id, source, target, thumbnail, count) == 1) {
+            "The original playlist is no longer available"
+        }
     }
 
     suspend fun updatePosition(id: Int, position: Long) = withContext(Dispatchers.IO) {

@@ -18,6 +18,7 @@ import androidx.paging.cachedIn
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
+import com.github.andreyasadchy.xtra.ui.download.DownloadIo
 import com.github.andreyasadchy.xtra.util.createOrFindDirectory
 import com.github.andreyasadchy.xtra.util.createOrFindDocument
 import com.github.andreyasadchy.xtra.util.findChildDocument
@@ -41,6 +42,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.channels.FileChannel
+import java.nio.file.StandardOpenOption
 import kotlin.math.max
 
 class DownloadsViewModel(
@@ -85,213 +88,179 @@ class DownloadsViewModel(
         }
     }
 
-    fun finishDownload(video: OfflineVideo) {
-        viewModelScope.launch(Dispatchers.IO) {
+    fun finishDownload(video: OfflineVideo) = viewModelScope.launch(Dispatchers.IO) {
+        offlineVideosRepository.deletionMutex.withLock {
+            val current = offlineVideosRepository.getById(video.id) ?: return@withLock
+            if (!current.live || current.status == OfflineVideo.STATUS_DOWNLOADED || current.chatUrl != video.chatUrl) return@withLock
+            if (!videosInUse.add(video.id)) return@withLock
             try {
-                video.chatUrl?.let { url ->
-                    val isShared = url.toUri().scheme == ContentResolver.SCHEME_CONTENT
-                    if (isShared) {
-                        openFileDescriptor(url.toUri(), "rw").use {
-                            FileOutputStream(it.fileDescriptor).use { output ->
-                                output.channel.truncate(video.chatBytes)
+                current.chatUrl?.let { url ->
+                    if (url.toUri().scheme == ContentResolver.SCHEME_CONTENT) {
+                        openFileDescriptor(url.toUri(), "rw").use { descriptor ->
+                            FileOutputStream(descriptor.fileDescriptor).channel.use {
+                                DownloadIo.finishLiveChat(it, current.chatBytes, current.liveCommentsArrayStarted)
                             }
                         }
                     } else {
-                        FileOutputStream(url).use { output ->
-                            output.channel.truncate(video.chatBytes)
+                        FileChannel.open(localFile(url).toPath(), StandardOpenOption.WRITE).use {
+                            DownloadIo.finishLiveChat(it, current.chatBytes, current.liveCommentsArrayStarted)
                         }
-                    }
-                    if (isShared) {
-                        openOutputStream(url.toUri(), "wa").bufferedWriter()
-                    } else {
-                        FileOutputStream(url, true).bufferedWriter()
-                    }.use { writer ->
-                        if (video.liveCommentsArrayStarted) {
-                            writer.write("]")
-                        }
-                        writer.write("}")
                     }
                 }
-                offlineVideosRepository.update(video.apply {
-                    status = OfflineVideo.STATUS_DOWNLOADED
-                })
+                current.status = OfflineVideo.STATUS_DOWNLOADED
+                offlineVideosRepository.update(current)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                offlineVideosRepository.update(video.apply {
-                    status = OfflineVideo.STATUS_FAILED
-                })
+                current.status = OfflineVideo.STATUS_FAILED
+                offlineVideosRepository.update(current)
+            } finally {
+                videosInUse.remove(video.id)
             }
         }
     }
 
-    fun convertToFile(video: OfflineVideo) {
-        val videoUrl = video.url
-        if (videoUrl != null && videosInUse.add(video.id)) {
-            viewModelScope.launch(Dispatchers.IO) {
-                offlineVideosRepository.update(video.apply {
-                    progress = 0
-                    maxProgress = 100
-                    status = OfflineVideo.STATUS_CONVERTING
-                })
-                if (videoUrl.toUri().scheme == ContentResolver.SCHEME_CONTENT) {
-                    val oldVideoDirectoryUri = videoUrl.substringBeforeLast("%2F")
-                    val oldDirectoryUri = oldVideoDirectoryUri.substringBeforeLast("%2F", oldVideoDirectoryUri.substringBeforeLast("%3A") + "%3A")
-                    val oldPlaylist = applicationContext.contentResolver.openInputStream(videoUrl.toUri())!!.use {
-                        PlaylistUtils.parseMediaPlaylist(it)
-                    }
-                    val videoFileName = "${video.videoId ?: ""}${video.quality ?: ""}${video.downloadDate}.${oldPlaylist.segments.first().uri.substringAfterLast(".")}"
-                    val oldDirectoryDocumentUri = oldDirectoryUri.toUri()
-                    val existingNewVideoUri = applicationContext.contentResolver.findChildDocument(oldDirectoryDocumentUri, videoFileName, "video/mp4")
-                    val newVideoFileUri = (existingNewVideoUri
-                        ?: applicationContext.contentResolver.createOrFindDocument(
-                            oldDirectoryDocumentUri,
-                            "video/mp4",
-                            videoFileName,
-                        )).toString()
-                    val tracksToDelete = mutableListOf<String>()
-                    oldPlaylist.segments.forEach { tracksToDelete.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                    val playlists = offlineVideosRepository.getPlaylists().mapNotNull { video ->
-                        video.url?.takeIf {
-                            it.toUri().scheme == ContentResolver.SCHEME_CONTENT
-                                    && it.substringBeforeLast("%2F") == oldVideoDirectoryUri
-                                    && it != videoUrl
-                        }
-                    }
-                    playlists.forEach { uri ->
-                        try {
-                            val p = applicationContext.contentResolver.openInputStream(uri.toUri())!!.use {
-                                PlaylistUtils.parseMediaPlaylist(it)
-                            }
-                            p.segments.forEach { tracksToDelete.remove(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
+    private val _conversionFailed = MutableStateFlow(false)
+    val conversionFailed = _conversionFailed.asStateFlow()
+    fun acknowledgeConversionFailure() { _conversionFailed.value = false }
 
-                        }
-                    }
-                    val new = existingNewVideoUri == null
-                    if (oldPlaylist.initSegmentUri != null && new) {
-                        val oldFileUri = oldPlaylist.initSegmentUri
-                        openOutputStream(newVideoFileUri.toUri(), "wa").use { outputStream ->
-                            applicationContext.contentResolver.openInputStream(oldFileUri.toUri())!!.use { inputStream ->
-                                inputStream.copyTo(outputStream)
-                            }
-                        }
-                    }
-                    offlineVideosRepository.update(video.apply {
-                        maxProgress = tracksToDelete.count()
-                    })
-                    oldPlaylist.segments.forEach { track ->
-                        val oldFileUri = track.uri
-                        val oldFileName = oldFileUri.substringAfterLast("%2F").substringAfterLast("/")
-                        openOutputStream(newVideoFileUri.toUri(), "wa").use { outputStream ->
-                            applicationContext.contentResolver.openInputStream(oldFileUri.toUri())!!.use { inputStream ->
-                                inputStream.copyTo(outputStream)
-                            }
-                        }
-                        if (tracksToDelete.contains(oldFileName)) {
-                            try {
-                                DocumentsContract.deleteDocument(applicationContext.contentResolver, oldFileUri.toUri())
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
+    fun convertToFile(video: OfflineVideo) = viewModelScope.launch(Dispatchers.IO) {
+        offlineVideosRepository.deletionMutex.withLock {
+            val source = video.url ?: return@withLock
+            val current = offlineVideosRepository.getById(video.id) ?: return@withLock
+            if (current.url != source || !source.endsWith(".m3u8", true)) return@withLock
+            if (current.status != OfflineVideo.STATUS_DOWNLOADED && current.status != OfflineVideo.STATUS_CONVERTING) return@withLock
+            if (!videosInUse.add(video.id)) return@withLock
+            try {
+                convertPlaylist(current, source)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                _conversionFailed.value = true
+            } finally {
+                videosInUse.remove(video.id)
+            }
+        }
+    }
 
-                            }
-                        }
-                        offlineVideosRepository.update(video.apply {
-                            progress += 1
-                        })
-                    }
-                    offlineVideosRepository.update(video.apply {
-                        thumbnail.let {
-                            if (it == null || it == url || !File(it).exists()) {
-                                thumbnail = newVideoFileUri
-                            }
-                        }
-                        url = newVideoFileUri
-                    })
-                    if (playlists.isNotEmpty()) {
-                        try {
-                            DocumentsContract.deleteDocument(applicationContext.contentResolver, videoUrl.toUri())
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
+    private suspend fun convertPlaylist(video: OfflineVideo, source: String) {
+        val resolver = applicationContext.contentResolver
+        val shared = source.toUri().scheme == ContentResolver.SCHEME_CONTENT
+        val file = if (shared) null else localFile(source)
+        val playlist = if (file != null) {
+            file.inputStream().use(PlaylistUtils::parseMediaPlaylist)
+        } else {
+            resolver.openInputStream(source.toUri())?.use(PlaylistUtils::parseMediaPlaylist)
+                ?: throw IOException("Unable to read playlist")
+        }
+        val count = playlist.segments.size
+        if (count == 0) throw IOException("Empty playlist")
+        val extension = playlist.segments.first().uri.substringAfterLast('.')
+        val name = "${video.videoId.orEmpty()}${video.quality.orEmpty()}${video.downloadDate}.$extension"
+        if (File(name).name != name) throw IOException("Invalid output name")
 
+        val target = if (file != null) {
+            val parent = file.parentFile?.parentFile ?: throw IOException("Missing download directory")
+            val output = File(parent, name)
+            if (output.createNewFile()) output.path else File.createTempFile("video-", ".$extension", parent).path
+        } else {
+            val uri = source.toUri()
+            val parent = DocumentsContract.buildDocumentUriUsingTree(uri, DocumentsContract.getTreeDocumentId(uri))
+            // A retry must never append to a partial conversion or overwrite a different download.
+            val freshName = if (resolver.findChildDocument(parent, name, "video/mp4") == null) {
+                name
+            } else {
+                "${java.util.UUID.randomUUID()}.$extension"
+            }
+            DocumentsContract.createDocument(resolver, parent, "video/mp4", freshName)?.toString()
+                ?: throw IOException("Unable to create converted download")
+        }
+
+        val converting = OfflineVideo.STATUS_CONVERTING
+        var committed = false
+        try {
+            offlineVideosRepository.updateConversionProgress(video.id, source, video.status, 0, count, converting)
+            val context = currentCoroutineContext()
+            val output = if (shared) openOutputStream(target.toUri(), "wt") else FileOutputStream(target)
+            var bytes = 0L
+            output.use { stream ->
+                fun append(uri: String) {
+                    if (uri == source || uri == target) throw IOException("Recursive playlist path")
+                    context.ensureActive()
+                    val input = if (file != null) {
+                        val track = localFile(uri, file.parentFile)
+                        if (track.parentFile != file.parentFile || track == file || track.path == target) {
+                            throw IOException("Unexpected playlist path")
                         }
+                        track.inputStream()
                     } else {
-                        try {
-                            DocumentsContract.deleteDocument(applicationContext.contentResolver, oldVideoDirectoryUri.toUri())
-                        } catch (e: Exception) {
-                            if (e is CancellationException) throw e
-
-                        }
+                        resolver.openInputStream(uri.toUri()) ?: throw IOException("Missing playlist segment")
                     }
-                } else {
-                    val oldPlaylistFile = File(videoUrl)
-                    if (oldPlaylistFile.exists()) {
-                        val oldVideoDirectory = oldPlaylistFile.parentFile
-                        val oldDirectory = oldVideoDirectory?.parentFile
-                        if (oldVideoDirectory != null && oldDirectory != null) {
-                            val oldPlaylist = FileInputStream(oldPlaylistFile).use {
-                                PlaylistUtils.parseMediaPlaylist(it)
-                            }
-                            val videoFileName = "${video.videoId ?: ""}${video.quality ?: ""}${video.downloadDate}.${oldPlaylist.segments.first().uri.substringAfterLast(".")}"
-                            val newVideoFileUri = "${oldDirectory.path}${File.separator}$videoFileName"
-                            val tracksToDelete = mutableListOf<String>()
-                            oldPlaylist.segments.forEach { tracksToDelete.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                            val playlists = oldVideoDirectory.listFiles { it.extension == "m3u8" && it != oldPlaylistFile }
-                            playlists?.forEach { file ->
-                                val p = PlaylistUtils.parseMediaPlaylist(file.inputStream())
-                                p.segments.forEach { tracksToDelete.remove(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                            }
-                            if (oldPlaylist.initSegmentUri != null && File(newVideoFileUri).length() == 0L) {
-                                val oldFile = File(oldVideoDirectory.path + File.separator + oldPlaylist.initSegmentUri.substringAfterLast("%2F").substringAfterLast("/"))
-                                if (oldFile.exists()) {
-                                    FileOutputStream(newVideoFileUri).use { outputStream ->
-                                        oldFile.inputStream().use { inputStream ->
-                                            inputStream.copyTo(outputStream)
-                                        }
-                                    }
-                                }
-                            }
-                            offlineVideosRepository.update(video.apply {
-                                maxProgress = tracksToDelete.count()
-                            })
-                            oldPlaylist.segments.forEach { track ->
-                                val oldFile = File(oldVideoDirectory.path + File.separator + track.uri.substringAfterLast("%2F").substringAfterLast("/"))
-                                if (oldFile.exists()) {
-                                    FileOutputStream(newVideoFileUri).use { outputStream ->
-                                        oldFile.inputStream().use { inputStream ->
-                                            inputStream.copyTo(outputStream)
-                                        }
-                                    }
-                                    if (tracksToDelete.contains(oldFile.name)) {
-                                        oldFile.delete()
-                                    }
-                                }
-                                offlineVideosRepository.update(video.apply {
-                                    progress += 1
-                                })
-                            }
-                            offlineVideosRepository.update(video.apply {
-                                thumbnail.let {
-                                    if (it == null || it == url || !File(it).exists()) {
-                                        thumbnail = newVideoFileUri
-                                    }
-                                }
-                                url = newVideoFileUri
-                            })
-                            if (playlists?.isNotEmpty() == true) {
-                                oldPlaylistFile.delete()
-                            } else {
-                                oldVideoDirectory.deleteRecursively()
-                            }
-                        }
+                    val copied = input.use { it.copyTo(stream) }
+                    if (copied == 0L) throw IOException("Empty playlist segment")
+                    bytes += copied
+                }
+                playlist.initSegmentUri?.let(::append)
+                var lastWrite = SystemClock.elapsedRealtime()
+                for ((index, segment) in playlist.segments.withIndex()) {
+                    append(segment.uri)
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - lastWrite >= 250L) {
+                        offlineVideosRepository.updateConversionProgress(video.id, source, converting, index + 1, count, converting)
+                        lastWrite = now
                     }
                 }
-            }.invokeOnCompletion { error ->
-                videosInUse.remove(video.id)
-                viewModelScope.launch(Dispatchers.IO) {
-                    offlineVideosRepository.update(video.apply {
-                        status = if (error == null) OfflineVideo.STATUS_DOWNLOADED else OfflineVideo.STATUS_FAILED
-                    })
+                if (stream is FileOutputStream && !shared) stream.fd.sync()
+            }
+            val written = if (shared) documentLength(target.toUri()) else File(target).length()
+            if (written != bytes) throw IOException("Incomplete converted download")
+            context.ensureActive()
+            withContext(NonCancellable) {
+                val thumbnail = video.thumbnail?.takeIf {
+                    it != source && File(it).isFile && File(it).parentFile != file?.parentFile
+                } ?: target
+                offlineVideosRepository.completeConversion(video.id, source, target, thumbnail, count)
+                committed = true
+            }
+        } finally {
+            if (!committed) withContext(NonCancellable) {
+                try {
+                    if (shared) deleteDocument(target.toUri()) else deleteFile(File(target))
+                } finally {
+                    offlineVideosRepository.updateConversionProgress(video.id, source, converting, video.progress, video.maxProgress, video.status)
+                }
+            }
+        }
+
+        // Cleanup is best effort. A failure here must never roll back a published file.
+        try {
+            val references = offlineVideosRepository.getMediaPaths()
+            if (file != null) {
+                val retained = references.filterNot { it.toUri().scheme == ContentResolver.SCHEME_CONTENT }
+                    .mapTo(hashSetOf()) { localFile(it) }
+                if (file !in retained) deleteFileMedia(file, retained = retained)
+            } else if (source !in references) {
+                deleteDocumentMedia(source, retained = references.toSet())
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            // Retain the source when sibling ownership cannot be established.
+        }
+    }
+
+    private suspend fun documentLength(uri: Uri): Long {
+        val descriptor = applicationContext.contentResolver.openAssetFileDescriptor(uri, "r")
+            ?: throw IOException("Missing converted download")
+        descriptor.use {
+            val length = it.length
+            if (length >= 0) return length
+            // Some document providers expose a pipe without a size. Verify it before retiring the playlist.
+            it.createInputStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                var total = 0L
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val read = input.read(buffer)
+                    if (read < 0) return total
+                    total += read
                 }
             }
         }
@@ -779,8 +748,8 @@ class DownloadsViewModel(
     private suspend fun deleteMediaFiles(video: OfflineVideo) {
         video.url?.let { url ->
             if (offlineVideosRepository.getMediaReferenceIds(url).none { it != video.id }) {
-                if (url.toUri().scheme == ContentResolver.SCHEME_CONTENT) deleteDocumentMedia(video, url)
-                else deleteFileMedia(video, localFile(url))
+                if (url.toUri().scheme == ContentResolver.SCHEME_CONTENT) deleteDocumentMedia(url, video)
+                else deleteFileMedia(localFile(url), video)
             }
         }
         video.chatUrl?.let { url ->
@@ -791,9 +760,9 @@ class DownloadsViewModel(
         }
     }
 
-    private suspend fun deleteDocumentMedia(video: OfflineVideo, url: String) {
+    private suspend fun deleteDocumentMedia(url: String, progress: OfflineVideo? = null, retained: Set<String> = emptySet()) {
         val uri = url.toUri()
-        if (url.endsWith(".m3u8")) {
+        if (url.endsWith(".m3u8", true)) {
             val playlist = try {
                 applicationContext.contentResolver.openInputStream(uri)?.use(PlaylistUtils::parseMediaPlaylist)
                     ?: throw FileNotFoundException("Missing download playlist")
@@ -811,12 +780,16 @@ class DownloadsViewModel(
                 tracks.removeAll(shared.segments.map { it.uri }.toSet())
                 shared.initSegmentUri?.let(tracks::remove)
             }
-            deleteTracks(video, tracks) { deleteDocument(it.toUri()) }
+            if (progress == null) {
+                val directory = url.substringBeforeLast("%2F")
+                tracks.removeAll { it == url || it in retained || it.substringBeforeLast("%2F") != directory }
+            }
+            deleteTracks(progress, tracks) { deleteDocument(it.toUri()) }
         }
         deleteDocument(uri)
     }
 
-    private suspend fun deleteFileMedia(video: OfflineVideo, file: File) {
+    private suspend fun deleteFileMedia(file: File, progress: OfflineVideo? = null, retained: Set<File> = emptySet()) {
         if (!file.exists()) return
         if (file.extension.equals("m3u8", true)) {
             val directory = file.parentFile ?: throw IOException("Missing playlist directory")
@@ -830,20 +803,24 @@ class DownloadsViewModel(
                 tracks.removeAll(shared.segments.map { localFile(it.uri, directory) }.toSet())
                 shared.initSegmentUri?.let { tracks.remove(localFile(it, directory)) }
             }
-            deleteTracks(video, tracks, ::deleteFile)
+            if (progress == null) tracks.removeAll { it.parentFile != directory || it == file || it in retained }
+            deleteTracks(progress, tracks, ::deleteFile)
             deleteFile(file)
             // Only remove an empty directory, never unrelated files beside an imported playlist.
             if (directory.listFiles()?.isEmpty() == true) deleteFile(directory)
         } else deleteFile(file)
     }
 
-    private suspend fun <T> deleteTracks(video: OfflineVideo, tracks: Collection<T>, delete: (T) -> Unit) {
+    private suspend fun <T> deleteTracks(video: OfflineVideo?, tracks: Collection<T>, delete: (T) -> Unit) {
         val jobContext = currentCoroutineContext()
-        offlineVideosRepository.update(video.apply { progress = 0; maxProgress = tracks.size.coerceAtLeast(1) })
+        if (video != null) {
+            offlineVideosRepository.update(video.apply { progress = 0; maxProgress = tracks.size.coerceAtLeast(1) })
+        }
         var lastWrite = SystemClock.elapsedRealtime()
         for (track in tracks) {
             jobContext.ensureActive()
             delete(track)
+            if (video == null) continue
             video.progress += 1
             val now = SystemClock.elapsedRealtime()
             if (video.progress == tracks.size || now - lastWrite >= 250L) {
