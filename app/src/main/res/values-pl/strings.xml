@@ -651,6 +651,7 @@
     <string name="select_media_tab">Wybierz kartę multimediów</string>
     <string name="select_storage">Wybierz miejsce na dysku</string>
     <string name="animated_emotes">Animowane emotki</string>
+    <string name="native_animated_emotes">Natywne animowane emotki (eksperymentalne)</string>
     <string name="sleep_timer">Wyłącznik czasowy</string>
     <string name="start">Rozpocznij</string>
     <string name="set">Set</string>

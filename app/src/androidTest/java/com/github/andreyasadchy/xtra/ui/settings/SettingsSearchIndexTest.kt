@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Debug
 import android.util.Log
 import android.view.ContextThemeWrapper
@@ -115,6 +116,8 @@ class SettingsSearchIndexTest {
                 val indexNanos = Debug.threadCpuTimeNanos() - start
                 assertEquals(before, prefs.all)
                 assertTrue(actual.size > 200)
+                assertEquals(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                    actual.any { it.key == C.NATIVE_ANIMATED_EMOTES })
                 instrumentation.runOnMainSync {
                     val baseline = Debug.threadCpuTimeNanos()
                     val expected = inflate(name, prefs, tv)
@@ -140,6 +143,7 @@ class SettingsSearchIndexTest {
             fun visit(group: PreferenceGroup) {
                 group.forEach { p ->
                     if (!p.isVisible || (!tv && p.key in listOf("chat_translation_page", "tv_chat_category")) ||
+                        (p.key == C.NATIVE_ANIMATED_EMOTES && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) ||
                         (tv && p.key in listOf("phone_chat_category", C.UI_REVERSE_PORTRAIT, C.POCKET_TOUCH_GUARD))
                     ) return@forEach
                     if (p is PreferenceGroup) return@forEach visit(p)

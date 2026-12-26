@@ -98,6 +98,7 @@ internal fun Context.settingsSearchItems(
                     "phone_chat_category", C.UI_REVERSE_PORTRAIT -> !television
                     "tv_chat_category" -> television
                     C.POCKET_TOUCH_GUARD -> proximity
+                    C.NATIVE_ANIMATED_EMOTES -> android.os.Build.VERSION.SDK_INT >= 31
                     else -> true
                 }
                 if (!visible || !xml.getAttributeBooleanValue(APP, "isPreferenceVisible", true)) {
