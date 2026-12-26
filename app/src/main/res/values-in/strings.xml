@@ -704,6 +704,8 @@
     <string name="settings_player_quality">Kualitas &amp; latensi</string>
     <string name="settings_low_latency">Pemutaran live dengan latensi rendah</string>
     <string name="settings_low_latency_summary">Kurangi jeda dengan penyiar. Buffering mungkin lebih sering terjadi pada koneksi yang tidak stabil.</string>
+    <string name="settings_buffering_popup">Pop-up buffering</string>
+    <string name="settings_buffering_popup_summary">Tampilkan tips jika siaran sering buffering atau buffering terlalu lama.</string>
     <string name="settings_live_rewind">Putar ulang siaran langsung</string>
     <string name="settings_live_rewind_summary">Putar ulang siaran langsung menggunakan rekamannya</string>
     <string name="settings_player_behavior">Perilaku pemain</string>
@@ -1023,6 +1025,7 @@
     <string name="playback_troubleshoot_copy_header">Bantuan masalah pemutaran Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Detail pemutaran tidak tersedia.</string>
     <string name="playback_troubleshoot_close">Tutup bantuan pemutaran</string>
+    <string name="playback_troubleshoot_dont_show_again">Jangan tampilkan lagi</string>
     <string name="playback_troubleshoot_more_options">Cara lain untuk mengatasi masalah</string>
     <string name="playback_troubleshoot_less_options">Sembunyikan opsi</string>
     <string name="playback_troubleshoot_test_direct">Coba koneksi langsung</string>
