@@ -2,13 +2,10 @@ package com.github.andreyasadchy.xtra.ui.player.hud
 
 import android.content.Context
 import android.content.res.Configuration
-import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.LayerDrawable
-import android.graphics.drawable.RippleDrawable
 import android.os.Trace
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -162,32 +159,6 @@ class PlayerHudLayout @JvmOverloads constructor(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        // Keep feedback inside each control's existing visible/touch bounds.
-        // Any movable icon can land on bright video outside the edge gradients.
-        fun styleControls(view: View) {
-            val seekButton = view.id == R.id.rewind || view.id == R.id.fastForward
-            if (view is android.widget.ImageButton || view.id == R.id.hudCastButton || seekButton) {
-                ViewCompat.setBackgroundTintList(view, null)
-                val seekIcon = if (seekButton) {
-                    view.background?.constantState?.newDrawable(view.resources)?.mutate()
-                } else {
-                    null
-                }
-                val shape = GradientDrawable().apply {
-                    this.shape = GradientDrawable.OVAL
-                    setColor(0x66000000)
-                }
-                val mask = GradientDrawable().apply {
-                    this.shape = GradientDrawable.OVAL
-                    setColor(android.graphics.Color.WHITE)
-                }
-                val content = seekIcon?.let { LayerDrawable(arrayOf(shape, it)) } ?: shape
-                view.background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), content, mask)
-            } else if (view is ViewGroup) {
-                for (index in 0 until view.childCount) styleControls(view.getChildAt(index))
-            }
-        }
-        frames.values.forEach(::styleControls)
         availability = runtimeAvailability()
         updateInteractionAccessibility()
     }

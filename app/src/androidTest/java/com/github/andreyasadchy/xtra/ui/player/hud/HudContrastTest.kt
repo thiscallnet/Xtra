@@ -3,15 +3,46 @@ package com.github.andreyasadchy.xtra.ui.player.hud
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.View
 import androidx.core.graphics.ColorUtils
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class HudContrastTest {
+    @Test
+    fun shadowFollowsTheIconWithoutPaintingTheWholeButton() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false)
+                val button = hud.findViewById<HudImageButton>(R.id.playPause)
+                val size = (56 * activity.resources.displayMetrics.density).toInt()
+                val exact = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
+                button.measure(exact, exact)
+                button.layout(0, 0, size, size)
+                val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+                val canvas = Canvas(bitmap)
+                bitmap.eraseColor(Color.WHITE)
+                button.draw(canvas)
+                assertEquals(Color.WHITE, bitmap.getPixel(size / 10, size / 2))
+                assertTrue((0 until size).any { Color.red(bitmap.getPixel(it, size / 2)) < 180 })
+
+                button.setImageDrawable(ColorDrawable(Color.TRANSPARENT))
+                bitmap.eraseColor(Color.WHITE)
+                button.draw(canvas)
+                assertTrue((0 until size).all { bitmap.getPixel(it, size / 2) == Color.WHITE })
+            }
+        }
+    }
+
     @Test
     fun edgeGradientsProtectControlsWithoutObscuringTheCenter() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -41,7 +72,13 @@ class HudContrastTest {
             for (video in listOf(Color.BLACK, Color.WHITE)) {
                 bitmap.eraseColor(video)
                 backing.draw(Canvas(bitmap))
-                for (x in listOf(8, 80, 151)) {
+                if (video == Color.WHITE) {
+                    val center = Color.red(bitmap.getPixel(80, height / 2))
+                    assertTrue(Color.red(bitmap.getPixel(0, height / 2)) > center + 50)
+                    assertTrue(Color.red(bitmap.getPixel(80, 0)) > center + 50)
+                }
+                val padding = if (height <= 28) 4 else 8
+                for (x in listOf(padding, bitmap.width / 2, bitmap.width - padding - 1)) {
                     val background = bitmap.getPixel(x, height / 2)
                     val contrast = ColorUtils.calculateContrast(0xCCFFFFFF.toInt(), background)
                     assertTrue("height=$height x=$x contrast=$contrast", contrast >= 4.5)

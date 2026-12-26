@@ -1,13 +1,11 @@
 package com.github.andreyasadchy.xtra.ui.player.hud
 
+import android.graphics.Bitmap
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import kotlin.math.min
 
@@ -20,45 +18,39 @@ class HudMetadataBackgroundDrawable(
 ) : Drawable() {
     private companion object {
         // Keep even the secondary (80% white) labels readable over white video.
-        const val BACKGROUND_ALPHA = 0xA0
+        const val BACKGROUND_ALPHA = 0xA6
     }
 
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var drawableAlpha = 255
-    private val drawingBounds = RectF()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG).apply { alpha = BACKGROUND_ALPHA }
+    private var mask: Bitmap? = null
 
     override fun onBoundsChange(bounds: Rect) {
-        drawingBounds.set(bounds)
-        val width = bounds.width().toFloat()
-        val height = bounds.height().toFloat()
-        if (width <= 0f || height <= 0f) {
-            paint.shader = null
+        if (bounds.isEmpty) {
+            mask = null
             return
         }
-
-        // Hardware rendering on Android 8 cannot compose two linear gradients.
-        // Keep the fade inside the compact clock's 4dp horizontal padding.
-        val fade = min(4f * density / width, 0.5f)
-        paint.shader = LinearGradient(
-            bounds.left.toFloat(),
-            0f,
-            bounds.right.toFloat(),
-            0f,
-            intArrayOf(Color.TRANSPARENT, Color.BLACK, Color.BLACK, Color.TRANSPARENT),
-            floatArrayOf(0f, fade, 1f - fade, 1f),
-            Shader.TileMode.CLAMP,
-        )
+        // Build a soft mask at one pixel per dp only when the size changes.
+        // The small software canvas also supports the blur on Android 8.
+        val w = (bounds.width() / density).toInt().coerceAtLeast(1)
+        val h = (bounds.height() / density).toInt().coerceAtLeast(1)
+        if (mask?.width == w && mask?.height == h) return
+        // The one- and two-line clocks have just 4dp before the first digit.
+        val inset = (h / 20f).coerceIn(1f, 3f)
+        val radius = min(12f, h / 5f)
+        val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            maskFilter = BlurMaskFilter(inset * 1.25f, BlurMaskFilter.Blur.NORMAL)
+        }
+        mask = Bitmap.createBitmap(w, h, Bitmap.Config.ALPHA_8).also {
+            Canvas(it).drawRoundRect(inset, inset, w - inset, h - inset, radius, radius, brush)
+        }
     }
 
     override fun draw(canvas: Canvas) {
-        if (drawingBounds.isEmpty) return
-        paint.alpha = BACKGROUND_ALPHA * drawableAlpha / 255
-        val radius = min(16f * density, drawingBounds.height() / 4f)
-        canvas.drawRoundRect(drawingBounds, radius, radius, paint)
+        mask?.let { canvas.drawBitmap(it, null, bounds, paint) }
     }
 
     override fun setAlpha(alpha: Int) {
-        drawableAlpha = alpha.coerceIn(0, 255)
+        paint.alpha = BACKGROUND_ALPHA * alpha.coerceIn(0, 255) / 255
         invalidateSelf()
     }
 

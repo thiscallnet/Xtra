@@ -128,6 +128,7 @@ import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.util.isTelevision
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.navigation.NavigationBarView
 import com.google.android.material.snackbar.Snackbar
 import java.util.Locale
@@ -393,10 +394,12 @@ class MainActivity : AppCompatActivity() {
                 // icons but only picks up windowLightNavigationBar from XML in 8.1.
                 if (Build.VERSION.SDK_INT != Build.VERSION_CODES.O || fragment !is BottomSheetDialogFragment) return
                 val sheet = fragment.dialog?.window ?: return
-                val light = sheet.context.obtainStyledAttributes(intArrayOf(androidx.appcompat.R.attr.isLightTheme)).use {
-                    it.getBoolean(0, false)
-                }
-                WindowCompat.getInsetsController(sheet, sheet.decorView).isAppearanceLightNavigationBars = light
+                // In landscape the navigation bar can sit beside the sheet over video.
+                // Use the window's own backing, even if the sheet has a different theme.
+                @Suppress("DEPRECATION")
+                val bar = sheet.navigationBarColor
+                WindowCompat.getInsetsController(sheet, sheet.decorView).isAppearanceLightNavigationBars =
+                    MaterialColors.isColorLight(bar)
             }
 
             override fun onFragmentViewCreated(
