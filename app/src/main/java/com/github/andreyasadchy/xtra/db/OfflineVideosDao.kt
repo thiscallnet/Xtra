@@ -47,6 +47,43 @@ interface OfflineVideosDao {
     @Update
     fun update(video: OfflineVideo)
 
+    @Query("SELECT url FROM videos WHERE url IS NOT NULL UNION SELECT chatUrl FROM videos WHERE chatUrl IS NOT NULL")
+    fun getMediaPaths(): List<String>
+
+    @Query("""
+        UPDATE videos SET progress = :progress, max_progress = :maximum, status = :status
+        WHERE id = :id AND url = :source AND status = :expectedStatus
+    """)
+    fun updateConversionProgress(id: Int, source: String, expectedStatus: Int, progress: Int, maximum: Int, status: Int): Int
+
+    @Query("""
+        UPDATE videos SET url = :target, thumbnail = :thumbnail, progress = :count, max_progress = :count,
+            status = ${OfflineVideo.STATUS_DOWNLOADED}
+        WHERE id = :id AND url = :source AND status = ${OfflineVideo.STATUS_CONVERTING}
+    """)
+    fun completeConversion(id: Int, source: String, target: String, thumbnail: String, count: Int): Int
+
+    @Query("""
+        UPDATE videos SET status = ${OfflineVideo.STATUS_MOVING}, progress = :progress, max_progress = :maximum,
+            url = :url, chatUrl = :chatUrl, thumbnail = :thumbnail
+        WHERE id = :id AND url = :source
+    """)
+    fun updateMove(id: Int, source: String, progress: Int, maximum: Int, url: String?, chatUrl: String?, thumbnail: String?): Int
+
+    @Query("""
+        UPDATE videos SET chatUrl = :chatUrl, name = :name, channel_id = :channelId, channel_login = :channelLogin,
+            channel_name = :channelName, gameId = :gameId, gameSlug = :gameSlug, gameName = :gameName,
+            upload_date = :uploadDate, videoId = :videoId
+        WHERE id = :id
+    """)
+    fun attachChat(
+        id: Int, chatUrl: String, name: String?, channelId: String?, channelLogin: String?, channelName: String?,
+        gameId: String?, gameSlug: String?, gameName: String?, uploadDate: Long?, videoId: String?,
+    )
+
+    @Query("UPDATE videos SET status = :status WHERE id = :id AND status = ${OfflineVideo.STATUS_MOVING}")
+    fun completeMove(id: Int, status: Int)
+
     @Query("UPDATE videos SET last_watch_position = :position WHERE id = :id")
     fun updatePosition(id: Int, position: Long)
 

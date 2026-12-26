@@ -703,6 +703,8 @@
     <string name="settings_player_quality">Qualité et latence</string>
     <string name="settings_low_latency">Lecture en direct à faible latence</string>
     <string name="settings_low_latency_summary">Réduit le délai avec le streamer. La mise en mémoire tampon peut être plus fréquente avec une connexion instable.</string>
+    <string name="settings_buffering_popup">Alerte de mise en mémoire tampon</string>
+    <string name="settings_buffering_popup_summary">Proposer des solutions si la mise en mémoire tampon est fréquente ou dure trop longtemps.</string>
     <string name="settings_live_rewind">Retour en arrière des diffusions en direct</string>
     <string name="settings_live_rewind_summary">Revenir en arrière dans les diffusions en direct grâce à leur enregistrement</string>
     <string name="settings_player_behavior">Comportement du joueur</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Aide au dépannage de lecture Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Les détails de lecture ne sont pas disponibles.</string>
     <string name="playback_troubleshoot_close">Fermer l’aide à la lecture</string>
+    <string name="playback_troubleshoot_dont_show_again">Ne plus afficher</string>
     <string name="playback_troubleshoot_more_options">Autres solutions</string>
     <string name="playback_troubleshoot_less_options">Masquer les options</string>
     <string name="playback_troubleshoot_test_direct">Essayer une connexion directe</string>

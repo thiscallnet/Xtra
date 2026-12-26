@@ -703,6 +703,8 @@
     <string name="settings_player_quality">Qualität und Latenz</string>
     <string name="settings_low_latency">Live-Wiedergabe mit niedriger Latenz</string>
     <string name="settings_low_latency_summary">Verringert die Verzögerung zum Streamer. Bei instabilen Verbindungen kann es häufiger zu Pufferungen kommen.</string>
+    <string name="settings_buffering_popup">Hinweis zum Puffern</string>
+    <string name="settings_buffering_popup_summary">Tipps anzeigen, wenn ein Stream wiederholt oder zu lange puffert.</string>
     <string name="settings_live_rewind">Live-Stream zurückspulen</string>
     <string name="settings_live_rewind_summary">Live-Streams mithilfe ihrer Aufzeichnung zurückspulen</string>
     <string name="settings_player_behavior">Player-Verhalten</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra-Wiedergabehilfe</string>
     <string name="playback_troubleshoot_details_unavailable">Wiedergabedetails sind nicht verfügbar.</string>
     <string name="playback_troubleshoot_close">Wiedergabehilfe schließen</string>
+    <string name="playback_troubleshoot_dont_show_again">Nicht mehr anzeigen</string>
     <string name="playback_troubleshoot_more_options">Weitere Lösungsmöglichkeiten</string>
     <string name="playback_troubleshoot_less_options">Optionen ausblenden</string>
     <string name="playback_troubleshoot_test_direct">Direkte Verbindung ausprobieren</string>

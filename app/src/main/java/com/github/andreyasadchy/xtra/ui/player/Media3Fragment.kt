@@ -2304,10 +2304,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         playbackTroubleshooterRebufferTimesMs += nowMs
                         if (playbackTroubleshooterRebufferTimesMs.size >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT) {
                             showPlaybackTroubleshooter(
-                                mediaId = mediaId,
-                                recentRebufferCount = playbackTroubleshooterRebufferTimesMs.size,
-                                sustainedBufferingMs = null,
-                                requireBuffering = false,
+                                mediaId,
+                                PlaybackTroubleshooterTrigger.Buffering(playbackTroubleshooterRebufferTimesMs.size),
                             )
                         }
                     }
@@ -2324,11 +2322,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             currentPlayer.playWhenReady && currentPlayer.playbackState == Player.STATE_BUFFERING
                         ) {
                             showPlaybackTroubleshooter(
-                                mediaId = mediaId,
-                                recentRebufferCount = playbackTroubleshooterRebufferTimesMs.size,
-                                sustainedBufferingMs = (SystemClock.elapsedRealtime() - bufferingStartedAtMs)
-                                    .coerceAtLeast(0L),
-                                requireBuffering = true,
+                                mediaId,
+                                PlaybackTroubleshooterTrigger.Buffering(
+                                    recentCount = playbackTroubleshooterRebufferTimesMs.size,
+                                    sustainedMs = (SystemClock.elapsedRealtime() - bufferingStartedAtMs).coerceAtLeast(0L),
+                                ),
                             )
                         }
                     }
@@ -2378,12 +2376,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         playbackTroubleshooterFailureTimesMs += nowMs
         if (playbackTroubleshooterFailureTimesMs.size >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT) {
             showPlaybackTroubleshooter(
-                mediaId = mediaId,
-                recentRebufferCount = 0,
-                sustainedBufferingMs = null,
-                repeatedPlaybackErrorCount = playbackTroubleshooterFailureTimesMs.size,
-                requireBuffering = false,
-                playerError = error,
+                mediaId,
+                PlaybackTroubleshooterTrigger.RepeatedErrors(playbackTroubleshooterFailureTimesMs.size, error),
             )
         } else {
             playbackTroubleshooterFailureSinceMs = playbackTroubleshooterFailureSinceMs ?: nowMs
@@ -2417,13 +2411,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 (controller.playerError != null || streamRecoveryJob?.isActive == true)
             ) {
                 showPlaybackTroubleshooter(
-                    mediaId = mediaId,
-                    recentRebufferCount = 0,
-                    sustainedBufferingMs = (SystemClock.elapsedRealtime() - recoveryStartedAtMs)
-                        .coerceAtLeast(0L),
-                    waitingForRecovery = true,
-                    requireBuffering = false,
-                    playerError = error,
+                    mediaId,
+                    PlaybackTroubleshooterTrigger.Recovering(
+                        durationMs = (SystemClock.elapsedRealtime() - recoveryStartedAtMs).coerceAtLeast(0L),
+                        error = error,
+                    ),
                 )
             }
         }
@@ -2437,12 +2429,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     private fun showPlaybackTroubleshooter(
         mediaId: String,
-        recentRebufferCount: Int,
-        sustainedBufferingMs: Long?,
-        repeatedPlaybackErrorCount: Int? = null,
-        waitingForRecovery: Boolean = false,
-        requireBuffering: Boolean,
-        playerError: PlaybackException? = null,
+        trigger: PlaybackTroubleshooterTrigger,
     ) {
         val nowMs = SystemClock.elapsedRealtime()
         val lastPromptAtMs = playbackTroubleshooterLastPromptAtMs
@@ -2451,7 +2438,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             playbackTroubleshooterDialog?.isShowing == true
         ) return
         val controller = player ?: return
-        if (controller.currentMediaItem?.mediaId != mediaId) return
+        if (controller.currentMediaItem?.mediaId != mediaId || !trigger.isEnabled(requireContext().prefs())) return
 
         playbackTroubleshooterLastPromptAtMs = nowMs
         playbackTroubleshooterJob?.cancel()
@@ -2471,12 +2458,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             val presented = presentPlaybackTroubleshooter(
                 generation = generation,
                 mediaId = mediaId,
-                recentRebufferCount = recentRebufferCount,
-                sustainedBufferingMs = sustainedBufferingMs,
-                repeatedPlaybackErrorCount = repeatedPlaybackErrorCount,
-                waitingForRecovery = waitingForRecovery,
-                requireBuffering = requireBuffering,
-                playerError = playerError,
+                trigger = trigger,
                 info = null,
                 viewMetrics = fallbackMetrics,
             )
@@ -2491,12 +2473,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             val presented = presentPlaybackTroubleshooter(
                 generation = generation,
                 mediaId = mediaId,
-                recentRebufferCount = recentRebufferCount,
-                sustainedBufferingMs = sustainedBufferingMs,
-                repeatedPlaybackErrorCount = repeatedPlaybackErrorCount,
-                waitingForRecovery = waitingForRecovery,
-                requireBuffering = requireBuffering,
-                playerError = playerError,
+                trigger = trigger,
                 info = info,
                 viewMetrics = metrics,
             )
@@ -2509,12 +2486,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private fun presentPlaybackTroubleshooter(
         generation: Long,
         mediaId: String,
-        recentRebufferCount: Int,
-        sustainedBufferingMs: Long?,
-        repeatedPlaybackErrorCount: Int?,
-        waitingForRecovery: Boolean,
-        requireBuffering: Boolean,
-        playerError: PlaybackException?,
+        trigger: PlaybackTroubleshooterTrigger,
         info: PlaybackVideoInfo?,
         viewMetrics: PlaybackVideoViewMetrics,
     ): Boolean {
@@ -2523,21 +2495,23 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             childFragmentManager.isStateSaved || controller.currentMediaItem?.mediaId != mediaId ||
             playbackTroubleshooterDialog?.isShowing == true ||
             !isPlaybackTroubleshooterEligible(controller) ||
-            (requireBuffering && controller.playbackState != Player.STATE_BUFFERING)
+            (trigger is PlaybackTroubleshooterTrigger.Buffering && trigger.sustainedMs != null &&
+                controller.playbackState != Player.STATE_BUFFERING)
         ) return false
 
-        val assessment = assessPlaybackTroubleshooting(info, playerError ?: controller.playerError)
-        val trigger = when {
-            repeatedPlaybackErrorCount != null ->
-                getString(R.string.playback_troubleshoot_repeated_errors, repeatedPlaybackErrorCount)
-            waitingForRecovery ->
-                getString(R.string.playback_troubleshoot_recovering, formatDurationMs(sustainedBufferingMs))
-            recentRebufferCount >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT ->
-                getString(R.string.playback_troubleshoot_repeated, recentRebufferCount)
-            else -> getString(
-                R.string.playback_troubleshoot_sustained,
-                formatDurationMs(sustainedBufferingMs),
-            )
+        val preferences = requireContext().prefs()
+        if (!trigger.isEnabled(preferences)) return false
+        val assessment = assessPlaybackTroubleshooting(info, trigger.error ?: controller.playerError)
+        val triggerText = when (trigger) {
+            is PlaybackTroubleshooterTrigger.RepeatedErrors ->
+                getString(R.string.playback_troubleshoot_repeated_errors, trigger.count)
+            is PlaybackTroubleshooterTrigger.Recovering ->
+                getString(R.string.playback_troubleshoot_recovering, formatDurationMs(trigger.durationMs))
+            is PlaybackTroubleshooterTrigger.Buffering -> if (trigger.recentCount >= PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT) {
+                getString(R.string.playback_troubleshoot_repeated, trigger.recentCount)
+            } else {
+                getString(R.string.playback_troubleshoot_sustained, formatDurationMs(trigger.sustainedMs))
+            }
         }
         val currentQualityIsAuto = viewModel.quality?.name.equals(AUTO_QUALITY, ignoreCase = true)
         val primaryAction = when {
@@ -2549,7 +2523,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 PlaybackTroubleshooterAction.CHOOSE_QUALITY
             else -> PlaybackTroubleshooterAction.RETRY_STREAM
         }
-        val preferences = requireContext().prefs()
         val httpProxyEnabled = preferences.httpProxyEnabled()
         val streamProxyEnabled = preferences.getBoolean(C.PLAYER_STREAM_PROXY, false)
         val tokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
@@ -2592,7 +2565,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val dialog = BottomSheetDialog(requireContext())
         val binding = PlaybackTroubleshooterSheetBinding.inflate(layoutInflater)
         binding.title.text = assessment.title
-        binding.trigger.text = trigger
+        binding.trigger.text = triggerText
         binding.message.text = assessment.message
         binding.detailsText.text = details
         binding.primaryAction.setText(primaryLabel)
@@ -2603,6 +2576,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         binding.enableAlternateStreams.isVisible = alternateStreamsDisabled
         binding.enableAlternateStreamsSummary.isVisible = alternateStreamsDisabled
         binding.closeButton.setOnClickListener { dialog.dismiss() }
+        binding.bindBufferingOptOut(trigger, preferences) {
+            playbackTroubleshooterLastPromptAtMs = null
+            dialog.dismiss()
+        }
         binding.primaryAction.setOnClickListener {
             dialog.dismiss()
             performPlaybackTroubleshooterAction(primaryAction)
@@ -2625,9 +2602,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
         binding.copyDetails.setOnClickListener {
             val report = playbackTroubleshootingReport(
-                trigger = trigger,
+                trigger = triggerText,
                 assessment = assessment,
-                playerError = playerError ?: controller.playerError,
+                playerError = trigger.error ?: controller.playerError,
                 info = info,
                 viewMetrics = viewMetrics,
             )
@@ -2643,7 +2620,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 else R.string.playback_troubleshoot_more_options,
             )
         }
-        dialog.setContentView(binding.root)
+        dialog.setContentView(NestedScrollView(requireContext()).apply { addView(binding.root) })
         dialog.window?.setDimAmount(0.22f)
         dialog.setOnShowListener {
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->

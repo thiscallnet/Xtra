@@ -703,6 +703,8 @@
     <string name="settings_player_quality">Qualità e latenza</string>
     <string name="settings_low_latency">Riproduzione live a bassa latenza</string>
     <string name="settings_low_latency_summary">Riduce il ritardo rispetto allo streamer. Con connessioni instabili potrebbe verificarsi più buffering.</string>
+    <string name="settings_buffering_popup">Avviso di buffering</string>
+    <string name="settings_buffering_popup_summary">Mostra suggerimenti se il buffering della diretta è frequente o dura troppo a lungo.</string>
     <string name="settings_live_rewind">Riavvolgimento delle dirette</string>
     <string name="settings_live_rewind_summary">Riavvolgi le dirette usando la loro registrazione</string>
     <string name="settings_player_behavior">Comportamento del giocatore</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Guida alla riproduzione di Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">I dettagli di riproduzione non sono disponibili.</string>
     <string name="playback_troubleshoot_close">Chiudi la guida alla riproduzione</string>
+    <string name="playback_troubleshoot_dont_show_again">Non mostrare più</string>
     <string name="playback_troubleshoot_more_options">Altri modi per risolvere</string>
     <string name="playback_troubleshoot_less_options">Nascondi opzioni</string>
     <string name="playback_troubleshoot_test_direct">Prova una connessione diretta</string>

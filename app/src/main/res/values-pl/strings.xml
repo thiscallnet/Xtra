@@ -176,6 +176,8 @@
     <string name="settings_player_quality">Jakość i opóźnienie</string>
     <string name="settings_low_latency">Odtwarzanie transmisji na żywo z niskim opóźnieniem</string>
     <string name="settings_low_latency_summary">Zmniejsza opóźnienie względem nadawcy. Przy niestabilnym połączeniu buforowanie może występować częściej.</string>
+    <string name="settings_buffering_popup">Komunikat o buforowaniu</string>
+    <string name="settings_buffering_popup_summary">Pokazuj wskazówki, gdy transmisja buforuje się często lub zbyt długo.</string>
     <string name="settings_live_rewind">Przewijanie transmisji na żywo</string>
     <string name="settings_live_rewind_summary">Przewijaj transmisje na żywo za pomocą ich nagrania</string>
     <string name="settings_player_behavior">Zachowanie gracza</string>
@@ -513,6 +515,7 @@
     <string name="playback_troubleshoot_copy_header">Pomoc dotycząca odtwarzania w Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Szczegóły odtwarzania są niedostępne.</string>
     <string name="playback_troubleshoot_close">Zamknij pomoc odtwarzania</string>
+    <string name="playback_troubleshoot_dont_show_again">Nie pokazuj ponownie</string>
     <string name="playback_troubleshoot_more_options">Inne sposoby rozwiązania problemu</string>
     <string name="playback_troubleshoot_less_options">Ukryj opcje</string>
     <string name="playback_troubleshoot_test_direct">Wypróbuj bezpośrednie połączenie</string>

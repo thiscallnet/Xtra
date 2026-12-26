@@ -703,6 +703,8 @@
     <string name="settings_player_quality">质量和延迟</string>
     <string name="settings_low_latency">低延迟直播播放</string>
     <string name="settings_low_latency_summary">减少与主播之间的延迟。网络连接不稳定时可能会更频繁地缓冲。</string>
+    <string name="settings_buffering_popup">缓冲弹窗</string>
+    <string name="settings_buffering_popup_summary">直播频繁缓冲或缓冲时间过长时显示解决方法。</string>
     <string name="settings_live_rewind">直播回放</string>
     <string name="settings_live_rewind_summary">使用直播录制内容回看直播</string>
     <string name="settings_player_behavior">玩家行为</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra 播放问题排查</string>
     <string name="playback_troubleshoot_details_unavailable">无法获取播放详情。</string>
     <string name="playback_troubleshoot_close">关闭播放帮助</string>
+    <string name="playback_troubleshoot_dont_show_again">不再显示</string>
     <string name="playback_troubleshoot_more_options">其他解决方法</string>
     <string name="playback_troubleshoot_less_options">隐藏选项</string>
     <string name="playback_troubleshoot_test_direct">尝试直连</string>

@@ -256,6 +256,7 @@ object C {
     const val PLAYER_LIVE_MODE_CUSTOM = "custom"
     const val PLAYER_LIVE_MODE_NORMAL = "normal"
     const val DEFAULT_PLAYER_LIVE_MODE = PLAYER_LIVE_MODE_MINIMUM_DELAY
+    const val PLAYER_BUFFERING_POPUP = "player_buffering_popup"
     const val PLAYER_BUFFER_MIN = "player_buffer_min"
     const val PLAYER_BUFFER_MAX = "player_buffer_max"
     const val PLAYER_BUFFER_PLAYBACK = "player_buffer_playback"
