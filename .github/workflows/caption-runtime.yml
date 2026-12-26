@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/caption-runtime.yml'
       - 'tools/captions/**'
+      - '!tools/captions/README.md'
 
 permissions:
   contents: read
