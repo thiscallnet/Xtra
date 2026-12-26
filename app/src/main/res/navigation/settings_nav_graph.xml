@@ -18,7 +18,7 @@
     <action android:id="@+id/action_global_chatSettingsFragment" app:destination="@id/chatSettingsFragment" />
     <fragment android:id="@+id/playerSettingsFragment" android:name="com.github.andreyasadchy.xtra.ui.settings.PlayerSettingsFragment" android:label="@string/settings_section_playback" />
     <action android:id="@+id/action_global_playerSettingsFragment" app:destination="@id/playerSettingsFragment" />
-    <fragment android:id="@+id/liveCaptionsFragment" android:name="com.github.andreyasadchy.xtra.ui.settings.PlayerSettingsFragment" android:label="@string/live_caption_settings"><argument android:name="settings_screen" android:defaultValue="live_captions" app:argType="string" /></fragment>
+    <fragment android:id="@+id/liveCaptionsFragment" android:name="com.github.andreyasadchy.xtra.ui.settings.PlayerSettingsFragment" android:label="@string/preview_caption_title"><argument android:name="settings_screen" android:defaultValue="live_captions" app:argType="string" /></fragment>
     <fragment android:id="@+id/playerButtonSettingsFragment" android:name="com.github.andreyasadchy.xtra.ui.settings.PlayerButtonSettingsFragment" android:label="@string/settings_home_controls" />
     <action android:id="@+id/action_global_playerButtonSettingsFragment" app:destination="@id/playerButtonSettingsFragment" />
     <fragment android:id="@+id/playerHudEditorFragment" android:name="com.github.andreyasadchy.xtra.ui.settings.hud.PlayerHudEditorFragment" android:label="@string/settings_customize_hud" />

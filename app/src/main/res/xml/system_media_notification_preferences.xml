@@ -1,5 +1,10 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <SwitchPreferenceCompat android:defaultValue="true" android:key="system_media_controls_enabled" android:title="@string/settings_system_media_controls_enabled" android:summary="@string/settings_system_media_controls_summary" app:iconSpaceReserved="false" />
+    <com.github.andreyasadchy.xtra.ui.settings.SystemMediaPreviewPreference
+        android:key="system_media_preview"
+        android:title="@string/settings_layout_preview"
+        android:selectable="false"
+        app:iconSpaceReserved="false" />
     <Preference android:key="system_media_status" android:title="@string/settings_system_media_status" android:summary="@string/settings_system_media_status_available" android:selectable="false" app:iconSpaceReserved="false" />
     <PreferenceCategory android:title="@string/settings_system_media_controls" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:dependency="system_media_controls_enabled" android:key="system_media_show_title" android:title="@string/settings_system_media_show_title" app:iconSpaceReserved="false" />

@@ -25,25 +25,26 @@ import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentGamesBinding
 import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Tag
+import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.ui.common.GamesAdapter
 import com.github.andreyasadchy.xtra.ui.common.PagedListFragment
-import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
+import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.games.GamesViewModel.Companion.GamesViewModelFactory
 import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
-import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.ui.search.SearchPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
+import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -131,17 +132,6 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
         viewLifecycleOwner.lifecycleScope.launch {
             if (viewModel.filter.value == null) {
                 viewModel.setFilter(viewModel.tags.ifEmpty { args.tags })
-                viewModel.filtersText.value = if (viewModel.tags.isNotEmpty()) {
-                    buildString {
-                        append(
-                            resources.getQuantityString(
-                                R.plurals.tags,
-                                viewModel.tags.size,
-                                viewModel.tags.mapNotNull { it.name }.joinToString()
-                            )
-                        )
-                    }
-                } else null
             }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.flow.collectLatest { pagingData ->
@@ -187,12 +177,10 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
             sortBar.sortText.visibility = View.GONE
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.filtersText.collectLatest {
-                        if (it != null) {
-                            sortBar.filtersText.visibility = View.VISIBLE
-                            sortBar.filtersText.text = it
-                        } else {
-                            sortBar.filtersText.visibility = View.GONE
+                    viewModel.filter.collectLatest {
+                        val tags = viewModel.tags.toList()
+                        sortBar.showFilterChips(tags, emptyList(), { it.name ?: it.id.orEmpty() }) { selected, _ ->
+                            onChange(selected.toTypedArray())
                         }
                     }
                 }
@@ -204,32 +192,12 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
         viewLifecycleOwner.lifecycleScope.launch {
             val tags = viewModel.tags.plus(tag).sortedBy { it.id }.toTypedArray()
             viewModel.setFilter(tags)
-            viewModel.filtersText.value = buildString {
-                append(
-                    resources.getQuantityString(
-                        R.plurals.tags,
-                        viewModel.tags.size,
-                        viewModel.tags.mapNotNull { it.name }.joinToString()
-                    )
-                )
-            }
         }
     }
 
     override fun onChange(tags: Array<Tag>) {
         viewLifecycleOwner.lifecycleScope.launch {
             viewModel.setFilter(tags)
-            viewModel.filtersText.value = if (viewModel.tags.isNotEmpty()) {
-                buildString {
-                    append(
-                        resources.getQuantityString(
-                            R.plurals.tags,
-                            viewModel.tags.size,
-                            viewModel.tags.mapNotNull { it.name }.joinToString()
-                        )
-                    )
-                }
-            } else null
         }
     }
 

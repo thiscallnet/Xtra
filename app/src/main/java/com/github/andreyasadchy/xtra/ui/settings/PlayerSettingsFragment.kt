@@ -33,7 +33,6 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PlaybackAudioSettings
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
-import com.github.andreyasadchy.xtra.ui.player.captions.formatCaptionTextOffset
 import com.github.andreyasadchy.xtra.ui.player.captions.LIVE_CAPTION_ENGINE_MOONSHINE
 import com.github.andreyasadchy.xtra.ui.player.captions.LIVE_CAPTION_ENGINE_SYSTEM
 import com.github.andreyasadchy.xtra.ui.player.captions.MoonshineModelState
@@ -344,10 +343,7 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
             }
             findPreference<EditTextPreference>(C.PLAYER_LIVE_CAPTION_TEXT_OFFSET_SECONDS)?.apply {
                 fun updateSummary(value: String?) {
-                    summary = getString(
-                        R.string.live_caption_text_offset_summary,
-                        formatCaptionTextOffset(value),
-                    )
+                    summary = requireContext().captionTimingLabel(value)
                 }
 
                 updateSummary(text)

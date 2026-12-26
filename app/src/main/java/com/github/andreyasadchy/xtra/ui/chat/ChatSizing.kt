@@ -3,7 +3,6 @@ package com.github.andreyasadchy.xtra.ui.chat
 import android.content.Context
 import android.util.TypedValue
 import com.github.andreyasadchy.xtra.util.C
-import com.github.andreyasadchy.xtra.util.DEFAULT_CHAT_BADGE_SIZE_DP
 import com.github.andreyasadchy.xtra.util.chatBadgeSizeOrDefault
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlin.math.roundToInt
@@ -54,12 +53,20 @@ internal fun chatEdgePaddingDp(context: Context): Int =
 
 internal fun resolveChatSizing(context: Context): ChatSizing {
     val prefs = context.prefs()
-    val scale = prefs.getInt(C.CHAT_SIZE_MODIFIER, 100) / 100f
-    val textSp = (prefs.getString(C.CHAT_TEXT_SIZE, "14")?.toFloatOrNull() ?: 14f) * scale
-    val emoteDp = (prefs.getString(C.CHAT_EMOTE_SIZE, null)?.toFloatOrNull() ?: 24f) * scale
-    val badgeDp = chatBadgeSizeOrDefault(
-        prefs.getString(C.CHAT_BADGE_SIZE, DEFAULT_CHAT_BADGE_SIZE_DP.toString()),
-    ) * scale
+    return chatSizing(
+        context,
+        prefs.getInt(C.CHAT_SIZE_MODIFIER, 100),
+        prefs.getString(C.CHAT_TEXT_SIZE, null),
+        prefs.getString(C.CHAT_EMOTE_SIZE, null),
+        prefs.getString(C.CHAT_BADGE_SIZE, null),
+    )
+}
+
+internal fun chatSizing(context: Context, percent: Int, text: String?, emote: String?, badge: String?): ChatSizing {
+    val scale = percent / 100f
+    val textSp = (text?.toFloatOrNull() ?: 14f) * scale
+    val emoteDp = (emote?.toFloatOrNull() ?: 24f) * scale
+    val badgeDp = chatBadgeSizeOrDefault(badge) * scale
     fun dpToPx(value: Float) = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP,
         value,

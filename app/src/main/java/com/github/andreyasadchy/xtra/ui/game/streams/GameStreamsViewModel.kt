@@ -45,7 +45,6 @@ class GameStreamsViewModel(
     private val args = GamePagerFragmentArgs.fromSavedStateHandle(savedStateHandle)
     val filter = MutableStateFlow<Filter?>(null)
     val sortText = MutableStateFlow<CharSequence?>(null)
-    val filtersText = MutableStateFlow<CharSequence?>(null)
 
     val sort: String
         get() = filter.value?.sort ?: StreamsSortDialog.defaultSort(applicationContext)

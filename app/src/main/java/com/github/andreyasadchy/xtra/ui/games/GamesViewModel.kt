@@ -32,7 +32,6 @@ class GamesViewModel(
 ) : ViewModel() {
 
     val filter = MutableStateFlow<Filter?>(null)
-    val filtersText = MutableStateFlow<CharSequence?>(null)
     private var visibleFeedKey: GameFeedKey? = null
 
     val tags: Array<Tag>

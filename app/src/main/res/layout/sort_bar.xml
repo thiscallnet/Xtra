@@ -36,13 +36,19 @@
             android:textColor="?attr/sortBarTextColor"
             tools:text="@string/all_time" />
 
-        <TextView
-            android:id="@+id/filtersText"
+        <HorizontalScrollView
+            android:id="@+id/filterScroll"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/sortBarTextColor"
-            android:visibility="gone" />
+            android:scrollbars="none"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:id="@+id/filterChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
 
     </LinearLayout>
 

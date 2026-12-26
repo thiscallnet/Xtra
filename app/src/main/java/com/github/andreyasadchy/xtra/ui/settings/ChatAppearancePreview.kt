@@ -2,8 +2,6 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
 import android.graphics.Canvas
-import com.github.andreyasadchy.xtra.ui.chat.ChatStripePainter
-import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
 import android.graphics.drawable.GradientDrawable
 import android.util.AttributeSet
 import android.view.View
@@ -19,7 +17,12 @@ import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.target
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
+import com.github.andreyasadchy.xtra.ui.chat.ChatSizing
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripePainter
+import com.github.andreyasadchy.xtra.ui.chat.chatEdgePaddingDp
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatAppearance
+import com.github.andreyasadchy.xtra.ui.chat.resolveChatSizing
 import com.github.andreyasadchy.xtra.ui.chat.shouldRenderChatBackground
 import com.google.android.material.color.MaterialColors
 import kotlin.math.roundToInt
@@ -60,9 +63,9 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
     private val rows: LinearLayout
     private var previewTint: Int? = null
     private val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
-    private val message = TextView(context)
+    private val message = ChatSampleLine(context)
     private val metadata = TextView(context)
-    private val notice = TextView(context)
+    private val notice = ChatSampleLine(context, reply = true)
     private var imageRequest: Disposable? = null
     private var imageRequestGeneration = 0
 
@@ -104,7 +107,7 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         addView(rows, LayoutParams(-1, -2).apply {
             gravity = android.view.Gravity.CENTER_VERTICAL
         })
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     // Dragging in the picker should only redraw the rows, never reload either photo.
@@ -156,16 +159,19 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
             image.visibility = View.GONE
             scrim.visibility = View.GONE
         }
-        message.text = "Mira: ${context.getString(R.string.settings_chat_preview_message)}"
         message.setTextColor(appearance.messageTextColor)
-        message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
-        metadata.text = context.getString(R.string.settings_chat_preview_metadata)
         metadata.setTextColor(appearance.metadataTextColor)
-        metadata.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-        notice.text = context.getString(R.string.settings_chat_preview_notice)
         notice.setTextColor(appearance.messageTextColor)
-        notice.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-        contentDescription = context.getString(R.string.settings_chat_appearance_preview_summary)
+        metadata.text = context.getString(R.string.settings_chat_preview_metadata)
+        showSizes(resolveChatSizing(context), chatEdgePaddingDp(context))
+    }
+
+    internal fun showSizes(sizing: ChatSizing, edge: Int) {
+        (message.parent as View).setPadding(dp(edge), dp(4), dp(edge), dp(4))
+        message.showSize(sizing)
+        notice.showSize(sizing)
+        metadata.textSize = sizing.textSizeSp * 12f / 14f
+        image.invalidate()
     }
 
     override fun onAttachedToWindow() {

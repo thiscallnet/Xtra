@@ -1,12 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
-import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.StrikethroughSpan
 import android.util.AttributeSet
 import android.util.TypedValue
 import android.view.View
@@ -59,55 +54,39 @@ class ChatModerationDisplayPreviewView @JvmOverloads constructor(
             cornerRadius = dp(8).toFloat()
             setColor(MaterialColors.getColor(this@ChatModerationDisplayPreviewView, com.google.android.material.R.attr.colorSurfaceContainerHigh))
         }
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
     fun setMode(mode: ChatModerationDisplayMode) {
         removeAllViews()
+        fun message(reply: Boolean = false, deleted: Boolean = false) {
+            addView(ChatSampleLine(
+                context, reply,
+                if (reply) R.string.chat_moderation_preview_new_message else R.string.chat_moderation_preview_message,
+                deleted,
+            ).apply {
+                setTextColor(if (deleted) secondaryColor else primaryColor)
+            })
+        }
+        fun notice() {
+            addView(TextView(context).apply {
+                setText(R.string.chat_message_deleted)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                setTextColor(secondaryColor)
+                setPadding(0, dp(1), 0, dp(1))
+            })
+        }
         when (mode) {
             ChatModerationDisplayMode.NOTICE -> {
-                addMessage(previewMessage())
-                addNotice(deletedMessageNotice())
+                message()
+                notice()
             }
-            ChatModerationDisplayMode.STRIKETHROUGH -> {
-                val body = previewMessage()
-                val suffix = " (${deletedMessageNotice()})"
-                val text = SpannableString(body + suffix).apply {
-                    setSpan(StrikethroughSpan(), 0, body.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(ForegroundColorSpan(secondaryColor), 0, body.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    setSpan(ForegroundColorSpan(primaryColor), body.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                addLine(text, secondary = false)
-            }
+            ChatModerationDisplayMode.STRIKETHROUGH -> message(deleted = true)
             ChatModerationDisplayMode.HIDE -> {
-                addNotice(deletedMessageNotice())
-                addMessage(context.getString(R.string.chat_moderation_preview_new_message).let { "${previewUsername()}: $it" })
+                notice()
+                message(reply = true)
             }
         }
-        contentDescription = context.getString(R.string.chat_moderation_preview_summary)
-    }
-
-    private fun addMessage(value: String) = addLine(value, secondary = false)
-
-    private fun addNotice(value: String) = addLine(value, secondary = true)
-
-    private fun previewUsername(): String = context.getString(R.string.chat_moderation_preview_username)
-
-    private fun previewMessage(): String = context.getString(
-        R.string.chat_moderation_preview_message,
-    ).let { "${previewUsername()}: $it" }
-
-    private fun deletedMessageNotice(): String = context.getString(R.string.chat_message_deleted)
-
-    private fun addLine(value: CharSequence, secondary: Boolean) {
-        addView(TextView(context).apply {
-            text = value
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setTextColor(if (secondary) secondaryColor else primaryColor)
-            typeface = Typeface.DEFAULT
-            setPadding(0, dp(1), 0, dp(1))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        })
     }
 
     private fun dp(value: Int): Int = (value * density).toInt()

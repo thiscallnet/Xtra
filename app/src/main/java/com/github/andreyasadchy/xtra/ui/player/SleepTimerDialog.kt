@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.DialogInterface
 import android.content.Intent
 import android.os.Bundle
+import android.text.format.DateFormat
+import android.text.format.DateUtils
 import androidx.core.content.edit
 import androidx.fragment.app.DialogFragment
 import com.github.andreyasadchy.xtra.R
@@ -15,6 +17,7 @@ import com.github.andreyasadchy.xtra.databinding.DialogSleepTimerBinding
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.chip.Chip
 
 class SleepTimerDialog : DialogFragment() {
 
@@ -32,6 +35,23 @@ class SleepTimerDialog : DialogFragment() {
 
     private var _binding: DialogSleepTimerBinding? = null
     private val binding get() = _binding!!
+
+    private val updateFinish = object : Runnable {
+        override fun run() {
+            val view = _binding ?: return
+            val duration = view.hours.value * 60 + view.minutes.value
+            val now = System.currentTimeMillis()
+            val end = now + duration * 60_000L
+            val label = if (DateUtils.isToday(end)) {
+                DateFormat.getTimeFormat(requireContext()).format(java.util.Date(end))
+            } else {
+                DateUtils.formatDateTime(requireContext(), end, DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_SHOW_TIME)
+            }
+            view.finishTime.text = if (duration == 0) getString(R.string.stop) else getString(R.string.timer_ends, label)
+            view.finishTime.removeCallbacks(this)
+            view.finishTime.postDelayed(this, 60_000L - now % 60_000L)
+        }
+    }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         _binding = DialogSleepTimerBinding.inflate(layoutInflater)
@@ -77,6 +97,28 @@ class SleepTimerDialog : DialogFragment() {
                 }
                 builder.setNeutralButton(android.R.string.cancel) { _, _ -> dismiss() }
             }
+            savedInstanceState?.let {
+                hours.value = it.getInt("draftHours", hours.value)
+                minutes.value = it.getInt("draftMinutes", minutes.value)
+            }
+            hours.setOnValueChangedListener { _, _, _ -> updateFinish.run() }
+            minutes.setOnValueChangedListener { _, _, _ -> updateFinish.run() }
+            fun preset(amount: Int, add: Boolean = false) {
+                presets.addView(Chip(requireContext()).apply {
+                    text = (if (add) "+" else "") + amount + getString(R.string.minutes)
+                    isCheckable = false
+                    setOnClickListener {
+                        hours.clearFocus()
+                        minutes.clearFocus()
+                        val value = if (add) (hours.value * 60 + minutes.value + amount).coerceAtMost(1439) else amount
+                        hours.value = value / 60
+                        minutes.value = value % 60
+                        updateFinish.run()
+                    }
+                })
+            }
+            listOf(15, 30, 45, 60).forEach { preset(it) }
+            if (timeLeft >= 0) preset(10, add = true)
             val devicePolicyManager = requireContext().getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
             val admin = ComponentName(requireContext(), DeviceAdminReceiver::class.java)
             if (devicePolicyManager.isAdminActive(admin)) {
@@ -99,6 +141,24 @@ class SleepTimerDialog : DialogFragment() {
             }
         }
         return builder.create()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        _binding?.let {
+            outState.putInt("draftHours", it.hours.value)
+            outState.putInt("draftMinutes", it.minutes.value)
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        updateFinish.run()
+    }
+
+    override fun onStop() {
+        binding.finishTime.removeCallbacks(updateFinish)
+        super.onStop()
     }
 
     override fun onDestroyView() {

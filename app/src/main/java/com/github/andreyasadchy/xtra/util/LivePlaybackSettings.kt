@@ -97,8 +97,8 @@ data class LivePlaybackSettings(
             )
         }
 
-        private val MIN_BUFFER_RANGE = 250..60_000
-        private val MAX_BUFFER_RANGE = 500..120_000
+        internal val MIN_BUFFER_RANGE = 250..60_000
+        internal val MAX_BUFFER_RANGE = 500..120_000
         private val START_BUFFER_RANGE = 100..60_000
         private val REBUFFER_RANGE = 100..60_000
         private val TARGET_OFFSET_RANGE = 500L..30_000L

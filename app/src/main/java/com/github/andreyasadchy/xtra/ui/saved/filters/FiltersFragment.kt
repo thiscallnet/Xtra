@@ -31,7 +31,7 @@ class FiltersFragment : PagedListFragment(), Scrollable {
 
     private var _binding: CommonRecyclerViewLayoutBinding? = null
     private val binding get() = _binding!!
-    private val viewModel: FiltersViewModel by viewModels { FiltersViewModelFactory }
+    private val viewModel: FiltersViewModel by viewModels(ownerProducer = { requireParentFragment() }) { FiltersViewModelFactory }
     private lateinit var pagingAdapter: PagingDataAdapter<SavedFilter, out RecyclerView.ViewHolder>
     override var enableNetworkCheck = false
     override val initializeOfflineOncePerView = true
@@ -46,7 +46,7 @@ class FiltersFragment : PagedListFragment(), Scrollable {
         binding.nothingHere.text = getString(R.string.saved_filters_empty, getString(R.string.save_filters))
         binding.nothingHere.textAlignment = View.TEXT_ALIGNMENT_CENTER
         binding.installVisibleViewportStatePositioning(viewLifecycleOwner)
-        pagingAdapter = FiltersAdapter(this) {
+        pagingAdapter = FiltersAdapter(this, viewModel.drafts, saveChanges = viewModel::update) {
             val delete = getString(R.string.delete)
             requireActivity().getAlertDialogBuilder()
                 .setTitle(delete)
@@ -54,6 +54,21 @@ class FiltersFragment : PagedListFragment(), Scrollable {
                 .setPositiveButton(delete) { _, _ -> viewModel.delete(it) }
                 .setNegativeButton(getString(android.R.string.cancel), null)
                 .show()
+        }
+        viewLifecycleOwner.lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.saveResults.collect { (id, updated) ->
+                    if (!updated) {
+                        val rows = pagingAdapter.snapshot()
+                        val index = rows.items.indexOfFirst { it.id == id }
+                        if (index >= 0) pagingAdapter.notifyItemChanged(rows.placeholdersBefore + index)
+                    }
+                    com.google.android.material.snackbar.Snackbar.make(
+                        view, if (updated) R.string.saved else R.string.filter_update_failed,
+                        com.google.android.material.snackbar.Snackbar.LENGTH_SHORT,
+                    ).show()
+                }
+            }
         }
         with(binding) {
             pagingAdapter.registerAdapterDataObserver(object : RecyclerView.AdapterDataObserver() {

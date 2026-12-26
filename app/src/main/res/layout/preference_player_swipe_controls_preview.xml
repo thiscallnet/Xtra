@@ -20,4 +20,14 @@
         android:layout_height="164dp"
         android:layout_marginTop="10dp" />
 
+    <TextView
+        android:id="@+id/swipeFeedback"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:paddingTop="6dp"
+        android:minLines="2"
+        android:text="@string/swipe_try"
+        android:textAppearance="?attr/textAppearanceBodyMedium" />
+
 </LinearLayout>

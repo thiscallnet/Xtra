@@ -13,6 +13,7 @@ import android.provider.DocumentsContract
 import android.text.Editable
 import android.text.TextWatcher
 import android.text.format.DateUtils
+import android.text.format.Formatter
 import android.view.View
 import android.widget.RadioButton
 import android.widget.TextView
@@ -38,10 +39,12 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.chip.Chip
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
+import java.io.File
+import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
-import java.io.File
 
 class DownloadDialog : DialogFragment() {
 
@@ -163,12 +166,22 @@ class DownloadDialog : DialogFragment() {
     private var directoryResultLauncher: ActivityResultLauncher<Intent>? = null
     private var draft: Bundle? = null
     private var initialized = false
+    private var updatingTimes = false
+    private var validTime = true
+    private var validStorage = true
+
+    private fun setStorageReady(ready: Boolean) {
+        validStorage = ready
+        binding.download.isEnabled = ready && validTime
+    }
 
     override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
         _binding = DialogVideoDownloadBinding.inflate(layoutInflater)
         draft = savedInstanceState?.getBundle(KEY_DRAFT)
         sharedPath = draft?.getString("path")
         initialized = false
+        validTime = true
+        validStorage = true
         binding.loadingCancel.setOnClickListener { dismiss() }
         binding.retryLoad.setOnClickListener { viewModel.retry() }
         lifecycleScope.launch {
@@ -190,7 +203,7 @@ class DownloadDialog : DialogFragment() {
                         else -> {
                             requireContext().contentResolver.takePersistableUriPermission(it, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                             sharedPath = it.toString()
-                            binding.download.isEnabled = true
+                            setStorageReady(true)
                             binding.storageSelectionContainer.directory.visibility = View.VISIBLE
                             binding.storageSelectionContainer.directory.text = it.path?.substringAfter("/tree/")?.removeSuffix(":")
                         }
@@ -240,7 +253,7 @@ class DownloadDialog : DialogFragment() {
                                     requireArguments().getLong(KEY_VIDEO_TOTAL_DURATION, -1).takeIf { it != -1L }
                                         ?: requireArguments().getInt(KEY_DURATION_SECONDS, -1).takeIf { it != -1 }?.times(1000L)
                                         ?: 0,
-                                    requireArguments().getLong(KEY_VIDEO_CURRENT_POSITION)
+                                    requireArguments().getLong(KEY_VIDEO_CURRENT_POSITION).coerceAtLeast(0)
                                 )
                             }
                         }
@@ -370,17 +383,9 @@ class DownloadDialog : DialogFragment() {
             }
             if (type == VIDEO) {
                 timeLayout.visibility = View.VISIBLE
-                val defaultFrom = DateUtils.formatElapsedTime(currentPosition / 1000L).let { if (it.length == 5) "00:$it" else it }
-                val totalTime = DateUtils.formatElapsedTime(totalDuration / 1000L)
-                val defaultTo = totalTime.let { if (it.length != 5) it else "00:$it" }
-                duration.text = getString(R.string.duration, totalTime)
-                timeTo.placeholderText = defaultTo
-                timeFrom.placeholderText = defaultFrom
-                timeFrom.editText?.setText(draft?.getString("from"))
-                timeTo.editText?.setText(draft?.getString("to"))
-                timeFrom.editText?.doOnTextChanged { text, _, _, _ -> if (text?.length == 8) timeTo.requestFocus() }
-                addTextChangeListener(timeFrom.editText)
-                addTextChangeListener(timeTo.editText)
+                configureRange(totalDuration, currentPosition) {
+                    qualityMap.firstOrNull { it.first == spinner.editText?.text.toString() }?.second?.bitrate
+                }
             }
             with(storageSelectionContainer) {
                 if (Environment.getExternalStorageState() == Environment.MEDIA_MOUNTED) {
@@ -393,12 +398,12 @@ class DownloadDialog : DialogFragment() {
                                 0 -> {
                                     sharedStorageLayout.visibility = View.VISIBLE
                                     appStorageLayout.visibility = View.GONE
-                                    binding.download.isEnabled = sharedPath != null
+                                    setStorageReady(sharedPath != null)
                                 }
                                 1 -> {
                                     appStorageLayout.visibility = View.VISIBLE
                                     sharedStorageLayout.visibility = View.GONE
-                                    binding.download.isEnabled = true
+                                    setStorageReady(true)
                                 }
                             }
                         }
@@ -411,7 +416,7 @@ class DownloadDialog : DialogFragment() {
                         0 -> {
                             sharedStorageLayout.visibility = View.VISIBLE
                             appStorageLayout.visibility = View.GONE
-                            binding.download.isEnabled = sharedPath != null
+                            setStorageReady(sharedPath != null)
                         }
                         1 -> {
                             appStorageLayout.visibility = View.VISIBLE
@@ -644,6 +649,98 @@ class DownloadDialog : DialogFragment() {
         }
     }
 
+    private fun configureRange(total: Long, position: Long, bitrate: () -> Int?) = with(binding) {
+        fun clock(ms: Long): String = String.format(
+            java.util.Locale.ROOT, "%02d:%02d:%02d", ms / 3600000, ms / 60000 % 60, ms / 1000 % 60,
+        )
+        val from = requireNotNull(timeFrom.editText)
+        val to = requireNotNull(timeTo.editText)
+        val start = position.coerceIn(0L, total.coerceAtLeast(0L))
+        if (total >= 360_000_000L) {
+            val maxLength = clock(total).length
+            listOf(from, to).forEach { input ->
+                input.filters = input.filters.filterNot { it is android.text.InputFilter.LengthFilter }.toTypedArray() +
+                    android.text.InputFilter.LengthFilter(maxLength)
+            }
+        }
+        timeFrom.placeholderText = clock(start)
+        timeTo.placeholderText = clock(total)
+        duration.text = getString(R.string.duration, DateUtils.formatElapsedTime(total / 1000))
+        from.setText(draft?.getString("from"))
+        to.setText(draft?.getString("to"))
+        val largeText = resources.configuration.fontScale > 1.15f
+        if (largeText || resources.configuration.screenWidthDp < 350 || total >= 360_000_000L) {
+            (timeFrom.parent as android.widget.LinearLayout).orientation = android.widget.LinearLayout.VERTICAL
+            listOf(timeFrom, timeTo).forEach {
+                it.layoutParams = android.widget.LinearLayout.LayoutParams(-1, -2)
+            }
+        }
+        videoRange.isVisible = total > 0
+        videoRange.valueTo = total.coerceAtLeast(1).toFloat()
+        videoRange.setLabelFormatter { clock(it.toLong()) }
+
+        fun refresh() {
+            if (updatingTimes) return
+            val left = from.text?.let { if (it.isEmpty()) position else parseTime(it) }
+            val right = to.text?.let { if (it.isEmpty()) total else parseTime(it) }
+            val error = when {
+                left == null || right == null -> R.string.invalid_time
+                right > total -> R.string.to_is_longer
+                left >= right -> R.string.from_is_greater
+                else -> null
+            }
+            validTime = error == null
+            download.isEnabled = validStorage && validTime
+            if (error != null || left == null || right == null) {
+                selectionSummary.setText(error ?: R.string.invalid_time)
+                return
+            }
+            val range = listOf(left.toFloat(), right.toFloat())
+            if (videoRange.values != range) videoRange.values = range
+            val bytes = estimatedVideoBytes(right - left, bitrate())
+            selectionSummary.text = getString(R.string.range_selected, clock(right - left)) +
+                (bytes?.let { "  ·  ≈ " + Formatter.formatShortFileSize(requireContext(), it) } ?: "")
+        }
+
+        fun select(left: Long, right: Long) {
+            updatingTimes = true
+            // Empty endpoints retain the exact playhead and video end, including subsecond offsets.
+            from.setText(if (left == position) "" else clock(left))
+            to.setText(if (right == total) "" else clock(right))
+            updatingTimes = false
+            refresh()
+        }
+        if (total > 0) {
+            videoRange.setValues(0f, total.toFloat())
+            videoRange.addOnChangeListener { slider, _, user ->
+                if (user) {
+                    val (low, high) = slider.values
+                    val last = (total - 1) / 1000 * 1000
+                    val left = if (low == position.toFloat() && position < total) position else
+                        (low / 1000).roundToLong().times(1000).coerceAtMost(last)
+                    val right = if (high == total.toFloat()) total else
+                        ((high / 1000).roundToLong() * 1000).coerceAtLeast(left / 1000 * 1000 + 1000).coerceAtMost(total)
+                    select(left, right)
+                }
+            }
+            fun preset(label: Int, left: Long, right: Long) {
+                videoPresets.addView(Chip(requireContext()).apply {
+                    setText(label)
+                    isCheckable = false
+                    setOnClickListener { select(left, right) }
+                })
+            }
+            preset(R.string.range_full, 0, total)
+            if (start in 1 until total) preset(R.string.range_from_here, start, total)
+            if (start < total) preset(R.string.range_next_ten, start, minOf(total, start / 1000 * 1000 + 600000))
+        }
+        from.doOnTextChanged { text, _, _, _ -> if (!updatingTimes && text?.length == clock(total).length) to.requestFocus() }
+        addTextChangeListener(from)
+        addTextChangeListener(to)
+        listOf(from, to, spinner.editText).forEach { field -> field?.doOnTextChanged { _, _, _, _ -> refresh() } }
+        refresh()
+    }
+
     private fun parseTime(text: CharSequence): Long? {
         val list = text.split(':', limit = 3).reversed()
         val seconds = list.getOrNull(0)?.let { string ->
@@ -665,6 +762,7 @@ class DownloadDialog : DialogFragment() {
             override fun afterTextChanged(s: Editable) {}
             override fun beforeTextChanged(s: CharSequence, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence, start: Int, before: Int, count: Int) {
+                if (updatingTimes) return
                 textView.error = null
                 val length = s.length
                 val delete = deleteNext
@@ -719,3 +817,7 @@ class DownloadDialog : DialogFragment() {
 
 
 
+
+
+internal fun estimatedVideoBytes(durationMs: Long, bitrate: Int?): Long? =
+    bitrate?.takeIf { durationMs > 0 && it > 0 }?.let { (durationMs * it.toDouble() / 8000).roundToLong() }
