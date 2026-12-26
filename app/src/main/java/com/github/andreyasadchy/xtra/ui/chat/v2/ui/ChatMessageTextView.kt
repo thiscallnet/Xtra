@@ -1647,7 +1647,7 @@ open class ChatMessageTextView private constructor(
         }
     }
 
-    private fun isDirectAssetFailureLatched(key: ChatAssetKey): Boolean = key in latchedFailedDirectKeys
+    internal fun isDirectAssetFailureLatched(key: ChatAssetKey): Boolean = key in latchedFailedDirectKeys
 
     /** Stops asset callbacks while the containing chat surface is hidden. */
     fun setRenderingActive(active: Boolean) {

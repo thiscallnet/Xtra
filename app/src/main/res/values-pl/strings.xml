@@ -1721,6 +1721,23 @@
     <string name="chat_alternating_rows">Naprzemienne tła wiadomości</string>
     <string name="chat_alternate_image">Wybierz drugi obraz</string>
     <string name="chat_alternate_clear">Usuń drugi obraz</string>
+    <string name="chat_thread">Wątek</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d odpowiedź</item>
+        <item quantity="few">%1$d odpowiedzi</item>
+        <item quantity="many">%1$d odpowiedzi</item>
+        <item quantity="other">%1$d odpowiedzi</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nowa odpowiedź</item>
+        <item quantity="few">%1$d nowe odpowiedzi</item>
+        <item quantity="many">%1$d nowych odpowiedzi</item>
+        <item quantity="other">%1$d nowej odpowiedzi</item>
+    </plurals>
+    <string name="chat_thread_dock">Przypnij wątki odpowiedzi w czacie</string>
+    <string name="chat_thread_focus">Otwieraj rozwinięte wątki</string>
+    <string name="chat_below_count">Pokazuj liczbę wiadomości poniżej</string>
+    <string name="chat_below">↓ %1$s poniżej</string>
     <string name="pip_chat">Czat w trybie obrazu w obrazie</string>
     <string name="pip_chat_summary">Pokazuj czat na żywo lub jego powtórkę pod filmem w wyższym oknie pływającym. Czat jest tam tylko do odczytu.</string>
 </resources>

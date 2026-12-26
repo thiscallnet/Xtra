@@ -119,8 +119,10 @@ android {
 
     buildTypes {
         debug {
-            // CI only installs on its x86_64 emulator. Normal debug APKs remain universal.
-            providers.gradleProperty("xtraDebugAbi").orNull?.let { ndk.abiFilters.add(it) }
+            // An explicit universal build overrides a developer's inherited ABI preference.
+            providers.gradleProperty("xtraDebugAbi").orNull
+                ?.takeUnless { it == "universal" }
+                ?.let { ndk.abiFilters.add(it) }
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-DEBUG"
             signingConfig = signingConfigs.getByName("debug")

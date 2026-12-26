@@ -60,7 +60,9 @@ jobs:
         # streams so the runner can start the emulator action immediately.
         setsid bash -c '
           status=0
-          ./gradlew --daemon --console=plain -PxtraDebugAbi=x86_64 \
+          # The launching step ends before Gradle writes its profile summary.
+          export GITHUB_STEP_SUMMARY="$RUNNER_TEMP/assemble.summary"
+          python3 .github/scripts/gradle_profile.py --daemon --console=plain -PxtraDebugAbi=x86_64 \
             :app:assembleDebug :app:assembleDebugAndroidTest || status=$?
           echo "$status" > "$RUNNER_TEMP/assemble.status"
         ' </dev/null > "$RUNNER_TEMP/assemble.log" 2>&1 &
@@ -87,7 +89,7 @@ jobs:
           # Run the selected classes together so the APK is installed only once.
           # Reinstalling it for every filter can leave the emulator package
           # installer stuck during the repeated ADB uploads.
-          ./gradlew --daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
+          python3 .github/scripts/gradle_profile.py --daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
           grep -rh --include='TEST-*.xml' 'name="narrowPickerLabelsFitAndContrastAcrossThemes"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="repeatedBindsOnlyWriteChangedLabelsAndClearStaleTargets"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="recycledTagsKeepTheirViewsAndUseTheCurrentLabel"' app/build/outputs/androidTest-results/connected
@@ -115,6 +117,9 @@ jobs:
           echo "::error::APK assembly did not finish before emulator shutdown."
         fi
         cat "$RUNNER_TEMP/assemble.log"
+        if [[ -s "$RUNNER_TEMP/assemble.summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          cat "$RUNNER_TEMP/assemble.summary" >> "$GITHUB_STEP_SUMMARY" || echo "Gradle summary unavailable."
+        fi
         test -s "$RUNNER_TEMP/assemble.status" && test "$(cat "$RUNNER_TEMP/assemble.status")" = 0
 
   unit_tests:
@@ -145,9 +150,15 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
+    - name: Check Gradle retry conditions
+      run: bash .github/scripts/test-retry-gradle-resolution.sh
+    - name: Check Gradle profile summaries
+      run: python3 .github/scripts/test-gradle-profile.py
     - name: Run JVM tests
       timeout-minutes: 12
-      run: ./gradlew testDebugUnitTest --console=plain
+      run: >-
+        bash .github/scripts/retry-gradle-resolution.sh
+        python3 .github/scripts/gradle_profile.py testDebugUnitTest --console=plain
 
     - name: Check resource localization hygiene
       run: python3 .github/scripts/check-resources.py
@@ -182,25 +193,9 @@ jobs:
         } >> "$HOME/.gradle/gradle.properties"
     - name: Check Android API compatibility
       shell: bash
-      run: |
-        lint=(./gradlew :app:lintRelease -PxtraLintErrorsOnly=true --console=plain)
-        log="$RUNNER_TEMP/lint-release.log"
-        if "${lint[@]}" 2>&1 | tee "$log"; then
-          exit 0
-        else
-          status=$?
-        fi
-        if grep -Fq 'Received status code 429 from server' "$log"; then
-          reason="Dependency download rate limited"
-        elif grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:" "$log"; then
-          reason="Kotlin plugin resolution failed"
-          lint+=(--refresh-dependencies)
-        else
-          exit "$status"
-        fi
-        echo "::warning::$reason. Retrying lint once in 60 seconds."
-        sleep 60
-        "${lint[@]}"
+      run: >-
+        bash .github/scripts/retry-gradle-resolution.sh
+        python3 .github/scripts/gradle_profile.py :app:lintRelease -PxtraLintErrorsOnly=true --console=plain
 
   release_package:
     runs-on: ubuntu-latest
