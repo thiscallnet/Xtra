@@ -148,6 +148,7 @@ internal fun Context.settingsSearchItems(
 
 // Include labels from nested editors that do not declare their choices in preference XML.
 private val relatedLabels = mapOf(
+    C.CHAT_ALTERNATE_COLOR to listOf(R.string.chat_alternating_rows, R.string.settings_color_picker_hex),
     "customize_hud" to listOf(
         R.string.player_buttons, R.string.player_play, R.string.player_pause_action, R.string.player_rewind,
         R.string.player_fast_forward, R.string.player_lock_controls, R.string.player_quality, R.string.fullscreen,

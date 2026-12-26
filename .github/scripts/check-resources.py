@@ -629,11 +629,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_chat_translation_color",
     "settings_chat_translation_color_default_summary",
     "settings_chat_restore_text_defaults",
-    "settings_chat_appearance_preview",
-    "settings_chat_appearance_preview_summary",
-    "settings_chat_preview_message",
-    "settings_chat_preview_metadata",
-    "settings_chat_preview_notice",
     # App-wide and player/chat background settings currently ship with the
     # default English wording until their translations are reviewed.
     "settings_app_background",
@@ -696,20 +691,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_player_swipe_zones_content_description",
     "settings_player_swipe_zone_value",
     "settings_player_swipe_zone_value_single",
-    "settings_color_picker_hex",
-    "settings_color_picker_preview",
-    "settings_color_picker_preview_value",
-    "settings_color_picker_sample",
-    "settings_color_picker_low_contrast",
-    "settings_color_picker_saturation_brightness",
-    "settings_color_picker_saturation_brightness_value",
-    "settings_color_picker_hue",
-    "settings_color_picker_hue_value",
-    "settings_color_picker_alpha",
-    "settings_color_picker_alpha_value",
-    "settings_color_picker_default",
-    "settings_color_picker_apply",
-    "settings_color_picker_invalid",
     # Stream Drops catalog labels ship with the default English resources until
     # their translations are reviewed by native speakers.
     "stream_drops_badge",

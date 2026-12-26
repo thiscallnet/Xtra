@@ -57,6 +57,9 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val stripes: ChatStripePainter
+    private val rows: LinearLayout
+    private var previewTint: Int? = null
+    private val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
     private val message = TextView(context)
     private val metadata = TextView(context)
     private val notice = TextView(context)
@@ -67,12 +70,12 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         setPadding(dp(10), dp(10), dp(10), dp(10))
         background = GradientDrawable().apply {
             cornerRadius = dp(10).toFloat()
-            setColor(MaterialColors.getColor(this@ChatAppearancePreviewView, com.google.android.material.R.attr.colorSurfaceContainerHigh))
+            setColor(surface)
         }
         clipToOutline = true
         addView(image, LayoutParams(-1, -1))
         addView(scrim, LayoutParams(-1, -1))
-        val rows = object : LinearLayout(context) {
+        rows = object : LinearLayout(context) {
             override fun dispatchDraw(canvas: Canvas) {
                 if (stripes.enabled) {
                     canvas.save()
@@ -84,7 +87,10 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
             }
         }.apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(8), dp(4), dp(8), dp(4))
+            setPadding(dp(8), 0, dp(8), 0)
+            message.setPadding(0, dp(6), 0, dp(6))
+            metadata.setPadding(0, dp(4), 0, 0)
+            notice.setPadding(0, 0, 0, dp(6))
             addView(message, LinearLayout.LayoutParams(-1, -2))
             addView(metadata, LinearLayout.LayoutParams(-1, -2))
             addView(notice, LinearLayout.LayoutParams(-1, -2))
@@ -101,9 +107,24 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
+    // Dragging in the picker should only redraw the rows, never reload either photo.
+    internal fun previewStripeColor(color: Int) {
+        previewTint = color
+        stripes.tint.color = color
+        rows.invalidate()
+    }
+
+    internal fun stripeContrast(): Double {
+        val background = ColorUtils.compositeColors(stripes.tint.color, surface)
+        return minOf(
+            ColorUtils.calculateContrast(notice.currentTextColor, background),
+            ColorUtils.calculateContrast(metadata.currentTextColor, background),
+        )
+    }
+
     fun render() {
         stripes.refresh()
-        val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
+        previewTint?.let { stripes.tint.color = it }
         val primary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface)
         val secondary = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant)
         val appearance = resolveChatAppearance(context, surface, primary, secondary)
