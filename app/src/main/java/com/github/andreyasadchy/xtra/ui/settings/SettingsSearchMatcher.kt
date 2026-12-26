@@ -9,6 +9,7 @@ internal val searchAliases = mapOf(
     "player_picture_in_picture" to "pip floating window mini player popup",
     "settings_background_playback" to "audio only screen off lock screen music",
     "player_live_target_offset" to "low latency stream delay lag",
+    "player_buffering_popup" to "stream buffered troubleshooting warning dialog",
     "player_live_rewind" to "dvr timeshift replay go back",
     "player_video_delay_ms" to "lip sync av sync bluetooth headphones",
     "player_audio_delay_ms" to "lip sync av sync bluetooth headphones sound",

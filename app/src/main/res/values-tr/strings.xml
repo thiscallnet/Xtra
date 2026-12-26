@@ -704,6 +704,8 @@
     <string name="settings_player_quality">Kalite ve gecikme</string>
     <string name="settings_low_latency">Düşük gecikmeli canlı yayın oynatma</string>
     <string name="settings_low_latency_summary">Yayıncıya olan gecikmeyi azaltır. Kararsız bağlantılarda daha sık ara belleğe alma yaşanabilir.</string>
+    <string name="settings_buffering_popup">Arabelleğe alma uyarısı</string>
+    <string name="settings_buffering_popup_summary">Yayın sık sık veya çok uzun süre arabelleğe alındığında çözüm önerileri göster.</string>
     <string name="settings_live_rewind">Canlı yayın geri sarma</string>
     <string name="settings_live_rewind_summary">Canlı yayınları kayıtlarını kullanarak geri sar</string>
     <string name="settings_player_behavior">Oyuncu davranışı</string>
@@ -1023,6 +1025,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra oynatma sorun giderme</string>
     <string name="playback_troubleshoot_details_unavailable">Oynatma ayrıntıları alınamadı.</string>
     <string name="playback_troubleshoot_close">Oynatma yardımını kapat</string>
+    <string name="playback_troubleshoot_dont_show_again">Bir daha gösterme</string>
     <string name="playback_troubleshoot_more_options">Diğer çözüm yolları</string>
     <string name="playback_troubleshoot_less_options">Seçenekleri gizle</string>
     <string name="playback_troubleshoot_test_direct">Doğrudan bağlantıyı dene</string>

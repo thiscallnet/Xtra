@@ -213,6 +213,7 @@ object SettingsIcons {
         "player_video_delay_ms" to R.drawable.ic_pref_sync,
         "player_video_delay_bluetooth_only" to R.drawable.ic_pref_volume,
         "player_live_mode" to R.drawable.ic_pref_bolt,
+        "player_buffering_popup" to R.drawable.ic_pref_help,
         "player_live_target_offset" to R.drawable.ic_pref_timer,
         "player_buffer_min" to R.drawable.ic_pref_layers,
         "player_buffer_max" to R.drawable.ic_pref_expand,
