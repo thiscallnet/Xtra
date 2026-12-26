@@ -5,6 +5,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import android.util.JsonReader
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -22,6 +23,7 @@ import com.github.andreyasadchy.xtra.ui.download.DownloadIo
 import com.github.andreyasadchy.xtra.util.createOrFindDirectory
 import com.github.andreyasadchy.xtra.util.createOrFindDocument
 import com.github.andreyasadchy.xtra.util.findChildDocument
+import com.github.andreyasadchy.xtra.util.m3u8.MediaPlaylist
 import com.github.andreyasadchy.xtra.util.m3u8.PlaylistUtils
 import com.github.andreyasadchy.xtra.util.m3u8.Segment
 import kotlinx.coroutines.CancellationException
@@ -145,12 +147,13 @@ class DownloadsViewModel(
         val resolver = applicationContext.contentResolver
         val shared = source.toUri().scheme == ContentResolver.SCHEME_CONTENT
         val file = if (shared) null else localFile(source)
-        val playlist = if (file != null) {
+        fun readSource() = if (file != null) {
             file.inputStream().use(PlaylistUtils::parseMediaPlaylist)
         } else {
             resolver.openInputStream(source.toUri())?.use(PlaylistUtils::parseMediaPlaylist)
                 ?: throw IOException("Unable to read playlist")
         }
+        val playlist = readSource()
         val count = playlist.segments.size
         if (count == 0) throw IOException("Empty playlist")
         val extension = playlist.segments.first().uri.substringAfterLast('.')
@@ -212,6 +215,7 @@ class DownloadsViewModel(
             }
             val written = if (shared) documentLength(target.toUri()) else File(target).length()
             if (written != bytes) throw IOException("Incomplete converted download")
+            if (readSource() != playlist) throw IOException("Playlist changed during conversion")
             context.ensureActive()
             withContext(NonCancellable) {
                 val thumbnail = video.thumbnail?.takeIf {
@@ -236,9 +240,9 @@ class DownloadsViewModel(
             if (file != null) {
                 val retained = references.filterNot { it.toUri().scheme == ContentResolver.SCHEME_CONTENT }
                     .mapTo(hashSetOf()) { localFile(it) }
-                if (file !in retained) deleteFileMedia(file, retained = retained)
+                if (file !in retained) deleteFileMedia(file, converted = playlist, retained = retained)
             } else if (source !in references) {
-                deleteDocumentMedia(source, retained = references.toSet())
+                deleteDocumentMedia(source, converted = playlist, retained = references.toSet())
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -760,7 +764,39 @@ class DownloadsViewModel(
         }
     }
 
-    private suspend fun deleteDocumentMedia(url: String, progress: OfflineVideo? = null, retained: Set<String> = emptySet()) {
+    // A playlist removed from Saved with Keep files still owns its segments. Only trust a
+    // path-like document ID if the provider confirms the source in a complete child listing.
+    private fun playlistFolder(source: Uri): Map<String, String> {
+        val parent = DocumentsContract.getDocumentId(source).substringBeforeLast('/', "")
+        if (parent.isEmpty()) throw IOException("Unknown playlist folder")
+        val children = DocumentsContract.buildChildDocumentsUriUsingTree(source, parent)
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
+        val files = mutableMapOf<String, String>()
+        val listing = applicationContext.contentResolver.query(children, columns, null, null, null)
+            ?: throw IOException("Missing playlist folder")
+        listing.use { cursor ->
+            if (cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) || cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)) {
+                throw IOException("Incomplete playlist folder")
+            }
+            val id = cursor.getColumnIndexOrThrow(Document.COLUMN_DOCUMENT_ID)
+            val name = cursor.getColumnIndexOrThrow(Document.COLUMN_DISPLAY_NAME)
+            val type = cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                if (cursor.getString(type) == Document.MIME_TYPE_DIR) continue
+                val child = DocumentsContract.buildDocumentUriUsingTree(source, cursor.getString(id))
+                files[child.toString()] = cursor.getString(name)
+            }
+        }
+        if (source.toString() !in files) throw IOException("Playlist missing from folder")
+        return files
+    }
+
+    private suspend fun deleteDocumentMedia(
+        url: String,
+        progress: OfflineVideo? = null,
+        converted: MediaPlaylist? = null,
+        retained: Set<String> = emptySet(),
+    ) {
         val uri = url.toUri()
         if (url.endsWith(".m3u8", true)) {
             val playlist = try {
@@ -769,41 +805,62 @@ class DownloadsViewModel(
             } catch (_: FileNotFoundException) {
                 return
             }
+            if (converted != null && playlist != converted) return
             val tracks = playlist.segments.mapTo(linkedSetOf()) { it.uri }
             playlist.initSegmentUri?.let(tracks::add)
-            val siblings = offlineVideosRepository.getPlaylists().mapNotNull {
+            val siblings = offlineVideosRepository.getPlaylists().mapNotNullTo(mutableSetOf()) {
                 it.url?.takeIf { other -> other != url && other.toUri().scheme == ContentResolver.SCHEME_CONTENT }
+            }
+            val files = if (converted != null) playlistFolder(uri) else emptyMap()
+            if (converted != null) {
+                tracks.removeAll { it == url || it in retained || it !in files }
+                files.forEach { (child, name) ->
+                    if (child != url && name.endsWith(".m3u8", true)) siblings.add(child)
+                }
             }
             for (other in siblings) {
                 val shared = applicationContext.contentResolver.openInputStream(other.toUri())?.use(PlaylistUtils::parseMediaPlaylist)
                     ?: throw IOException("Unable to inspect shared download playlist")
-                tracks.removeAll(shared.segments.map { it.uri }.toSet())
-                shared.initSegmentUri?.let(tracks::remove)
-            }
-            if (progress == null) {
-                val directory = url.substringBeforeLast("%2F")
-                tracks.removeAll { it == url || it in retained || it.substringBeforeLast("%2F") != directory }
+                if (converted != null && shared.segments.isEmpty()) return
+                val used = shared.segments.mapTo(hashSetOf()) { it.uri }
+                shared.initSegmentUri?.let(used::add)
+                tracks.removeAll(used)
+                if (other in files) {
+                    // Kept and externally created playlists can still use relative filenames.
+                    val names = used.mapTo(hashSetOf()) { it.toUri().lastPathSegment?.substringAfterLast('/') }
+                    tracks.removeAll { files[it] in names }
+                }
             }
             deleteTracks(progress, tracks) { deleteDocument(it.toUri()) }
         }
         deleteDocument(uri)
     }
 
-    private suspend fun deleteFileMedia(file: File, progress: OfflineVideo? = null, retained: Set<File> = emptySet()) {
+    private suspend fun deleteFileMedia(
+        file: File,
+        progress: OfflineVideo? = null,
+        converted: MediaPlaylist? = null,
+        retained: Set<File> = emptySet(),
+    ) {
         if (!file.exists()) return
         if (file.extension.equals("m3u8", true)) {
             val directory = file.parentFile ?: throw IOException("Missing playlist directory")
             val playlist = file.inputStream().use(PlaylistUtils::parseMediaPlaylist)
+            if (converted != null && playlist != converted) return
             val tracks = playlist.segments.mapTo(linkedSetOf()) { localFile(it.uri, directory) }
             playlist.initSegmentUri?.let { tracks.add(localFile(it, directory)) }
             val siblings = directory.listFiles { other -> other.extension.equals("m3u8", true) && other != file }
-                ?: throw IOException("Unable to inspect shared download directory")
+                ?.toMutableSet() ?: throw IOException("Unable to inspect shared download directory")
+            // A saved playlist in a different folder can reference tracks here by absolute or relative path.
+            retained.filterTo(siblings) { it.extension.equals("m3u8", true) }
             for (other in siblings) {
                 val shared = other.inputStream().use(PlaylistUtils::parseMediaPlaylist)
-                tracks.removeAll(shared.segments.map { localFile(it.uri, directory) }.toSet())
-                shared.initSegmentUri?.let { tracks.remove(localFile(it, directory)) }
+                if (converted != null && shared.segments.isEmpty()) return
+                val parent = other.parentFile ?: throw IOException("Missing playlist directory")
+                tracks.removeAll(shared.segments.map { localFile(it.uri, parent) }.toSet())
+                shared.initSegmentUri?.let { tracks.remove(localFile(it, parent)) }
             }
-            if (progress == null) tracks.removeAll { it.parentFile != directory || it == file || it in retained }
+            if (converted != null) tracks.removeAll { it.parentFile != directory || it == file || it in retained }
             deleteTracks(progress, tracks, ::deleteFile)
             deleteFile(file)
             // Only remove an empty directory, never unrelated files beside an imported playlist.

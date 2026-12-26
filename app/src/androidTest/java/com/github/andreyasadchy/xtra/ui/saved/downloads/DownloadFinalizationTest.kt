@@ -53,6 +53,72 @@ class DownloadFinalizationTest {
     }
 
     @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun sharedStorageConversionRespectsKeepFilesEvenAfterTheOtherRowIsGone() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val dir = folder.newFolder("shared")
+        val init = File(dir, "init.mp4").apply { writeText("INIT") }
+        val a = File(dir, "a.ts").apply { writeText("A") }
+        val b = File(dir, "b.ts").apply { writeText("B") }
+        val header = "#EXTM3U\n#EXT-X-MAP:URI=\"${provider.uri(init)}\"\n"
+        val first = File(dir, "first.m3u8").apply {
+            writeText(header + "#EXTINF:5,\n${provider.uri(a)}\n#EXTINF:5,\n${provider.uri(b)}\n#EXT-X-ENDLIST")
+        }
+        val second = File(dir, "second.m3u8").apply {
+            writeText(header + "#EXTINF:5,\n${provider.uri(b)}\n#EXT-X-ENDLIST")
+        }
+        val source = save(OfflineVideo(url = provider.uri(first).toString(), downloadDate = 123, status = OfflineVideo.STATUS_DOWNLOADED))
+        val kept = save(OfflineVideo(url = provider.uri(second).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
+
+        assertTrue(downloads.delete(kept, keepFiles = true).await())
+        downloads.convertToFile(source).join()
+        assertFalse(downloads.conversionFailed.value)
+        val output = File(folder.root, "123.ts")
+        assertEquals(provider.uri(output).toString(), repository.getById(source.id)?.url)
+        assertEquals("INITAB", output.readText())
+        assertFalse(first.exists())
+        assertFalse(a.exists())
+        assertTrue(second.exists())
+        assertEquals("INIT", init.readText())
+        assertEquals("B", b.readText())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun providerChangesNeverDeleteUnverifiedInputs() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val dir = folder.newFolder("shared")
+        val track = File(dir, "a.ts").apply { writeText("A") }
+        val added = File(dir, "b.ts").apply { writeText("B") }
+        val file = File(dir, "first.m3u8")
+        val original = "#EXTM3U\n#EXTINF:5,\n${provider.uri(track)}\n"
+        val updated = original + "#EXTINF:5,\n${provider.uri(added)}\n#EXT-X-ENDLIST"
+        file.writeText(original + "#EXT-X-ENDLIST")
+        val item = save(OfflineVideo(url = provider.uri(file).toString(), downloadDate = 456, status = OfflineVideo.STATUS_DOWNLOADED))
+
+        provider.onCreateOutput = { file.writeText(updated) }
+        downloads.convertToFile(item).join()
+        assertTrue(downloads.conversionFailed.value)
+        assertEquals(item.url, repository.getById(item.id)?.url)
+        assertFalse(File(folder.root, "456.ts").exists())
+        assertEquals(updated, file.readText())
+
+        downloads.acknowledgeConversionFailure()
+        provider.onCreateOutput = null
+        provider.listingIncomplete = true
+        downloads.convertToFile(item).join()
+        val output = File(folder.root, "456.ts")
+        assertFalse(downloads.conversionFailed.value)
+        assertEquals(provider.uri(output).toString(), repository.getById(item.id)?.url)
+        assertEquals("AB", output.readText())
+        assertEquals(updated, file.readText())
+        assertEquals("A", track.readText())
+        assertEquals("B", added.readText())
+    }
+
+    @Test
     fun conversionPreservesOrderRepeatedSegmentsAndOtherOwners() = runBlocking {
         val dir = folder.newFolder("v")
         val item = playlist(dir, "a.ts", "b.ts", "a.ts")
@@ -74,6 +140,44 @@ class DownloadFinalizationTest {
         assertEquals("B", File(dir, "b.ts").readText())
         assertEquals("INIT", File(dir, "init.mp4").readText())
         assertEquals("keep", unrelated.readText())
+    }
+
+    @Test
+    fun conversionProtectsTracksReferencedFromOtherDirectories() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts", "b.ts", "c.ts")
+        val a = File(dir, "a.ts").apply { writeText("A") }
+        val b = File(dir, "b.ts").apply { writeText("B") }
+        val c = File(dir, "c.ts").apply { writeText("C") }
+        val init = File(dir, "init.mp4")
+        val other = File(folder.newFolder("other"), "456.m3u8").apply {
+            writeText("#EXTM3U\n#EXT-X-MAP:URI=\"${init.toURI()}\"\n#EXTINF:5,\n${a.path}\n#EXTINF:5,\n../source/b.ts\n#EXT-X-ENDLIST")
+        }
+        save(OfflineVideo(url = other.toURI().toString(), status = OfflineVideo.STATUS_DOWNLOADED))
+
+        model.convertToFile(item).join()
+        assertEquals("INITABC", File(requireNotNull(repository.getById(item.id)?.url)).readText())
+        assertFalse(File(requireNotNull(item.url)).exists())
+        assertFalse(c.exists())
+        assertTrue(other.exists())
+        assertEquals("A", a.readText())
+        assertEquals("B", b.readText())
+        assertEquals("INIT", init.readText())
+    }
+
+    @Test
+    fun unavailableRegisteredPlaylistPreventsDestructiveCleanup() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts")
+        val a = File(dir, "a.ts").apply { writeText("A") }
+        val missing = File(folder.newFolder("offline"), "456.m3u8")
+        save(OfflineVideo(url = missing.path, status = OfflineVideo.STATUS_DOWNLOADED))
+
+        model.convertToFile(item).join()
+        assertEquals("INITA", File(requireNotNull(repository.getById(item.id)?.url)).readText())
+        assertTrue(File(requireNotNull(item.url)).isFile)
+        assertEquals("A", a.readText())
+        assertEquals("INIT", File(dir, "init.mp4").readText())
     }
 
     @Test
