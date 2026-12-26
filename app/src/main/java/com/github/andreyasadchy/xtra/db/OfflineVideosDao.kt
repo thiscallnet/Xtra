@@ -63,6 +63,9 @@ interface OfflineVideosDao {
     """)
     fun completeConversion(id: Int, source: String, target: String, thumbnail: String, count: Int): Int
 
+    @Query("UPDATE videos SET status = :status WHERE id = :id AND status = ${OfflineVideo.STATUS_MOVING}")
+    fun completeMove(id: Int, status: Int)
+
     @Query("UPDATE videos SET last_watch_position = :position WHERE id = :id")
     fun updatePosition(id: Int, position: Long)
 

@@ -181,6 +181,65 @@ class DownloadFinalizationTest {
     }
 
     @Test
+    fun lateChatPickerKeepsThePublishedDownload() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts")
+        File(dir, "a.ts").writeText("A")
+        val chat = folder.newFile("chat.json").apply { writeText("""{"video":{"title":"Attached"}}""") }
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", chat)
+        model.convertToFile(item).join()
+        val published = requireNotNull(repository.getById(item.id)?.url)
+        repository.updatePosition(item.id, 1234L)
+
+        model.updateChatUrl(uri, item).join()
+        val current = requireNotNull(repository.getById(item.id))
+        assertEquals(published, current.url)
+        assertEquals(1234L, current.lastWatchPosition)
+        assertEquals(uri.toString(), current.chatUrl)
+        assertEquals("Attached", current.name)
+        assertEquals("INITA", File(published).readText())
+    }
+
+    @Test
+    fun lateMovePickerCannotRestoreTheRemovedPlaylist() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts")
+        File(dir, "a.ts").writeText("A")
+        model.convertToFile(item).join()
+        val published = requireNotNull(repository.getById(item.id)?.url)
+
+        model.moveToSharedStorage(android.net.Uri.EMPTY, item).join()
+        val current = requireNotNull(repository.getById(item.id))
+        assertEquals(published, current.url)
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, current.status)
+        assertEquals("INITA", File(published).readText())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun currentMoveSelectionWorksInBothDirections() = runBlocking {
+        val provider = DownloadTestProvider(folder.newFolder("shared"))
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val local = folder.newFile("example.ts").apply { writeText("video") }
+        val item = save(OfflineVideo(url = local.path, status = OfflineVideo.STATUS_DOWNLOADED))
+
+        downloads.moveToSharedStorage(provider.tree, item).join()
+        val shared = requireNotNull(repository.getById(item.id))
+        val moved = File(folder.root, "shared/example.ts")
+        assertEquals(provider.uri(moved).toString(), shared.url)
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, shared.status)
+        assertEquals("video", moved.readText())
+        assertFalse(local.exists())
+
+        downloads.moveToAppStorage(folder.root.path, shared).join()
+        val restored = requireNotNull(repository.getById(item.id))
+        assertEquals(local.path, restored.url)
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, restored.status)
+        assertEquals("video", local.readText())
+        assertFalse(moved.exists())
+    }
+
+    @Test
     fun failedCopyAndRejectedDatabaseCommitPreserveOriginalForRetry() = runBlocking {
         val dir = folder.newFolder("v")
         val item = playlist(dir, "a.ts", "b.ts")

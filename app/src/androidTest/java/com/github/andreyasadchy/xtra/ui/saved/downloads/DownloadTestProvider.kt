@@ -18,7 +18,7 @@ import java.io.File
 /** A tree backed only by this test's temporary directory. */
 internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     private val root = root.canonicalFile
-    private val tree = DocumentsContract.buildTreeDocumentUri("test.downloads", "downloads")
+    val tree = DocumentsContract.buildTreeDocumentUri("test.downloads", "downloads")
 
     var listingIncomplete = false
     var onCreateOutput: (() -> Unit)? = null

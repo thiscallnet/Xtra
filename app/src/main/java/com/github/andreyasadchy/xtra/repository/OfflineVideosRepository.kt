@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class OfflineVideosRepository(
     private val offlineVideosDao: OfflineVideosDao,
@@ -17,6 +18,7 @@ class OfflineVideosRepository(
 
     // Deletes and conversions must inspect shared playlists in sequence, even across Saved hosts.
     val deletionMutex = Mutex()
+    internal val videosInUse = ConcurrentHashMap.newKeySet<Int>()
 
     fun getAll() = offlineVideosDao.getAll()
 
@@ -101,6 +103,10 @@ class OfflineVideosRepository(
         check(offlineVideosDao.completeConversion(id, source, target, thumbnail, count) == 1) {
             "The original playlist is no longer available"
         }
+    }
+
+    suspend fun completeMove(id: Int, status: Int) = withContext(Dispatchers.IO) {
+        offlineVideosDao.completeMove(id, status)
     }
 
     suspend fun updatePosition(id: Int, position: Long) = withContext(Dispatchers.IO) {

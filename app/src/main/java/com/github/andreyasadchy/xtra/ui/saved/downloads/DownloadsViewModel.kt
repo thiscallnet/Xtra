@@ -39,7 +39,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
-import java.util.concurrent.ConcurrentHashMap
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -62,7 +61,7 @@ class DownloadsViewModel(
             ?: throw IOException("Unable to open download file")
 
     var selectedVideo: OfflineVideo? = null
-    private val videosInUse = ConcurrentHashMap.newKeySet<Int>()
+    private val videosInUse = offlineVideosRepository.videosInUse
     private var bulkDeleteJob: Job? = null
     private val _deleteFailed = MutableStateFlow(false)
     val deleteFailed = _deleteFailed.asStateFlow()
@@ -270,15 +269,35 @@ class DownloadsViewModel(
         }
     }
 
-    fun moveToSharedStorage(newUri: Uri, video: OfflineVideo) {
-        val videoUrl = video.url
-        if (videoUrl != null && videosInUse.add(video.id)) {
-            viewModelScope.launch(Dispatchers.IO) {
-                offlineVideosRepository.update(video.apply {
-                    progress = 0
-                    maxProgress = 100
-                    status = OfflineVideo.STATUS_MOVING
-                })
+    // A picker can return after conversion has committed a new URL and retired the playlist.
+    private suspend fun moveIfCurrent(selected: OfflineVideo, move: suspend (OfflineVideo, String) -> Unit) {
+        val source = selected.url ?: return
+        if (!videosInUse.add(selected.id)) return
+        try {
+            val current = offlineVideosRepository.getById(selected.id) ?: return
+            if (current.url != source) return
+            offlineVideosRepository.update(current.apply {
+                progress = 0
+                maxProgress = 100
+                status = OfflineVideo.STATUS_MOVING
+            })
+            var status = OfflineVideo.STATUS_FAILED
+            try {
+                move(current, source)
+                status = OfflineVideo.STATUS_DOWNLOADED
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+            } finally {
+                withContext(NonCancellable) { offlineVideosRepository.completeMove(current.id, status) }
+            }
+        } finally {
+            videosInUse.remove(selected.id)
+        }
+    }
+
+    fun moveToSharedStorage(newUri: Uri, selected: OfflineVideo) =
+        viewModelScope.launch(Dispatchers.IO) {
+            moveIfCurrent(selected) { video, videoUrl ->
                 if (videoUrl.endsWith(".m3u8")) {
                     val oldPlaylistFile = File(videoUrl)
                     if (oldPlaylistFile.exists()) {
@@ -428,26 +447,12 @@ class DownloadsViewModel(
                         oldChatFile?.delete()
                     }
                 }
-            }.invokeOnCompletion { error ->
-                videosInUse.remove(video.id)
-                viewModelScope.launch(Dispatchers.IO) {
-                    offlineVideosRepository.update(video.apply {
-                        status = if (error == null) OfflineVideo.STATUS_DOWNLOADED else OfflineVideo.STATUS_FAILED
-                    })
-                }
             }
         }
-    }
 
-    fun moveToAppStorage(path: String, video: OfflineVideo) {
-        val videoUrl = video.url
-        if (videoUrl != null && videosInUse.add(video.id)) {
-            viewModelScope.launch(Dispatchers.IO) {
-                offlineVideosRepository.update(video.apply {
-                    progress = 0
-                    maxProgress = 100
-                    status = OfflineVideo.STATUS_MOVING
-                })
+    fun moveToAppStorage(path: String, selected: OfflineVideo) =
+        viewModelScope.launch(Dispatchers.IO) {
+            moveIfCurrent(selected) { video, videoUrl ->
                 if (videoUrl.endsWith(".m3u8")) {
                     val oldPlaylistFileName = Uri.decode(videoUrl.substringAfterLast("%2F"))
                     val oldVideoDirectoryUri = videoUrl.substringBeforeLast("%2F")
@@ -608,20 +613,13 @@ class DownloadsViewModel(
                         }
                     }
                 }
-            }.invokeOnCompletion { error ->
-                videosInUse.remove(video.id)
-                viewModelScope.launch(Dispatchers.IO) {
-                    offlineVideosRepository.update(video.apply {
-                        status = if (error == null) OfflineVideo.STATUS_DOWNLOADED else OfflineVideo.STATUS_FAILED
-                    })
-                }
             }
         }
-    }
 
-    fun updateChatUrl(newUri: Uri, video: OfflineVideo) {
-        if (!videosInUse.contains(video.id)) {
-            viewModelScope.launch(Dispatchers.IO) {
+    fun updateChatUrl(newUri: Uri, selected: OfflineVideo) =
+        viewModelScope.launch(Dispatchers.IO) {
+            if (!videosInUse.add(selected.id)) return@launch
+            try {
                 var id: String? = null
                 var title: String? = null
                 var uploadDate: Long? = null
@@ -665,7 +663,8 @@ class DownloadsViewModel(
                     if (e is CancellationException) throw e
 
                 }
-                offlineVideosRepository.update(video.apply {
+                val current = offlineVideosRepository.getById(selected.id) ?: return@launch
+                offlineVideosRepository.update(current.apply {
                     if (!title.isNullOrBlank()) this.name = title
                     if (!channelId.isNullOrBlank()) this.channelId = channelId
                     if (!channelLogin.isNullOrBlank()) this.channelLogin = channelLogin
@@ -677,9 +676,10 @@ class DownloadsViewModel(
                     if (!id.isNullOrBlank()) this.videoId = id
                     chatUrl = newUri.toString()
                 })
+            } finally {
+                videosInUse.remove(selected.id)
             }
         }
-    }
 
     fun deleteSelected(ids: Set<String>, keepFiles: Boolean) {
         if (bulkDeleteJob?.isActive == true) return
