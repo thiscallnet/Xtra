@@ -148,6 +148,8 @@
     <string name="bold_usernames">粗体用户名称</string>
     <string name="message_limit">信息限制</string>
     <string name="player_defaultquality">默认播放器质量</string>
+    <string name="player_native_hls">原生 HLS 播放（实验性）</string>
+    <string name="player_native_hls_summary">使用原生代码处理兼容的 H.264 直播和录像。其他格式使用 Media3。请重新打开播放器以应用更改。</string>
     <string name="player_doubletap">双轻触以开关聊天室</string>
     <string name="player_channel">显示频道名称</string>
     <string name="player_pause">在直播串流上显示暂停按钮</string>

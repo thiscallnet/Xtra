@@ -148,6 +148,8 @@
     <string name="bold_usernames">Nomes de usuário em negrito</string>
     <string name="message_limit">Limite de mensagens</string>
     <string name="player_defaultquality">Qualidade padrão do reprodutor</string>
+    <string name="player_native_hls">Reprodução HLS nativa (experimental)</string>
+    <string name="player_native_hls_summary">Processa transmissões e VODs H.264 compatíveis com código nativo. Outros formatos usam o Media3. Reabra o player para aplicar a alteração.</string>
     <string name="player_doubletap">Toque duas vezes para alterar o chat</string>
     <string name="player_channel">Mostrar o nome do canal</string>
     <string name="player_pause">Mostrar botão de pausa em transmissões ao vivo</string>

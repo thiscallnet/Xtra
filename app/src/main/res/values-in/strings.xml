@@ -148,6 +148,8 @@
     <string name="bold_usernames">Tebali nama pengguna</string>
     <string name="message_limit">Batasi pesan</string>
     <string name="player_defaultquality">Kualitas pemutar default</string>
+    <string name="player_native_hls">Pemutaran HLS native (eksperimental)</string>
+    <string name="player_native_hls_summary">Proses siaran langsung dan VOD H.264 yang kompatibel dengan kode native. Format lainnya memakai Media3. Buka kembali pemutar untuk menerapkan perubahan.</string>
     <string name="player_doubletap">Ketuk dua kali untuk toggle chat</string>
     <string name="player_channel">Tampilkan nama channel</string>
     <string name="player_pause">Tampilkan tombol jeda di livestream</string>

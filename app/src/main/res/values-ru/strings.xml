@@ -148,6 +148,8 @@
     <string name="bold_usernames">Жирный шрифт имён участников</string>
     <string name="message_limit">Ограничение сообщений</string>
     <string name="player_defaultquality">Качество видео по умолчанию</string>
+    <string name="player_native_hls">Нативное воспроизведение HLS (экспериментально)</string>
+    <string name="player_native_hls_summary">Обрабатывать совместимые трансляции и записи H.264 в нативном коде. Для других форматов используется Media3. Чтобы применить изменение, откройте плеер заново.</string>
     <string name="player_doubletap">Вызывать чат двойным касанием</string>
     <string name="player_channel">Показать название канала</string>
     <string name="player_pause">Кнопка паузы в прямых трансляциях</string>

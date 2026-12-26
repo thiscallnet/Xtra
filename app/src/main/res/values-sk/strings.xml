@@ -708,6 +708,8 @@
     <string name="bold_usernames">Tučné používateľské mená</string>
     <string name="message_limit">Limit správ</string>
     <string name="player_defaultquality">Predvolená kvalita prehrávača</string>
+    <string name="player_native_hls">Natívne prehrávanie HLS (experimentálne)</string>
+    <string name="player_native_hls_summary">Kompatibilné prenosy a záznamy H.264 spracuje natívny kód. Ostatné formáty používajú Media3. Zmenu použijete opätovným otvorením prehrávača.</string>
     <string name="player_doubletap">Dvojitým klepnutím prepnete čet</string>
     <string name="player_channel">Zobraziť názov kanála</string>
     <string name="player_pause">Zobraziť tlačidlo pozastavenia v priamych prenosoch</string>
