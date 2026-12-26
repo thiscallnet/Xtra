@@ -4,13 +4,17 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Animatable
+import android.graphics.RenderNode
+import android.graphics.drawable.Drawable
 import android.os.Build
+import android.view.View
 import android.util.Base64
 import androidx.test.platform.app.InstrumentationRegistry
 import coil3.asDrawable
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatSpriteLayer
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +31,62 @@ class NativeEmoteAtlasTest {
             "21f90400040000002c0000000001000100000202440100" +
             "21f904000c0000002c00000000010001000002024c01003b"
         ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test
+    fun twoAtlasesPublishOneRowAfterBothFramesAdvance() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        val first = requireNotNull(NativeEmoteAtlas.decode(gif))
+        val second = requireNotNull(NativeEmoteAtlas.decode(gif.copyOf()))
+        assertTrue(first.getConstantState().sheet === second.getConstantState().sheet)
+        assertTrue(first.getConstantState() !== second.getConstantState())
+        val changedPalette = gif.copyOf().apply { this[13] = 0 }
+        val third = requireNotNull(NativeEmoteAtlas.decode(changedPalette))
+        assertTrue(first.getConstantState().sheet !== third.getConstantState().sheet)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val layer = ChatSpriteLayer()
+            val host = object : View(instrumentation.targetContext) {
+                var changes = 0
+                override fun invalidate() { changes++ }
+            }
+            val callback = object : Drawable.Callback {
+                override fun invalidateDrawable(who: Drawable) {
+                    check(layer.update(who as AtlasSprite, host))
+                }
+                override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) = Unit
+                override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
+            }
+            val sprites = listOf(first, second)
+            try {
+                layer.begin(20, 10)
+                sprites.forEachIndexed { index, sprite ->
+                    sprite.callback = callback
+                    sprite.setBounds(0, 0, 10, 10)
+                    sprite.start()
+                    layer.add(sprite, index * 10, 0)
+                }
+                val root = RenderNode("test").apply { setPosition(0, 0, 20, 10) }
+                layer.finish(root.beginRecording())
+                root.endRecording()
+                host.changes = 0
+                val changed = mutableListOf<AtlasSprite>()
+                for (sprite in sprites) {
+                    val atlas = sprite.getConstantState()
+                    atlas.tick(atlas.startedAt + 40, changed)
+                }
+                assertEquals(0, host.changes)
+                assertEquals(sprites, changed)
+                changed.forEach { it.publishFrame(1) }
+                assertEquals(1, host.changes)
+                second.publishFrame(2)
+                assertEquals(2, host.changes)
+                first.invalidateSelf()
+                assertEquals(3, host.changes)
+            } finally {
+                sprites.forEach { it.stop() }
+            }
+        }
+    }
 
     @Test
     fun decoderRejectsMalformedAndOversizedData() = runBlocking {

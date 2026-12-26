@@ -11,6 +11,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.os.SystemClock
 import android.util.Log
+import android.util.LruCache
 import android.view.Choreographer
 import androidx.annotation.Keep
 import coil3.DrawableImage
@@ -19,10 +20,13 @@ import coil3.decode.DecodeResult
 import coil3.decode.Decoder
 import com.github.andreyasadchy.xtra.BuildConfig
 import java.lang.ref.WeakReference
+import java.security.MessageDigest
 import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import okio.ByteString.Companion.toByteString
 
 /** The normal Coil request remains responsible for fetch, cancellation, disk cache and fallback. */
 @Keep
@@ -31,6 +35,12 @@ internal object NativeEmoteAtlas {
     private const val MAX_RESIDENT = 16 * 1024 * 1024
     private val worker = Dispatchers.Default.limitedParallelism(1)
     private val resident = ArrayList<WeakReference<Bitmap>>()
+    // A row can lose its final observer and immediately bind the same animation again.
+    // Index decoded pixels without keeping them alive or sharing mutable playback state.
+    // Access to the digest and index stays on the serialized decoder worker.
+    private class Sheet(bitmap: Bitmap, val meta: IntArray) : WeakReference<Bitmap>(bitmap)
+    private val sheets = LruCache<ByteString, Sheet>(128)
+    private val digest by lazy { MessageDigest.getInstance("SHA-256") }
     private val available by lazy {
         Build.VERSION.SDK_INT >= 31 && try {
             System.loadLibrary("xtra_atlas")
@@ -60,6 +70,13 @@ internal object NativeEmoteAtlas {
     internal suspend fun decode(bytes: ByteArray): AtlasSprite? = withContext(worker) {
         if (!available || bytes.size > MAX_ENCODED) return@withContext null
         try {
+            val key = digest.digest(bytes).toByteString()
+            val cached = sheets.get(key)
+            val sheet = cached?.get()
+            if (sheet != null && !sheet.isRecycled) {
+                if (BuildConfig.PERF_DIAGNOSTICS) Log.d("XtraAtlas", "Reused decoded sheet")
+                return@withContext FrameAtlas(sheet, cached.meta).newDrawable()
+            }
             val meta = unpack(bytes, null) ?: return@withContext null
             val columns = meta[2]
             val rows = (meta.size - 3 + columns - 1) / columns
@@ -75,6 +92,7 @@ internal object NativeEmoteAtlas {
                 return@withContext null
             }
             resident += WeakReference(bitmap)
+            sheets.put(key, Sheet(bitmap, meta))
             bitmap.prepareToDraw()
             if (BuildConfig.PERF_DIAGNOSTICS) {
                 Log.d("XtraAtlas", "frames=${meta.size - 3} bytes=${bitmap.allocationByteCount}")
@@ -128,13 +146,15 @@ internal class FrameAtlas(val sheet: Bitmap, meta: IntArray) : Drawable.Constant
         source.offsetTo(1 + index % columns * (width + 2), 1 + index / columns * (height + 2))
     }
 
-    fun tick(now: Long): Long {
+    fun tick(now: Long, changed: MutableList<AtlasSprite>? = null): Long {
         if (subscribers.isEmpty()) return Long.MAX_VALUE
         val phase = (now - startedAt).coerceAtLeast(0) % ends.last()
         val next = ends.indexOfFirst { it > phase }
         if (frame != next) {
             select(next)
-            for (sprite in subscribers.keys) sprite.invalidateSelf()
+            for (sprite in subscribers.keys) {
+                if (changed == null) sprite.invalidateSelf() else changed.add(sprite)
+            }
         }
         return now + ends[next] - phase
     }
@@ -147,6 +167,8 @@ private object AtlasClock : Choreographer.FrameCallback {
     private val choreographer = Choreographer.getInstance()
     private val deadlines = mutableMapOf<FrameAtlas, Long>()
     private var pending = Long.MAX_VALUE
+    private val changed = ArrayList<AtlasSprite>()
+    private var batch = 0L
 
     fun schedule(atlas: FrameAtlas, due: Long) {
         deadlines[atlas] = due
@@ -173,18 +195,40 @@ private object AtlasClock : Choreographer.FrameCallback {
         val iterator = deadlines.entries.iterator()
         while (iterator.hasNext()) {
             val entry = iterator.next()
-            val due = if (entry.value > now) entry.value else entry.key.tick(now)
+            val due = if (entry.value > now) entry.value else entry.key.tick(now, changed)
             if (due == Long.MAX_VALUE) iterator.remove() else {
-                entry.setValue(due)
+                if (due != entry.value) entry.setValue(due)
                 nearest = minOf(nearest, due)
             }
         }
         post(nearest)
+        // Select every due source rectangle before any row records its display list.
+        // Drawable callbacks may also stop animations and mutate the deadline map.
+        if (changed.isEmpty()) return
+        batch++
+        try {
+            for (i in changed.indices) changed[i].publishFrame(batch)
+        } finally {
+            changed.clear()
+        }
     }
 }
 
 internal class AtlasSprite(private val atlas: FrameAtlas) : Drawable(), Animatable, DrawableImage.SizeProvider {
     var layerOnly = true
+    var publishingBatch = 0L
+        private set
+
+    fun publishFrame(batch: Long) {
+        if (!running) return
+        publishingBatch = batch
+        try {
+            invalidateSelf()
+        } finally {
+            publishingBatch = 0L
+        }
+    }
+
     private var running = false
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     override val size get() = atlas.sheet.allocationByteCount.toLong()

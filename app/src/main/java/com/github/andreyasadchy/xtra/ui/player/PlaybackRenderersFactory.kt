@@ -36,6 +36,14 @@ open class PlaybackRenderersFactory(
     private val preferences = context.applicationContext.prefs()
     private lateinit var delay: PlaybackDelay
 
+    // Keep the replacement Goldfish renderer in sync with the regular renderer in A/B tests.
+    @androidx.annotation.VisibleForTesting
+    internal var useVideoDeadlines = false
+        set(value) {
+            field = value
+            setEnableMediaCodecVideoRendererDurationToProgressUs(value)
+        }
+
     internal fun enableNativePlayback() {
         // Keep platform codec quirks and format checks. Prefer hardware without
         // removing software candidates when a device rejects initialization.
@@ -137,6 +145,7 @@ open class PlaybackRenderersFactory(
             out[videoRendererIndex] = GoldfishVideoRenderer(
                 MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(codecAdapterFactory)
+                    .setEnableDurationToProgressUs(useVideoDeadlines)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
