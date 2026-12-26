@@ -7,6 +7,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
+import com.github.andreyasadchy.xtra.util.IsolatedPreferencesContext
 import com.github.andreyasadchy.xtra.util.BuildMetadata
 import java.util.concurrent.Executors
 import kotlinx.coroutines.runBlocking
@@ -25,11 +26,12 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class DiagnosticsRequestInstrumentationTest {
+    private val context = IsolatedPreferencesContext(ApplicationProvider.getApplicationContext())
     private lateinit var logger: DiagnosticsLogger
 
     @Before
     fun enableDiagnostics() {
-        logger = DiagnosticsLogger(ApplicationProvider.getApplicationContext()).also {
+        logger = DiagnosticsLogger(context).also {
             it.setEnabled(true)
             it.clear()
         }
@@ -52,8 +54,8 @@ class DiagnosticsRequestInstrumentationTest {
     }
 
     @After
-    fun disableDiagnostics() {
-        logger.setEnabled(false)
+    fun closePreferences() {
+        context.close()
     }
 
     @Test

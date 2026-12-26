@@ -67,6 +67,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatNamePaint
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.chatEdgePaddingDp
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatSizing
+import com.github.andreyasadchy.xtra.util.IsolatedPreferencesContext
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -268,13 +269,8 @@ class ChatMessageTextViewTest {
 
     @Test
     fun chatSizeModifierScalesTextEmoteAndBadgeDimensions() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = context.prefs()
-        val oldModifier = prefs.getInt(C.CHAT_SIZE_MODIFIER, 100)
-        val oldText = prefs.getString(C.CHAT_TEXT_SIZE, null)
-        val oldEmote = prefs.getString(C.CHAT_EMOTE_SIZE, null)
-        val oldBadge = prefs.getString(C.CHAT_BADGE_SIZE, null)
-        try {
+        IsolatedPreferencesContext(InstrumentationRegistry.getInstrumentation().targetContext).use { context ->
+            val prefs = context.prefs()
             prefs.edit()
                 .putString(C.CHAT_TEXT_SIZE, "14")
                 .putString(C.CHAT_EMOTE_SIZE, "20")
@@ -299,12 +295,6 @@ class ChatMessageTextViewTest {
             assertTrue(normal.emoteHeightPx < double.emoteHeightPx)
             assertTrue(half.badgeHeightPx < normal.badgeHeightPx)
             assertTrue(normal.badgeHeightPx < double.badgeHeightPx)
-        } finally {
-            val editor = prefs.edit().putInt(C.CHAT_SIZE_MODIFIER, oldModifier)
-            if (oldText == null) editor.remove(C.CHAT_TEXT_SIZE) else editor.putString(C.CHAT_TEXT_SIZE, oldText)
-            if (oldEmote == null) editor.remove(C.CHAT_EMOTE_SIZE) else editor.putString(C.CHAT_EMOTE_SIZE, oldEmote)
-            if (oldBadge == null) editor.remove(C.CHAT_BADGE_SIZE) else editor.putString(C.CHAT_BADGE_SIZE, oldBadge)
-            editor.apply()
         }
     }
 
