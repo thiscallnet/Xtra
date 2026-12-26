@@ -40,14 +40,22 @@ try {
     if ($case.installs -or $case.verified -ne 1 -or (Get-Content $tasks) -notmatch 'xtraDebugAbi=x86_64') {
         throw 'Expected verified reuse with a single ABI.'
     }
-    & $script @options -Reinstall -Universal
-    if ((Get-Content $tasks) -match 'xtraDebugAbi' -or $case.installs -ne 1) { throw 'Expected universal reinstall.' }
+    $priorAbi = $env:ORG_GRADLE_PROJECT_xtraDebugAbi
+    try {
+        $env:ORG_GRADLE_PROJECT_xtraDebugAbi = 'x86_64'
+        & $script @options -Reinstall -Universal
+        if ((Get-Content $tasks) -notmatch '-PxtraDebugAbi=universal' -or $case.installs -ne 1) {
+            throw 'Expected an explicit override of the inherited ABI.'
+        }
+    } finally {
+        $env:ORG_GRADLE_PROJECT_xtraDebugAbi = $priorAbi
+    }
     $case.hash = 'f' * 64
     & $script @options
     $case.abi = 'unknown'
     $case.present = $false
     & $script @options
-    if ((Get-Content $tasks) -match 'xtraDebugAbi' -or $case.installs -ne 3 -or $case.verified -ne 4) {
+    if ((Get-Content $tasks) -notmatch '-PxtraDebugAbi=universal' -or $case.installs -ne 3 -or $case.verified -ne 4) {
         throw 'Missing or changed package was not installed and verified.'
     }
     $case.free = 0

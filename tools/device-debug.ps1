@@ -51,6 +51,8 @@ $abi = Invoke-Target shell getprop ro.product.cpu.abi
 $buildArgs = @(':app:assembleDebug', "--max-workers=$MaxWorkers")
 if (!$Universal -and $abi -cin @('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a')) {
     $buildArgs += "-PxtraDebugAbi=$abi"
+} else {
+    $buildArgs += '-PxtraDebugAbi=universal'
 }
 Push-Location $root
 try {
