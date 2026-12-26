@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 
 
@@ -19,6 +20,16 @@ def timestamp(value):
     return instant.astimezone(timezone.utc)
 
 
+def working_changes():
+    return git("status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none").splitlines()
+
+
+def nonblank(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Expected a nonblank note.")
+    return value
+
+
 def digest(path):
     if not path.is_file() or not path.stat().st_size:
         return None
@@ -32,7 +43,7 @@ def digest(path):
 def save(args):
     if args.file.resolve().is_relative_to(Path(git("rev-parse", "--show-toplevel")).resolve()):
         raise ValueError("Keep the checkpoint outside this checkout.")
-    dirty = git("status", "--porcelain")
+    dirty = working_changes()
     paths = [path.resolve() for path in args.evidence]
     hashes = [digest(path) for path in paths]
     if None in hashes:
@@ -40,7 +51,7 @@ def save(args):
     snapshot = {
         "head": git("rev-parse", "HEAD"),
         "last_commit_files": git("show", "--format=", "--name-only", "HEAD").splitlines(),
-        "uncommitted": dirty.splitlines(),
+        "uncommitted": dirty,
         "checks": args.check,
         "evidence": [str(path) for path in paths],
         "sha256": hashes,
@@ -63,18 +74,24 @@ def resume(path):
         if not isinstance(values, list) or not all(isinstance(v, str) and v.strip() for v in values):
             raise ValueError(f"Invalid {key}.")
     for key in ("open_question", "next_command"):
-        if not isinstance(snapshot[key], str) or not snapshot[key].strip():
-            raise ValueError(f"Invalid {key}.")
+        nonblank(snapshot[key])
+    if not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", snapshot["head"]):
+        raise ValueError("Invalid commit ID.")
+    if (len(snapshot["sha256"]) != len(snapshot["evidence"])
+            or any(not re.fullmatch(r"[a-f0-9]{64}", digest_value) for digest_value in snapshot["sha256"])
+            or any(not Path(p).is_absolute() for p in snapshot["evidence"])):
+        raise ValueError("Invalid evidence metadata.")
+    reset = snapshot["retry_at"]
+    retry = None if reset is None else timestamp(reset)
     if (snapshot["head"] != git("rev-parse", "HEAD") or snapshot["uncommitted"]
-            or git("status", "--porcelain")):
+            or working_changes()):
         print("Revision or working files changed or were dirty. Recheck before reuse.")
         return 1
     if (not snapshot["checks"] or not snapshot["evidence"]
             or [digest(Path(p)) for p in snapshot["evidence"]] != snapshot["sha256"]):
         print("Missing or changed evidence. Recheck before reuse.")
         return 1
-    reset = snapshot["retry_at"]
-    if reset is not None and timestamp(reset) > datetime.now(timezone.utc):
+    if retry is not None and retry > datetime.now(timezone.utc):
         print("Retry time has not arrived. Defer the limited request.")
         return 75
     print("Clean revision matches. Inspect the reported checks and evidence before reuse.")
@@ -86,10 +103,10 @@ def main():
     modes = parser.add_subparsers(dest="action", required=True)
     write = modes.add_parser("save")
     write.add_argument("file", type=Path)
-    write.add_argument("--check", action="append", default=[])
+    write.add_argument("--check", action="append", type=nonblank, default=[])
     write.add_argument("--evidence", action="append", type=Path, default=[])
-    write.add_argument("--question", required=True)
-    write.add_argument("--next-command", required=True)
+    write.add_argument("--question", type=nonblank, required=True)
+    write.add_argument("--next-command", type=nonblank, required=True)
     write.add_argument("--retry-at", type=timestamp, help="ISO timestamp with time zone")
     modes.add_parser("resume").add_argument("file", type=Path)
     args = parser.parse_args()

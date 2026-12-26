@@ -30,6 +30,7 @@ class InvestigationTest(unittest.TestCase):
             args = ["--check", "unit passed", "--evidence", log, "--question", "next?",
                     "--next-command", "touch unwanted"]
             check(2, "save", repo / "unsafe", *args)
+            check(2, "save", note, *args, "--question", "   ")
             check(0, "save", note, *args)
             check(2, "save", note, *args)
             check(0, "resume", note)
@@ -37,10 +38,15 @@ class InvestigationTest(unittest.TestCase):
             check(0, "save", later, *args, "--retry-at", "2999-01-01T00:00:00+00:00")
             check(75, "resume", later)
             self.assertFalse((repo / "unwanted").exists())
+            subprocess.run(["git", "config", "--local", "status.showUntrackedFiles", "no"],
+                           cwd=repo, check=True)
             change = repo / "change"
             change.touch()
             check(1, "resume", note)
+            dirty = root / "dirty.json"
+            check(0, "save", dirty, *args)
             change.unlink()
+            check(1, "resume", dirty)
             log.write_text("no")
             check(1, "resume", note)
             log.write_text("")

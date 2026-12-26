@@ -20,3 +20,4 @@ It never schedules a retry or calls a provider. Stale or incomplete work exits 1
 Invalid inputs exit 2. A match exits 0 and still needs manual inspection of test
 outcomes and artifact identity. The helper compares SHA-256 digests of the evidence files.
 Any dirty source state at save or resume requires fresh verification.
+Inspect ignored local build settings separately. They do not appear in Git status.
