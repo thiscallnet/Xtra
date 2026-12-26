@@ -39,13 +39,16 @@ data class UpdateRelease(
     fun expectedSha256For(asset: UpdateAsset): String? = artifactSha256[asset.name]
         ?: expectedSha256.takeIf { asset.name == "app-release.apk" }
 
-    val structuredReleaseNotes: StructuredReleaseNotes
-        get() = StructuredReleaseNotes(
-            releaseNotes.mapIndexed { index, text ->
+    // Older compact histories only have text and parallel kinds. Filter after pairing
+    // them, without invalidating the cache or changing the release used for updates.
+    val structuredReleaseNotes: StructuredReleaseNotes by lazy {
+        StructuredReleaseNotes(
+            releaseNotes.mapIndexedNotNull { index, text ->
+                if (InternalReleaseNotes.matches(text)) return@mapIndexedNotNull null
                 ChangeItem(text, releaseNoteKinds.getOrNull(index) ?: ReleaseNotes.kindFor(text))
             },
         )
-
+    }
 }
 
 @Serializable
