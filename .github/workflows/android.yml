@@ -21,22 +21,60 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-    - name: Checkout sources
+    - &checkout
+      name: Checkout sources
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
+        fetch-depth: 2
         persist-credentials: false
-    - name: Setup Java
+    # Check the PR merge tree inside each job so app changes never wait for
+    # a separate routing job. Missing history and diff errors run the full job.
+    - &inputs
+      name: Check Android build inputs
+      id: inputs
+      if: github.event_name == 'pull_request'
+      env:
+        BASE: ${{ github.event.pull_request.base.sha }}
+        JOB: ${{ github.job }}
+      shell: bash
+      run: |
+        if [[ -z "$BASE" || "$(git rev-parse HEAD^1)" != "$BASE" ]]; then
+          exit 0
+        fi
+        unrelated=(
+          ':(exclude,glob)*.md' ':(exclude)docs/' ':(exclude)fastlane/' ':(exclude)tools/'
+          ':(exclude).github/workflows/codeql.yml' ':(exclude).github/workflows/publish-release.yml'
+          ':(exclude).github/workflows/caption-runtime.yml' ':(exclude).github/workflows/custom-geckoview.yml'
+        )
+        # Only packaging reads the pinned GeckoView recipe. Keep lint for
+        # changes to any Android source set, including tests.
+        case "$JOB" in
+          clip-instrumentation) unrelated+=(':(exclude)geckoview/' ':(exclude)app/src/test/') ;;
+          unit_tests) unrelated+=(':(exclude)geckoview/' ':(exclude)app/src/androidTest/') ;;
+          api_compatibility) unrelated+=(':(exclude)geckoview/') ;;
+          release_package) unrelated+=(':(exclude)app/src/test/' ':(exclude)app/src/androidTest/' ':(exclude)app/src/debug/') ;;
+          *) exit 0 ;;
+        esac
+        if git diff --quiet --no-renames "$BASE" HEAD -- . "${unrelated[@]}"; then
+          echo 'skip=true' >> "$GITHUB_OUTPUT"
+          echo "Skipped $JOB because this PR changes none of its inputs." >> "$GITHUB_STEP_SUMMARY"
+        fi
+    - &java
+      name: Setup Java
+      if: steps.inputs.outputs.skip != 'true'
       uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
       with:
         java-version: '21'
         distribution: 'temurin'
-    - name: Setup Gradle
+    - &gradle
+      name: Setup Gradle
+      if: steps.inputs.outputs.skip != 'true'
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in the Gradle daemon to avoid a second compiler heap
@@ -47,12 +85,30 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Enable KVM group perms
+      if: steps.inputs.outputs.skip != 'true'
       run: |
         echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
           | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
+      id: kvm
+    - name: Assemble test APKs while the emulator starts
+      if: steps.kvm.outcome == 'success'
+      shell: bash
+      run: |
+        # Leave the daemon warm for connectedDebugAndroidTest. Redirect all three
+        # streams so the runner can start the emulator action immediately.
+        setsid bash -c '
+          status=0
+          # The launching step ends before Gradle writes its profile summary.
+          export GITHUB_STEP_SUMMARY="$RUNNER_TEMP/assemble.summary"
+          python3 .github/scripts/gradle_profile.py --daemon --console=plain -PxtraDebugAbi=x86_64 \
+            :app:assembleDebug :app:assembleDebugAndroidTest || status=$?
+          echo "$status" > "$RUNNER_TEMP/assemble.status"
+        ' </dev/null > "$RUNNER_TEMP/assemble.log" 2>&1 &
+        echo "$!" > "$RUNNER_TEMP/assemble.pid"
     - name: Run instrumentation tests
+      if: steps.inputs.outputs.skip != 'true'
       uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
       with:
         api-level: 28
@@ -67,39 +123,56 @@ jobs:
         disable-animations: true
         disable-linux-hw-accel: false
         script: |
+          # The action runs each line in a separate shell. Join before touching the same Gradle outputs.
+          timeout 15m sh -c 'until test -s "$RUNNER_TEMP/assemble.status"; do sleep 1; done'
+          test "$(cat "$RUNNER_TEMP/assemble.status")" = 0
           # Keep the clip classes below synchronized with the clip instrumentation package.
           # Run the selected classes together so the APK is installed only once.
           # Reinstalling it for every filter can leave the emulator package
           # installer stuck during the repeated ADB uploads.
-          ./gradlew --no-daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
+          python3 .github/scripts/gradle_profile.py --daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
           grep -rh --include='TEST-*.xml' 'name="narrowPickerLabelsFitAndContrastAcrossThemes"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="repeatedBindsOnlyWriteChangedLabelsAndClearStaleTargets"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="recycledTagsKeepTheirViewsAndUseTheCurrentLabel"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="projectedMembershipMatchesFullRowsIncludingNullAndDuplicateIds"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="emptyOverviewDoesNotInflateAShelfAndCanRecover"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="styleChangesNotifyOnceAndIgnoreRepeats"' app/build/outputs/androidTest-results/connected
+    - name: Finish APK assembly and report its output
+      if: always()
+      shell: bash
+      run: |
+        # Boot can fail before the action runs its script. Stop only the session
+        # started above and surface the build log even when the join timed out.
+        [[ -s "$RUNNER_TEMP/assemble.pid" ]] || exit 0
+        if [[ ! -s "$RUNNER_TEMP/assemble.status" ]]; then
+          pid=$(cat "$RUNNER_TEMP/assemble.pid")
+          if [[ "$pid" =~ ^[1-9][0-9]+$ ]] && kill -TERM -- "-$pid" 2>/dev/null; then
+            for attempt in {1..10}; do
+              kill -0 -- "-$pid" 2>/dev/null || break
+              sleep 1
+            done
+            kill -KILL -- "-$pid" 2>/dev/null || true
+          fi
+          # A Gradle daemon can detach from the process group on this hosted runner.
+          timeout --kill-after=5s 15s ./gradlew --stop || true
+          echo "::error::APK assembly did not finish before emulator shutdown."
+        fi
+        cat "$RUNNER_TEMP/assemble.log"
+        if [[ -s "$RUNNER_TEMP/assemble.summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          cat "$RUNNER_TEMP/assemble.summary" >> "$GITHUB_STEP_SUMMARY" || echo "Gradle summary unavailable."
+        fi
+        test -s "$RUNNER_TEMP/assemble.status" && test "$(cat "$RUNNER_TEMP/assemble.status")" = 0
 
   unit_tests:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -108,34 +181,33 @@ jobs:
           echo "org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8"
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
+    - name: Check Gradle retry conditions
+      if: steps.inputs.outputs.skip != 'true'
+      run: bash .github/scripts/test-retry-gradle-resolution.sh
+    - name: Check Gradle profile summaries
+      if: steps.inputs.outputs.skip != 'true'
+      run: python3 .github/scripts/test-gradle-profile.py
     - name: Run JVM tests
+      if: steps.inputs.outputs.skip != 'true'
       timeout-minutes: 12
-      run: ./gradlew testDebugUnitTest --console=plain
+      run: >-
+        bash .github/scripts/retry-gradle-resolution.sh
+        python3 .github/scripts/gradle_profile.py testDebugUnitTest --console=plain
 
     - name: Check resource localization hygiene
+      if: steps.inputs.outputs.skip != 'true'
       run: python3 .github/scripts/check-resources.py
 
   api_compatibility:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -145,48 +217,22 @@ jobs:
           echo "kotlin.compiler.execution.strategy=in-process"
         } >> "$HOME/.gradle/gradle.properties"
     - name: Check Android API compatibility
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
-      run: |
-        lint=(./gradlew :app:lintRelease -PxtraLintErrorsOnly=true --console=plain)
-        log="$RUNNER_TEMP/lint-release.log"
-        if "${lint[@]}" 2>&1 | tee "$log"; then
-          exit 0
-        else
-          status=$?
-        fi
-        if grep -Fq 'Received status code 429 from server' "$log"; then
-          reason="Dependency download rate limited"
-        elif grep -Fq "could not resolve plugin artifact 'org.jetbrains.kotlin:kotlin-gradle-plugin:" "$log"; then
-          reason="Kotlin plugin resolution failed"
-          lint+=(--refresh-dependencies)
-        else
-          exit "$status"
-        fi
-        echo "::warning::$reason. Retrying lint once in 60 seconds."
-        sleep 60
-        "${lint[@]}"
+      run: >-
+        bash .github/scripts/retry-gradle-resolution.sh
+        python3 .github/scripts/gradle_profile.py :app:lintRelease -PxtraLintErrorsOnly=true --console=plain
 
   release_package:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-    - name: Checkout sources
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      with:
-        fetch-depth: 1
-        persist-credentials: false
-    - name: Setup Java
-      uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
-      with:
-        java-version: '21'
-        distribution: 'temurin'
-    - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
-      with:
-        cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-        cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+    - *checkout
+    - *inputs
+    - *java
+    - *gradle
     - name: Configure Gradle memory
+      if: steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         # Keep Kotlin compilation in-process to avoid a second compiler heap on the hosted runner.
@@ -198,7 +244,7 @@ jobs:
     - name: Download and verify pinned Android runtimes
       # Use the production AARs on trusted PRs too. Forks keep Maven dependencies.
       if: >-
-        (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+        (steps.inputs.outputs.skip != 'true' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
         (github.ref == 'refs/heads/master' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch'))
       env:
         GH_TOKEN: ${{ github.token }}
@@ -220,6 +266,7 @@ jobs:
         fi
 
     - name: Build with Gradle
+      if: steps.inputs.outputs.skip != 'true'
       id: build
       env:
         TWITCH_PUBLIC_CLIENT_ID: ${{ vars.TWITCH_PUBLIC_CLIENT_ID }}
@@ -253,6 +300,7 @@ jobs:
           :app:writeReleaseMetadata :app:assembleRelease "${build_args[@]}"
 
     - name: Read release metadata
+      if: steps.inputs.outputs.skip != 'true'
       id: version
       shell: bash
       run: |
@@ -284,7 +332,7 @@ jobs:
         } >> "$GITHUB_OUTPUT"
 
     - name: Inspect release APKs
-      if: always()
+      if: always() && steps.inputs.outputs.skip != 'true'
       shell: bash
       run: |
         set -euo pipefail
@@ -297,6 +345,7 @@ jobs:
           xargs -0 -r ls -lh
 
     - name: Verify release metadata against APK
+      if: steps.inputs.outputs.skip != 'true'
       id: verify-release-apk
       env:
         VERSION_NAME: ${{ steps.version.outputs.name }}

@@ -1494,29 +1494,36 @@ class ChatMessageTextViewTest {
         val attached = attachView(assetRepository, clipRepository)
         val view = attached.view
         val link = ChatClipPreviewLink("thumbnail-clip", "https://clips.twitch.tv/thumbnail-clip")
+        val row = textRow(link.url, ChatMessageId("thumbnail-clip-row")).copy(clipPreviews = listOf(link))
+        fun capture() = runOnMainResult {
+            Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+        }
         try {
-            runOnMain { view.bind(textRow(link.url, ChatMessageId("thumbnail-clip-row")).copy(clipPreviews = listOf(link))) }
-            awaitPresentationTerminal(assetRepository, listOf(thumbnailKey))
-            awaitPreDraw(view)
-            val initial = runOnMainResult {
-                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+            runOnMain { view.bind(row) }
+            // The repository publishes the 404 before the view's queued frame
+            // callback consumes it. Invalidating earlier erases the failed state.
+            withTimeout(2_000) {
+                while (!runOnMainValue { view.isDirectAssetFailureLatched(thumbnailKey) }) delay(16)
             }
+            awaitPreDraw(view)
+            val initial = capture()
 
             assetRepository.invalidate(setOf(thumbnailKey))
-            retryStarted.await()
+            withTimeout(2_000) { retryStarted.await() }
             awaitPreDraw(view)
-            val duringRetry = runOnMainResult {
-                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
-            }
-            assertTrue(initial.sameAs(duringRetry))
+            assertTrue("Thumbnail changed during retry", initial.sameAs(capture()))
 
             retryRelease.complete(Unit)
             withTimeout(2_000) { while (assetRepository.peek(thumbnailKey) !is ChatAssetState.Ready) delay(1) }
             awaitPreDraw(view)
-            val recovered = runOnMainResult {
-                Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
-            }
-            assertTrue(initial.sameAs(recovered))
+            assertTrue("Thumbnail changed on recovery", initial.sameAs(capture()))
+
+            // A different message must actually render the recovered image.
+            runOnMain { view.bind(row.copy(id = ChatMessageId("fresh-clip-row"))) }
+            awaitPreDraw(view)
+            val rebound = capture()
+            assertFalse(initial.sameAs(rebound))
+            assertTrue(containsColor(rebound, Color.RED))
         } finally {
             attached.close()
             scope.cancel()

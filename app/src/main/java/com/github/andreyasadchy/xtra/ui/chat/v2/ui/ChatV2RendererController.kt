@@ -40,6 +40,7 @@ import com.github.andreyasadchy.xtra.ui.chat.ChatRenderStyle
 import com.github.andreyasadchy.xtra.ui.chat.chatTextRelativeTwitchSmilieHeightPx
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatTranslationAppearance
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatHighlightSettings
+import com.github.andreyasadchy.xtra.util.chat.legacyThreadParentId
 import com.github.andreyasadchy.xtra.util.ChatBatchingPreferences
 import com.github.andreyasadchy.xtra.util.ChatRenderDiagnostics
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import com.google.android.material.color.MaterialColors
+
+internal data class ChatThreadEntry(val message: ChatMessage, val row: ChatRowUiModel, val appended: Boolean)
 
 internal fun countNewLiveMessages(
     previousIds: Set<ChatMessageId>?,
@@ -123,6 +126,7 @@ class ChatV2RendererController(
     private val onEmoteClick: (ChatEmoteInteraction) -> Unit = {},
     private val onGifClick: (ChatGifInteraction) -> Unit = {},
     private val swipeReplyAction: ((ChatMessage) -> (() -> Unit)?)? = null,
+    private val onThreadWindowChanged: (appendedCount: Int) -> Unit = {},
     private val onPublicationChanged: (List<ChatMessage>, List<ChatRowUiModel>, Int?, Int?) -> Unit = { _, _, _, _ -> },
 ) {
     private var effectiveRowBackgroundColor = rowBackgroundColor
@@ -218,6 +222,32 @@ class ChatV2RendererController(
         }
 
     private fun displayedMessages(): List<ChatMessage> = historyPage?.messages ?: latestMessages
+
+    // A scrollback page can overlap the live window. Keep chronological order and
+    // prefer the live copy of an overlapping message and its compiled row.
+    internal fun replyThread(root: String, appendedCount: Int = 0): List<ChatThreadEntry> {
+        val entries = linkedMapOf<ChatMessageId, ChatThreadEntry>()
+        fun collect(messages: List<ChatMessage>, rows: List<ChatRowUiModel>, appended: Int) {
+            messages.forEachIndexed { index, message ->
+                if (message.id.value == root || message.reply?.legacyThreadParentId() == root) {
+                    val row = rows.getOrNull(index) ?: return@forEachIndexed
+                    if (row.id == message.id) {
+                        entries[message.id] = ChatThreadEntry(message, row, index >= messages.size - appended)
+                    }
+                }
+            }
+        }
+        historyPage?.let { collect(it.messages, adapter.currentList, 0) }
+        collect(latestMessages, latestRows, appendedCount)
+        return entries.values.toList()
+    }
+
+    internal fun messagesBelow(lastVisible: Int): Long {
+        val page = historyPage
+        val archiveEnd = committedPublication?.store?.archiveEnd ?: 0L
+        return countBelow(lastVisible, adapter.itemCount, page?.firstPosition, archiveEnd, latestMessages.size)
+    }
+
     internal fun currentMessages(): List<ChatMessage> = displayedMessages().toList()
     internal fun currentRows(): List<ChatRowUiModel> = adapter.currentList
 
@@ -264,6 +294,8 @@ class ChatV2RendererController(
             val target = if (current.messageId == anchor.messageId) current.copy(messageId = resolvedAnchor) else current
             historyPage = page
             adapter.replaceAll(next)
+            // Archive moderation can replace only this page, with no change to the live tail.
+            onThreadWindowChanged(0)
             viewport.onSnapshotCommitted(target, next, 0)
             onStateChanged(viewport.state)
         }
@@ -511,6 +543,7 @@ class ChatV2RendererController(
                 )
                 if (uiChanged) {
                     onPublicationChanged(currentMessages, rows, null, null)
+                    onThreadWindowChanged(0)
                     if (historyPage != null) return@withContext
                     val anchor = viewport.captureAnchor(adapter)
                     adapter.replaceAll(rows)
@@ -528,7 +561,10 @@ class ChatV2RendererController(
         }
         val wasBrowsing = historyPage != null
         resetHistory()
-        if (wasBrowsing) adapter.replaceAll(latestRows)
+        if (wasBrowsing) {
+            adapter.replaceAll(latestRows)
+            onThreadWindowChanged(0)
+        }
         viewport.jumpToNewest(latestRows)
         onStateChanged(viewport.state)
     }
@@ -697,6 +733,7 @@ class ChatV2RendererController(
                         }
                     }
                     if (uiChanged) onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
+                    if (uiChanged || expired > 0) onThreadWindowChanged(appendedCount)
                     viewport.onSnapshotCommitted(previousAnchor, adapter.currentList, appendedCount,
                         retainedGeometryUnchanged = true, removedAtHead = expired)
                     onStateChanged(viewport.state)
@@ -711,6 +748,7 @@ class ChatV2RendererController(
                     if (keys.isNotEmpty()) assets.prefetch(keys)
                 }
                 onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
+                onThreadWindowChanged(appendedCount)
                 // Apply incoming rows during drags and flings too. The viewport owns
                 // auto-follow; range notifications preserve the user's visible rows.
                 val appliedIncrementally = if (delta != null) {

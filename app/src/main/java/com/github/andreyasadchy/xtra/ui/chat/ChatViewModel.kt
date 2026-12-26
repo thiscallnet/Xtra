@@ -815,6 +815,8 @@ class ChatViewModel(
 
     private var chatReplayManager: ChatReplayManager? = null
     private var chatReplayManagerLocal: ChatReplayManagerLocal? = null
+    private val _replayReconnecting = MutableStateFlow(false)
+    val replayReconnecting = _replayReconnecting.asStateFlow()
 
     val userEmotes = mutableListOf<Emote>()
     private val channelEmotes = mutableListOf<Emote>()
@@ -8371,6 +8373,10 @@ class ChatViewModel(
     }
 
     private inner class ChatReplayListener : ChatReplayManager.Listener {
+        override fun onReconnecting(visible: Boolean) {
+            _replayReconnecting.value = visible
+        }
+
         override suspend fun onChatMessage(message: ChatMessage) {
             onMessage(message)
         }

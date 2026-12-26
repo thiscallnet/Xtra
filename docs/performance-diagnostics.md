@@ -2,6 +2,31 @@
 
 These commands collect diagnostics without clearing app data or changing the logged-in account. Replace the package with the build being tested.
 
+## Separate host contention from app timing
+
+For emulator benchmarks, optionally run the existing workload through the host sampler
+(Python 3.9+ with `psutil`). Supply a new file for each run. For example, to wrap a
+local replay harness, run the following from the repository root.
+
+```powershell
+python tools/benchmark_host.py --out ../baseline-1.jsonl -- python ../replay.py
+```
+
+By default the command needs three consecutive one-second samples at or below 75% host
+CPU and at least 4096 MiB available. Change the thresholds with `--max-cpu` and
+`--min-mib`. After `--wait` samples (default 30), a busy host returns 75 without launching.
+Once launched, the workload runs to completion and its exit code is preserved. Use only
+successful runs whose final JSON line says `within-limits` for direct comparisons.
+Keep `contended` samples separately. A missing result means the sample is incomplete.
+Process counts include idle JVMs, and CPU includes the workload itself.
+
+Alternate baseline and candidate in A/B/B/A order with identical input, device, refresh
+rate, playback quality and warm-up. Record the revision and APK identity alongside each
+sample. Compare medians, spread and deferred runs. Capture video evidence in a separate
+pass so encoding does not compete with the timed workload.
+
+## Collect device diagnostics
+
 ```powershell
 $adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"
 $pkg = "com.github.andreyasadchy.xtra"
