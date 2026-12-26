@@ -703,6 +703,8 @@
     <string name="settings_player_quality">Качество и задержка</string>
     <string name="settings_low_latency">Воспроизведение прямых трансляций с низкой задержкой</string>
     <string name="settings_low_latency_summary">Уменьшает задержку относительно стримера. При нестабильном соединении буферизация может происходить чаще.</string>
+    <string name="settings_buffering_popup">Окно при буферизации</string>
+    <string name="settings_buffering_popup_summary">Показывать советы, если трансляция часто или слишком долго загружается.</string>
     <string name="settings_live_rewind">Перемотка прямых трансляций</string>
     <string name="settings_live_rewind_summary">Перематывать прямые трансляции с помощью их записи</string>
     <string name="settings_player_behavior">Поведение игрока</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Справка по проблемам воспроизведения Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Данные о воспроизведении недоступны.</string>
     <string name="playback_troubleshoot_close">Закрыть справку по воспроизведению</string>
+    <string name="playback_troubleshoot_dont_show_again">Больше не показывать</string>
     <string name="playback_troubleshoot_more_options">Другие способы решения</string>
     <string name="playback_troubleshoot_less_options">Скрыть параметры</string>
     <string name="playback_troubleshoot_test_direct">Проверить прямое подключение</string>
