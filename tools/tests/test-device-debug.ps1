@@ -1,0 +1,77 @@
+# Run against a temporary fixture. No SDK, Gradle build or emulator needed.
+$ErrorActionPreference = 'Stop'
+$fixture = Join-Path ([IO.Path]::GetTempPath()) ("device-test-" + [guid]::NewGuid().ToString('N'))
+$source = Join-Path $PSScriptRoot '..\device-debug.ps1'
+$script = Join-Path $fixture 'tools\device-debug.ps1'
+$artifact = Join-Path $fixture 'app\build\outputs\apk\debug\app-debug.apk'
+$revision = 'a' * 40
+
+function git {
+    if ($args -contains 'rev-parse') { $revision }
+    $global:LASTEXITCODE = 0
+}
+function Get-ChildItem { [pscustomobject]@{ FullName = 'Get-TestBadging' } }
+function Get-TestBadging { "package: name='com.github.andreyasadchy.xtra.debug'" }
+function Invoke-TestBridge {
+    if ($args[0] -ne '-s' -or $args[1] -ne 'emulator-1234') { throw 'Incorrect serial' }
+    $call = $args[2..($args.Length - 1)] -join ' '
+    switch -Wildcard ($call) {
+        'emu avd name' { "fixture"; ""; "OK" }
+        'shell getprop ro.product.cpu.abi' { $case.abi }
+        'shell pm list packages *' { if ($case.present) { 'package:com.github.andreyasadchy.xtra.debug' } }
+        'shell pm path *' { 'package:/data/app/fixture/base.apk' }
+        'shell sha256sum *' { "$($case.hash)  /data/app/fixture/base.apk" }
+        'shell df -k /data' { "device 100 0 $($case.free) 10% /data" }
+        'install -r *' { $case.installs++; 'Success' }
+        default { throw "Unexpected operation $call" }
+    }
+}
+
+try {
+    New-Item -ItemType Directory -Path (Split-Path $script), (Split-Path $artifact) -Force | Out-Null
+    Copy-Item -LiteralPath $source -Destination $script
+    Set-Content -LiteralPath $artifact -Value 'fixture'
+    Set-Content -LiteralPath (Join-Path $fixture 'gradlew.bat') -Encoding Ascii -Value '@echo %* > tasks.txt'
+    Set-Content -LiteralPath (Join-Path $fixture 'tools\verify-xtra-debug-target.ps1') -Value '$case.verified++'
+    $case = @{ abi='x86_64'; present=$true; hash=(Get-FileHash $artifact).Hash; free=100; installs=0; verified=0 }
+    $options = @{ Serial='emulator-1234'; ExpectedHead=$revision; AdbPath='Invoke-TestBridge' }
+    & $script @options
+    $tasks = Join-Path $fixture 'tasks.txt'
+    if ($case.installs -or $case.verified -ne 1 -or (Get-Content $tasks) -notmatch 'xtraDebugAbi=x86_64') {
+        throw 'Expected verified reuse with a single ABI.'
+    }
+    $priorAbi = $env:ORG_GRADLE_PROJECT_xtraDebugAbi
+    try {
+        $env:ORG_GRADLE_PROJECT_xtraDebugAbi = 'x86_64'
+        & $script @options -Reinstall -Universal
+        if ((Get-Content $tasks) -notmatch '-PxtraDebugAbi=universal' -or $case.installs -ne 1) {
+            throw 'Expected an explicit override of the inherited ABI.'
+        }
+    } finally {
+        $env:ORG_GRADLE_PROJECT_xtraDebugAbi = $priorAbi
+    }
+    $case.hash = 'f' * 64
+    & $script @options
+    $case.abi = 'unknown'
+    $case.present = $false
+    & $script @options
+    if ((Get-Content $tasks) -notmatch '-PxtraDebugAbi=universal' -or $case.installs -ne 3 -or $case.verified -ne 4) {
+        throw 'Missing or changed package was not installed and verified.'
+    }
+    $case.free = 0
+    try { & $script @options; throw 'Missing space check' } catch {
+        if ($_.Exception.Message -notlike 'Insufficient space*') { throw }
+    }
+    $case.present = $true
+    $case.hash = 'invalid'
+    try { & $script @options; throw 'Missing digest check' } catch {
+        if ($_.Exception.Message -notlike 'Cannot read installed*') { throw }
+    }
+    if ($case.installs -ne 3) { throw 'Unexpected installation.' }
+    Write-Host 'Device debug tests passed.'
+} finally {
+    if ((Resolve-Path -LiteralPath $fixture).ProviderPath -eq [IO.Path]::GetFullPath($fixture) -and
+        (Split-Path $fixture -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
+        Remove-Item -LiteralPath $fixture -Recurse -Force
+    }
+}

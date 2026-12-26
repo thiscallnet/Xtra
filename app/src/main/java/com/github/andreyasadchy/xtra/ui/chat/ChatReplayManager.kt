@@ -6,6 +6,7 @@ import com.github.andreyasadchy.xtra.model.chat.TwitchEmote
 import com.github.andreyasadchy.xtra.model.chat.VideoChatMessage
 import com.github.andreyasadchy.xtra.model.gql.video.nextCursor
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
+import com.github.andreyasadchy.xtra.util.C
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +29,45 @@ internal fun VideoChatMessage.replayTimestampMs(vodStartTimestampMs: Long?): Lon
         offsetSeconds?.toLong()?.times(1000L)?.let { offset -> start + offset }
     }
 
+/** Time-based replay pages can include several seconds of already queued comments. */
+internal class ReplayWindow(startSecond: Int) {
+    var nextSecond = startSecond + 1
+        private set
+    private var tail: VideoChatMessage? = null
+    // Keep two full query pages of IDs. A timestamp (or whole-second offset) is not unique.
+    private val recentIds = linkedSetOf<String>()
+
+    fun append(messages: List<VideoChatMessage>, requestedSecond: Int?): List<VideoChatMessage> {
+        val previous = tail
+        val fresh = if (requestedSecond == null || previous == null) messages else {
+            val boundary = previous.id?.takeIf { it.isNotBlank() }?.let { id ->
+                messages.indexOfLast { it.id == id }
+            } ?: -1
+            if (boundary >= 0) {
+                messages.drop(boundary + 1)
+            } else {
+                // A disjoint window can start in the same second as the previous one.
+                val through = previous.replayTimestampMs(null)
+                messages.filter { message ->
+                    val timestamp = message.replayTimestampMs(null)
+                    val order = if (through != null && timestamp != null) timestamp.compareTo(through)
+                    else compareValues(message.offsetSeconds, previous.offsetSeconds)
+                    order > 0 || (order == 0 && !message.id.isNullOrBlank() && message.id !in recentIds)
+                }
+            }
+        }
+        for (message in fresh) {
+            val id = message.id ?: continue
+            recentIds.add(id)
+            if (recentIds.size > 200) recentIds.remove(recentIds.first())
+        }
+        fresh.lastOrNull()?.let { tail = it }
+        // Adjacent offsets can return exactly the same window. Always advance the next probe.
+        nextSecond = maxOf(nextSecond, (requestedSecond ?: -1) + 1, (tail?.offsetSeconds ?: -1) + 1)
+        return fresh
+    }
+}
+
 class ChatReplayManager(
     private val networkLibrary: String?,
     private val gqlHeaders: Map<String, String>,
@@ -42,12 +82,15 @@ class ChatReplayManager(
     private val listener: Listener,
 ) {
     private var cursor: String? = null
+    private var useTimeWindows = false
+    private var window = ReplayWindow(0)
     private val list = mutableListOf<VideoChatMessage>()
     private var started = false
     private var isLoading = false
     private var loadGeneration = 0L
     private var loadJob: Job? = null
     private var messageJob: Job? = null
+    private val retryNotice = ReplayRetryNotice(coroutineScope, listener::onReconnecting)
     private var lastCheckedPosition = 0L
     private var playbackSpeed: Float? = null
     var isActive = true
@@ -69,18 +112,24 @@ class ChatReplayManager(
     fun stop() {
         loadGeneration++
         isLoading = false
+        retryNotice.reset()
         loadJob?.cancel()
         messageJob?.cancel()
         isActive = false
     }
 
     private data class ReplayPage(val messages: List<VideoChatMessage>, val nextCursor: String?)
+    private class CursorUnavailable : Exception()
 
     private fun load(position: Long? = null) {
         if (!isActive) return
         loadJob?.cancel()
         val generation = ++loadGeneration
-        val requestedCursor = cursor
+        if (position != null) {
+            retryNotice.reset()
+            cursor = null
+            window = ReplayWindow((position / 1000).toInt())
+        }
         isLoading = true
         // All replay state belongs to the caller's UI scope. Repository calls move network I/O
         // to their own dispatcher, so they cannot race the message ticker or a seek.
@@ -89,21 +138,35 @@ class ChatReplayManager(
             try {
                 while (isActive && generation == loadGeneration) {
                     try {
-                        val page = loadPage(position, requestedCursor)
+                        val second = when {
+                            position != null -> (position / 1000).toInt()
+                            useTimeWindows -> awaitNextWindow()
+                            else -> null
+                        }
+                        val requestedCursor = if (second == null) cursor else null
+                        val page = loadPage(second, requestedCursor)
                         currentCoroutineContext().ensureActive()
                         if (generation != loadGeneration) return@launch
                         check(requestedCursor == null || page.nextCursor != requestedCursor) {
                             "Replay pagination did not advance"
                         }
+                        retryNotice.reset()
                         messageJob?.cancel()
-                        list.addAll(page.messages)
+                        list.addAll(window.append(page.messages, second))
                         cursor = page.nextCursor
                         isLoading = false
                         if (list.isEmpty() && !cursor.isNullOrBlank()) load() else startJob()
                         return@launch
+                    } catch (_: CursorUnavailable) {
+                        currentCoroutineContext().ensureActive()
+                        // Keep using the normal playback-time query for this replay session.
+                        retryNotice.reset()
+                        useTimeWindows = true
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        retryNotice.failed(hasBufferedMessages = list.isNotEmpty())
                         delay(retryDelayMs)
                         retryDelayMs = (retryDelayMs * 2L).coerceAtMost(30_000L)
                     }
@@ -114,14 +177,19 @@ class ChatReplayManager(
         }
     }
 
-    private suspend fun loadPage(position: Long?, requestedCursor: String?): ReplayPage = withContext(Dispatchers.Default) {
+    private suspend fun awaitNextWindow(): Int {
+        // Prefetch at most two seconds ahead, even when paused or during a quiet stretch.
+        val second = window.nextSecond
+        while (second * 1000L > (getCurrentPosition() ?: lastCheckedPosition) + startTime + 2_000L) {
+            delay(500L)
+        }
+        return second
+    }
+
+    private suspend fun loadPage(second: Int?, requestedCursor: String?): ReplayPage = withContext(Dispatchers.Default) {
         try {
-            val response = if (position != null) {
-                graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, offset = position.div(1000).toInt())
-            } else {
-                graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, cursor = requestedCursor)
-            }
-            val comments = response.data!!.video!!.comments!!
+            val response = graphQLRepository.loadQueryVideoComments(networkLibrary, gqlHeaders, videoId, offset = second, cursor = requestedCursor)
+            val comments = response.data?.video?.comments ?: error("Replay comments were unavailable")
             val messages = comments.edges!!.mapNotNull { comment ->
                 comment?.node.let { item ->
                     item?.message?.let { message ->
@@ -171,10 +239,11 @@ class ChatReplayManager(
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
-            val response = if (position != null) {
-                graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, offset = position.div(1000).toInt())
-            } else {
-                graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, cursor = requestedCursor)
+            val response = graphQLRepository.loadVideoMessages(networkLibrary, gqlHeaders, videoId, offset = second, cursor = requestedCursor)
+            if (requestedCursor != null && response.data?.video?.comments == null &&
+                response.errors.orEmpty().any { it.message?.trim().equals(C.FAILED_INTEGRITY_CHECK, ignoreCase = true) }
+            ) {
+                throw CursorUnavailable()
             }
             val comments = response.data?.video?.comments
                 ?: error("Replay comments were unavailable")
@@ -271,6 +340,7 @@ class ChatReplayManager(
                     }
                 }
                 list.remove(message)
+                if (list.isEmpty()) retryNotice.bufferDrained()
             }
         }
     }
@@ -314,8 +384,39 @@ class ChatReplayManager(
     }
 
     interface Listener {
+        fun onReconnecting(visible: Boolean) {}
         suspend fun onChatMessage(message: ChatMessage) {}
         suspend fun clearMessages() {}
         suspend fun getIntegrityToken() {}
+    }
+}
+
+/** A failed prefetch is invisible while queued comments can still follow playback. */
+internal class ReplayRetryNotice(
+    private val scope: CoroutineScope,
+    private val onVisibilityChanged: (Boolean) -> Unit,
+) {
+    private var retrying = false
+    private var pending: Job? = null
+
+    fun failed(hasBufferedMessages: Boolean) {
+        retrying = true
+        if (!hasBufferedMessages) bufferDrained()
+    }
+
+    fun bufferDrained() {
+        if (!retrying || pending != null) return
+        pending = scope.launch {
+            delay(2_000L)
+            onVisibilityChanged(true)
+        }
+    }
+
+    fun reset() {
+        if (!retrying) return
+        retrying = false
+        pending?.cancel()
+        pending = null
+        onVisibilityChanged(false)
     }
 }
