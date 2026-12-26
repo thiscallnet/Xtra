@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.saved.filters
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.appcompat.widget.PopupMenu
+import androidx.core.view.children
 import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
@@ -19,7 +20,12 @@ import com.google.android.material.chip.Chip
 
 internal fun String?.filterValues(): Array<String> = this?.split(',')?.toTypedArray() ?: emptyArray()
 
-internal data class FilterDraft(val tags: String?, val languages: String?, val excluded: Set<Int>)
+internal data class FilterDraft(
+    val tags: String?,
+    val languages: String?,
+    val excluded: Set<Int>,
+    val saving: Boolean = false,
+)
 
 internal class FiltersAdapter(
     private val fragment: Fragment,
@@ -72,9 +78,12 @@ internal class FiltersAdapter(
             val tags = item.tags?.split(',').orEmpty()
             val languages = item.languages?.split(',').orEmpty()
             val labels = tags.map { "#$it" } + languages.map { context.filterLanguageName(it) }
-            val excluded = drafts[item.id]?.takeIf {
-                it.tags == item.tags && it.languages == item.languages
-            }?.excluded.orEmpty().toMutableSet()
+            // Room can deliver the new row before or after the write returns. Only
+            // release a successful save when the adapter has the new criteria.
+            drafts[item.id]?.let {
+                if (it.tags != item.tags || it.languages != item.languages) drafts.remove(item.id)
+            }
+            val excluded = drafts[item.id]?.excluded.orEmpty().toMutableSet()
             fun selection(): SavedFilter {
                 val chosenTags = tags.filterIndexed { i, _ -> i !in excluded }
                 val chosenLanguages = languages.filterIndexed { i, _ -> i + tags.size !in excluded }
@@ -87,7 +96,13 @@ internal class FiltersAdapter(
             fun refresh() {
                 actions.isVisible = excluded.isNotEmpty()
                 resetFilters.isVisible = actions.isVisible
-                updateFilter.isEnabled = excluded.size < labels.size || item.gameId != null || item.gameSlug != null
+                val editable = drafts[item.id]?.saving != true
+                criteria.children.forEach { it.isEnabled = editable }
+                resetFilters.isEnabled = editable
+                options.isEnabled = editable
+                root.isLongClickable = editable
+                updateFilter.isEnabled = editable &&
+                    (excluded.size < labels.size || item.gameId != null || item.gameSlug != null)
             }
             criteria.removeAllViews()
             labels.forEachIndexed { index, label ->
@@ -104,10 +119,15 @@ internal class FiltersAdapter(
                     }
                 })
             }
-            refresh()
             root.setOnClickListener { browse(selection()) }
             tryFilters.setOnClickListener { browse(selection()) }
-            updateFilter.setOnClickListener { saveChanges(selection()) }
+            updateFilter.setOnClickListener {
+                val draft = drafts[item.id] ?: return@setOnClickListener
+                if (draft.saving) return@setOnClickListener
+                drafts[item.id] = draft.copy(saving = true)
+                refresh()
+                saveChanges(selection())
+            }
             resetFilters.setOnClickListener {
                 drafts.remove(item.id)
                 bind(item)
@@ -116,6 +136,7 @@ internal class FiltersAdapter(
                 deleteFilter(item)
                 true
             }
+            refresh()
             options.setOnClickListener { anchor ->
                 PopupMenu(context, anchor).apply {
                     inflate(R.menu.bookmark_item)

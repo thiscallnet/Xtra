@@ -20,8 +20,12 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.SortBarBinding
+import com.github.andreyasadchy.xtra.db.SavedFiltersDao
 import com.github.andreyasadchy.xtra.model.ui.SavedFilter
+import com.github.andreyasadchy.xtra.repository.SavedFiltersRepository
+import com.github.andreyasadchy.xtra.ui.saved.filters.FilterDraft
 import com.github.andreyasadchy.xtra.ui.saved.filters.FiltersAdapter
+import com.github.andreyasadchy.xtra.ui.saved.filters.FiltersViewModel
 import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTestActivity
@@ -34,6 +38,9 @@ import com.google.android.material.chip.ChipGroup
 import com.google.android.material.slider.RangeSlider
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputLayout
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,7 +119,7 @@ class InteractionDialogTest {
             scenario.onActivity { activity ->
                 val source = SavedFilter(gameId = "42", tags = "Action,RPG", languages = "en").apply { id = 25 }
                 var updated: SavedFilter? = null
-                val drafts = mutableMapOf<Int, com.github.andreyasadchy.xtra.ui.saved.filters.FilterDraft>()
+                val drafts = mutableMapOf<Int, FilterDraft>()
                 fun newHolder() = FiltersAdapter(androidx.fragment.app.Fragment(), drafts, { updated = it }, {})
                     .onCreateViewHolder(android.widget.FrameLayout(activity), 0).also { it.bind(source) }
                 val group = newHolder().itemView.findViewById<ChipGroup>(R.id.criteria)
@@ -129,9 +136,63 @@ class InteractionDialogTest {
                 assertEquals("RPG", result.tags)
                 assertEquals(null, result.languages)
                 assertEquals("Action,RPG", source.tags)
-                holder.itemView.findViewById<View>(R.id.resetFilters).performClick()
-                assertTrue((restored.getChildAt(0) as Chip).isChecked)
+                assertFalse(restored.getChildAt(0).isEnabled)
+                assertFalse(newHolder().itemView.findViewById<View>(R.id.resetFilters).isEnabled)
+                holder.bind(result)
+                assertTrue(restored.getChildAt(0).isEnabled)
+                assertEquals(1, restored.childCount)
                 assertTrue(drafts.isEmpty())
+            }
+        }
+    }
+
+    @Test
+    fun failedFilterSaveKeepsTheDraftEditableAndRetryWaitsForRoomToRebind() {
+        val source = SavedFilter(tags = "Action,RPG").apply { id = 25 }
+        var writes = 0
+        val dao = object : SavedFiltersDao {
+            override fun getAll() = error("No paging in this test")
+            override fun insert(item: SavedFilter) = error("Unexpected insert")
+            override fun delete(item: SavedFilter) = error("Unexpected delete")
+            override fun update(item: SavedFilter): Int {
+                if (++writes == 1) throw android.database.sqlite.SQLiteException("Write failed")
+                return 1
+            }
+        }
+        val model = FiltersViewModel(SavedFiltersRepository(dao))
+        fun result() = runBlocking { withTimeout(5_000) { model.saveResults.first() } }
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            lateinit var holder: FiltersAdapter.PagingViewHolder
+            scenario.onActivity { activity ->
+                val adapter = FiltersAdapter(androidx.fragment.app.Fragment(), model.drafts, model::update, {})
+                holder = adapter.onCreateViewHolder(android.widget.FrameLayout(activity), 0)
+                holder.bind(source)
+                holder.itemView.findViewById<ChipGroup>(R.id.criteria).getChildAt(0).performClick()
+                val update = holder.itemView.findViewById<View>(R.id.updateFilter)
+                update.performClick()
+                assertFalse(update.isEnabled)
+                update.performClick()
+            }
+            assertFalse(result().updated)
+            scenario.onActivity {
+                holder.bind(source)
+                val chip = holder.itemView.findViewById<ChipGroup>(R.id.criteria).getChildAt(0) as Chip
+                assertFalse(chip.isChecked)
+                assertTrue(chip.isEnabled)
+                assertTrue(holder.itemView.findViewById<View>(R.id.resetFilters).isEnabled)
+                holder.itemView.findViewById<View>(R.id.updateFilter).performClick()
+            }
+            assertTrue(result().updated)
+            assertEquals(2, writes)
+            scenario.onActivity {
+                holder.bind(source)
+                assertFalse(holder.itemView.findViewById<View>(R.id.updateFilter).isEnabled)
+                holder.bind(SavedFilter(tags = "RPG").apply { id = source.id })
+                val chip = holder.itemView.findViewById<ChipGroup>(R.id.criteria).getChildAt(0) as Chip
+                assertTrue(chip.isEnabled)
+                chip.performClick()
+                holder.itemView.findViewById<View>(R.id.resetFilters).performClick()
+                assertTrue(model.drafts.isEmpty())
             }
         }
     }
