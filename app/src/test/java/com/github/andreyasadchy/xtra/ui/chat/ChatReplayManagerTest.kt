@@ -6,7 +6,9 @@ import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.util.C
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -21,6 +23,40 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ChatReplayManagerTest {
+    @Test
+    fun quietChatAndShortRetriesStaySilent() = runTest {
+        var visible = false
+        val notice = ReplayRetryNotice(this) { visible = it }
+        notice.bufferDrained()
+        delay(10_000)
+        assertEquals(false, visible)
+
+        notice.failed(hasBufferedMessages = false)
+        delay(1_999)
+        assertEquals(false, visible)
+        notice.reset()
+        delay(10_000)
+        assertEquals(false, visible)
+    }
+
+    @Test
+    fun failedPrefetchWaitsForBufferToDrainAndRetriesDoNotRestartTheDelay() = runTest {
+        val changes = mutableListOf<Boolean>()
+        val notice = ReplayRetryNotice(this) { changes += it }
+        notice.failed(hasBufferedMessages = true)
+        delay(10_000)
+        notice.bufferDrained()
+        delay(1_000)
+        notice.failed(hasBufferedMessages = false)
+        assertEquals(emptyList<Boolean>(), changes)
+        delay(1_001)
+        assertEquals(listOf(true), changes)
+        notice.failed(hasBufferedMessages = false)
+        delay(5_000)
+        notice.reset()
+        assertEquals(listOf(true, false), changes)
+    }
+
     @Test
     fun disjointWindowsKeepUnseenIdsAtEqualTimestampsAndWholeSecondOffsets() {
         for (timestamp in listOf("2026-10-07T00:00:42.500Z", null)) {

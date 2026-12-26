@@ -90,6 +90,7 @@ class ChatReplayManager(
     private var loadGeneration = 0L
     private var loadJob: Job? = null
     private var messageJob: Job? = null
+    private val retryNotice = ReplayRetryNotice(coroutineScope, listener::onReconnecting)
     private var lastCheckedPosition = 0L
     private var playbackSpeed: Float? = null
     var isActive = true
@@ -111,6 +112,7 @@ class ChatReplayManager(
     fun stop() {
         loadGeneration++
         isLoading = false
+        retryNotice.reset()
         loadJob?.cancel()
         messageJob?.cancel()
         isActive = false
@@ -124,6 +126,7 @@ class ChatReplayManager(
         loadJob?.cancel()
         val generation = ++loadGeneration
         if (position != null) {
+            retryNotice.reset()
             cursor = null
             window = ReplayWindow((position / 1000).toInt())
         }
@@ -147,6 +150,7 @@ class ChatReplayManager(
                         check(requestedCursor == null || page.nextCursor != requestedCursor) {
                             "Replay pagination did not advance"
                         }
+                        retryNotice.reset()
                         messageJob?.cancel()
                         list.addAll(window.append(page.messages, second))
                         cursor = page.nextCursor
@@ -156,10 +160,13 @@ class ChatReplayManager(
                     } catch (_: CursorUnavailable) {
                         currentCoroutineContext().ensureActive()
                         // Keep using the normal playback-time query for this replay session.
+                        retryNotice.reset()
                         useTimeWindows = true
                     } catch (error: CancellationException) {
                         throw error
                     } catch (_: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        retryNotice.failed(hasBufferedMessages = list.isNotEmpty())
                         delay(retryDelayMs)
                         retryDelayMs = (retryDelayMs * 2L).coerceAtMost(30_000L)
                     }
@@ -333,6 +340,7 @@ class ChatReplayManager(
                     }
                 }
                 list.remove(message)
+                if (list.isEmpty()) retryNotice.bufferDrained()
             }
         }
     }
@@ -376,8 +384,39 @@ class ChatReplayManager(
     }
 
     interface Listener {
+        fun onReconnecting(visible: Boolean) {}
         suspend fun onChatMessage(message: ChatMessage) {}
         suspend fun clearMessages() {}
         suspend fun getIntegrityToken() {}
+    }
+}
+
+/** A failed prefetch is invisible while queued comments can still follow playback. */
+internal class ReplayRetryNotice(
+    private val scope: CoroutineScope,
+    private val onVisibilityChanged: (Boolean) -> Unit,
+) {
+    private var retrying = false
+    private var pending: Job? = null
+
+    fun failed(hasBufferedMessages: Boolean) {
+        retrying = true
+        if (!hasBufferedMessages) bufferDrained()
+    }
+
+    fun bufferDrained() {
+        if (!retrying || pending != null) return
+        pending = scope.launch {
+            delay(2_000L)
+            onVisibilityChanged(true)
+        }
+    }
+
+    fun reset() {
+        if (!retrying) return
+        retrying = false
+        pending?.cancel()
+        pending = null
+        onVisibilityChanged(false)
     }
 }

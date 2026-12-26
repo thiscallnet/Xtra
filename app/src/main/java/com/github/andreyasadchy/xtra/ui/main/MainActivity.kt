@@ -715,6 +715,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     INTENT_TOGGLE_PIP_CHAT -> {
                         (playerFragment as? Media3PlayerFragment)?.togglePipChat()
+                        refreshOfflineFeedback()
                     }
                     INTENT_PLAY_PAUSE_PLAYER -> {
                         (playerFragment as? Media3PlayerFragment)?.playPause()
@@ -884,6 +885,7 @@ class MainActivity : AppCompatActivity() {
         val wasInPictureInPicture = wasInPictureInPictureMode
         wasInPictureInPictureMode = isInPictureInPictureMode
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        refreshOfflineFeedback()
         if (wasInPictureInPicture != isInPictureInPictureMode && playerFragment != null) {
             (application as? XtraApp)?.xtraModule?.diagnosticsLogger?.event(
                 category = DiagnosticsCategory.PLAYBACK,
@@ -1248,8 +1250,15 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
+    private fun refreshOfflineFeedback() {
+        if (viewModel.isNetworkAvailable.value == false) showNetworkFeedback(isNetworkAvailable = false)
+    }
+
     private fun showNetworkFeedback(isNetworkAvailable: Boolean) {
-        if (!isNetworkAvailable) {
+        // The full-size snackbar covers the PiP video. Replay chat has its own compact retry status.
+        val compactReplay = isInPictureInPictureMode &&
+            (playerFragment as? Media3PlayerFragment)?.showsReplayChatInPip() == true
+        if (!isNetworkAvailable && !compactReplay) {
             if (networkSnackbar == null) {
                 networkSnackbar = makeNavigationSnackbar(
                     R.string.no_connection,
