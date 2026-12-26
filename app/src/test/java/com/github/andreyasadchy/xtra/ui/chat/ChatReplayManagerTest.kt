@@ -11,6 +11,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
@@ -167,10 +168,102 @@ class ChatReplayManagerTest {
         }
     }
 
+    @Test
+    fun seekRestoresOnlyPastRowsAndReusesVisitedPage() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val client = replayClient(requests) { key ->
+            when (key) {
+                "0" -> page("start", more = false, offset = 0)
+                "200" -> page("future", more = false, offset = 205)
+                "350" -> page("current", more = false, offset = 350)
+                "348" -> throw java.io.IOException("No history available")
+                "80" -> page("past", "future", more = false, offset = 195, remainingOffset = 205)
+                else -> error("Unexpected request $key")
+            }
+        }
+        val json = Json { ignoreUnknownKeys = true }
+        val repository = GraphQLRepository(lazy { null }, lazy { error("Unused transport") }, lazy { client }, json)
+        val received = Channel<String?>(Channel.UNLIMITED)
+        var position = 0L
+        val manager = ChatReplayManager(C.OKHTTP, emptyMap(), repository, json, "fixture", null, 0L,
+            { position }, { 1f }, this, object : ChatReplayManager.Listener {
+                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+            })
+        try {
+            manager.start()
+            assertEquals("start", withTimeout(5_000) { received.receive() })
+            for (target in listOf(100_000L, 200_000L)) {
+                position = target
+                manager.updatePosition(position)
+            }
+            assertEquals("past", withTimeout(5_000) { received.receive() })
+            position = 0
+            manager.updatePosition(position)
+            assertEquals("start", withTimeout(5_000) { received.receive() })
+            position = 200_000
+            manager.updatePosition(position)
+            assertEquals("past", withTimeout(5_000) { received.receive() })
+            assertEquals(true, received.tryReceive().isFailure)
+            assertEquals(listOf("0", "200", "80"), requests)
+            position = 350_000
+            manager.updatePosition(position)
+            assertEquals("current", withTimeout(5_000) { received.receive() })
+            assertEquals(listOf("348", "348"), requests.takeLast(2))
+        } finally {
+            manager.stop()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
+    fun localIndexHandlesGapsTiesAndOutOfOrderRowsWithoutReparsing() {
+        var reads = 0
+        val index = ReplayIndex(100_000) { i ->
+            reads++
+            when (i) {
+                0 -> null
+                1 -> 2L
+                2 -> 1L
+                3 -> 2L
+                else -> i.toLong()
+            }
+        }
+        assertEquals(99_999, index.size)
+        assertEquals(listOf(2, 1, 3), (0..2).map(index::row))
+        repeat(1_000) { assertEquals(89_960, index.contextStart(90_000)) }
+        assertEquals(100_000, reads)
+    }
+
+    @Test
+    fun downloadedReplayRestoresBoundedHistoryAtTrimmedStartAndOnRewind() = runBlocking {
+        val received = Channel<String?>(Channel.UNLIMITED)
+        var position = 50_000L
+        val manager = ChatReplayManagerLocal(null, { position }, { 1f }, this,
+            object : ChatReplayManager.Listener {
+                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+            })
+        try {
+            manager.startLoad()
+            manager.setMessages(emptyList(), (0..100).map {
+                VideoChatMessage("$it", it, null, null, null, null, null, null, null, null, null)
+            }, 10_000L)
+            assertEquals((21..60).map { "$it" }, withTimeout(5_000) { List(40) { received.receive() } })
+            position = 0
+            manager.updatePosition(position)
+            assertEquals((0..10).map { "$it" }, withTimeout(5_000) { List(11) { received.receive() } })
+            assertEquals(true, received.tryReceive().isFailure)
+        } finally {
+            manager.stop()
+        }
+    }
+
     private fun replayClient(requests: MutableList<String>, respond: (String) -> String) = OkHttpClient.Builder().addInterceptor { chain ->
         val body = Buffer().also { chain.request().body!!.writeTo(it) }.readUtf8()
         val variables = Json.parseToJsonElement(body).jsonObject.getValue("variables").jsonObject
-        val key = (variables["offset"] ?: variables["after"] ?: variables.getValue("cursor")).jsonPrimitive.content
+        val key = listOf("offset", "contentOffsetSeconds", "after", "cursor").firstNotNullOf {
+            variables[it]?.jsonPrimitive?.contentOrNull
+        }
         requests += key
         val response = respond(key)
         Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
