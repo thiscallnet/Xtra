@@ -11,6 +11,7 @@ import android.graphics.drawable.Animatable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
@@ -20,6 +21,7 @@ import android.text.style.ClickableSpan
 import android.text.style.URLSpan
 import android.text.style.CharacterStyle
 import android.text.style.ForegroundColorSpan
+import android.text.style.LeadingMarginSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.ReplacementSpan
 import android.text.style.StyleSpan
@@ -412,6 +414,8 @@ open class ChatMessageTextView private constructor(
         initialPaddingStart = layoutPaddingStart + edgePadding
         initialPaddingEnd = layoutPaddingEnd + edgePadding
         val event = row.eventPresentation
+        val edgeColor = event?.leadingEdgeColor
+        val verticalInset = if (edgeColor != null) (4 * resources.displayMetrics.density).roundToInt() else 0
         if (event != null) {
             val usesCustomBackground = row.background == Color.TRANSPARENT
             val baseColor = row.background.takeIf { it != 0 } ?:
@@ -420,11 +424,22 @@ open class ChatMessageTextView private constructor(
                 baseColor,
                 com.google.android.material.color.MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface),
             )
-            setBackgroundColor(if (usesCustomBackground) {
+            val surfaceColor = if (usesCustomBackground) {
                 ColorUtils.setAlphaComponent(surface, CUSTOM_BACKGROUND_ROW_ALPHA)
             } else {
                 surface
-            })
+            }
+            if (edgeColor == null) {
+                setBackgroundColor(surfaceColor)
+            } else {
+                val density = resources.displayMetrics.density
+                initialPaddingStart = maxOf(initialPaddingStart, (10 * density).roundToInt())
+                background = LayerDrawable(arrayOf(ColorDrawable(surfaceColor), ColorDrawable(edgeColor))).apply {
+                    setLayerWidth(1, (3 * density).roundToInt())
+                    setLayerGravity(1, Gravity.START or Gravity.FILL_VERTICAL)
+                    setLayerInset(1, 0, verticalInset / 2, 0, verticalInset / 2)
+                }
+            }
         } else {
             when (row.backgroundStyle) {
                 ChatRowBackground.NORMAL -> setBackgroundColor(if (alternatingRows) Color.TRANSPARENT else row.background)
@@ -451,7 +466,7 @@ open class ChatMessageTextView private constructor(
                 )
             }
         }
-        setPaddingRelative(initialPaddingStart, initialPaddingTop, initialPaddingEnd, initialPaddingBottom)
+        setPaddingRelative(initialPaddingStart, initialPaddingTop + verticalInset, initialPaddingEnd, initialPaddingBottom + verticalInset)
         gravity = Gravity.TOP or Gravity.START
         movementMethod = LinkMovementMethod.getInstance()
         linksClickable = true
@@ -530,6 +545,16 @@ open class ChatMessageTextView private constructor(
             if (row.moderationPieceRange?.contains(index) == true) {
                 moderationStart = moderationStart ?: pieceStart
                 moderationEnd = output.length
+            }
+        }
+        if (edgeColor != null && event.icon is ChatPiece.Icon) {
+            // Wrap the status and its message under the label, leaving the badge in its own column.
+            val indent = (event.icon.sizeDp * resources.displayMetrics.density + paint.measureText(" ")).roundToInt()
+            val start = if (row.reply != null) output.indexOf('\n') + 1 else 0
+            val end = output.indexOf('\n', start).let { if (it < 0) output.length else it + 1 }
+            output.setSpan(LeadingMarginSpan.Standard(0, indent), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (end < output.length) {
+                output.setSpan(LeadingMarginSpan.Standard(indent), end, output.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
         // URL spans must be added after all pieces are assembled so offsets remain correct

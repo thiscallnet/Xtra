@@ -48,10 +48,10 @@ data class ChatPresentationLabels(
     val announcement: String = "Announcement",
     val raid: String = "Raid",
     val notice: String = "Notice",
-    val autoModHeld: String = "AutoMod is reviewing your message",
-    val autoModApproved: String = "A moderator approved your message",
-    val autoModDenied: String = "A moderator denied your message",
-    val autoModInvalid: String = "AutoMod could not confirm your message status",
+    val autoModHeld: String = "Held for review. Not sent yet.",
+    val autoModApproved: String = "Approved by a moderator",
+    val autoModDenied: String = "Denied by a moderator",
+    val autoModInvalid: String = "Message status unknown",
     val anonymous: String = "Anonymous",
     val viewer: String = "Viewer",
     val reward: String = "Channel points reward",
@@ -278,7 +278,7 @@ class ChatRowCompiler(
         val isSuppressedReward = message.rewardId != null && firstMessageVisibility >= 2
         val isSuppressedFirstChatter = isFirstChatterMessage && firstMessageVisibility != 0
         return when {
-            message.autoModStatus != null -> ChatEventKind.MODERATION
+            message.autoModStatus != null || message.isAutoModHoldNotice -> ChatEventKind.MODERATION
             message.twitchType == TwitchChatMessageType.Highlighted -> ChatEventKind.HIGHLIGHT
             isWatchStreak -> ChatEventKind.WATCH_STREAK
             isSubscription -> ChatEventKind.SUBSCRIPTION
@@ -466,6 +466,31 @@ class ChatRowCompiler(
             if (messageText.isNotBlank()) append(' ').append(messageText).append('.')
         }
 
+        if (message.autoModStatus != null || message.isAutoModHoldNotice) {
+            val status = message.autoModStatus ?: ChatAutoModStatus.HELD
+            val (icon, label) = when (status) {
+                ChatAutoModStatus.HELD -> R.drawable.ic_chat_held to labels.autoModHeld
+                ChatAutoModStatus.APPROVED -> R.drawable.ic_chat_approved to labels.autoModApproved
+                ChatAutoModStatus.DENIED -> R.drawable.ic_chat_denied to labels.autoModDenied
+                ChatAutoModStatus.INVALID -> R.drawable.ic_chat_unknown to labels.autoModInvalid
+            }
+            val accent = colors.autoModAccent(status, baseBackground)
+            return ChatEventPresentation(
+                kind = ChatEventKind.MODERATION,
+                visualStyle = ChatEventVisualStyle.NOTICE,
+                icon = ChatPiece.Icon(icon, tint = accent, sizeDp = 17),
+                titlePieces = listOf(
+                    ChatPiece.Text("AutoMod", color = accent, bold = true),
+                    ChatPiece.Text(" · $label", color = headingColor),
+                ),
+                metadataPieces = withSource(emptyList()),
+                bodyPieces = bodyPieces,
+                accessibilityText = listOfNotNull("AutoMod", label, actorName, messageText.takeIf { it.isNotBlank() })
+                    .joinToString(" "),
+                leadingEdgeColor = accent,
+            )
+        }
+
         return when (eventKind) {
             ChatEventKind.WATCH_STREAK -> {
                 val statusMarker = "\uE000"
@@ -616,13 +641,6 @@ class ChatRowCompiler(
                 val title = when (eventKind) {
                     ChatEventKind.ANNOUNCEMENT -> labels.announcement
                     ChatEventKind.RAID -> labels.raid
-                    ChatEventKind.MODERATION -> when (message.autoModStatus) {
-                        ChatAutoModStatus.HELD -> labels.autoModHeld
-                        ChatAutoModStatus.APPROVED -> labels.autoModApproved
-                        ChatAutoModStatus.DENIED -> labels.autoModDenied
-                        ChatAutoModStatus.INVALID -> labels.autoModInvalid
-                        null -> message.systemText?.trim()?.takeIf { it.isNotBlank() } ?: labels.notice
-                    }
                     else -> message.systemText?.trim()?.takeIf { it.isNotBlank() } ?: labels.notice
                 }
                 val systemDetail = if (

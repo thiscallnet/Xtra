@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 class OfflineVideosRepository(
@@ -71,11 +72,18 @@ class OfflineVideosRepository(
     /** A thumbnail may be the video itself or a playlist segment, rather than a cached image. */
     private fun deleteCachedImage(path: String?, directory: String, id: String) {
         if (path.isNullOrBlank()) return
-        val image = File(path).canonicalFile
-        val cache = File(filesDir, directory).canonicalFile
+        val image = File(path)
+        val cache = File(filesDir, directory)
+        // Old rows may contain remote thumbnails, document URIs or inaccessible media paths.
+        // Only resolve our own cache entries. A cache miss must not block removal from Saved.
         if (image.parentFile != cache || image.name != id) return
+        val canonical = try {
+            image.canonicalFile.also { if (it != File(cache.canonicalFile, id)) return }
+        } catch (_: IOException) {
+            return
+        }
         // Imported records can reference an existing cache file as media. Keep those bytes too.
-        val referencePaths = setOf(path, image.path, File(File(filesDir, directory), id).path)
+        val referencePaths = setOf(path, image.path, canonical.path)
         if (referencePaths.any { candidate ->
                 offlineVideosDao.getMediaReferenceIds(candidate).isNotEmpty() ||
                     offlineVideosDao.getMediaReferenceIds(Uri.fromFile(File(candidate)).toString()).isNotEmpty()

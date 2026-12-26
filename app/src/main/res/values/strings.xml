@@ -1493,10 +1493,10 @@ Tap to search everywhere</string>
     <string name="chat_watch_streak_status">%1$s reached a %2$s-stream streak</string>
     <string name="chat_event_raid">Raid</string>
     <string name="chat_event_notice">Notice</string>
-    <string name="chat_automod_held">AutoMod is reviewing your message</string>
-    <string name="chat_automod_approved">A moderator approved your message</string>
-    <string name="chat_automod_denied">A moderator denied your message</string>
-    <string name="chat_automod_invalid">AutoMod could not confirm your message status</string>
+    <string name="chat_automod_held">Held for review. Not sent yet.</string>
+    <string name="chat_automod_approved">Approved by a moderator</string>
+    <string name="chat_automod_denied">Denied by a moderator</string>
+    <string name="chat_automod_invalid">Message status unknown</string>
     <string name="chat_event_anonymous">Anonymous</string>
     <string name="chat_event_viewer">Viewer</string>
     <string name="chat_event_channel_points_reward">Channel points reward</string>

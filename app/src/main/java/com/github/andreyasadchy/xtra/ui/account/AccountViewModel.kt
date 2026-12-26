@@ -890,14 +890,15 @@ class AccountViewModel(application: Application) : AndroidViewModel(application)
                     )
                 }
                 update.subs?.let { enabled ->
-                    requireNoGraphQLErrors(
-                        module.graphQLRepository.sendMessage(
-                            networkLibrary(),
-                            headers,
-                            currentUserId(),
-                            if (enabled) "/subscribers" else "/subscribersoff",
-                            null,
-                        ),
+                    val result = module.graphQLRepository.sendMessage(
+                        networkLibrary(),
+                        headers,
+                        currentUserId(),
+                        if (enabled) "/subscribers" else "/subscribersoff",
+                        null,
+                    )
+                    if (!result.isSent) throw TwitchApiException(
+                        400, null, message = result.errorMessage ?: context.getString(R.string.moderator_action_rejected),
                     )
                 }
                 update.followers?.let { enabled ->

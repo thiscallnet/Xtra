@@ -21,6 +21,7 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     val tree = DocumentsContract.buildTreeDocumentUri("test.downloads", "downloads")
 
     var listingIncomplete = false
+    var denyDeletion = false
     var onCreateOutput: (() -> Unit)? = null
 
     fun uri(file: File, grant: File? = null): Uri {
@@ -59,7 +60,9 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     override fun queryRoots(projection: Array<out String>?) = error("No root discovery expected")
 
     override fun queryDocument(documentId: String, projection: Array<out String>?) =
-        rows(listOf(file(documentId)))
+        rows(listOfNotNull(file(documentId).takeIf { it.exists() })).apply {
+            if (listingIncomplete) extras = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+        }
 
     override fun queryChildDocuments(parentDocumentId: String, projection: Array<out String>?, sortOrder: String?) =
         rows(requireNotNull(file(parentDocumentId).listFiles()).toList()).apply {
@@ -87,6 +90,7 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
         ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
 
     override fun deleteDocument(documentId: String) {
+        if (denyDeletion) throw SecurityException("No write access")
         check(file(documentId).delete())
     }
 }

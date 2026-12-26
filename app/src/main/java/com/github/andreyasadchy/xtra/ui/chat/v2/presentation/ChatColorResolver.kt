@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.presentation
 import android.graphics.Color
 import androidx.annotation.ColorInt
 import androidx.core.graphics.ColorUtils
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAutoModStatus
 import java.util.LinkedHashMap
 import kotlin.math.abs
 import kotlin.math.pow
@@ -71,6 +72,14 @@ class ChatColorResolver(
     @ColorInt
     fun brightTextColor(@ColorInt rowBackground: Int): Int =
         readableSecondaryText(rowBackground, 0xFF1F1B24.toInt(), 0xFFE8E4EC.toInt())
+
+    @ColorInt
+    fun autoModAccent(status: ChatAutoModStatus, @ColorInt rowBackground: Int): Int = when (status) {
+        ChatAutoModStatus.HELD -> readableSecondaryText(rowBackground, 0xFF844800.toInt(), 0xFFFFC266.toInt())
+        ChatAutoModStatus.APPROVED -> readableSecondaryText(rowBackground, 0xFF00694C.toInt(), 0xFF63DFB1.toInt())
+        ChatAutoModStatus.DENIED -> readableSecondaryText(rowBackground, 0xFFB22236.toInt(), 0xFFFF929D.toInt())
+        ChatAutoModStatus.INVALID -> readableSecondaryText(rowBackground, 0xFF505A70.toInt(), 0xFFBCC7DE.toInt())
+    }
 
     private fun fallbackColor(identity: String?, @ColorInt rowBackground: Int): Int {
         if (identity == null) {

@@ -35,6 +35,91 @@ class DownloadFinalizationTest {
         return video
     }
 
+    @Test
+    fun deletingMissingLocalFilesDoesNotHideARealDeletionFailure() = runBlocking {
+        val directory = folder.newFolder("media")
+        val existing = File(directory, "unrelated.mp4").apply { writeText("other") }
+        val item = save(OfflineVideo(
+            url = directory.path, chatUrl = File(directory, "missing.json").path,
+            status = OfflineVideo.STATUS_DOWNLOADED,
+        ))
+        assertFalse(model.delete(item, keepFiles = false).await())
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, repository.getById(item.id)?.status)
+        assertEquals("other", existing.readText())
+        assertTrue(model.delete(item, keepFiles = true).await())
+        assertTrue(existing.exists())
+
+        val stale = save(OfflineVideo(
+            url = File(directory, "missing.mp4").path, chatUrl = File(directory, "missing.json").path,
+            status = OfflineVideo.STATUS_DOWNLOADED,
+        ))
+        assertTrue(model.delete(stale, keepFiles = false).await())
+        assertEquals(null, repository.getById(stale.id))
+    }
+
+    @Test
+    fun removingOnlyTheEntryDoesNotRequireAccessibleArtwork() = runBlocking {
+        val media = folder.newFile("movie.mp4")
+        val item = save(OfflineVideo(
+            url = media.path, videoId = "movie", thumbnail = "https://example.org/" + "a".repeat(512),
+            status = OfflineVideo.STATUS_DOWNLOADED,
+        ))
+        assertTrue(model.delete(item, keepFiles = true).await())
+        assertEquals(null, repository.getById(item.id))
+        assertTrue(media.exists())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun missingSharedMediaAndChatAreAlreadyDeletedButProviderFailuresAreRetryable() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val media = folder.newFile("movie.mp4")
+        val item = save(OfflineVideo(
+            url = provider.uri(media).toString(), chatUrl = provider.uri(File(folder.root, "chat.json")).toString(),
+            status = OfflineVideo.STATUS_DOWNLOADED, progress = 42, maxProgress = 42,
+        ))
+        provider.denyDeletion = true
+        assertFalse(downloads.delete(item, keepFiles = false).await())
+        assertTrue(media.exists())
+        assertEquals(42, repository.getById(item.id)?.progress)
+        provider.denyDeletion = false
+        assertTrue(media.delete())
+        provider.listingIncomplete = true
+        assertFalse(downloads.delete(item, keepFiles = false).await())
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, repository.getById(item.id)?.status)
+        provider.listingIncomplete = false
+        downloads.acknowledgeDeleteFailure()
+        assertTrue(downloads.delete(item, keepFiles = false).await())
+        assertEquals(null, repository.getById(item.id))
+        assertFalse(downloads.deleteFailed.value)
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun stalePlaylistDoesNotBlockDeletingAnotherPlaylistOrItsMissingTracks() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val missing = provider.uri(File(folder.root, "missing.ts"))
+        val kept = folder.newFile("kept.ts")
+        val first = folder.newFile("first.m3u8").apply {
+            writeText("#EXTM3U\n#EXTINF:5,\n$missing\n#EXTINF:5,\n${provider.uri(kept)}\n#EXT-X-ENDLIST")
+        }
+        val second = folder.newFile("second.m3u8").apply {
+            writeText("#EXTM3U\n#EXTINF:5,\n${provider.uri(kept)}\n#EXT-X-ENDLIST")
+        }
+        suspend fun register(file: File) = save(OfflineVideo(
+            url = provider.uri(file).toString(), status = OfflineVideo.STATUS_DOWNLOADED,
+        ))
+        val source = register(first)
+        register(second)
+        register(File(folder.root, "missing.m3u8"))
+        assertTrue(downloads.delete(source, keepFiles = false).await())
+        assertFalse(first.exists())
+        assertTrue(kept.exists())
+        assertTrue(second.exists())
+    }
+
     private suspend fun playlist(directory: File, vararg segments: String): OfflineVideo {
         val file = File(directory, "123.m3u8")
         file.writeText(buildString {

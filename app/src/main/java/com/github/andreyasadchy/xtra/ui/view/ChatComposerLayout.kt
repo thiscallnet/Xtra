@@ -24,6 +24,19 @@ class ChatComposerLayout(context: Context, attrs: AttributeSet) : ViewGroup(cont
     private var stacked = false
     private var previousOverflow = 0
 
+    // Edits can cross the inline width without changing the full-width editor's line count.
+    // TextView doesn't request another measure in that case.
+    fun onDraftChanged() {
+        if (!isLayoutRequested && shouldStack() != stacked) requestLayout()
+    }
+
+    private fun shouldStack(): Boolean {
+        val text = editor.text
+        val available = gap.measuredWidth - editor.compoundPaddingLeft - editor.compoundPaddingRight
+        return available <= 0 || (text.isNotEmpty() &&
+            ('\n' in text || Layout.getDesiredWidth(text, editor.paint) > available))
+    }
+
     override fun dispatchDraw(canvas: Canvas) {
         // Keep the action hit boxes intact. A wrapped editor occupies its own row.
         val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
@@ -55,10 +68,7 @@ class ChatComposerLayout(context: Context, attrs: AttributeSet) : ViewGroup(cont
         }
         scroll.measure(exact(width), exact(size))
 
-        val text = editor.text
-        val available = gap.measuredWidth - editor.compoundPaddingLeft - editor.compoundPaddingRight
-        stacked = available <= 0 || (text.isNotEmpty() &&
-            ('\n' in text || Layout.getDesiredWidth(text, editor.paint) > available))
+        stacked = shouldStack()
         val toolbar = if (stacked) size else 0
         val budget = resolveSize(editor.maxHeight, heightMeasureSpec).coerceAtMost(editor.maxHeight)
         val limit = (budget - toolbar).coerceAtLeast(0)

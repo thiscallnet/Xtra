@@ -44,6 +44,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.channels.FileChannel
+import java.nio.file.Files
 import java.nio.file.StandardOpenOption
 import kotlin.math.max
 
@@ -808,6 +809,15 @@ class DownloadsViewModel(
         return files
     }
 
+    private fun readDocumentPlaylist(uri: Uri): MediaPlaylist? {
+        val input = try {
+            applicationContext.contentResolver.openInputStream(uri)
+        } catch (_: FileNotFoundException) {
+            return null
+        } ?: throw IOException("Unable to open download playlist")
+        return input.use(PlaylistUtils::parseMediaPlaylist)
+    }
+
     private suspend fun deleteDocumentMedia(
         url: String,
         progress: OfflineVideo? = null,
@@ -816,12 +826,7 @@ class DownloadsViewModel(
     ) {
         val uri = url.toUri()
         if (url.endsWith(".m3u8", true)) {
-            val playlist = try {
-                applicationContext.contentResolver.openInputStream(uri)?.use(PlaylistUtils::parseMediaPlaylist)
-                    ?: throw FileNotFoundException("Missing download playlist")
-            } catch (_: FileNotFoundException) {
-                return
-            }
+            val playlist = readDocumentPlaylist(uri) ?: return
             if (converted != null && playlist != converted) return
             val tracks = playlist.segments.mapTo(linkedSetOf()) { it.uri }
             playlist.initSegmentUri?.let(tracks::add)
@@ -840,8 +845,14 @@ class DownloadsViewModel(
                 }
             }
             for (other in siblings) {
-                val shared = applicationContext.contentResolver.openInputStream(other.toUri())?.use(PlaylistUtils::parseMediaPlaylist)
-                    ?: throw IOException("Unable to inspect shared download playlist")
+                val sibling = other.toUri()
+                val shared = readDocumentPlaylist(sibling)
+                if (shared == null) {
+                    // A stale row must not block other deletes. Never assume an unreadable
+                    // playlist has no shared tracks, or relax conversion's ownership checks.
+                    if (converted == null && isDocumentMissing(sibling)) continue
+                    throw IOException("Unable to inspect shared download playlist")
+                }
                 if (converted == null) {
                     tracks.removeAll(shared.segments.map { it.uri }.toSet())
                     shared.initSegmentUri?.let(tracks::remove)
@@ -881,8 +892,8 @@ class DownloadsViewModel(
         converted: MediaPlaylist? = null,
         retained: Set<File> = emptySet(),
     ) {
-        if (!file.exists()) return
         if (file.extension.equals("m3u8", true)) {
+            if (Files.notExists(file.toPath())) return
             val directory = file.parentFile ?: throw IOException("Missing playlist directory")
             val playlist = file.inputStream().use(PlaylistUtils::parseMediaPlaylist)
             if (converted != null && playlist != converted) return
@@ -937,15 +948,29 @@ class DownloadsViewModel(
     }
 
     private fun deleteFile(file: File) {
-        if (file.exists() && !file.delete()) throw IOException("Unable to delete download file")
+        Files.deleteIfExists(file.toPath())
+    }
+
+    // Some providers report a generic delete failure for an already removed document.
+    // A null, loading or failed cursor does not establish that the document is gone.
+    private fun isDocumentMissing(uri: Uri): Boolean {
+        val columns = arrayOf(Document.COLUMN_DOCUMENT_ID)
+        return applicationContext.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+            !cursor.moveToFirst() && !cursor.extras.getBoolean(DocumentsContract.EXTRA_LOADING) &&
+                !cursor.extras.containsKey(DocumentsContract.EXTRA_ERROR)
+        } == true
     }
 
     private fun deleteDocument(uri: Uri) {
         try {
-            if (!DocumentsContract.deleteDocument(applicationContext.contentResolver, uri)) {
-                throw IOException("Unable to delete download document")
-            }
-        } catch (_: FileNotFoundException) { /* Already removed. */ }
+            if (DocumentsContract.deleteDocument(applicationContext.contentResolver, uri)) return
+        } catch (_: FileNotFoundException) {
+            return
+        } catch (error: IllegalStateException) {
+            if (!isDocumentMissing(uri)) throw error
+            return
+        }
+        if (!isDocumentMissing(uri)) throw IOException("Unable to delete download document")
     }
 
     companion object {

@@ -376,6 +376,60 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun autoModEdgeFollowsLayoutDirectionAndClearsWhenRebound() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { null })
+        try {
+            runOnMain {
+                for (locale in listOf("sk", "ar")) {
+                    val config = android.content.res.Configuration(context.resources.configuration).apply {
+                        setLocale(java.util.Locale.forLanguageTag(locale))
+                    }
+                    val themed = ContextThemeWrapper(context.createConfigurationContext(config), R.style.DarkTheme)
+                    val view = TestTextView(themed, repository)
+                    view.layoutDirection = config.layoutDirection
+                    view.textSize = 21f
+                    val label = themed.getString(R.string.chat_automod_held)
+                    val compiler = ChatRowCompiler(labels = ChatPresentationLabels(autoModHeld = label))
+                    val notice = ChatMessage(
+                        id = ChatMessageId("local"), channelId = "room", timestampMs = 0, user = null,
+                        badges = emptyList(), segments = emptyList(), kind = ChatMessageKind.NOTICE,
+                        noticeType = "automod_held", systemText = label,
+                    )
+                    val row = compiler.compile(notice)
+                    view.bind(row)
+                    val width = (280 * themed.resources.displayMetrics.density).roundToInt()
+                    view.measure(
+                        View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+                    )
+                    view.layout(0, 0, width, view.measuredHeight)
+                    assertTrue(view.text.contains(label))
+                    assertTrue(view.layout.lineCount > 1)
+                    assertTrue((0 until view.layout.lineCount).all { view.layout.getEllipsisCount(it) == 0 })
+                    val bitmap = Bitmap.createBitmap(width, view.height, Bitmap.Config.ARGB_8888)
+                    fun drawBackground() {
+                        view.background.setBounds(0, 0, width, view.height)
+                        view.background.draw(Canvas(bitmap))
+                    }
+                    drawBackground()
+                    val start = if (locale == "ar") width - 1 else 0
+                    val accent = checkNotNull(row.eventPresentation?.leadingEdgeColor)
+                    assertEquals(accent, bitmap.getPixel(start, view.height / 2))
+                    assertNotEquals(accent, bitmap.getPixel(width - 1 - start, view.height / 2))
+                    view.bind(compiler.compile(notice.copy(noticeType = "moderator_action")))
+                    drawBackground()
+                    assertNotEquals(accent, bitmap.getPixel(start, view.height / 2))
+                    view.recycle()
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun localizedStreakKeepsPointsTogetherAt320DpWithLargeText() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val config = android.content.res.Configuration(context.resources.configuration).apply {
