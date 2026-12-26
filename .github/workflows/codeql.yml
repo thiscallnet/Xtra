@@ -52,6 +52,9 @@ jobs:
           elif [[ $? == 1 ]] && git diff --quiet --no-renames "$BASE" HEAD -- .github/ ':(icase)*.yml' ':(icase)*.yaml'; then
             echo 'skip=actions' >> "$GITHUB_OUTPUT"
           fi
+      - name: Explain skipped Actions analysis
+        if: steps.changes.outputs.skip == 'actions'
+        run: echo 'Skipped Actions analysis because this PR changes no YAML or .github files.' >> "$GITHUB_STEP_SUMMARY"
       - name: Initialize CodeQL
         if: steps.changes.outputs.skip != 'actions'
         uses: github/codeql-action/init@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
@@ -75,6 +78,9 @@ jobs:
     steps:
       - *checkout
       - *changes
+      - name: Explain skipped Java and Kotlin analysis
+        if: steps.changes.outputs.skip == 'java-kotlin'
+        run: echo 'Skipped Java and Kotlin analysis because only paths outside the release build changed.' >> "$GITHUB_STEP_SUMMARY"
       - name: Initialize CodeQL
         if: steps.changes.outputs.skip != 'java-kotlin'
         uses: github/codeql-action/init@4c0873ef8656cb3c50b3f42fb63bc1ade0cfa827 # v4
