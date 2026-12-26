@@ -115,6 +115,7 @@
     <string name="channels">Canles</string>
     <string name="watch_video">Ver vídeo completo</string>
     <string name="animated_emotes">Emotes animados</string>
+    <string name="native_animated_emotes">Emotes animados nativos (experimental)</string>
     <string name="sleep_timer">Temporizador de apagado</string>
     <string name="start">Iniciar</string>
     <string name="set">Establecer</string>

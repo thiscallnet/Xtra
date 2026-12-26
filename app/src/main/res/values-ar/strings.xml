@@ -115,6 +115,7 @@
     <string name="channels">القنوات</string>
     <string name="watch_video">مشاهدة الفيديو بأكمله</string>
     <string name="animated_emotes">(GIF)الرموز التعبيرية المتحركة</string>
+    <string name="native_animated_emotes">الرموز التعبيرية المتحركة الأصلية (تجريبي)</string>
     <string name="sleep_timer">مؤقت النوم</string>
     <string name="start">بدأ</string>
     <string name="set">ضبط</string>

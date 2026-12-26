@@ -115,6 +115,7 @@
     <string name="channels">Chaînes</string>
     <string name="watch_video">Regarder la vidéo complète</string>
     <string name="animated_emotes">Emotes animées</string>
+    <string name="native_animated_emotes">Emotes animées natives (expérimental)</string>
     <string name="sleep_timer">Minuterie de mise en veille</string>
     <string name="start">Démarrer</string>
     <string name="set">Régler</string>

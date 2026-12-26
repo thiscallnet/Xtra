@@ -10,8 +10,12 @@ import android.graphics.Bitmap
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
@@ -23,6 +27,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ContextThemeWrapper
 import android.view.MotionEvent
+import android.view.PixelCopy
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -36,6 +41,7 @@ import com.github.andreyasadchy.xtra.ui.chat.forUserCard
 import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
+import com.github.andreyasadchy.xtra.ui.chat.v2.assets.FrameAtlas
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatImageHandle
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensions
@@ -92,6 +98,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -1521,6 +1528,64 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun sharedAtlasUpdatesBothStandaloneAndOverlaidEmotes() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        // Long frame durations let the test drive a single transition without racing vsync.
+        val sheet = Bitmap.createBitmap(6, 3, Bitmap.Config.ARGB_8888)
+        sheet.eraseColor(Color.RED)
+        Canvas(sheet).drawRect(3f, 0f, 6f, 3f, Paint().apply { color = Color.BLUE })
+        val atlas = FrameAtlas(sheet, intArrayOf(1, 1, 2, 30_000, 30_000))
+        val plain = ChatAssetSpec(ChatAssetKey("shared"), 1, 1, 32)
+        val overlay = ChatAssetSpec(ChatAssetKey("overlay"), 1, 1, 16)
+        val composite = plain.copy(overlays = listOf(overlay))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { key ->
+            ChatImageHandle { if (key == plain.key) atlas.newDrawable() else SolidDrawable(Color.GREEN) }
+        })
+        val attached = attachView(repository)
+        val view = attached.view
+        try {
+            runOnMain {
+                view.bind(row(plain).copy(pieces = listOf(
+                    ChatPiece.Emote(plain, "plain"), ChatPiece.Text(" "), ChatPiece.Emote(composite, "mixed"),
+                )))
+            }
+            awaitSettled(repository, listOf(plain.key, overlay.key))
+            awaitPreDraw(view)
+            val rect = runOnMainValue {
+                assertTrue(view.isHardwareAccelerated)
+                val location = IntArray(2)
+                view.getLocationInWindow(location)
+                Rect(0, 0, view.width, view.height).apply { offset(location[0], location[1]) }
+            }
+            lateinit var window: android.view.Window
+            requireNotNull(host).onActivity { window = it.window }
+            val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            val handler = Handler(Looper.getMainLooper())
+            suspend fun awaitFrame(color: Int) = withTimeout(5_000) {
+                while (true) {
+                    val copied = CompletableDeferred<Int>()
+                    PixelCopy.request(window, Rect(rect), bitmap, { copied.complete(it) }, handler)
+                    assertEquals(PixelCopy.SUCCESS, copied.await())
+                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    if (pixels.count { it == color } == 2 * 32 * 32 - 16 * 16 &&
+                        pixels.count { it == Color.GREEN } == 16 * 16
+                    ) break
+                    delay(32)
+                }
+            }
+            awaitFrame(Color.RED)
+            // No forced invalidate here. A node-only update would leave the composite red.
+            runOnMain { atlas.tick(atlas.startedAt + 30_000) }
+            awaitFrame(Color.BLUE)
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun parentVisibilityPausesAndResumesAnimatedEmotes() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         lateinit var animated: RecordingAnimatedDrawable
@@ -1783,6 +1848,8 @@ class ChatMessageTextViewTest {
             val starts = animated.startCount
             view.attachedForTest()
             assertTrue(animated.startCount > starts)
+            view.detachedForTest()
+            assertTrue(!animated.isRunning)
         }
         scope.cancel()
     }
