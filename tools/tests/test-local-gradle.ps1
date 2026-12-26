@@ -36,10 +36,19 @@ Assert-Profile Separate @('-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8'
                           '-Pkotlin.compiler.execution.strategy=daemon',
                           '-Pkotlin.daemon.jvmargs=-Xmx4096m',
                           '-Pkotlin.daemon.useFallbackStrategy=false')
-try {
-    & $tool :app:help --info '-Dorg.gradle.jvmargs=-Xmx99g'
-    throw 'Override accepted'
-} catch {
-    if ($_.Exception.Message -notlike 'Do not mix*') { throw }
+foreach ($option in @(
+    @('-Dorg.gradle.jvmargs=-Xmx99g'),
+    @('-P', 'kotlin.compiler.execution.strategy=daemon'),
+    @('--system-prop', 'org.gradle.jvmargs=-Xmx99g'),
+    @('--project-prop', 'kotlin.daemon.jvmargs=-Xmx99g'),
+    @('--system-prop=org.gradle.project.kotlin.compiler.execution.strategy=daemon'),
+    @('--project-prop=kotlin.daemon.useFallbackStrategy=true')
+)) {
+    try {
+        & $tool :app:help --info @option
+        throw 'Override accepted'
+    } catch {
+        if ($_.Exception.Message -notlike 'Do not mix*') { throw }
+    }
 }
 Write-Host 'Local Gradle profile tests passed.'

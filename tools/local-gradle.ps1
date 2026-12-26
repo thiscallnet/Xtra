@@ -6,6 +6,9 @@
 .EXAMPLE
     $flags = .\tools\local-gradle.ps1 -Separate -PrintArguments
     .\gradlew.bat @flags :app:assembleDebug
+.NOTES
+    PrintArguments returns a snapshot. Later changes in memory availability or
+    extra flags appended by the caller cannot be checked in that mode.
 #>
 param(
     [switch]$InProcess,
@@ -61,8 +64,15 @@ if ($PrintArguments) {
     return $flags
 }
 if (!$GradleArgs.Count) { throw 'Provide a Gradle task or use -PrintArguments.' }
-if ($flags.Count -and ($GradleArgs -match '^-[DP](org\.gradle\.jvmargs|kotlin\.(compiler\.execution\.strategy|daemon\.(jvmargs|useFallbackStrategy)))=')) {
-    throw 'Do not mix profile settings with manual overrides. Use -DefaultSettings for custom arguments.'
+if ($flags.Count) {
+    # Inspect the property name for attached and separate -D / -P arguments
+    # and their long forms. Include Gradle's system-to-project bridge.
+    foreach ($arg in $GradleArgs) {
+        $property = $arg -replace '^(?:-[DP]|--(?:system|project)-prop)=?', ''
+        if ($property -match '^(?:org\.gradle\.project\.)?(?:org\.gradle\.jvmargs|kotlin\.(?:compiler\.execution\.strategy|daemon\.(?:jvmargs|useFallbackStrategy)))(?:=|$)') {
+            throw 'Do not mix profile settings with manual overrides. Use -DefaultSettings for custom arguments.'
+        }
+    }
 }
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
