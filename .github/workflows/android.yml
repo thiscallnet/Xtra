@@ -91,6 +91,22 @@ jobs:
           | sudo tee /etc/udev/rules.d/99-kvm4all.rules
         sudo udevadm control --reload-rules
         sudo udevadm trigger --name-match=kvm
+      id: kvm
+    - name: Assemble test APKs while the emulator starts
+      if: steps.kvm.outcome == 'success'
+      shell: bash
+      run: |
+        # Leave the daemon warm for connectedDebugAndroidTest. Redirect all three
+        # streams so the runner can start the emulator action immediately.
+        setsid bash -c '
+          status=0
+          # The launching step ends before Gradle writes its profile summary.
+          export GITHUB_STEP_SUMMARY="$RUNNER_TEMP/assemble.summary"
+          python3 .github/scripts/gradle_profile.py --daemon --console=plain -PxtraDebugAbi=x86_64 \
+            :app:assembleDebug :app:assembleDebugAndroidTest || status=$?
+          echo "$status" > "$RUNNER_TEMP/assemble.status"
+        ' </dev/null > "$RUNNER_TEMP/assemble.log" 2>&1 &
+        echo "$!" > "$RUNNER_TEMP/assemble.pid"
     - name: Run instrumentation tests
       if: steps.inputs.outputs.skip != 'true'
       uses: reactivecircus/android-emulator-runner@4c44018e59b437e86cdfc41da381398f93ed8808 # v2
@@ -107,17 +123,45 @@ jobs:
         disable-animations: true
         disable-linux-hw-accel: false
         script: |
+          # The action runs each line in a separate shell. Join before touching the same Gradle outputs.
+          timeout 15m sh -c 'until test -s "$RUNNER_TEMP/assemble.status"; do sleep 1; done'
+          test "$(cat "$RUNNER_TEMP/assemble.status")" = 0
           # Keep the clip classes below synchronized with the clip instrumentation package.
           # Run the selected classes together so the APK is installed only once.
           # Reinstalling it for every filter can leave the emulator package
           # installer stuck during the repeated ADB uploads.
-          python3 .github/scripts/gradle_profile.py --no-daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
+          python3 .github/scripts/gradle_profile.py --daemon -PxtraDebugAbi=x86_64 :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.github.andreyasadchy.xtra.ui.player.clip.ClipExporterInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipMediaStoreLegacyInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.clip.ClipPreparationRepositoryInstrumentationTest,com.github.andreyasadchy.xtra.ui.player.hud.HudScrubTouchTest,com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsBundleTest,com.github.andreyasadchy.xtra.ui.player.VideoDelayPlaybackTest,com.github.andreyasadchy.xtra.ui.settings.SettingsSearchIndexTest,com.github.andreyasadchy.xtra.repository.MetadataCacheTest,com.github.andreyasadchy.xtra.db.AppDatabaseMigrationTest,com.github.andreyasadchy.xtra.db.ViewingStatsAggregationTest,com.github.andreyasadchy.xtra.util.DatabaseRestoreRecoveryTest,com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCacheTest,com.github.andreyasadchy.xtra.ui.view.CenteredImageSpanTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatActivityCardsTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTest,com.github.andreyasadchy.xtra.ui.chat.v2.FfzEffectRendererTest,com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatTimelineAdapterTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatSwipeComposerTest,com.github.andreyasadchy.xtra.ui.chat.v2.TwitchChatCatalogCacheTest,com.github.andreyasadchy.xtra.ui.chat.v2.ChatCatalogCacheMigrationTest,com.github.andreyasadchy.xtra.repository.DiagnosticsRequestInstrumentationTest,com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTest,com.github.andreyasadchy.xtra.ui.main.RootSwitchWorkloadTest,com.github.andreyasadchy.xtra.ui.main.UnlimitedBottomNavigationViewTest,com.github.andreyasadchy.xtra.ui.download.DownloadActionTest,com.github.andreyasadchy.xtra.ui.drops.DropsAdapterTest,com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylistInstrumentedTest,com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactoryTest,com.github.andreyasadchy.xtra.ui.chat.EmotesPickerLayoutTest,com.github.andreyasadchy.xtra.ui.common.StreamTagRebindTest,com.github.andreyasadchy.xtra.ui.team.TeamTagViewsTest,com.github.andreyasadchy.xtra.db.BookmarkVideoIdsTest
           grep -rh --include='TEST-*.xml' 'name="narrowPickerLabelsFitAndContrastAcrossThemes"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="repeatedBindsOnlyWriteChangedLabelsAndClearStaleTargets"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="recycledTagsKeepTheirViewsAndUseTheCurrentLabel"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="projectedMembershipMatchesFullRowsIncludingNullAndDuplicateIds"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="emptyOverviewDoesNotInflateAShelfAndCanRecover"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="styleChangesNotifyOnceAndIgnoreRepeats"' app/build/outputs/androidTest-results/connected
+    - name: Finish APK assembly and report its output
+      if: always()
+      shell: bash
+      run: |
+        # Boot can fail before the action runs its script. Stop only the session
+        # started above and surface the build log even when the join timed out.
+        [[ -s "$RUNNER_TEMP/assemble.pid" ]] || exit 0
+        if [[ ! -s "$RUNNER_TEMP/assemble.status" ]]; then
+          pid=$(cat "$RUNNER_TEMP/assemble.pid")
+          if [[ "$pid" =~ ^[1-9][0-9]+$ ]] && kill -TERM -- "-$pid" 2>/dev/null; then
+            for attempt in {1..10}; do
+              kill -0 -- "-$pid" 2>/dev/null || break
+              sleep 1
+            done
+            kill -KILL -- "-$pid" 2>/dev/null || true
+          fi
+          # A Gradle daemon can detach from the process group on this hosted runner.
+          timeout --kill-after=5s 15s ./gradlew --stop || true
+          echo "::error::APK assembly did not finish before emulator shutdown."
+        fi
+        cat "$RUNNER_TEMP/assemble.log"
+        if [[ -s "$RUNNER_TEMP/assemble.summary" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+          cat "$RUNNER_TEMP/assemble.summary" >> "$GITHUB_STEP_SUMMARY" || echo "Gradle summary unavailable."
+        fi
+        test -s "$RUNNER_TEMP/assemble.status" && test "$(cat "$RUNNER_TEMP/assemble.status")" = 0
 
   unit_tests:
     runs-on: ubuntu-latest
