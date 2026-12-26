@@ -34,7 +34,6 @@ jobs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
@@ -97,7 +96,6 @@ jobs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
@@ -133,7 +131,6 @@ jobs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
@@ -184,7 +181,6 @@ jobs:
       uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6
       with:
         cache-provider: 'enhanced'
-        cache-read-only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
     - name: Configure Gradle memory
       shell: bash
