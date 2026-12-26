@@ -572,7 +572,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                 showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)
                 updateBelowCount()
             }
-            if (key == C.CHAT_ALTERNATING_ROWS || key == C.CHAT_ALTERNATE_URI) {
+            if (key == C.CHAT_ALTERNATING_ROWS || key == C.CHAT_ALTERNATE_COLOR || key == C.CHAT_ALTERNATE_URI) {
                 _binding?.recyclerView?.post { chatV2Renderer?.stripes?.refresh() }
             }
             if (key == C.CHAT_SEND_ON_ENTER && isAdded) updateChatEditorImeAction()

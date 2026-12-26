@@ -1,0 +1,146 @@
+package com.github.andreyasadchy.xtra.ui.chat.v2.assets
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.drawable.Animatable
+import android.os.Build
+import android.util.Base64
+import androidx.test.platform.app.InstrumentationRegistry
+import coil3.asDrawable
+import coil3.imageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+
+class NativeEmoteAtlasTest {
+    // Looping 1x1 GIF with a red frame for 40 ms and a blue frame for 120 ms.
+    private val gif = (
+        "47494638396101000100800000ff00000000ff" +
+            "21ff0b4e45545343415045322e300301000000" +
+            "21f90400040000002c0000000001000100000202440100" +
+            "21f904000c0000002c00000000010001000002024c01003b"
+        ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test
+    fun decoderRejectsMalformedAndOversizedData() = runBlocking {
+        assertNull(NativeEmoteAtlas.decode(ByteArray(0)))
+        assertNull(NativeEmoteAtlas.decode(gif.copyOf(20)))
+        assertNull(NativeEmoteAtlas.decode(ByteArray(524289)))
+        assertNull(NativeEmoteAtlas.decode(gif.clone().also { it[6] = 0xff.toByte() }))
+    }
+
+    @Test
+    fun coilStillAnimatesRejectedSources() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        suspend fun request(bytes: ByteArray) = context.imageLoader.execute(
+            ImageRequest.Builder(context).data(bytes).decoderFactory(NativeEmoteAtlas.factory).build()
+        ).let { result ->
+            require(result is SuccessResult) { result.toString() }
+            result.image.asDrawable(context.resources)
+        }
+        val looping = request(gif)
+        assertTrue(looping is Animatable)
+        assertEquals(Build.VERSION.SDK_INT >= 31, looping is AtlasSprite)
+        // The NETSCAPE repeat count is little-endian. Trailing padding takes
+        // the second valid GIF past the encoded size limit before unpacking.
+        val finite = gif.clone().also { it[35] = 2 }
+        for (bytes in listOf(finite, gif.copyOf(512 * 1024 + 1))) {
+            assertNull(NativeEmoteAtlas.decode(bytes))
+            val fallback = request(bytes)
+            assertTrue(fallback is Animatable)
+            assertFalse(fallback is AtlasSprite)
+            assertEquals(1, fallback.intrinsicWidth)
+        }
+    }
+
+    @Test
+    fun gifRestoresPreviousCanvasBeforeDrawingPartialFrame() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        // Three 1x1 updates on a transparent 3x1 canvas. The middle update uses disposal 3.
+        checkFrames(
+            "R0lGODlhAwABAIAAAP8AAAAA/yH/C05FVFNDQVBFMi4wAwEAAAAh+QQFBAABACwAAAAAAQABAAACAkQB" +
+                "ACH5BA0GAAAALAEAAAABAAEAAAICTAEAIfkEBQgAAAAsAgAAAAEAAQAAAgJMAQA7",
+            40 to listOf(Color.RED, Color.TRANSPARENT, Color.TRANSPARENT),
+            60 to listOf(Color.RED, Color.BLUE, Color.TRANSPARENT),
+            80 to listOf(Color.RED, Color.TRANSPARENT, Color.BLUE),
+        )
+    }
+
+    @Test
+    fun webpReplacesTransparentPixelsAtUnequalDeadlines() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        checkFrames(
+            "UklGRoYAAABXRUJQVlA4WAoAAAASAAAAAQAAAAAAQU5JTQYAAAAAAAAAAABBTk1GKAAAAAAAAAAAAAAAAAAAAEYA" +
+                "AAJWUDhMDwAAAC8AAAAABxD9j/4HIqL/AQBBTk1GKgAAAAAAAAAAAAEAAAAAAIIAAAJWUDhMEQAAAC8BAAAQDxAx//MfjApE9D8AAA==",
+            70 to listOf(Color.RED, Color.TRANSPARENT),
+            130 to listOf(Color.TRANSPARENT, Color.BLUE),
+        )
+    }
+
+    private suspend fun checkFrames(encoded: String, vararg frames: Pair<Int, List<Int>>) {
+        val sprite = requireNotNull(NativeEmoteAtlas.decode(Base64.decode(encoded, Base64.DEFAULT)))
+        val atlas = sprite.getConstantState()
+        val bitmap = Bitmap.createBitmap(sprite.intrinsicWidth, 1, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        sprite.setBounds(0, 0, bitmap.width, 1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            sprite.start()
+            try {
+                var now = atlas.startedAt
+                repeat(2) {
+                    for ((duration, expected) in frames) {
+                        assertEquals(now + duration, atlas.tick(now))
+                        bitmap.eraseColor(Color.TRANSPARENT)
+                        sprite.draw(canvas)
+                        assertEquals(expected, List(bitmap.width) { x -> bitmap.getPixel(x, 0) })
+                        now += duration
+                    }
+                }
+            } finally {
+                sprite.stop()
+            }
+        }
+    }
+
+    @Test
+    fun sharedFramesRespectSourceDelaysAndIndependentVisibility() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        val a = requireNotNull(NativeEmoteAtlas.decode(gif))
+        val atlas = a.getConstantState()
+        val b = atlas.newDrawable()
+        assertTrue(a !== b)
+        assertTrue(a.constantState === b.constantState)
+        val output = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        a.setBounds(0, 0, 1, 1)
+        b.setBounds(0, 0, 1, 1)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            a.start()
+            b.start()
+            val epoch = atlas.startedAt
+            a.draw(canvas)
+            assertEquals(Color.RED, output.getPixel(0, 0))
+            assertEquals(epoch + 40, atlas.tick(epoch + 39))
+            assertEquals(epoch + 160, atlas.tick(epoch + 40))
+            b.draw(canvas)
+            assertEquals(Color.BLUE, output.getPixel(0, 0))
+            a.stop()
+            assertFalse(a.isRunning)
+            assertTrue(b.isRunning)
+            a.draw(canvas)
+            assertEquals(Color.RED, output.getPixel(0, 0))
+            assertEquals(epoch + 360, atlas.tick(epoch + 321))
+            b.draw(canvas)
+            assertEquals(Color.RED, output.getPixel(0, 0))
+            b.stop()
+            assertEquals(Long.MAX_VALUE, atlas.tick(epoch + 400))
+        }
+    }
+}

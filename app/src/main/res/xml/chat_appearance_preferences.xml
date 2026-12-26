@@ -29,6 +29,14 @@
             android:key="chat_alternating_rows"
             android:defaultValue="false"
             android:title="@string/chat_alternating_rows"
+            app:singleLineTitle="false"
+            app:iconSpaceReserved="false" />
+        <EditTextPreference
+            android:key="chat_alternate_color"
+            android:dependency="chat_alternating_rows"
+            android:title="@string/chat_alternate_color"
+            app:singleLineTitle="false"
+            android:summary="@string/settings_color_picker_default"
             app:iconSpaceReserved="false" />
         <Preference
             android:key="chat_alternate_uri"

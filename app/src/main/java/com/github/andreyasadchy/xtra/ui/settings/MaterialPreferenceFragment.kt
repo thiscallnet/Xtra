@@ -17,6 +17,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.ui.chat.DEFAULT_CHAT_HIGHLIGHT_COLOR
+import com.github.andreyasadchy.xtra.ui.chat.defaultChatStripeColor
 import com.github.andreyasadchy.xtra.ui.chat.parseChatHighlightColor
 import com.github.andreyasadchy.xtra.ui.common.usesExpressiveInterface
 import com.github.andreyasadchy.xtra.util.C
@@ -92,22 +93,21 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
 
     internal fun createColorPicker(preference: EditTextPreference, savedState: Bundle?): ColorPickerDialog.Session {
         val config = requireNotNull(colorPickerConfig(preference))
-        val defaultAction: (() -> Boolean)? = if (preference.key == C.PLAYER_MESSAGE_TEXT_COLOR ||
-            preference.key == C.PLAYER_METADATA_TEXT_COLOR ||
-            preference.key == C.CHAT_TRANSLATION_TEXT_COLOR
-        ) {
+        val defaultSummary = when (preference.key) {
+            C.CHAT_ALTERNATE_COLOR -> R.string.settings_color_picker_default
+            C.PLAYER_MESSAGE_TEXT_COLOR, C.PLAYER_METADATA_TEXT_COLOR -> R.string.settings_chat_text_default_summary
+            C.CHAT_TRANSLATION_TEXT_COLOR -> R.string.settings_chat_translation_color_default_summary
+            else -> null
+        }
+        val defaultAction: (() -> Boolean)? = defaultSummary?.let { summary ->
             {
                 preference.text = null
-                preference.summary = if (preference.key == C.CHAT_TRANSLATION_TEXT_COLOR) {
-                    getString(R.string.settings_chat_translation_color_default_summary)
-                } else {
-                    getString(R.string.settings_chat_text_default_summary)
-                }
+                preference.summary = getString(summary)
                 findPreference<ChatAppearancePreviewPreference>("chat_appearance_preview")?.refreshPreview()
                 (requireActivity() as? SettingsActivity)?.setResult()
                 true
             }
-        } else null
+        }
         return ColorPickerDialog.create(
             requireContext(),
             preference.title ?: "",
@@ -127,6 +127,7 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
             },
             defaultAction,
             savedState,
+            previewAlternateRows = preference.key == C.CHAT_ALTERNATE_COLOR,
         )
     }
 
@@ -139,6 +140,7 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
     private fun colorPickerConfig(preference: Preference): ColorPickerConfig? {
         val editTextPreference = preference as? EditTextPreference ?: return null
         val (defaultColor, allowAlpha) = when (editTextPreference.key) {
+            C.CHAT_ALTERNATE_COLOR -> defaultChatStripeColor(listView) to true
             C.CHAT_HIGHLIGHT_COLOR -> DEFAULT_CHAT_HIGHLIGHT_COLOR to true
             C.PLAYER_LIVE_CAPTION_BACKGROUND_COLOR -> Color.BLACK to true
             C.PLAYER_LIVE_CAPTION_TEXT_COLOR -> Color.WHITE to false

@@ -30,6 +30,7 @@ concurrency:
 permissions:
   actions: read
   contents: write
+  pull-requests: read
 
 jobs:
   publish:
@@ -173,10 +174,33 @@ jobs:
           echo "Created tag $RELEASE_TAG at $SOURCE_SHA"
         fi
 
+    - name: Check out release notes helper
+      id: notes-helper
+      if: steps.validate-source.outputs.should_publish == 'true'
+      continue-on-error: true
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        ref: ${{ github.workflow_sha }}
+        path: publisher
+        sparse-checkout: .github/scripts
+        persist-credentials: false
+
+    - name: Mark internal changes in GitHub's generated notes
+      id: notes
+      if: steps.notes-helper.outcome == 'success'
+      continue-on-error: true
+      timeout-minutes: 2
+      shell: bash
+      run: |
+        set -euo pipefail
+        gh api "repos/${GH_REPO}/releases/generate-notes" -f "tag_name=$RELEASE_TAG" |
+          python3 publisher/.github/scripts/release_notes.py > "$RUNNER_TEMP/release-notes.md"
+
     - name: Create or recover draft release
       if: steps.validate-source.outputs.should_publish == 'true'
       env:
         GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+        NOTES_READY: ${{ steps.notes.outcome == 'success' }}
       shell: bash
       run: |
         set -euo pipefail
@@ -192,13 +216,17 @@ jobs:
           echo "Multiple releases exist for tag $RELEASE_TAG" >&2
           exit 1
         elif (( release_count == 0 )); then
+          notes=(--generate-notes)
+          if [[ "$NOTES_READY" == true && -s "$RUNNER_TEMP/release-notes.md" ]]; then
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          fi
           gh release create "$RELEASE_TAG" \
             --repo "$GH_REPO" \
             --draft \
             --latest=false \
             --verify-tag \
             --title "$title" \
-            --generate-notes
+            "${notes[@]}"
           for attempt in {1..10}; do
             release_candidates="$(find_release_candidates)"
             release_count="$(jq -er 'length' <<< "$release_candidates")"

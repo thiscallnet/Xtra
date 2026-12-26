@@ -14,11 +14,19 @@ object UpdateNotesBinder {
         return append(container, release, maxItems)
     }
 
-    fun bindHistory(container: LinearLayout, releases: List<UpdateRelease>, maxItems: Int? = null): Int {
+    fun bindHistory(
+        container: LinearLayout,
+        releases: List<UpdateRelease>,
+        maxItems: Int? = null,
+        currentRelease: UpdateRelease? = null,
+    ): Int {
         container.removeAllViews()
         var itemCount = 0
         releases.forEachIndexed { index, release ->
-            if (releases.size > 1) addReleaseTitle(container, release, addTopMargin = index > 0)
+            // A single visible group can belong to an older build when the latest is internal.
+            if (releases.size > 1 || release.id != currentRelease?.id) {
+                addReleaseTitle(container, release, addTopMargin = index > 0)
+            }
             itemCount += append(container, release, maxItems)
         }
         return itemCount
