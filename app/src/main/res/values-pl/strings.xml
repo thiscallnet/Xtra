@@ -176,6 +176,8 @@
     <string name="settings_player_quality">Jakość i opóźnienie</string>
     <string name="settings_low_latency">Odtwarzanie transmisji na żywo z niskim opóźnieniem</string>
     <string name="settings_low_latency_summary">Zmniejsza opóźnienie względem nadawcy. Przy niestabilnym połączeniu buforowanie może występować częściej.</string>
+    <string name="settings_buffering_popup">Komunikat o buforowaniu</string>
+    <string name="settings_buffering_popup_summary">Pokazuj wskazówki, gdy transmisja buforuje się często lub zbyt długo.</string>
     <string name="settings_live_rewind">Przewijanie transmisji na żywo</string>
     <string name="settings_live_rewind_summary">Przewijaj transmisje na żywo za pomocą ich nagrania</string>
     <string name="settings_player_behavior">Zachowanie gracza</string>
@@ -513,6 +515,7 @@
     <string name="playback_troubleshoot_copy_header">Pomoc dotycząca odtwarzania w Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Szczegóły odtwarzania są niedostępne.</string>
     <string name="playback_troubleshoot_close">Zamknij pomoc odtwarzania</string>
+    <string name="playback_troubleshoot_dont_show_again">Nie pokazuj ponownie</string>
     <string name="playback_troubleshoot_more_options">Inne sposoby rozwiązania problemu</string>
     <string name="playback_troubleshoot_less_options">Ukryj opcje</string>
     <string name="playback_troubleshoot_test_direct">Wypróbuj bezpośrednie połączenie</string>
@@ -1721,6 +1724,23 @@
     <string name="chat_alternating_rows">Naprzemienne tła wiadomości</string>
     <string name="chat_alternate_image">Wybierz drugi obraz</string>
     <string name="chat_alternate_clear">Usuń drugi obraz</string>
+    <string name="chat_thread">Wątek</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d odpowiedź</item>
+        <item quantity="few">%1$d odpowiedzi</item>
+        <item quantity="many">%1$d odpowiedzi</item>
+        <item quantity="other">%1$d odpowiedzi</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nowa odpowiedź</item>
+        <item quantity="few">%1$d nowe odpowiedzi</item>
+        <item quantity="many">%1$d nowych odpowiedzi</item>
+        <item quantity="other">%1$d nowej odpowiedzi</item>
+    </plurals>
+    <string name="chat_thread_dock">Przypnij wątki odpowiedzi w czacie</string>
+    <string name="chat_thread_focus">Otwieraj rozwinięte wątki</string>
+    <string name="chat_below_count">Pokazuj liczbę wiadomości poniżej</string>
+    <string name="chat_below">↓ %1$s poniżej</string>
     <string name="pip_chat">Czat w trybie obrazu w obrazie</string>
     <string name="pip_chat_summary">Pokazuj czat na żywo lub jego powtórkę pod filmem w wyższym oknie pływającym. Czat jest tam tylko do odczytu.</string>
 </resources>

@@ -83,6 +83,8 @@ class ChatTimelineStore(
 ) {
     private val archive = ChatScrollback(scrollbackLimit - maxSize)
     internal val windowSize get() = maxSize
+    @Volatile internal var archiveEnd = 0L
+        private set
     internal val discarded get() = archive.discarded
     @Volatile internal var hasOlder = false
         private set
@@ -424,6 +426,7 @@ class ChatTimelineStore(
             if (hasScrollback) archive.append(removed)
             evicted++
         }
+        archiveEnd = archive.discarded + archive.size
         hasOlder = archive.size > 0
         return evicted
     }

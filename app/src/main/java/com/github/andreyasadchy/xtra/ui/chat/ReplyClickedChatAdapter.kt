@@ -8,6 +8,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatGifInteraction
 import com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatThreadEntry
 
 /** Reply popout adapter backed exclusively by compiled Chat v2 rows. */
 class ReplyClickedChatAdapter(
@@ -24,12 +25,17 @@ class ReplyClickedChatAdapter(
     val threadParentId = selectedMessage?.reply?.threadParentId ?: selectedMessage?.replyParent?.id
     val messages = synchronized(sourceMessages) {
         sourceMessages.filter {
-            (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
+            threadParentId != null && (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
                 it.type != ChatMessage.REPLY_MESSAGE
         }.toMutableList()
     }.ifEmpty { selectedMessage?.let(::mutableListOf) ?: mutableListOf() }
 
     var messageClickListener: ((ChatMessage, ChatMessage?) -> Unit)? = null
+
+    internal fun matchesThread(thread: List<ChatThreadEntry>): Boolean =
+        messages.size == thread.size && v2Rows.size == thread.size && thread.indices.all { i ->
+            messages[i].id == thread[i].message.id.value && v2Rows[i] == thread[i].row
+        }
 
     internal fun replyRow(id: String) = v2Rows.firstOrNull { it.id.value == id }
 
@@ -55,29 +61,33 @@ class ReplyClickedChatAdapter(
             onGifClick = v2GifClick,
         )
         holder.textView.setMessageClickCallback {
-            if (chatMessage != selectedMessage) {
+            if (chatMessage.id != selectedMessage?.id) {
                 val previous = selectedMessage
                 selectedMessage = chatMessage
                 messageClickListener?.invoke(chatMessage, previous)
                 setChatInteractionSelection(holder.textView, true)
             }
         }
-        setChatInteractionSelection(holder.textView, chatMessage == selectedMessage)
+        setChatInteractionSelection(holder.textView, chatMessage.id == selectedMessage?.id)
         holder.textView.bind(row)
-        setChatInteractionSelection(holder.textView, chatMessage == selectedMessage)
+        setChatInteractionSelection(holder.textView, chatMessage.id == selectedMessage?.id)
+    }
+
+    override fun onViewRecycled(holder: ViewHolder) {
+        holder.textView.recycle()
     }
 
     override fun getItemCount(): Int = synchronized(messages) { messages.size }
 
     fun updateV2Messages(sourceMessages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
         val threadMessages = sourceMessages.filter {
-            (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
+            threadParentId != null && (it.reply?.threadParentId == threadParentId || it.id == threadParentId) &&
                 it.type != ChatMessage.REPLY_MESSAGE
         }
         val rowIds = rows.mapTo(HashSet()) { it.id.value }
         val filteredMessages = threadMessages.filter { it.id in rowIds }
         val selectedId = selectedMessage?.id
-        selectedMessage = selectedId?.let { id -> filteredMessages.firstOrNull { it.id == id } } ?: selectedMessage
+        selectedMessage = selectedId?.let { id -> filteredMessages.firstOrNull { it.id == id } }
         synchronized(messages) {
             messages.clear()
             messages.addAll(filteredMessages)

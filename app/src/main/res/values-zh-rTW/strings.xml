@@ -703,6 +703,8 @@
     <string name="settings_player_quality">品質和延遲</string>
     <string name="settings_low_latency">低延遲直播播放</string>
     <string name="settings_low_latency_summary">減少與實況主之間的延遲。網路連線不穩定時可能會更頻繁地緩衝。</string>
+    <string name="settings_buffering_popup">緩衝提示視窗</string>
+    <string name="settings_buffering_popup_summary">直播頻繁緩衝或緩衝時間過長時顯示解決方法。</string>
     <string name="settings_live_rewind">直播倒帶</string>
     <string name="settings_live_rewind_summary">使用直播錄製內容回看直播</string>
     <string name="settings_player_behavior">玩家行為</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra 播放問題排解</string>
     <string name="playback_troubleshoot_details_unavailable">無法取得播放詳細資料。</string>
     <string name="playback_troubleshoot_close">關閉播放說明</string>
+    <string name="playback_troubleshoot_dont_show_again">不再顯示</string>
     <string name="playback_troubleshoot_more_options">其他解決方法</string>
     <string name="playback_troubleshoot_less_options">隱藏選項</string>
     <string name="playback_troubleshoot_test_direct">試試直接連線</string>
@@ -1723,6 +1726,17 @@
     <string name="chat_alternating_rows">交替顯示訊息背景</string>
     <string name="chat_alternate_image">選擇第二張圖片</string>
     <string name="chat_alternate_clear">移除第二張圖片</string>
+    <string name="chat_thread">回覆串</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="other">%1$d 則回覆</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="other">%1$d 則新回覆</item>
+    </plurals>
+    <string name="chat_thread_dock">將回覆串固定在聊天室底部</string>
+    <string name="chat_thread_focus">開啟時展開回覆串</string>
+    <string name="chat_below_count">顯示下方訊息數量</string>
+    <string name="chat_below">↓ 下方 %1$s 則</string>
     <string name="pip_chat">子母畫面聊天室</string>
     <string name="pip_chat_summary">在較高的浮動視窗中，於影片下方顯示直播聊天室或聊天重播。聊天內容僅供閱讀。</string>
 </resources>

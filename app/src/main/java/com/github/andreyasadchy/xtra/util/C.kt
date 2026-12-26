@@ -256,6 +256,7 @@ object C {
     const val PLAYER_LIVE_MODE_CUSTOM = "custom"
     const val PLAYER_LIVE_MODE_NORMAL = "normal"
     const val DEFAULT_PLAYER_LIVE_MODE = PLAYER_LIVE_MODE_MINIMUM_DELAY
+    const val PLAYER_BUFFERING_POPUP = "player_buffering_popup"
     const val PLAYER_BUFFER_MIN = "player_buffer_min"
     const val PLAYER_BUFFER_MAX = "player_buffer_max"
     const val PLAYER_BUFFER_PLAYBACK = "player_buffer_playback"
@@ -386,6 +387,9 @@ object C {
     const val CHAT_FIRST_MSG_VISIBILITY = "chat_firstmsg_visibility"
     const val CHAT_TIMESTAMPS = "chat_timestamps"
     const val CHAT_TIMESTAMP_FORMAT = "chat_timestamp_format"
+    const val CHAT_THREAD_DOCK = "chat_thread_dock"
+    const val CHAT_THREAD_FOCUS = "chat_thread_focus"
+    const val CHAT_BELOW_COUNT = "chat_below_count"
     const val CHAT_SCROLLBACK_LIMIT = "chat_scrollback_limit"
     const val CHAT_RECENT = "chat_recent"
     const val CHAT_RECENT_DEFAULT = true

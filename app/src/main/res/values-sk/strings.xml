@@ -197,6 +197,8 @@
     <string name="settings_player_quality">Kvalita a latencia</string>
     <string name="settings_low_latency">Prehrávanie živého vysielania s nízkou latenciou</string>
     <string name="settings_low_latency_summary">Znižuje oneskorenie voči vysielateľovi. Pri nestabilnom pripojení môže dochádzať k častejšiemu načítavaniu do vyrovnávacej pamäte.</string>
+    <string name="settings_buffering_popup">Upozornenie na načítavanie</string>
+    <string name="settings_buffering_popup_summary">Zobraziť tipy, keď sa vysielanie načítava opakovane alebo príliš dlho.</string>
     <string name="settings_live_rewind">Pretáčanie živého vysielania</string>
     <string name="settings_live_rewind_summary">Pretáčať živé vysielania pomocou ich záznamu</string>
     <string name="settings_player_behavior">Správanie prehrávača</string>
@@ -536,6 +538,7 @@
     <string name="playback_troubleshoot_copy_header">Pomoc s prehrávaním v Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Podrobnosti o prehrávaní nie sú k dispozícii.</string>
     <string name="playback_troubleshoot_close">Zavrieť pomoc s prehrávaním</string>
+    <string name="playback_troubleshoot_dont_show_again">Viac nezobrazovať</string>
     <string name="playback_troubleshoot_more_options">Ďalšie možnosti riešenia</string>
     <string name="playback_troubleshoot_less_options">Skryť možnosti</string>
     <string name="playback_troubleshoot_test_direct">Skúsiť priame pripojenie</string>
@@ -1746,6 +1749,23 @@
     <string name="chat_alternating_rows">Striedať pozadia správ</string>
     <string name="chat_alternate_image">Vybrať druhý obrázok</string>
     <string name="chat_alternate_clear">Odstrániť druhý obrázok</string>
+    <string name="chat_thread">Vlákno</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d odpoveď</item>
+        <item quantity="few">%1$d odpovede</item>
+        <item quantity="many">%1$d odpovede</item>
+        <item quantity="other">%1$d odpovedí</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nová odpoveď</item>
+        <item quantity="few">%1$d nové odpovede</item>
+        <item quantity="many">%1$d nové odpovede</item>
+        <item quantity="other">%1$d nových odpovedí</item>
+    </plurals>
+    <string name="chat_thread_dock">Ukotviť vlákna odpovedí v čete</string>
+    <string name="chat_thread_focus">Otvárať vlákna rozbalené</string>
+    <string name="chat_below_count">Zobraziť počet správ nižšie</string>
+    <string name="chat_below">↓ %1$s nižšie</string>
     <string name="pip_chat">Čet v režime obraz v obraze</string>
     <string name="pip_chat_summary">Zobraziť živý čet alebo jeho záznam pod videom vo vyššom plávajúcom okne. Čet je v ňom iba na čítanie.</string>
 </resources>

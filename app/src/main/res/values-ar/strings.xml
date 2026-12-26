@@ -703,6 +703,8 @@
     <string name="settings_player_quality">الجودة وزمن الاستجابة</string>
     <string name="settings_low_latency">تشغيل البث المباشر بزمن استجابة منخفض</string>
     <string name="settings_low_latency_summary">يقلّل التأخير بينك وبين المذيع. قد يحدث التخزين المؤقت بشكل متكرر على الاتصالات غير المستقرة.</string>
+    <string name="settings_buffering_popup">نافذة التخزين المؤقت</string>
+    <string name="settings_buffering_popup_summary">عرض نصائح لحل المشكلة عند تكرار التخزين المؤقت للبث أو استمراره لفترة طويلة.</string>
     <string name="settings_live_rewind">إرجاع البث المباشر</string>
     <string name="settings_live_rewind_summary">إرجاع البثوث المباشرة باستخدام التسجيل الخاص بها</string>
     <string name="settings_player_behavior">سلوك اللاعب</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">مساعدة Xtra في استكشاف مشكلة التشغيل</string>
     <string name="playback_troubleshoot_details_unavailable">تفاصيل التشغيل غير متاحة.</string>
     <string name="playback_troubleshoot_close">إغلاق مساعدة التشغيل</string>
+    <string name="playback_troubleshoot_dont_show_again">عدم العرض مجددًا</string>
     <string name="playback_troubleshoot_more_options">طرق أخرى لحل المشكلة</string>
     <string name="playback_troubleshoot_less_options">إخفاء الخيارات</string>
     <string name="playback_troubleshoot_test_direct">جرّب الاتصال المباشر</string>
@@ -1723,6 +1726,27 @@
     <string name="chat_alternating_rows">تبديل خلفيات الرسائل بالتناوب</string>
     <string name="chat_alternate_image">اختيار صورة ثانية</string>
     <string name="chat_alternate_clear">إزالة الصورة الثانية</string>
+    <string name="chat_thread">سلسلة الردود</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="zero">%1$d ردود</item>
+        <item quantity="one">%1$d رد</item>
+        <item quantity="two">ردّان</item>
+        <item quantity="few">%1$d ردود</item>
+        <item quantity="many">%1$d ردًا</item>
+        <item quantity="other">%1$d رد</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="zero">%1$d ردود جديدة</item>
+        <item quantity="one">%1$d رد جديد</item>
+        <item quantity="two">ردّان جديدان</item>
+        <item quantity="few">%1$d ردود جديدة</item>
+        <item quantity="many">%1$d ردًا جديدًا</item>
+        <item quantity="other">%1$d رد جديد</item>
+    </plurals>
+    <string name="chat_thread_dock">تثبيت سلاسل الردود في الدردشة</string>
+    <string name="chat_thread_focus">فتح سلاسل الردود موسعة</string>
+    <string name="chat_below_count">عرض عدد الرسائل بالأسفل</string>
+    <string name="chat_below">↓ %1$s بالأسفل</string>
     <string name="pip_chat">الدردشة في وضع صورة داخل صورة</string>
     <string name="pip_chat_summary">اعرض الدردشة المباشرة أو إعادة الدردشة أسفل الفيديو في نافذة عائمة أطول. الدردشة فيها للقراءة فقط.</string>
 </resources>

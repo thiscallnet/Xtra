@@ -44,13 +44,18 @@ cleanup() {
 trap cleanup EXIT
 
 gradle_command=(
-  ./gradlew
+  python3 .github/scripts/gradle_profile.py
   --no-daemon
   --console=plain
   --stacktrace
   "-Dorg.gradle.jvmargs=$jvm_args"
   "$@"
 )
+
+# Keep both attempts under the same release timeout and diagnostic log.
+if [[ "$label" == release ]]; then
+  gradle_command=(bash .github/scripts/retry-gradle-resolution.sh "${gradle_command[@]}")
+fi
 
 echo "Starting $label build with a ${timeout_minutes} minute timeout"
 echo "Gradle JVM arguments: $jvm_args"

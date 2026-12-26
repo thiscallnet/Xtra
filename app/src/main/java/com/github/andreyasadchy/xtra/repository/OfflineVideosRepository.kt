@@ -8,6 +8,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 class OfflineVideosRepository(
     private val offlineVideosDao: OfflineVideosDao,
@@ -15,8 +16,9 @@ class OfflineVideosRepository(
     private val filesDir: File,
 ) {
 
-    // Saved hosts share a repository, so concurrent deletes must inspect shared files in sequence.
+    // Deletes and conversions must inspect shared playlists in sequence, even across Saved hosts.
     val deletionMutex = Mutex()
+    internal val videosInUse = ConcurrentHashMap.newKeySet<Int>()
 
     fun getAll() = offlineVideosDao.getAll()
 
@@ -84,6 +86,41 @@ class OfflineVideosRepository(
 
     suspend fun update(video: OfflineVideo) = withContext(Dispatchers.IO) {
         offlineVideosDao.update(video)
+    }
+
+    suspend fun getMediaPaths() = withContext(Dispatchers.IO) {
+        offlineVideosDao.getMediaPaths()
+    }
+
+    suspend fun updateConversionProgress(id: Int, source: String, expectedStatus: Int, progress: Int, maximum: Int, status: Int) =
+        withContext(Dispatchers.IO) {
+            check(offlineVideosDao.updateConversionProgress(id, source, expectedStatus, progress, maximum, status) == 1) {
+                "The playlist changed during conversion"
+            }
+        }
+
+    suspend fun completeConversion(id: Int, source: String, target: String, thumbnail: String, count: Int) = withContext(Dispatchers.IO) {
+        check(offlineVideosDao.completeConversion(id, source, target, thumbnail, count) == 1) {
+            "The original playlist is no longer available"
+        }
+    }
+
+    suspend fun updateMove(source: String, video: OfflineVideo) = withContext(Dispatchers.IO) {
+        val updated = offlineVideosDao.updateMove(
+            video.id, source, video.progress, video.maxProgress, video.url, video.chatUrl, video.thumbnail,
+        )
+        check(updated == 1) { "The download changed during the move" }
+    }
+
+    suspend fun attachChat(video: OfflineVideo) = withContext(Dispatchers.IO) {
+        offlineVideosDao.attachChat(
+            video.id, requireNotNull(video.chatUrl), video.name, video.channelId, video.channelLogin,
+            video.channelName, video.gameId, video.gameSlug, video.gameName, video.uploadDate, video.videoId,
+        )
+    }
+
+    suspend fun completeMove(id: Int, status: Int) = withContext(Dispatchers.IO) {
+        offlineVideosDao.completeMove(id, status)
     }
 
     suspend fun updatePosition(id: Int, position: Long) = withContext(Dispatchers.IO) {

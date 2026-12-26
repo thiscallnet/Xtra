@@ -703,6 +703,8 @@
     <string name="settings_player_quality">Qualidade e latência</string>
     <string name="settings_low_latency">Reprodução ao vivo com baixa latência</string>
     <string name="settings_low_latency_summary">Reduz o atraso em relação ao streamer. Pode haver mais buffer em conexões instáveis.</string>
+    <string name="settings_buffering_popup">Aviso de carregamento</string>
+    <string name="settings_buffering_popup_summary">Mostrar soluções quando a transmissão parar para carregar com frequência ou por muito tempo.</string>
     <string name="settings_live_rewind">Retroceder transmissões ao vivo</string>
     <string name="settings_live_rewind_summary">Retroceda transmissões ao vivo usando a gravação</string>
     <string name="settings_player_behavior">Comportamento do jogador</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Ajuda de reprodução do Xtra</string>
     <string name="playback_troubleshoot_details_unavailable">Os detalhes da reprodução não estão disponíveis.</string>
     <string name="playback_troubleshoot_close">Fechar a ajuda de reprodução</string>
+    <string name="playback_troubleshoot_dont_show_again">Não mostrar novamente</string>
     <string name="playback_troubleshoot_more_options">Mais formas de resolver</string>
     <string name="playback_troubleshoot_less_options">Ocultar opções</string>
     <string name="playback_troubleshoot_test_direct">Testar conexão direta</string>
@@ -1723,6 +1726,21 @@
     <string name="chat_alternating_rows">Alternar fundos das mensagens</string>
     <string name="chat_alternate_image">Escolher uma segunda imagem</string>
     <string name="chat_alternate_clear">Remover a segunda imagem</string>
+    <string name="chat_thread">Conversa</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d resposta</item>
+        <item quantity="many">%1$d respostas</item>
+        <item quantity="other">%1$d respostas</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d nova resposta</item>
+        <item quantity="many">%1$d novas respostas</item>
+        <item quantity="other">%1$d novas respostas</item>
+    </plurals>
+    <string name="chat_thread_dock">Fixar conversas na parte inferior do chat</string>
+    <string name="chat_thread_focus">Abrir conversas expandidas</string>
+    <string name="chat_below_count">Mostrar a quantidade de mensagens abaixo</string>
+    <string name="chat_below">↓ %1$s abaixo</string>
     <string name="pip_chat">Chat no modo imagem na imagem</string>
     <string name="pip_chat_summary">Mostrar o chat ao vivo ou o replay do chat abaixo do vídeo em uma janela flutuante mais alta. O chat fica disponível apenas para leitura.</string>
 </resources>

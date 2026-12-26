@@ -704,6 +704,8 @@
     <string name="settings_player_quality">Kalite ve gecikme</string>
     <string name="settings_low_latency">Düşük gecikmeli canlı yayın oynatma</string>
     <string name="settings_low_latency_summary">Yayıncıya olan gecikmeyi azaltır. Kararsız bağlantılarda daha sık ara belleğe alma yaşanabilir.</string>
+    <string name="settings_buffering_popup">Arabelleğe alma uyarısı</string>
+    <string name="settings_buffering_popup_summary">Yayın sık sık veya çok uzun süre arabelleğe alındığında çözüm önerileri göster.</string>
     <string name="settings_live_rewind">Canlı yayın geri sarma</string>
     <string name="settings_live_rewind_summary">Canlı yayınları kayıtlarını kullanarak geri sar</string>
     <string name="settings_player_behavior">Oyuncu davranışı</string>
@@ -1023,6 +1025,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra oynatma sorun giderme</string>
     <string name="playback_troubleshoot_details_unavailable">Oynatma ayrıntıları alınamadı.</string>
     <string name="playback_troubleshoot_close">Oynatma yardımını kapat</string>
+    <string name="playback_troubleshoot_dont_show_again">Bir daha gösterme</string>
     <string name="playback_troubleshoot_more_options">Diğer çözüm yolları</string>
     <string name="playback_troubleshoot_less_options">Seçenekleri gizle</string>
     <string name="playback_troubleshoot_test_direct">Doğrudan bağlantıyı dene</string>
@@ -1724,6 +1727,19 @@
     <string name="chat_alternating_rows">Mesaj arka planlarını dönüşümlü göster</string>
     <string name="chat_alternate_image">İkinci görseli seç</string>
     <string name="chat_alternate_clear">İkinci görseli kaldır</string>
+    <string name="chat_thread">Konu</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d yanıt</item>
+        <item quantity="other">%1$d yanıt</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d yeni yanıt</item>
+        <item quantity="other">%1$d yeni yanıt</item>
+    </plurals>
+    <string name="chat_thread_dock">Yanıt dizilerini sohbetin altına sabitle</string>
+    <string name="chat_thread_focus">Konuları genişletilmiş aç</string>
+    <string name="chat_below_count">Aşağıdaki mesaj sayısını göster</string>
+    <string name="chat_below">↓ Aşağıda %1$s</string>
     <string name="pip_chat">Pencere İçinde Pencere modunda sohbet</string>
     <string name="pip_chat_summary">Canlı sohbeti veya sohbet tekrarını daha uzun bir kayan pencerede videonun altında göster. Burada sohbet salt okunurdur.</string>
 </resources>

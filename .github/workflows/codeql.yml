@@ -13,6 +13,8 @@ concurrency:
   group: codeql-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# GitHub compares PR results with both categories on master. Omitting either
+# category leaves the CodeQL check neutral even when both jobs succeed.
 jobs:
   analyze-actions:
     name: Analyze (actions)

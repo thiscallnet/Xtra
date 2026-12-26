@@ -703,6 +703,8 @@
     <string name="settings_player_quality">品質と遅延</string>
     <string name="settings_low_latency">低遅延ライブ再生</string>
     <string name="settings_low_latency_summary">配信者との遅延を短縮します。接続が不安定な場合、バッファリングが増えることがあります。</string>
+    <string name="settings_buffering_popup">バッファリングの通知</string>
+    <string name="settings_buffering_popup_summary">配信のバッファリングが頻繁に起きたり、長く続いたりしたときに対処方法を表示します。</string>
     <string name="settings_live_rewind">ライブ配信の巻き戻し</string>
     <string name="settings_live_rewind_summary">録画を使ってライブ配信を巻き戻します</string>
     <string name="settings_player_behavior">プレーヤーの動作</string>
@@ -1022,6 +1024,7 @@
     <string name="playback_troubleshoot_copy_header">Xtra 再生トラブルシューティング</string>
     <string name="playback_troubleshoot_details_unavailable">再生情報を取得できませんでした。</string>
     <string name="playback_troubleshoot_close">再生ヘルプを閉じる</string>
+    <string name="playback_troubleshoot_dont_show_again">今後は表示しない</string>
     <string name="playback_troubleshoot_more_options">ほかの解決方法</string>
     <string name="playback_troubleshoot_less_options">オプションを閉じる</string>
     <string name="playback_troubleshoot_test_direct">直接接続を試す</string>
@@ -1723,6 +1726,17 @@
     <string name="chat_alternating_rows">メッセージの背景を交互に変更</string>
     <string name="chat_alternate_image">2枚目の画像を選択</string>
     <string name="chat_alternate_clear">2枚目の画像を削除</string>
+    <string name="chat_thread">スレッド</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="other">返信%1$d件</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="other">新しい返信%1$d件</item>
+    </plurals>
+    <string name="chat_thread_dock">返信スレッドをチャット下部に固定</string>
+    <string name="chat_thread_focus">スレッドを展開して開く</string>
+    <string name="chat_below_count">下にあるメッセージ数を表示</string>
+    <string name="chat_below">↓ 下に%1$s件</string>
     <string name="pip_chat">ピクチャー イン ピクチャーでのチャット</string>
     <string name="pip_chat_summary">縦長のフローティングウィンドウで動画の下にライブチャットまたはチャットのリプレイを表示します。チャットは閲覧専用です。</string>
 </resources>
