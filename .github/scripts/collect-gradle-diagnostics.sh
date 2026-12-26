@@ -40,9 +40,11 @@ copy_file() {
 
 for report_root in build/reports app/build/reports app/build/outputs/logs; do
   if [[ -d "$report_root" ]]; then
+    # Keep raw profile and configuration inputs out of diagnostic uploads.
     while IFS= read -r -d '' report; do
       copy_file "$report" "$report"
-    done < <(find "$report_root" -type f -size -25M -print0 2>/dev/null)
+    done < <(find "$report_root" -type f -size -25M \
+      ! -path '*/reports/profile/*' ! -path '*/reports/configuration-cache/*' -print0 2>/dev/null)
   fi
 done
 

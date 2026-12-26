@@ -1723,6 +1723,19 @@
     <string name="chat_alternating_rows">Alternar fondos das mensaxes</string>
     <string name="chat_alternate_image">Escoller unha segunda imaxe</string>
     <string name="chat_alternate_clear">Quitar a segunda imaxe</string>
+    <string name="chat_thread">Fío</string>
+    <plurals name="chat_thread_replies">
+        <item quantity="one">%1$d resposta</item>
+        <item quantity="other">%1$d respostas</item>
+    </plurals>
+    <plurals name="chat_thread_new_replies">
+        <item quantity="one">%1$d resposta nova</item>
+        <item quantity="other">%1$d respostas novas</item>
+    </plurals>
+    <string name="chat_thread_dock">Ancorar os fíos de respostas no chat</string>
+    <string name="chat_thread_focus">Abrir os fíos expandidos</string>
+    <string name="chat_below_count">Amosar cantas mensaxes hai debaixo</string>
+    <string name="chat_below">↓ %1$s debaixo</string>
     <string name="pip_chat">Chat no modo imaxe dentro de imaxe</string>
     <string name="pip_chat_summary">Amosar o chat en directo ou a súa repetición baixo o vídeo nunha xanela flotante máis alta. O chat é de só lectura.</string>
 </resources>

@@ -4090,6 +4090,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             !requireContext().isTelevision() &&
             requireContext().prefs().let { it.getBoolean(C.PLAYER_PIP_CHAT, true) && it.isChatEnabled() }
 
+    fun showsReplayChatInPip(): Boolean = videoType == VIDEO && pipChat == PipChat.VISIBLE
+
     fun togglePipChat() {
         if (!isAdded || _binding == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
             !requireActivity().isInPictureInPictureMode || pipChat == PipChat.UNAVAILABLE

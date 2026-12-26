@@ -52,6 +52,7 @@ import com.github.andreyasadchy.xtra.ui.saved.downloads.DownloadsViewModel.Compa
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -352,6 +353,15 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
     override fun initialize() {
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                launch {
+                    viewModel.conversionFailed.collect { failed ->
+                        if (failed) {
+                            val message = getString(R.string.settings_operation_failed, getString(R.string.convert))
+                            Snackbar.make(binding.root, message, Snackbar.LENGTH_LONG).show()
+                            viewModel.acknowledgeConversionFailure()
+                        }
+                    }
+                }
                 viewModel.flow.collectLatest { pagingData ->
                     pagingAdapter.submitData(pagingData)
                 }

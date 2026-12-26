@@ -31,6 +31,103 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun earlyVideoUpgradesKeepIdsVodFlagsAndBookmarkOnlyRows() {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val db = database.openHelper.writableDatabase
+            db.execSQL("DROP TABLE videos")
+            db.execSQL("DROP TABLE bookmarks")
+            db.execSQL("""
+                CREATE TABLE videos (
+                    url TEXT NOT NULL, source_url TEXT NOT NULL, source_start_position INTEGER, name TEXT,
+                    channel_id TEXT, channel_login TEXT, channel_name TEXT, channel_logo TEXT, thumbnail TEXT,
+                    gameId TEXT, gameName TEXT, duration INTEGER, upload_date INTEGER, download_date INTEGER NOT NULL,
+                    last_watch_position INTEGER, progress INTEGER NOT NULL, max_progress INTEGER NOT NULL,
+                    status INTEGER NOT NULL, type TEXT, videoId TEXT, id INTEGER PRIMARY KEY, is_vod INTEGER NOT NULL
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO videos (id, is_vod, url, source_url, download_date, progress, max_progress, status)
+                VALUES (7, 0, 'clip.mp4', 'clip', 123, 1, 1, 2), (19, 1, 'video.m3u8', 'video', 456, 2, 5, 0)
+            """.trimIndent())
+            fun assertDownloads() {
+                db.query("SELECT id, is_vod, url, status FROM videos ORDER BY id").use {
+                    assertEquals(2, it.count)
+                    assertTrue(it.moveToFirst())
+                    assertEquals(7, it.getInt(0))
+                    assertEquals(0, it.getInt(1))
+                    assertEquals("clip.mp4", it.getString(2))
+                    assertEquals(2, it.getInt(3))
+                    assertTrue(it.moveToNext())
+                    assertEquals(19, it.getInt(0))
+                    assertEquals(1, it.getInt(1))
+                    assertEquals("video.m3u8", it.getString(2))
+                    assertEquals(0, it.getInt(3))
+                }
+            }
+            OfflineVideoMigrations.FROM_13.migrate(db)
+            assertDownloads()
+            db.execSQL("""
+                INSERT INTO videos (id, is_vod, url, progress, max_progress, is_bookmark, videoId, name, duration, upload_date)
+                VALUES (30, 0, '', 0, 0, 1, 'abc', 'Saved', 80, 1234)
+            """.trimIndent())
+            OfflineVideoMigrations.FROM_14.migrate(db)
+            assertDownloads()
+            db.query("SELECT id, title, duration, createdAt FROM bookmarks").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("abc", it.getString(0))
+                assertEquals("Saved", it.getString(1))
+                assertEquals("80", it.getString(2))
+                assertEquals("1970-01-01T00:00:01.234Z", it.getString(3))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
+    fun videoUpgradesKeepClipIdentityAndByteOffsetsIndependentOfSegmentCounts() {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val db = database.openHelper.writableDatabase
+            db.execSQL("DROP TABLE videos")
+            db.execSQL("""
+                CREATE TABLE videos (
+                    url TEXT, source_url TEXT, source_start_position INTEGER, name TEXT, channel_id TEXT,
+                    channel_login TEXT, channel_name TEXT, channel_logo TEXT, thumbnail TEXT, gameId TEXT,
+                    gameSlug TEXT, gameName TEXT, duration INTEGER, upload_date INTEGER, download_date INTEGER,
+                    last_watch_position INTEGER, progress INTEGER NOT NULL, max_progress INTEGER NOT NULL,
+                    bytes INTEGER NOT NULL, downloadPath TEXT, fromTime INTEGER, toTime INTEGER, status INTEGER NOT NULL,
+                    type TEXT, videoId TEXT, clipId TEXT, quality TEXT, downloadChat INTEGER NOT NULL,
+                    downloadChatEmotes INTEGER NOT NULL, chatProgress INTEGER NOT NULL, maxChatProgress INTEGER NOT NULL,
+                    chatBytes INTEGER NOT NULL, chatOffsetSeconds INTEGER NOT NULL, chatUrl TEXT,
+                    playlistToFile INTEGER NOT NULL, id INTEGER PRIMARY KEY
+                )
+            """.trimIndent())
+            db.execSQL("""
+                INSERT INTO videos (id, clipId, progress, max_progress, bytes, status, downloadChat, downloadChatEmotes,
+                                    chatProgress, maxChatProgress, chatBytes, chatOffsetSeconds, playlistToFile)
+                VALUES (19, 'clip', 4, 30, 4294967297, 0, 1, 0, 11, 100, 8192, 53, 1)
+            """.trimIndent())
+            OfflineVideoMigrations.FROM_25.migrate(db)
+            // Intermediate migrations only touch unrelated tables.
+            OfflineVideoMigrations.FROM_34.migrate(db)
+            db.query("SELECT clipId, bytes, max_progress, chatBytes, live, lastSegmentUrl, liveCommentsArrayStarted FROM videos WHERE id = 19").use {
+                assertTrue(it.moveToFirst())
+                assertEquals("clip", it.getString(0))
+                assertEquals(4294967297L, it.getLong(1))
+                assertEquals(30, it.getInt(2))
+                assertEquals(8192L, it.getLong(3))
+                assertEquals(0, it.getInt(4))
+                assertTrue(it.isNull(5))
+                assertEquals(0, it.getInt(6))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun migrateCurrentVersion38To46CreatesStatisticsAndStreamFeedSchema() {
         val name = "migration-v38.db"
         prepareDatabase(name, version = 38, historicalVersion39 = false)

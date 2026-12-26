@@ -7,7 +7,6 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.view.isVisible
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.databinding.DialogChatMessageClickBinding
@@ -63,7 +62,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
         behavior.state = BottomSheetBehavior.STATE_EXPANDED
         with(binding) {
             adapter = listener.onCreateReplyClickedChatAdapter()
-            recyclerView.isVisible = adapter != null
+            if (adapter == null) return dismissAllowingStateLoss()
             recyclerView.let {
                 it.adapter = adapter
                 it.itemAnimator = null
@@ -83,7 +82,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                     updateButtons(selectedMessage)
                     previousSelectedMessage?.let {
                         synchronized(adapter.messages) {
-                            adapter.messages.indexOf(it).takeIf { it != -1 }
+                            adapter.messages.indexOfFirst { row -> row.id == it.id }.takeIf { it != -1 }
                         }?.let {
                             adapter.notifyItemChanged(it)
                         }
@@ -92,7 +91,7 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
                 adapter.selectedMessage?.let { selectedMessage ->
                     updateButtons(selectedMessage)
                     synchronized(adapter.messages) {
-                        adapter.messages.indexOf(selectedMessage).takeIf { it != -1 }
+                        adapter.messages.indexOfFirst { it.id == selectedMessage.id }.takeIf { it != -1 }
                     }?.let {
                         binding.recyclerView.scrollToPosition(it)
                     }
@@ -147,10 +146,16 @@ class ReplyClickedDialog : BottomSheetDialogFragment() {
         messages: List<ChatMessage>,
         rows: List<com.github.andreyasadchy.xtra.ui.chat.v2.presentation.ChatRowUiModel>,
     ) {
-        adapter?.updateV2Messages(messages, rows)
+        val source = adapter ?: return
+        source.updateV2Messages(messages, rows)
+        // The action buttons capture the selection. Never keep actions for a removed row.
+        val selected = source.selectedMessage ?: return dismissAllowingStateLoss()
+        if (_binding != null) updateButtons(selected)
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
+        adapter = null
         super.onDestroyView()
         _binding = null
     }
