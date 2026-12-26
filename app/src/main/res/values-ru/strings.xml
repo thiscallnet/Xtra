@@ -115,6 +115,7 @@
     <string name="channels">Каналы</string>
     <string name="watch_video">Смотреть полное видео</string>
     <string name="animated_emotes">Анимированные смайлы</string>
+    <string name="native_animated_emotes">Нативная отрисовка анимированных смайликов (экспериментально)</string>
     <string name="sleep_timer">Таймер сна</string>
     <string name="start">Старт</string>
     <string name="set">Старт</string>

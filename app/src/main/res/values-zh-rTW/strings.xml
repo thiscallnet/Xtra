@@ -115,6 +115,7 @@
     <string name="channels">頻道</string>
     <string name="watch_video">觀看完整影片</string>
     <string name="animated_emotes">動態表情符號</string>
+    <string name="native_animated_emotes">原生動態表情（實驗性）</string>
     <string name="sleep_timer">睡眠定時器</string>
     <string name="start">開始</string>
     <string name="set">設定</string>

@@ -115,6 +115,7 @@
     <string name="channels">チャンネル</string>
     <string name="watch_video">フル動画を見る</string>
     <string name="animated_emotes">アニメーションスタンプ</string>
+    <string name="native_animated_emotes">アニメーションスタンプのネイティブ描画（試験的）</string>
     <string name="sleep_timer">スリープタイマー</string>
     <string name="start">開始</string>
     <string name="set">セット</string>

@@ -48,6 +48,7 @@ import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.BuildConfig
+import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatImageHandle
@@ -838,6 +839,20 @@ open class ChatMessageTextView private constructor(
     private var drawingRow = false
     private var lastDrawKey: ChatAssetKey? = null
     private var lastDrawable: Drawable? = null
+    private var spriteLayer: ChatSpriteLayer? = null
+
+    private fun placeSprite(sprite: AtlasSprite, left: Int, top: Int): Boolean {
+        if (android.os.Build.VERSION.SDK_INT < 31 || !drawingRow || !sprite.isRunning ||
+            replyOffset != 0f || scrollX != 0 || scrollY != 0 ||
+            gravity and Gravity.VERTICAL_GRAVITY_MASK != Gravity.TOP
+        ) return false
+        val layer = spriteLayer ?: ChatSpriteLayer().also {
+            spriteLayer = it
+            it.begin(width, height)
+        }
+        layer.add(sprite, left + totalPaddingLeft, top + extendedPaddingTop)
+        return true
+    }
 
     override fun onDraw(canvas: Canvas) {
         effectFrameTime = null
@@ -861,6 +876,9 @@ open class ChatMessageTextView private constructor(
         }
         try {
             drawingRow = true
+            if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
+                spriteLayer?.begin(width, height)
+            }
             super.onDraw(canvas)
             ensureClipDrawCache()
             if (clipDrawCards.isEmpty()) return
@@ -873,6 +891,9 @@ open class ChatMessageTextView private constructor(
             }
         } finally {
             drawingRow = false
+            if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
+                spriteLayer?.finish(canvas)
+            }
             lastDrawKey = null
             lastDrawable = null
             if (swiping) canvas.restore()
@@ -1435,6 +1456,7 @@ open class ChatMessageTextView private constructor(
                 fallbackMode,
                 assetFallbackPaint,
                 if (resolvedSpec.effects and FfzEffects.MOTION != 0) ::effectTime else null,
+                ::placeSprite,
             ),
             start,
             end,
@@ -1554,6 +1576,7 @@ open class ChatMessageTextView private constructor(
     }
 
     fun recycle() {
+        spriteLayer = null
         cancelTouchGesture()
         touchMoved = true
         touchDownX = 0f
@@ -1736,6 +1759,14 @@ open class ChatMessageTextView private constructor(
         if (BuildConfig.PERF_DIAGNOSTICS && drawable is Animatable) {
             ChatRenderDiagnostics.recordAnimationInvalidation((drawable as Animatable).isRunning)
         }
+        if (android.os.Build.VERSION.SDK_INT >= 31 && drawable is AtlasSprite && drawable.layerOnly) {
+            val host = parent as? View
+            if (host != null && spriteLayer?.update(drawable) == true) {
+                // Schedule a traversal without discarding the row's static display list.
+                host.invalidate()
+                return
+            }
+        }
         super.invalidateDrawable(drawable)
     }
 }
@@ -1876,6 +1907,7 @@ private class ChatAssetSpan(
     private val fallbackMode: ChatAssetFallbackMode,
     private val scratch: TextPaint,
     private val effectTime: (() -> Long?)?,
+    private val placeSprite: (AtlasSprite, Int, Int) -> Boolean,
 ) : ReplacementSpan() {
     private val compositionWidth = spec.compositionWidth
     private val compositionHeight = spec.compositionHeight
@@ -1951,6 +1983,13 @@ private class ChatAssetSpan(
             // Repeated emotes share a drawable within the row. Move the canvas instead
             // of invalidating its bounds at every occurrence on every animation frame.
             drawable.setBounds(0, 0, layerSpec.computedWidth, layerSpec.targetHeight)
+            if (drawable is AtlasSprite && canvas.isHardwareAccelerated) {
+                if (layerSpecs.size == 1 && layerSpec.effects == 0 &&
+                    placeSprite(drawable, left, layerTop)
+                ) continue
+                // This asset may also appear in a composite within this row.
+                drawable.layerOnly = false
+            }
             val saveCount = canvas.save()
             canvas.translate(left.toFloat(), layerTop.toFloat())
             if (layerSpec.effects == 0) {

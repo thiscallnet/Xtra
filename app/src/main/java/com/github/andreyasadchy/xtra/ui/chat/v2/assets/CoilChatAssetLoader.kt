@@ -20,6 +20,8 @@ import com.github.andreyasadchy.xtra.util.coil.EmoteTraffic
 import coil3.request.SuccessResult
 import coil3.request.crossfade
 import com.github.andreyasadchy.xtra.BuildConfig
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.ui.chat.Twemoji
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetDimensions
@@ -107,6 +109,12 @@ class CoilChatAssetLoader(
     private suspend fun execute(url: String, traffic: EmoteTraffic = EmoteTraffic.CHAT) = imageLoader.execute(
         ImageRequest.Builder(context)
             .data(url)
+            .apply {
+                if (android.os.Build.VERSION.SDK_INT >= 31 && traffic == EmoteTraffic.CHAT &&
+                    context.prefs().getBoolean(C.NATIVE_ANIMATED_EMOTES, false) &&
+                    context.prefs().getBoolean(C.ANIMATED_EMOTES, true)
+                ) decoderFactory(NativeEmoteAtlas.factory)
+            }
             .apply { extras[EmoteTraffic.key] = traffic }
             .memoryCacheKey(memoryCacheKey(url))
             .diskCacheKey(url)

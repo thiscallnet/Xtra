@@ -116,6 +116,7 @@
     <string name="channels">Kanallar</string>
     <string name="watch_video">Videonun tamamını izle</string>
     <string name="animated_emotes">Animasyonlu ifadeler</string>
+    <string name="native_animated_emotes">Yerel animasyonlu ifadeler (deneysel)</string>
     <string name="sleep_timer">Uyku zamanlayıcısı</string>
     <string name="start">Başlat</string>
     <string name="set">Ayarla</string>

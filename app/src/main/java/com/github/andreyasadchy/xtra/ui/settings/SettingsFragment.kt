@@ -1350,6 +1350,13 @@ class SettingsFragment : MaterialPreferenceFragment() {
     }
 
     private fun configureChatEmotesAndBadgesPreferences() {
+        findPreference<SwitchPreferenceCompat>(C.NATIVE_ANIMATED_EMOTES)?.apply {
+            isVisible = android.os.Build.VERSION.SDK_INT >= 31
+            setOnPreferenceChangeListener { _, _ ->
+                (requireActivity() as? SettingsActivity)?.setResult()
+                true
+            }
+        }
         findPreference<SwitchPreferenceCompat>(C.CHAT_SHOW_BADGES)?.setOnPreferenceChangeListener { _, _ ->
             (requireActivity() as? SettingsActivity)?.setResult()
             true
