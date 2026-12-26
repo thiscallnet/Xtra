@@ -243,13 +243,14 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        required_assets=(
+        apks=(
           app-arm64-v8a-release.apk
           app-armeabi-v7a-release.apk
           app-x86-release.apk
           app-x86_64-release.apk
-          xtra-release-metadata.json
         )
+        metadata=xtra-release-metadata.json
+        required_assets=("${apks[@]}" "$metadata")
         release_api="repos/${GH_REPO}/releases/${RELEASE_ID}"
         asset_count() {
           jq -r --arg name "$1" '[.assets[] | select(.name == $name)] | length' <<< "$release_json"
@@ -297,9 +298,24 @@ jobs:
           return 1
         }
 
-        for asset_name in "${required_assets[@]}"; do
-          upload_asset "$asset_name"
-        done
+        transfer_assets() {
+          local operation="$1" asset pid failed=0
+          local -a pids=()
+          shift
+          for asset in "$@"; do
+            "$operation" "$asset" &
+            pids+=("$!")
+          done
+          # Drain the entire batch, even on failure. No worker may outlive
+          # verification's temporary directory or the draft publication gate.
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          return "$failed"
+        }
+
+        transfer_assets upload_asset "${apks[@]}"
+        upload_asset "$metadata"
 
         release_json="$(gh api "$release_api")"
         expected_assets_json="$(printf '%s\n' "${required_assets[@]}" | jq -Rsc 'split("\n")[:-1] | sort')"
@@ -312,15 +328,17 @@ jobs:
         fi
         verification_dir="$(mktemp -d)"
         trap 'rm -rf -- "$verification_dir"' EXIT
-        for asset_name in "${required_assets[@]}"; do
+        verify_asset() {
+          local asset_name="$1" asset_id
           asset_id="$(jq -er --arg name "$asset_name" '[.assets[] | select(.name == $name)][0].id' <<< "$release_json")"
           gh api -H "Accept: application/octet-stream" \
             "repos/${GH_REPO}/releases/assets/${asset_id}" > "$verification_dir/$asset_name"
           if ! cmp -s "release-package/$asset_name" "$verification_dir/$asset_name"; then
             echo "Published asset does not match the selected build: $asset_name" >&2
-            exit 1
+            return 1
           fi
-        done
+        }
+        transfer_assets verify_asset "${required_assets[@]}"
 
     - name: Revalidate current master before publishing
       if: steps.validate-source.outputs.should_publish == 'true'
