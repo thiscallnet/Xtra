@@ -37,6 +37,7 @@ import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
 import com.github.andreyasadchy.xtra.player.hls.ProbedPlaylistDataSource
 import com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylist
 import com.github.andreyasadchy.xtra.player.hls.HiddenStreamAudioPlaylist
+import com.github.andreyasadchy.xtra.player.hls.NativeHlsExtractorFactory
 import com.github.andreyasadchy.xtra.player.lowlatency.HttpEngineDataSource
 import com.github.andreyasadchy.xtra.player.lowlatency.OkHttpDataSource
 import com.github.andreyasadchy.xtra.player.lowlatency.StreamRequestObservation
@@ -206,6 +207,7 @@ class StreamHlsMediaSourceFactory(
         val lowLatencyEnabled = configuration.lowLatency &&
             streamSource
         return HlsMediaSource.Factory(sourceDataSourceFactory).apply {
+            if (configuration.nativeHls) setExtractorFactory(NativeHlsExtractorFactory())
             setPlaylistParserFactory(
                 TwitchHlsPlaylistParserFactory(
                     lowLatencyEnabled = lowLatencyEnabled,

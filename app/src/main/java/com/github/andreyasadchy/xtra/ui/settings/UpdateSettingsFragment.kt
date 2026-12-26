@@ -317,10 +317,7 @@ class UpdateSettingsFragment : Fragment() {
         )
         if (content == renderedNotes) return
         val release = content.release
-        val showNotes = model.showReleaseNotes && release != null
-        binding.whatsNewTitle.visibility = if (showNotes) View.VISIBLE else View.GONE
-        binding.notesContainer.visibility = if (showNotes) View.VISIBLE else View.GONE
-        val currentNotes = if (showNotes) {
+        val currentNotes = if (model.showReleaseNotes && release != null) {
             UpdateReleaseHistory.notesForUpdate(
                 historyComplete = content.historyComplete,
                 cumulativeReleases = repository.releasesSinceInstalled(release),
@@ -329,12 +326,10 @@ class UpdateSettingsFragment : Fragment() {
         } else {
             emptyList()
         }
-        if (showNotes) {
-            if (BuildConfig.DEBUG) Log.d("XtraUpdateNotes", "event=bind section=current count=${currentNotes.size}")
-            UpdateNotesBinder.bindHistory(binding.notesContainer, currentNotes)
-        } else {
-            binding.notesContainer.removeAllViews()
-        }
+        binding.whatsNewTitle.visibility = if (currentNotes.isEmpty()) View.GONE else View.VISIBLE
+        binding.notesContainer.visibility = binding.whatsNewTitle.visibility
+        if (BuildConfig.DEBUG) Log.d("XtraUpdateNotes", "event=bind section=current count=${currentNotes.size}")
+        UpdateNotesBinder.bindHistory(binding.notesContainer, currentNotes, currentRelease = release)
         val currentNoteIds = currentNotes.mapTo(hashSetOf()) { it.id }
         val recent = repository.recentReleases(release).filterNot { it.id in currentNoteIds }
         binding.recentUpdatesCard.visibility = if (recent.isEmpty()) View.GONE else View.VISIBLE

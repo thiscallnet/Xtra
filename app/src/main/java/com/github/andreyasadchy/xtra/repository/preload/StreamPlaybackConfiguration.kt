@@ -35,6 +35,7 @@ data class StreamPlaybackConfiguration(
     val customStreamProxyEnabled: Boolean,
     val customStreamProxyUrl: String?,
     val livePlaybackSettings: LivePlaybackSettings = LivePlaybackSettings.defaults(),
+    val nativeHls: Boolean = false,
 ) {
     val httpProxyServers: List<HttpProxyAddress> by lazy {
         (listOfNotNull(HttpProxyAddress.fromHostAndPort(proxyHost, proxyPort)) + proxyBackupServers)
@@ -64,6 +65,7 @@ data class StreamPlaybackConfiguration(
             append(proxyMediaPlaylist).append('\u0000')
             streamHeaders.toSortedMap().forEach { (key, value) -> append(key).append('=').append(value).append('\u0000') }
             append(customStreamProxyEnabled).append('\u0000').append(customStreamProxyUrl)
+            if (nativeHls) append("\u0000native-hls")
         }
         digest.digest(input.toByteArray()).joinToString("") { "%02x".format(it) }
     }
@@ -99,6 +101,7 @@ data class StreamPlaybackConfiguration(
                 customStreamProxyEnabled = prefs.getBoolean(C.PLAYER_STREAM_PROXY, false),
                 customStreamProxyUrl = prefs.getString(C.PLAYER_PROXY_URL, null),
                 livePlaybackSettings = livePlaybackSettings,
+                nativeHls = prefs.getBoolean(C.PLAYER_NATIVE_HLS, false),
             )
         }
     }
@@ -181,6 +184,7 @@ class StreamPlaybackConfigurationStore private constructor(
             C.SETTINGS_HTTP_PROXY_ENABLED,
             C.PROXY_ALLOW_DIRECT_FALLBACK,
             C.PLAYER_LOW_LATENCY,
+            C.PLAYER_NATIVE_HLS,
             C.PLAYER_LIVE_MODE,
             C.PLAYER_BUFFER_MIN,
             C.PLAYER_BUFFER_MAX,

@@ -36,6 +36,51 @@ class UpdateRepositoryTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
+    fun oldHistoryRemainsUsableUntilAPublisherMarkerCanBeRecovered() {
+        val latest = "v2.58.7-build.2"
+        val previous = "v2.58.7-build.1"
+        val preferences = MemoryPreferences().apply {
+            edit {
+                val old = listOf(
+                    CachedUpdateRelease(latest, "2.58.7", 2, listOf("Fixed playback")),
+                    CachedUpdateRelease(previous, "2.58.7", 1, listOf("Wait for the next frame", "Run CodeQL")),
+                )
+                putString(C.UPDATE_RELEASE_HISTORY, json.encodeToString(old))
+                putBoolean(C.UPDATE_RELEASE_HISTORY_COMPLETE, true)
+                putInt(C.UPDATE_RELEASE_HISTORY_NOTES_VERSION, 1)
+            }
+        }
+        var fetches = 0
+        val source = object : ReleaseSource {
+            override suspend fun fetch(url: String, networkLibrary: String?) = response(latest)
+            override suspend fun fetchHistory(url: String, networkLibrary: String?, page: Int) = buildJsonArray {
+                if (++fetches == 1) throw UnknownHostException()
+                add(buildJsonObject {
+                    put("tag_name", previous)
+                    put("assets", buildJsonArray {})
+                    put("body", "* Wait for the next frame by @a in https://github.com/org/repo/pull/42 <!-- xtra-internal -->")
+                })
+            }
+        }
+        fun check(): UpdateRepository {
+            // Run the in-memory check synchronously. Restoring the previous candidate
+            // also emits Available, before a fresh history request has even started.
+            val repository = UpdateRepository(
+                TestContext(preferences), source, MemoryDownloadStore(), coroutineDispatcher = Dispatchers.Unconfined,
+            )
+            repository.check(null)
+            assertTrue(repository.state.value is UpdateState.Available)
+            return repository
+        }
+        val offline = check()
+        assertTrue(offline.releaseHistoryComplete.value)
+        assertEquals(listOf("Wait for the next frame"), offline.recentReleases().last().structuredReleaseNotes.items.map { it.text })
+        assertEquals(listOf(latest), check().recentReleases().map { it.id })
+        assertEquals(listOf(latest), check().recentReleases().map { it.id })
+        assertEquals(2, fetches)
+    }
+
+    @Test
     fun checkAndDownloadUseTheSelectedAbiSha256() {
         val universalSha = "a".repeat(64)
         val arm64Sha = "b".repeat(64)

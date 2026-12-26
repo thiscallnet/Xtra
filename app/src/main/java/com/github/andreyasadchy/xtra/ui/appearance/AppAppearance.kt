@@ -135,6 +135,7 @@ internal class AppearanceRepository(context: Context) {
         releasePersistedUri(C.PLAYER_BACKGROUND_URI)
         preferences.edit {
             remove(C.CHAT_ALTERNATING_ROWS)
+            remove(C.CHAT_ALTERNATE_COLOR)
             remove(C.PLAYER_BACKGROUND_URI)
             remove(C.PLAYER_BACKGROUND_VISIBILITY)
             putString(C.PLAYER_BACKGROUND_MODE, PlayerBackgroundMode.INHERIT_APP.preferenceValue)

@@ -3,6 +3,13 @@
     <ListPreference android:defaultValue="saved" android:entries="@array/playerQualityEntries" android:entryValues="@array/playerQualityValues" android:key="player_defaultquality" android:summary="%s" android:title="@string/player_defaultquality" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="saved" android:entries="@array/playerQualityEntries" android:entryValues="@array/playerQualityValues" android:key="player_default_cellular_quality" android:summary="%s" android:title="@string/settings_mobile_data_quality" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="mobile_data" android:entries="@array/playerMeteredWifiQualityEntries" android:entryValues="@array/playerMeteredWifiQualityValues" android:key="player_default_metered_wifi_quality" android:summary="%s" android:title="@string/settings_metered_wifi_quality" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat
+        android:defaultValue="false"
+        android:key="player_native_hls"
+        android:summary="@string/player_native_hls_summary"
+        android:title="@string/player_native_hls"
+        app:singleLineTitle="false"
+        app:iconSpaceReserved="false" />
     <PreferenceCategory android:title="@string/settings_av_sync" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat
         android:defaultValue="false"

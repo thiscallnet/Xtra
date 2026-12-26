@@ -7,6 +7,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.view.View
 import androidx.appcompat.widget.AppCompatImageView
+import androidx.core.graphics.ColorUtils
 import android.content.Context
 import android.util.AttributeSet
 import androidx.recyclerview.widget.RecyclerView
@@ -17,6 +18,7 @@ import coil3.request.ImageRequest
 import coil3.request.target
 import com.github.andreyasadchy.xtra.ui.appearance.AppearanceRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatMessageTextView
+import com.github.andreyasadchy.xtra.ui.settings.parsePickerColor
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.color.MaterialColors
@@ -65,19 +67,24 @@ internal class ChatBackgroundImageView @JvmOverloads constructor(
     }
 }
 
+internal fun defaultChatStripeColor(host: View): Int = ColorUtils.setAlphaComponent(
+    MaterialColors.getColor(host, androidx.appcompat.R.attr.colorPrimary, 0xFFBB86FC.toInt()),
+    26,
+)
+
 internal class ChatStripePainter(private val host: View) {
     var background: ChatBackgroundImageView? = null
-    val tint = Paint().apply {
-        color = MaterialColors.getColor(host, androidx.appcompat.R.attr.colorPrimary, 0xFFBB86FC.toInt())
-        alpha = 26
-    }
+    val tint = Paint()
     private var request: Disposable? = null
     private var uri: Uri? = null
     var enabled = false
         private set
 
     fun refresh(allowImage: Boolean = true) {
-        enabled = host.context.prefs().getBoolean(C.CHAT_ALTERNATING_ROWS, false)
+        val preferences = host.context.prefs()
+        enabled = preferences.getBoolean(C.CHAT_ALTERNATING_ROWS, false)
+        tint.color = parsePickerColor(preferences.getString(C.CHAT_ALTERNATE_COLOR, null), allowAlpha = true)
+            ?: defaultChatStripeColor(host)
         val next = if (enabled && allowImage && background != null) {
             val repository = AppearanceRepository(host.context)
             val base = repository.resolvedPlayerBackground()
