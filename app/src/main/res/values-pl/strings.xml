@@ -685,6 +685,8 @@
     <string name="bold_usernames">Pogrubione nazwy użytkowników</string>
     <string name="message_limit">Limit wiadomości</string>
     <string name="player_defaultquality">Domyślna jakość odtwarzacza</string>
+    <string name="player_native_hls">Natywne odtwarzanie HLS (eksperymentalne)</string>
+    <string name="player_native_hls_summary">Przetwarzaj zgodne transmisje i nagrania H.264 za pomocą kodu natywnego. Pozostałe formaty korzystają z Media3. Otwórz ponownie odtwarzacz, aby zastosować zmianę.</string>
     <string name="player_doubletap">Kliknij dwukrotnie, aby przełączyć czat</string>
     <string name="player_channel">Pokaż nazwę kanału</string>
     <string name="player_pause">Pokaż przycisk pauzy w transmisjach na żywo</string>

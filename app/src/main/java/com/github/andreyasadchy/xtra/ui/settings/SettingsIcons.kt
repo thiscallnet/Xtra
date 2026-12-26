@@ -208,6 +208,7 @@ object SettingsIcons {
         "live_notifications_service_notification" to R.drawable.ic_push_pin,
         "live_notifications_battery_optimization" to R.drawable.ic_pref_battery,
         "player_default_cellular_quality" to R.drawable.ic_pref_signal,
+        "player_native_hls" to R.drawable.ic_pref_bolt,
         "player_audio_delay_ms" to R.drawable.ic_pref_volume,
         "player_delays_linked" to R.drawable.ic_pref_sync,
         "player_video_delay_ms" to R.drawable.ic_pref_sync,

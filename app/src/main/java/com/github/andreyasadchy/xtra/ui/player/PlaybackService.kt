@@ -90,6 +90,7 @@ import com.github.andreyasadchy.xtra.model.stats.mergeViewingCategoryPatch
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsDiagnosticsSink
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistContinuityStore
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
+import com.github.andreyasadchy.xtra.player.hls.NativeHlsExtractorFactory
 import com.github.andreyasadchy.xtra.player.lowlatency.HttpEngineDataSource
 import com.github.andreyasadchy.xtra.player.lowlatency.OkHttpDataSource
 import com.github.andreyasadchy.xtra.ui.common.diagnosticToken
@@ -191,6 +192,8 @@ class PlaybackService : MediaSessionService() {
     private var liveReadyReachedForCurrentItem = false
     private var liveRebufferStartedAtMs: Long? = null
     private var hiddenAudioJob: Job? = null
+    private var pausedDecoderJob: Job? = null
+    private var screenOffSuppression = false
     private var hiddenAudioSource: HiddenStreamAudioPlaylist? = null
     private val screenVisibilityReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -6657,6 +6660,7 @@ class PlaybackService : MediaSessionService() {
                 },
             ),
         ).apply {
+            if (prefs().getBoolean(C.PLAYER_NATIVE_HLS, false)) setExtractorFactory(NativeHlsExtractorFactory())
             setPlaylistParserFactory(twitchHlsPlaylistParserFactory())
         }.createMediaSource(MediaItem.Builder().setUri(uri).setMediaId(mediaId).setMimeType(MimeTypes.APPLICATION_M3U8).build())
 
@@ -7467,7 +7471,9 @@ class PlaybackService : MediaSessionService() {
 
     private fun updateHiddenStreamAudio() {
         val player = playbackPlayer
-        val hidden = backgroundPlayback || !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+        val screenOff = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
+        updatePausedDecoder(screenOff)
+        val hidden = backgroundPlayback || screenOff
         val source = player?.takeIf {
             isLocalLive() && !liveRewindActive && !liveRewindTransitioning &&
                 it.playWhenReady && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED &&
@@ -7498,7 +7504,38 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    // A paused codec can keep polling its output surface. Only relinquish video
+    // after a sustained screen-off pause. A visible pause must retain its frame.
+    private fun updatePausedDecoder(screenOff: Boolean) {
+        val player = playbackPlayer
+        if (!screenOff || player == null || player.playWhenReady || isCasting() ||
+            !prefs().getBoolean(C.PLAYER_NATIVE_HLS, false) || isLogicalAudioOnly()
+        ) {
+            pausedDecoderJob?.cancel()
+            pausedDecoderJob = null
+            if (screenOffSuppression && player != null) restoreBackgroundVideoSuppression(player)
+            return
+        }
+        if (backgroundVideoSuppressed || pausedDecoderJob != null ||
+            player.playbackState != Player.STATE_READY || player.videoFormat == null
+        ) return
+        val item = player.currentMediaItem ?: return
+        pausedDecoderJob = lifecycleScope.launch {
+            delay(15_000L)
+            pausedDecoderJob = null
+            if (player !== playbackPlayer || player.currentMediaItem != item || player.playWhenReady ||
+                player.playbackState != Player.STATE_READY || player.videoFormat == null ||
+                backgroundVideoSuppressed || isCasting() || isLogicalAudioOnly() ||
+                (getSystemService(POWER_SERVICE) as PowerManager).isInteractive ||
+                !prefs().getBoolean(C.PLAYER_NATIVE_HLS, false)
+            ) return@launch
+            suppressVideoForBackground(player)
+            screenOffSuppression = backgroundVideoSuppressed
+        }
+    }
+
     private fun suppressVideoForBackground(player: Player) {
+        screenOffSuppression = false
         if (player.deviceInfo.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) return
         if (backgroundVideoSuppressed) {
             logBackgroundVideoState("disable_already_owned", player, owned = true)
@@ -7522,6 +7559,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private fun restoreBackgroundVideoSuppression(player: Player) {
+        screenOffSuppression = false
         val wasOwned = backgroundVideoSuppressed
         val videoWasDisabled = Media3C.TRACK_TYPE_VIDEO in player.trackSelectionParameters.disabledTrackTypes
         if (wasOwned && player.currentMediaItem != null && videoWasDisabled) {
@@ -7538,6 +7576,9 @@ class PlaybackService : MediaSessionService() {
         restoreVideo: Boolean,
         reason: String,
     ) {
+        screenOffSuppression = false
+        pausedDecoderJob?.cancel()
+        pausedDecoderJob = null
         val wasOwned = backgroundVideoSuppressed
         if (!wasOwned) return
         val videoWasDisabled = Media3C.TRACK_TYPE_VIDEO in player.trackSelectionParameters.disabledTrackTypes
@@ -7721,6 +7762,7 @@ class PlaybackService : MediaSessionService() {
         notificationUpdates.clear()
         cancelStreamStartupStallCheck()
         unregisterReceiver(screenVisibilityReceiver)
+        pausedDecoderJob?.cancel()
         getSystemService(AudioManager::class.java)?.unregisterAudioDeviceCallback(audioDeviceCallback)
         hiddenAudioJob?.cancel()
         hiddenAudioSource?.setHidden(false)

@@ -708,6 +708,8 @@
     <string name="bold_usernames">Tučná uživatelská jména</string>
     <string name="message_limit">Limit zpráv</string>
     <string name="player_defaultquality">Výchozí kvalita přehrávače</string>
+    <string name="player_native_hls">Nativní přehrávání HLS (experimentální)</string>
+    <string name="player_native_hls_summary">Kompatibilní přenosy a záznamy H.264 zpracuje nativní kód. Ostatní formáty používají Media3. Znovu otevřete přehrávač.</string>
     <string name="player_doubletap">Dvojitým klepnutím přepnete chat</string>
     <string name="player_channel">Zobrazit název kanálu</string>
     <string name="player_pause">Zobrazit tlačítko pozastavení u živých přenosů</string>

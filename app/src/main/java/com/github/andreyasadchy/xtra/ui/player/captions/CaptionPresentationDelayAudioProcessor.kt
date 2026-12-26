@@ -24,10 +24,21 @@ internal class CaptionPresentationDelayAudioProcessor(
     private var bytesPerFrame = 0
     private var sampleRateHz = 0
 
-    override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        // Stay active so caption toggles do not require rebuilding the audio sink.
-        return inputAudioFormat
+    // The sink flushes the processor chain at a buffer boundary when this changes.
+    // At zero delay with captions off, let AudioTrack consume decoder PCM directly.
+    private var enabled = false
+
+    fun updateEnabled(): Boolean {
+        val next = captureAudio() || delayMsProvider() > 0
+        if (enabled == next) return false
+        enabled = next
+        if (!enabled) delayBuffer = null
+        return true
     }
+
+    override fun isActive() = enabled && super.isActive()
+
+    override fun onConfigure(inputAudioFormat: AudioFormat) = inputAudioFormat
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!inputBuffer.hasRemaining()) return
@@ -77,6 +88,7 @@ internal class CaptionPresentationDelayAudioProcessor(
 
     override fun onReset() {
         flushSinkIfActive()
+        enabled = false
         delayBuffer = null
         bytesPerFrame = 0
         sampleRateHz = 0

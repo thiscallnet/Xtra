@@ -1227,6 +1227,8 @@ Tap to search everywhere</string>
     <string name="bold_usernames">Bold usernames</string>
     <string name="message_limit">Message limit</string>
     <string name="player_defaultquality">Default player quality</string>
+    <string name="player_native_hls">Native HLS playback (experimental)</string>
+    <string name="player_native_hls_summary">Process compatible H.264 streams and VODs in native code. Other formats use Media3. Reopen the player to apply.</string>
     <string name="player_doubletap">Double tap to toggle chat</string>
     <string name="player_channel">Show channel name</string>
     <string name="player_pause">Show pause button on livestreams</string>

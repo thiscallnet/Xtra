@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
@@ -22,6 +23,7 @@ import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import com.github.andreyasadchy.xtra.util.prefs
+import com.github.andreyasadchy.xtra.ui.player.captions.CaptionPresentationDelayAudioProcessor
 import java.nio.ByteBuffer
 
 @UnstableApi
@@ -33,6 +35,18 @@ open class PlaybackRenderersFactory(
 
     private val preferences = context.applicationContext.prefs()
     private lateinit var delay: PlaybackDelay
+
+    internal fun enableNativePlayback() {
+        // Keep platform codec quirks and format checks. Prefer hardware without
+        // removing software candidates when a device rejects initialization.
+        setMediaCodecSelector { mime, secure, tunneling ->
+            val candidates = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
+            if (mime == MimeTypes.VIDEO_H264 && !secure && !tunneling) {
+                candidates.sortedByDescending { it.hardwareAccelerated }
+            } else candidates
+        }
+        setEnableDecoderFallback(true)
+    }
 
     // A preload factory can serve several players. Each renderer pair needs its own route.
     @Synchronized
@@ -59,18 +73,24 @@ open class PlaybackRenderersFactory(
     ): AudioSink {
         val playbackDelay = delay
         val audioDelay = AudioDelayProcessor(playbackDelay::audioFrames)
+        val processors = audioProcessors(audioDelay)
+        val captions = processors.firstOrNull { it is CaptionPresentationDelayAudioProcessor } as? CaptionPresentationDelayAudioProcessor
         val sink = audioSinkBuilder(context)
             .setAudioTrackProvider(delay.trackProvider)
             .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(false)
-            .setAudioProcessors(audioProcessors(audioDelay))
+            .setAudioProcessors(processors)
             .build()
         return object : ForwardingAudioSink(sink) {
             override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
                 val enabled = playbackDelay.audioEnabled()
-                if (enabled != audioDelay.enabled) {
+                val captionsChanged = captions?.updateEnabled() == true
+                val delayChanged = enabled != audioDelay.enabled
+                if (delayChanged) {
                     audioDelay.enabled = enabled
                     onAudioDelayChanged(enabled)
+                }
+                if (delayChanged || captionsChanged) {
                     // Reapply the current parameters so Media3 drains the old chain and
                     // rebuilds its active processor list at the next buffer boundary.
                     setPlaybackParameters(getPlaybackParameters())

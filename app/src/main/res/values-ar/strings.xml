@@ -148,6 +148,8 @@
     <string name="bold_usernames">أسماء مستخدمين غامقة</string>
     <string name="message_limit">حد الرسائل</string>
     <string name="player_defaultquality">جودة اللاعب الافتراضي</string>
+    <string name="player_native_hls">تشغيل HLS أصلي (تجريبي)</string>
+    <string name="player_native_hls_summary">معالجة بثوث H.264 والفيديوهات المسجلة المتوافقة باستخدام كود أصلي. تستخدم التنسيقات الأخرى Media3. أعد فتح المشغّل لتطبيق التغيير.</string>
     <string name="player_doubletap">انقر نقرًا مزدوجًا لتبديل الدردشة</string>
     <string name="player_channel">إظهار اسم القناة</string>
     <string name="player_pause">إظهار زر الإيقاف المؤقت في البث المباشر</string>

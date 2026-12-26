@@ -149,6 +149,8 @@
     <string name="bold_usernames">Kalın kullanıcı adları</string>
     <string name="message_limit">Mesaj limiti</string>
     <string name="player_defaultquality">Varsayılan oynatıcı kalitesi</string>
+    <string name="player_native_hls">Yerel HLS oynatma (deneysel)</string>
+    <string name="player_native_hls_summary">Uyumlu H.264 yayınlarını ve kayıtlarını yerel kodla işler. Diğer biçimler Media3 kullanır. Değişikliği uygulamak için oynatıcıyı yeniden açın.</string>
     <string name="player_doubletap">Sohbeti açıp kapatmak için çift dokun</string>
     <string name="player_channel">Kanal adını göster</string>
     <string name="player_pause">Canlı yayınlarda duraklatma düğmesini göster</string>

@@ -148,6 +148,8 @@
     <string name="bold_usernames">Noms d\'utilisateurs en gras</string>
     <string name="message_limit">Limite de messages</string>
     <string name="player_defaultquality">Qualité du lecteur par défaut</string>
+    <string name="player_native_hls">Lecture HLS native (expérimentale)</string>
+    <string name="player_native_hls_summary">Traite les directs et les rediffusions H.264 compatibles en code natif. Les autres formats utilisent Media3. Rouvrez le lecteur pour appliquer ce réglage.</string>
     <string name="player_doubletap">Appuyez deux fois pour afficher ou cacher le chat</string>
     <string name="player_channel">Afficher le nom de la chaîne</string>
     <string name="player_pause">Afficher le bouton de pause sur les diffusions en direct</string>

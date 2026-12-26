@@ -243,6 +243,7 @@ object C {
     const val PLAYER_DEFAULT_QUALITY = "player_defaultquality"
     const val PLAYER_DEFAULT_CELLULAR_QUALITY = "player_default_cellular_quality"
     const val PLAYER_DEFAULT_METERED_WIFI_QUALITY = "player_default_metered_wifi_quality"
+    const val PLAYER_NATIVE_HLS = "player_native_hls"
     const val PLAYER_LOW_LATENCY = "player_low_latency"
     const val DEFAULT_PLAYER_LOW_LATENCY = true
     const val PLAYER_AUDIO_DELAY_MS = "player_audio_delay_ms"

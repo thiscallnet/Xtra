@@ -148,6 +148,8 @@
     <string name="bold_usernames">Nomi utente in grassetto</string>
     <string name="message_limit">Limite messaggi</string>
     <string name="player_defaultquality">Qualità predefinita del lettore</string>
+    <string name="player_native_hls">Riproduzione HLS nativa (sperimentale)</string>
+    <string name="player_native_hls_summary">Elabora le dirette e i VOD H.264 compatibili con codice nativo. Gli altri formati usano Media3. Riapri il lettore per applicare la modifica.</string>
     <string name="player_doubletap">Doppio tap per cambiare la chat</string>
     <string name="player_channel">Mostra il nome del canale</string>
     <string name="player_pause">Mostra il pulsante di pausa per le trasmissioni in diretta</string>
