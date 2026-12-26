@@ -240,8 +240,15 @@ class DownloadsViewModel(
                 val retained = references.filterNot { it.toUri().scheme == ContentResolver.SCHEME_CONTENT }
                     .mapTo(hashSetOf()) { localFile(it) }
                 if (file !in retained) deleteFileMedia(file, converted = playlist, retained = retained)
-            } else if (source !in references) {
-                deleteDocumentMedia(source, converted = playlist, retained = references.toSet())
+            } else {
+                val uri = source.toUri()
+                val retained = references.mapNotNullTo(hashSetOf()) { path ->
+                    val other = path.toUri()
+                    if (other.scheme == ContentResolver.SCHEME_CONTENT && other.authority == uri.authority) {
+                        documentKey(other)
+                    } else null
+                }
+                if (documentKey(uri) !in retained) deleteDocumentMedia(source, converted = playlist, retained = retained)
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -276,7 +283,7 @@ class DownloadsViewModel(
         try {
             val current = offlineVideosRepository.getById(selected.id) ?: return
             if (current.url != source) return
-            offlineVideosRepository.update(current.apply {
+            offlineVideosRepository.updateMove(source, current.apply {
                 progress = 0
                 maxProgress = 100
                 status = OfflineVideo.STATUS_MOVING
@@ -357,7 +364,7 @@ class DownloadsViewModel(
                                     }
                                 }
                             }
-                            offlineVideosRepository.update(video.apply {
+                            offlineVideosRepository.updateMove(videoUrl, video.apply {
                                 maxProgress = tracksToDelete.count()
                             })
                             oldPlaylist.segments.forEach { track ->
@@ -372,7 +379,7 @@ class DownloadsViewModel(
                                         oldFile.delete()
                                     }
                                 }
-                                offlineVideosRepository.update(video.apply {
+                                offlineVideosRepository.updateMove(videoUrl, video.apply {
                                     progress += 1
                                 })
                             }
@@ -387,7 +394,7 @@ class DownloadsViewModel(
                                     }
                                 }
                             }
-                            offlineVideosRepository.update(video.apply {
+                            offlineVideosRepository.updateMove(videoUrl, video.apply {
                                 thumbnail.let {
                                     if (it == null || it == url || !File(it).exists()) {
                                         segments.getOrNull(
@@ -434,7 +441,7 @@ class DownloadsViewModel(
                                 }
                             }
                         }
-                        offlineVideosRepository.update(video.apply {
+                        offlineVideosRepository.updateMove(videoUrl, video.apply {
                             thumbnail.let {
                                 if (it == null || it == url || !File(it).exists()) {
                                     thumbnail = newFileUri
@@ -503,7 +510,7 @@ class DownloadsViewModel(
                             }
                         }
                     }
-                    offlineVideosRepository.update(video.apply {
+                    offlineVideosRepository.updateMove(videoUrl, video.apply {
                         maxProgress = tracksToDelete.count()
                     })
                     oldPlaylist.segments.forEach { track ->
@@ -523,7 +530,7 @@ class DownloadsViewModel(
 
                             }
                         }
-                        offlineVideosRepository.update(video.apply {
+                        offlineVideosRepository.updateMove(videoUrl, video.apply {
                             progress += 1
                         })
                     }
@@ -537,7 +544,7 @@ class DownloadsViewModel(
                             }
                         }
                     }
-                    offlineVideosRepository.update(video.apply {
+                    offlineVideosRepository.updateMove(videoUrl, video.apply {
                         thumbnail.let {
                             if (it == null || it == url || !File(it).exists()) {
                                 thumbnail = newVideoDirectoryUri + File.separator + oldPlaylist.segments.getOrNull(
@@ -589,7 +596,7 @@ class DownloadsViewModel(
                             }
                         }
                     }
-                    offlineVideosRepository.update(video.apply {
+                    offlineVideosRepository.updateMove(videoUrl, video.apply {
                         thumbnail.let {
                             if (it == null || it == url || !File(it).exists()) {
                                 thumbnail = newFileUri
@@ -664,7 +671,7 @@ class DownloadsViewModel(
 
                 }
                 val current = offlineVideosRepository.getById(selected.id) ?: return@launch
-                offlineVideosRepository.update(current.apply {
+                offlineVideosRepository.attachChat(current.apply {
                     if (!title.isNullOrBlank()) this.name = title
                     if (!channelId.isNullOrBlank()) this.channelId = channelId
                     if (!channelLogin.isNullOrBlank()) this.channelLogin = channelLogin
@@ -764,14 +771,25 @@ class DownloadsViewModel(
         }
     }
 
+    // Tree grants control access. Overlapping grants can name the very same document.
+    private data class DocumentKey(val authority: String, val id: String)
+
+    private fun documentKey(uri: Uri): DocumentKey {
+        val authority = uri.authority ?: throw IOException("Missing document provider")
+        val id = DocumentsContract.getDocumentId(uri)
+        if (id.isNullOrEmpty()) throw IOException("Missing document ID")
+        return DocumentKey(authority, id)
+    }
+
     // A playlist removed from Saved with Keep files still owns its segments. Only trust a
     // path-like document ID if the provider confirms the source in a complete child listing.
-    private fun playlistFolder(source: Uri): Map<String, String> {
-        val parent = DocumentsContract.getDocumentId(source).substringBeforeLast('/', "")
+    private fun playlistFolder(source: Uri): Map<DocumentKey, String> {
+        val key = documentKey(source)
+        val parent = key.id.substringBeforeLast('/', "")
         if (parent.isEmpty()) throw IOException("Unknown playlist folder")
         val children = DocumentsContract.buildChildDocumentsUriUsingTree(source, parent)
         val columns = arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE)
-        val files = mutableMapOf<String, String>()
+        val files = mutableMapOf<DocumentKey, String>()
         val listing = applicationContext.contentResolver.query(children, columns, null, null, null)
             ?: throw IOException("Missing playlist folder")
         listing.use { cursor ->
@@ -783,11 +801,10 @@ class DownloadsViewModel(
             val type = cursor.getColumnIndexOrThrow(Document.COLUMN_MIME_TYPE)
             while (cursor.moveToNext()) {
                 if (cursor.getString(type) == Document.MIME_TYPE_DIR) continue
-                val child = DocumentsContract.buildDocumentUriUsingTree(source, cursor.getString(id))
-                files[child.toString()] = cursor.getString(name)
+                files[DocumentKey(key.authority, cursor.getString(id))] = cursor.getString(name)
             }
         }
-        if (source.toString() !in files) throw IOException("Playlist missing from folder")
+        if (key !in files) throw IOException("Playlist missing from folder")
         return files
     }
 
@@ -795,7 +812,7 @@ class DownloadsViewModel(
         url: String,
         progress: OfflineVideo? = null,
         converted: MediaPlaylist? = null,
-        retained: Set<String> = emptySet(),
+        retained: Set<DocumentKey> = emptySet(),
     ) {
         val uri = url.toUri()
         if (url.endsWith(".m3u8", true)) {
@@ -812,23 +829,45 @@ class DownloadsViewModel(
                 it.url?.takeIf { other -> other != url && other.toUri().scheme == ContentResolver.SCHEME_CONTENT }
             }
             val files = if (converted != null) playlistFolder(uri) else emptyMap()
+            val owned = retained.toMutableSet()
+            val relativeNames = mutableSetOf<String>()
             if (converted != null) {
-                tracks.removeAll { it == url || it in retained || it !in files }
+                val source = documentKey(uri)
                 files.forEach { (child, name) ->
-                    if (child != url && name.endsWith(".m3u8", true)) siblings.add(child)
+                    if (child != source && name.endsWith(".m3u8", true)) {
+                        siblings.add(DocumentsContract.buildDocumentUriUsingTree(uri, child.id).toString())
+                    }
                 }
             }
             for (other in siblings) {
                 val shared = applicationContext.contentResolver.openInputStream(other.toUri())?.use(PlaylistUtils::parseMediaPlaylist)
                     ?: throw IOException("Unable to inspect shared download playlist")
-                if (converted != null && shared.segments.isEmpty()) return
-                val used = shared.segments.mapTo(hashSetOf()) { it.uri }
-                shared.initSegmentUri?.let(used::add)
-                tracks.removeAll(used)
-                if (other in files) {
-                    // Kept and externally created playlists can still use relative filenames.
-                    val names = used.mapTo(hashSetOf()) { it.toUri().lastPathSegment?.substringAfterLast('/') }
-                    tracks.removeAll { files[it] in names }
+                if (converted == null) {
+                    tracks.removeAll(shared.segments.map { it.uri }.toSet())
+                    shared.initSegmentUri?.let(tracks::remove)
+                    continue
+                }
+                if (shared.segments.isEmpty()) return
+                val inFolder = documentKey(other.toUri()) in files
+                val used = shared.segments.asSequence().map { it.uri } + listOfNotNull(shared.initSegmentUri)
+                for (path in used) {
+                    val track = path.toUri()
+                    when {
+                        track.scheme == ContentResolver.SCHEME_CONTENT -> {
+                            val key = documentKey(track)
+                            if (key in files) owned.add(key)
+                        }
+                        track.scheme == null && inFolder -> relativeNames.add(track.lastPathSegment ?: return)
+                        else -> return
+                    }
+                }
+            }
+            if (converted != null) {
+                val source = documentKey(uri)
+                if (source in owned || files[source] in relativeNames) return
+                tracks.removeAll {
+                    val key = documentKey(it.toUri())
+                    key == source || key in owned || key !in files || files[key] in relativeNames
                 }
             }
             deleteTracks(progress, tracks) { deleteDocument(it.toUri()) }

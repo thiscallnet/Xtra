@@ -105,6 +105,20 @@ class OfflineVideosRepository(
         }
     }
 
+    suspend fun updateMove(source: String, video: OfflineVideo) = withContext(Dispatchers.IO) {
+        val updated = offlineVideosDao.updateMove(
+            video.id, source, video.progress, video.maxProgress, video.url, video.chatUrl, video.thumbnail,
+        )
+        check(updated == 1) { "The download changed during the move" }
+    }
+
+    suspend fun attachChat(video: OfflineVideo) = withContext(Dispatchers.IO) {
+        offlineVideosDao.attachChat(
+            video.id, requireNotNull(video.chatUrl), video.name, video.channelId, video.channelLogin,
+            video.channelName, video.gameId, video.gameSlug, video.gameName, video.uploadDate, video.videoId,
+        )
+    }
+
     suspend fun completeMove(id: Int, status: Int) = withContext(Dispatchers.IO) {
         offlineVideosDao.completeMove(id, status)
     }

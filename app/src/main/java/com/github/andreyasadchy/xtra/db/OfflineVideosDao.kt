@@ -63,6 +63,24 @@ interface OfflineVideosDao {
     """)
     fun completeConversion(id: Int, source: String, target: String, thumbnail: String, count: Int): Int
 
+    @Query("""
+        UPDATE videos SET status = ${OfflineVideo.STATUS_MOVING}, progress = :progress, max_progress = :maximum,
+            url = :url, chatUrl = :chatUrl, thumbnail = :thumbnail
+        WHERE id = :id AND url = :source
+    """)
+    fun updateMove(id: Int, source: String, progress: Int, maximum: Int, url: String?, chatUrl: String?, thumbnail: String?): Int
+
+    @Query("""
+        UPDATE videos SET chatUrl = :chatUrl, name = :name, channel_id = :channelId, channel_login = :channelLogin,
+            channel_name = :channelName, gameId = :gameId, gameSlug = :gameSlug, gameName = :gameName,
+            upload_date = :uploadDate, videoId = :videoId
+        WHERE id = :id
+    """)
+    fun attachChat(
+        id: Int, chatUrl: String, name: String?, channelId: String?, channelLogin: String?, channelName: String?,
+        gameId: String?, gameSlug: String?, gameName: String?, uploadDate: Long?, videoId: String?,
+    )
+
     @Query("UPDATE videos SET status = :status WHERE id = :id AND status = ${OfflineVideo.STATUS_MOVING}")
     fun completeMove(id: Int, status: Int)
 

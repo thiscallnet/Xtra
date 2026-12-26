@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -66,7 +67,7 @@ class DownloadFinalizationTest {
             writeText(header + "#EXTINF:5,\n${provider.uri(a)}\n#EXTINF:5,\n${provider.uri(b)}\n#EXT-X-ENDLIST")
         }
         val second = File(dir, "second.m3u8").apply {
-            writeText(header + "#EXTINF:5,\n${provider.uri(b)}\n#EXT-X-ENDLIST")
+            writeText(header + "#EXTINF:5,\nb.ts\n#EXT-X-ENDLIST")
         }
         val source = save(OfflineVideo(url = provider.uri(first).toString(), downloadDate = 123, status = OfflineVideo.STATUS_DOWNLOADED))
         val kept = save(OfflineVideo(url = provider.uri(second).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
@@ -82,6 +83,79 @@ class DownloadFinalizationTest {
         assertTrue(second.exists())
         assertEquals("INIT", init.readText())
         assertEquals("B", b.readText())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun samePlaylistThroughAnotherTreeGrantKeepsItsOriginalDocument() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val dir = folder.newFolder("shared")
+        val track = File(dir, "a.ts").apply { writeText("A") }
+        val file = File(dir, "first.m3u8")
+        val contents = "#EXTM3U\n#EXTINF:5,\n${provider.uri(track)}\n#EXT-X-ENDLIST"
+        file.writeText(contents)
+        val source = save(OfflineVideo(url = provider.uri(file).toString(), downloadDate = 123, status = OfflineVideo.STATUS_DOWNLOADED))
+        val alias = provider.uri(file, dir)
+        assertNotEquals(source.url, alias.toString())
+        save(OfflineVideo(url = alias.toString(), status = OfflineVideo.STATUS_DOWNLOADED))
+
+        downloads.convertToFile(source).join()
+        assertEquals(provider.uri(File(folder.root, "123.ts")).toString(), repository.getById(source.id)?.url)
+        assertEquals("A", File(folder.root, "123.ts").readText())
+        assertEquals(contents, file.readText())
+        assertEquals("A", track.readText())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun otherTreeGrantProtectsSegmentsAcrossFoldersAndDirectReferences() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val dir = folder.newFolder("shared")
+        val init = File(dir, "init.mp4").apply { writeText("INIT") }
+        val a = File(dir, "a.ts").apply { writeText("A") }
+        val b = File(dir, "b.ts").apply { writeText("B") }
+        val c = File(dir, "c.ts").apply { writeText("C") }
+        val first = File(dir, "first.m3u8").apply {
+            writeText("#EXTM3U\n#EXT-X-MAP:URI=\"${provider.uri(init)}\"\n" +
+                listOf(a, b, c).joinToString("") { "#EXTINF:5,\n${provider.uri(it)}\n" } + "#EXT-X-ENDLIST")
+        }
+        val other = File(folder.newFolder("other"), "second.m3u8").apply {
+            writeText("#EXTM3U\n#EXT-X-MAP:URI=\"${provider.uri(init, dir)}\"\n#EXTINF:5,\n${provider.uri(a, dir)}\n#EXT-X-ENDLIST")
+        }
+        val source = save(OfflineVideo(url = provider.uri(first).toString(), downloadDate = 123, status = OfflineVideo.STATUS_DOWNLOADED))
+        save(OfflineVideo(url = provider.uri(other).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
+        save(OfflineVideo(url = provider.uri(b, dir).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
+
+        downloads.convertToFile(source).join()
+        assertEquals("INITABC", File(folder.root, "123.ts").readText())
+        assertFalse(first.exists())
+        assertFalse(c.exists())
+        assertEquals("INIT", init.readText())
+        assertEquals("A", a.readText())
+        assertEquals("B", b.readText())
+    }
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun unknownProviderReferenceKeepsTheOriginalInputs() = runBlocking {
+        val provider = DownloadTestProvider(folder.root)
+        val downloads = DownloadsViewModel(provider.wrap(context), repository)
+        val dir = folder.newFolder("shared")
+        val track = File(dir, "a.ts").apply { writeText("A") }
+        val file = File(dir, "first.m3u8").apply {
+            writeText("#EXTM3U\n#EXTINF:5,\n${provider.uri(track)}\n#EXT-X-ENDLIST")
+        }
+        val source = save(OfflineVideo(url = provider.uri(file).toString(), downloadDate = 123, status = OfflineVideo.STATUS_DOWNLOADED))
+        save(OfflineVideo(chatUrl = "content://test.downloads/opaque/123", status = OfflineVideo.STATUS_DOWNLOADED))
+
+        downloads.convertToFile(source).join()
+        val output = File(folder.root, "123.ts")
+        assertEquals(provider.uri(output).toString(), repository.getById(source.id)?.url)
+        assertEquals("A", output.readText())
+        assertTrue(file.exists())
+        assertEquals("A", track.readText())
     }
 
     @Test
@@ -190,11 +264,18 @@ class DownloadFinalizationTest {
         model.convertToFile(item).join()
         val published = requireNotNull(repository.getById(item.id)?.url)
         repository.updatePosition(item.id, 1234L)
+        val db = database.openHelper.writableDatabase
+        db.execSQL("CREATE TABLE position_writes (id INTEGER)")
+        db.execSQL("""
+            CREATE TRIGGER record_position_write AFTER UPDATE OF last_watch_position ON videos
+            BEGIN INSERT INTO position_writes VALUES (NEW.id); END
+        """.trimIndent())
 
         model.updateChatUrl(uri, item).join()
         val current = requireNotNull(repository.getById(item.id))
         assertEquals(published, current.url)
         assertEquals(1234L, current.lastWatchPosition)
+        db.query("SELECT id FROM position_writes").use { assertFalse(it.moveToFirst()) }
         assertEquals(uri.toString(), current.chatUrl)
         assertEquals("Attached", current.name)
         assertEquals("INITA", File(published).readText())
@@ -223,11 +304,15 @@ class DownloadFinalizationTest {
         val local = folder.newFile("example.ts").apply { writeText("video") }
         val item = save(OfflineVideo(url = local.path, status = OfflineVideo.STATUS_DOWNLOADED))
 
+        provider.onCreateOutput = {
+            database.openHelper.writableDatabase.execSQL("UPDATE videos SET last_watch_position = 456 WHERE id = ${item.id}")
+        }
         downloads.moveToSharedStorage(provider.tree, item).join()
         val shared = requireNotNull(repository.getById(item.id))
         val moved = File(folder.root, "shared/example.ts")
         assertEquals(provider.uri(moved).toString(), shared.url)
         assertEquals(OfflineVideo.STATUS_DOWNLOADED, shared.status)
+        assertEquals(456L, shared.lastWatchPosition)
         assertEquals("video", moved.readText())
         assertFalse(local.exists())
 
@@ -235,6 +320,7 @@ class DownloadFinalizationTest {
         val restored = requireNotNull(repository.getById(item.id))
         assertEquals(local.path, restored.url)
         assertEquals(OfflineVideo.STATUS_DOWNLOADED, restored.status)
+        assertEquals(456L, restored.lastWatchPosition)
         assertEquals("video", local.readText())
         assertFalse(moved.exists())
     }

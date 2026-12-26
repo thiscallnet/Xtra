@@ -23,7 +23,10 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     var listingIncomplete = false
     var onCreateOutput: (() -> Unit)? = null
 
-    fun uri(file: File): Uri = DocumentsContract.buildDocumentUriUsingTree(tree, id(file))
+    fun uri(file: File, grant: File? = null): Uri {
+        val access = grant?.let { DocumentsContract.buildTreeDocumentUri(tree.authority, id(it)) } ?: tree
+        return DocumentsContract.buildDocumentUriUsingTree(access, id(file))
+    }
 
     @androidx.annotation.RequiresApi(29)
     fun wrap(base: Context): Context {
