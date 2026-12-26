@@ -44,7 +44,7 @@ cleanup() {
 trap cleanup EXIT
 
 gradle_command=(
-  ./gradlew
+  python3 .github/scripts/gradle_profile.py
   --no-daemon
   --console=plain
   --stacktrace
