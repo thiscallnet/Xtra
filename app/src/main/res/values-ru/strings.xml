@@ -1745,4 +1745,19 @@
     <string name="chat_below">↓ %1$s ниже</string>
     <string name="pip_chat">Чат в режиме «Картинка в картинке»</string>
     <string name="pip_chat_summary">Показывать чат трансляции или его запись под видео в более высоком плавающем окне. Чат доступен только для чтения.</string>
+    <string name="range_full">Всё видео</string>
+    <string name="range_from_here">Отсюда</string>
+    <string name="range_next_ten">Следующие 10 мин</string>
+    <string name="range_selected">Выбрано %1$s</string>
+    <string name="timer_ends">Остановка в %1$s</string>
+    <string name="swipe_try">Проведите здесь, чтобы попробовать управление. Настройки устройства не изменятся.</string>
+    <string name="buffer_order">Минимум должен быть меньше максимума.</string>
+    <string name="seconds_full_label">Секунды</string>
+    <string name="caption_earlier">На %1$s с раньше</string>
+    <string name="caption_later">На %1$s с позже</string>
+    <string name="caption_try">Удерживайте и перетаскивайте субтитры для перемещения.</string>
+    <string name="alert_expand">Развернуть</string>
+    <string name="alert_collapse">Свернуть</string>
+    <string name="tile_try">Нажмите на трансляцию, чтобы выделить её.</string>
+    <string name="filter_clear_all">Сбросить всё</string>
 </resources>

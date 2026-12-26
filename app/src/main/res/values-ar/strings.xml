@@ -1749,4 +1749,19 @@
     <string name="chat_below">↓ %1$s بالأسفل</string>
     <string name="pip_chat">الدردشة في وضع صورة داخل صورة</string>
     <string name="pip_chat_summary">اعرض الدردشة المباشرة أو إعادة الدردشة أسفل الفيديو في نافذة عائمة أطول. الدردشة فيها للقراءة فقط.</string>
+    <string name="range_full">الفيديو كاملًا</string>
+    <string name="range_from_here">من هنا</string>
+    <string name="range_next_ten">الدقائق الـ 10 التالية</string>
+    <string name="range_selected">المدة المحددة %1$s</string>
+    <string name="timer_ends">يتوقف عند %1$s</string>
+    <string name="swipe_try">اسحب هنا لتجربة عناصر التحكم من دون تغيير إعدادات الجهاز.</string>
+    <string name="buffer_order">يجب أن يكون الحد الأدنى أقل من الحد الأقصى.</string>
+    <string name="seconds_full_label">الثواني</string>
+    <string name="caption_earlier">أبكر بمقدار %1$s ث</string>
+    <string name="caption_later">لاحقًا بمقدار %1$s ث</string>
+    <string name="caption_try">اضغط مطولًا على الترجمة واسحبها لتحريكها.</string>
+    <string name="alert_expand">توسيع</string>
+    <string name="alert_collapse">طي</string>
+    <string name="tile_try">اضغط على بث للتركيز عليه.</string>
+    <string name="filter_clear_all">مسح الكل</string>
 </resources>

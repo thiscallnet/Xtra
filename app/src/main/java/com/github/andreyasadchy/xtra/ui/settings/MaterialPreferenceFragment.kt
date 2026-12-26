@@ -78,6 +78,16 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
     }
 
     override fun onDisplayPreferenceDialog(preference: Preference) {
+        val editor = when (preference.key) {
+            C.CHAT_TEXT_SIZE, C.CHAT_EMOTE_SIZE, C.CHAT_EDGE_PADDING, C.CHAT_BADGE_SIZE -> ChatSizesDialog()
+            C.PLAYER_BUFFER_MIN, C.PLAYER_BUFFER_MAX -> BufferRangeDialog()
+            C.PLAYER_LIVE_CAPTION_TEXT_OFFSET_SECONDS -> CaptionOffsetDialog()
+            else -> null
+        }
+        if (editor != null) {
+            if (childFragmentManager.findFragmentByTag("precision") == null) editor.show(childFragmentManager, "precision")
+            return
+        }
         if (colorPickerConfig(preference) != null) {
             showPreferenceDialog(preference, MaterialColorPreference())
             return

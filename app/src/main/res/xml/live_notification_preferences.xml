@@ -78,6 +78,10 @@
         app:singleLineTitle="false" />
 
     <PreferenceCategory android:title="@string/settings_rich_live_notifications" app:iconSpaceReserved="false" />
+    <com.github.andreyasadchy.xtra.ui.settings.AlertPreviewPreference
+        android:key="alert_preview"
+        android:selectable="false"
+        app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:key="live_notification_rich_content" android:title="@string/settings_rich_live_notifications" android:summary="@string/settings_rich_live_notifications_summary" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:dependency="live_notification_rich_content" android:key="live_notification_show_preview" android:title="@string/settings_live_notification_preview" app:iconSpaceReserved="false" />
     <SwitchPreferenceCompat android:defaultValue="true" android:dependency="live_notification_rich_content" android:key="live_notification_show_avatar" android:title="@string/settings_live_notification_avatar" app:iconSpaceReserved="false" />

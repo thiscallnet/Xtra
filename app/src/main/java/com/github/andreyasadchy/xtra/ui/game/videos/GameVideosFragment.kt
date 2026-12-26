@@ -24,24 +24,25 @@ import com.github.andreyasadchy.xtra.model.ui.GameSort
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.PagedListFragment
-import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.ui.common.PagerScrollStateAware
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.Sortable
-import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
-import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
 import com.github.andreyasadchy.xtra.ui.common.StreamPreloadViewportController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreviewCandidate
 import com.github.andreyasadchy.xtra.ui.common.VideosAdapter
 import com.github.andreyasadchy.xtra.ui.common.VideosSortDialog
+import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
+import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
+import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentArgs
 import com.github.andreyasadchy.xtra.ui.game.videos.GameVideosViewModel.Companion.GameVideosViewModelFactory
+import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class GameVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerScrollStateAware, VideosSortDialog.OnFilter {
@@ -151,9 +152,6 @@ class GameVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerScrol
                         }
                     )
                 )
-                viewModel.filtersText.value = if (viewModel.languages.isNotEmpty()) {
-                    resources.getQuantityString(R.plurals.languages, viewModel.languages.size, viewModel.languages.joinToString())
-                } else null
             }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.flow.collectLatest { pagingData ->
@@ -198,7 +196,15 @@ class GameVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerScrol
             }
         }
         sortBarJob?.cancel()
-        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filtersText)
+        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filter) {
+            sortBar.showFilterChips(emptyList<String>(), viewModel.languages.toList()) { _, languages ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    binding.scrollTop.visibility = View.GONE
+                    pagingAdapter.submitData(PagingData.empty())
+                    viewModel.setFilter(viewModel.sort, viewModel.period, viewModel.type, languages.toTypedArray())
+                }
+            }
+        }
     }
 
     override fun onChange(sort: String, sortText: CharSequence, period: String, periodText: CharSequence, type: String, typeText: CharSequence, languages: Array<String>, changed: Boolean, saveSort: Boolean, saveDefault: Boolean) {
@@ -209,9 +215,6 @@ class GameVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerScrol
                     pagingAdapter.submitData(PagingData.empty())
                     viewModel.setFilter(sort, period, type, languages)
                     viewModel.sortText.value = getString(R.string.sort_and_type, sortText, typeText)
-                    viewModel.filtersText.value = if (languages.isNotEmpty()) {
-                        resources.getQuantityString(R.plurals.languages, languages.size, languages.joinToString())
-                    } else null
                 }
                 if (saveSort) {
                     args.gameId?.let { id ->

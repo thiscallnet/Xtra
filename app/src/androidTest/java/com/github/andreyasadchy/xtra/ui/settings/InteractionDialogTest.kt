@@ -1,0 +1,163 @@
+package com.github.andreyasadchy.xtra.ui.settings
+
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.NumberPicker
+import android.widget.TextView
+import androidx.appcompat.app.AlertDialog
+import androidx.core.view.children
+import androidx.core.view.descendants
+import androidx.navigation.fragment.NavHostFragment
+import androidx.preference.Preference
+import androidx.test.core.app.ActivityScenario
+import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.databinding.SortBarBinding
+import com.github.andreyasadchy.xtra.ui.common.showFilterChips
+import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
+import com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTestActivity
+import com.github.andreyasadchy.xtra.ui.player.SleepTimerDialog
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.slider.RangeSlider
+import com.google.android.material.slider.Slider
+import com.google.android.material.textfield.TextInputLayout
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class InteractionDialogTest {
+    @Test
+    fun chatSizePreviewRejectsInvalidBadgesAndCancelsWithoutPersisting() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                host.navController.navigate(R.id.chatAppearanceFragment)
+                host.childFragmentManager.executePendingTransactions()
+                val chat = host.childFragmentManager.primaryNavigationFragment as SettingsFragment
+                val prefs = activity.prefs()
+                val original = prefs.getString(C.CHAT_BADGE_SIZE, null)
+                chat.onDisplayPreferenceDialog(chat.findPreference<Preference>(C.CHAT_TEXT_SIZE)!!)
+                chat.childFragmentManager.executePendingTransactions()
+                val editor = chat.childFragmentManager.findFragmentByTag("precision") as ChatSizesDialog
+                val dialog = editor.requireDialog() as AlertDialog
+                val views = (dialog.window!!.decorView as ViewGroup).descendants
+                val input = views.filterIsInstance<EditText>().single()
+                val sliders = views.filterIsInstance<Slider>().toList()
+                assertEquals(4, sliders.size)
+                input.setText("0")
+                assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                input.setText("23.75")
+                assertEquals(23.75f, sliders.last().value, 0f)
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+                assertEquals(18.5f, sliders.last().value, 0f)
+                dialog.cancel()
+                assertEquals(original, prefs.getString(C.CHAT_BADGE_SIZE, null))
+            }
+        }
+    }
+
+    @Test
+    fun bufferPairValidatesBothLimitsAndCancelKeepsStoredValues() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                host.navController.navigate(R.id.playerSettingsFragment)
+                host.childFragmentManager.executePendingTransactions()
+                val player = host.childFragmentManager.primaryNavigationFragment as PlayerSettingsFragment
+                val keys = listOf(C.PLAYER_BUFFER_MIN, C.PLAYER_BUFFER_MAX)
+                fun values() = keys.map { activity.prefs().getString(it, null) }
+                val original = values()
+                player.onDisplayPreferenceDialog(player.findPreference<Preference>(keys.first())!!)
+                player.childFragmentManager.executePendingTransactions()
+                val editor = player.childFragmentManager.findFragmentByTag("precision") as BufferRangeDialog
+                val dialog = editor.requireDialog() as AlertDialog
+                val (min, max) = (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<EditText>().toList()
+                min.setText("26000")
+                max.setText("22000")
+                assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                max.setText("26001")
+                assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled)
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+                assertTrue(min.text.isEmpty() && max.text.isEmpty())
+                dialog.cancel()
+                assertEquals(original, values())
+            }
+        }
+    }
+
+    @Test
+    fun rangePresetsAndInvalidEndStayInSyncWithExactFields() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            val dialog = DownloadDialog.newVideoInstance(
+                id = "1", channelId = null, channelLogin = null, channelName = null, channelImage = null,
+                gameId = null, gameSlug = null, gameName = null, title = null, thumbnail = null, createdAt = null,
+                durationSeconds = 5400, type = null, animatedPreviewUrl = null, currentPosition = 1080000,
+                qualityNames = arrayOf("720p"), qualityCodecs = arrayOf("avc1"),
+                qualityBitrates = arrayOf("3500000"), qualityUrls = arrayOf("https://example.invalid/test.m3u8"),
+            )
+            scenario.onActivity { dialog.showNow(it.supportFragmentManager, "range") }
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            scenario.onActivity { activity ->
+                val window = dialog.requireDialog()
+                val range = window.findViewById<RangeSlider>(R.id.videoRange)
+                assertEquals(listOf(1080000f, 5400000f), range.values)
+                val chips = window.findViewById<ChipGroup>(R.id.videoPresets)
+                chips.children.filterIsInstance<Chip>().first { it.text == activity.getString(R.string.range_next_ten) }.performClick()
+                assertEquals(listOf(1080000f, 1680000f), range.values)
+                val end = window.findViewById<TextInputLayout>(R.id.timeTo).editText!!
+                assertEquals("00:28:00", end.text.toString())
+                val summary = window.findViewById<TextView>(R.id.selectionSummary)
+                assertTrue(summary.text.contains("≈"))
+                end.setText("00:17:59")
+                assertFalse(window.findViewById<View>(R.id.download).isEnabled)
+                assertFalse(summary.text.contains("≈"))
+                chips.getChildAt(0).performClick()
+                assertEquals(listOf(0f, 5400000f), range.values)
+            }
+        }
+    }
+
+    @Test
+    fun timerPresetsAndExtensionOnlyChangeTheDraft() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val dialog = SleepTimerDialog.newInstance(59_001)
+                dialog.showNow(activity.supportFragmentManager, "timer")
+                val window = dialog.requireDialog()
+                val chips = window.findViewById<ChipGroup>(R.id.presets)
+                val minutes = window.findViewById<NumberPicker>(R.id.minutes)
+                assertEquals(1, minutes.value)
+                chips.getChildAt(3).performClick()
+                chips.getChildAt(4).performClick()
+                assertEquals(1, window.findViewById<NumberPicker>(R.id.hours).value)
+                assertEquals(10, minutes.value)
+                assertTrue(window.findViewById<TextView>(R.id.finishTime).text.isNotBlank())
+            }
+        }
+    }
+
+    @Test
+    fun removingOneFilterPreservesTheOtherKindAndOriginalCode() {
+        ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val bar = SortBarBinding.inflate(activity.layoutInflater)
+                var result = emptyList<String>()
+                bar.showFilterChips(listOf("en"), listOf("en", "sk")) { tags, languages ->
+                    result = tags + "|" + languages
+                }
+                (bar.filterChips.getChildAt(1) as Chip).performCloseIconClick()
+                assertEquals(listOf("|", "en", "sk"), result)
+                (bar.filterChips.getChildAt(2) as Chip).performCloseIconClick()
+                assertEquals(listOf("en", "|", "sk"), result)
+                bar.filterChips.getChildAt(0).performClick()
+                assertEquals(listOf("|"), result)
+            }
+        }
+    }
+}

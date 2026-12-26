@@ -29,20 +29,20 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 
-private enum class SwipeControlAction {
+internal enum class SwipeControlAction {
     OFF,
     BRIGHTNESS,
     VOLUME,
     SPEED,
 }
 
-private enum class SwipeControlOrientation {
+internal enum class SwipeControlOrientation {
     BOTH,
     PORTRAIT,
     LANDSCAPE,
 }
 
-private data class SwipeControlsSettings(
+internal data class SwipeControlsSettings(
     val enabled: Boolean,
     val orientation: SwipeControlOrientation,
     val leftAction: SwipeControlAction,
@@ -71,6 +71,21 @@ private data class SwipeControlsSettings(
             x <= edgeWidth -> leftAction
             x >= width - edgeWidth -> rightAction
             else -> SwipeControlAction.OFF
+        }
+    }
+
+    /** Shared by the real controls and the side-effect-free settings preview. */
+    fun valueAt(action: SwipeControlAction, start: Float, distance: Float, height: Int): Float {
+        val fraction = distance / height.coerceAtLeast(1)
+        return when (action) {
+            SwipeControlAction.BRIGHTNESS -> (start + fraction * (50f / brightnessSensitivity)).coerceIn(0f, 1f)
+            SwipeControlAction.VOLUME -> (start + fraction * (volumeSensitivity / 50f)).coerceIn(0f, 1f)
+            SwipeControlAction.SPEED -> {
+                val zone = height * speedZoneHeightPercent / 100f
+                val stepDistance = max(1f, zone * (speedSensitivity / 50f) / 5f)
+                (start + (distance / stepDistance).roundToInt() * speedStep).coerceIn(0.25f, 8f)
+            }
+            SwipeControlAction.OFF -> start
         }
     }
 
@@ -227,7 +242,6 @@ internal class PlayerSwipeGestureController(
     private var startValue = 0f
     private var currentValue = Float.NaN
     private var startVolumePercent = -1
-    private var speedZoneHeight = 1f
 
     val hasCandidateOrActive: Boolean
         get() = candidateAction != SwipeControlAction.OFF || isActive || consumeUntilUp
@@ -270,7 +284,6 @@ internal class PlayerSwipeGestureController(
         startValue = value
         currentValue = Float.NaN
         startVolumePercent = (value * 100f).roundToInt().coerceIn(0, 100)
-        speedZoneHeight = startHeight * settings.speedZoneHeightPercent / 100f
         return true
     }
 
@@ -360,15 +373,13 @@ internal class PlayerSwipeGestureController(
 
     private fun applyAt(y: Float) {
         val settings = candidateSettings ?: return
-        val deltaFraction = (startY - y) / startHeight
+        val next = settings.valueAt(candidateAction, startValue, startY - y, startHeight)
         val value = when (candidateAction) {
             SwipeControlAction.BRIGHTNESS -> {
-                val next = (startValue + deltaFraction * (50f / settings.brightnessSensitivity)).coerceIn(0f, 1f)
                 if (next != currentValue) brightness.setBrightness(window, next)
                 next
             }
             SwipeControlAction.VOLUME -> {
-                val next = (startValue + deltaFraction * (settings.volumeSensitivity / 50f)).coerceIn(0f, 1f)
                 val nextPercent = (next * 100f).roundToInt().coerceIn(0, 100)
                 val shouldSetVolume = nextPercent != startVolumePercent
                 if (shouldSetVolume) {
@@ -385,10 +396,6 @@ internal class PlayerSwipeGestureController(
                 }
             }
             SwipeControlAction.SPEED -> {
-                val stepDistance = max(1f, speedZoneHeight * (settings.speedSensitivity / 50f) / 5f)
-                val steps = (deltaFraction * startHeight / stepDistance).roundToInt()
-                val step = settings.speedStep
-                val next = (startValue + steps * step).coerceIn(0.25f, 8f)
                 if (next != currentValue) {
                     setSpeed(next)
                     preferences.edit { putFloat(C.PLAYER_SPEED, next) }

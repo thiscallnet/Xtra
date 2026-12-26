@@ -41,7 +41,6 @@ class GameClipsViewModel(
     private val args = GamePagerFragmentArgs.fromSavedStateHandle(savedStateHandle)
     val filter = MutableStateFlow<Filter?>(null)
     val sortText = MutableStateFlow<CharSequence?>(null)
-    val filtersText = MutableStateFlow<CharSequence?>(null)
 
     val period: String
         get() = filter.value?.period ?: VideosSortDialog.PERIOD_WEEK

@@ -25,17 +25,18 @@ import com.github.andreyasadchy.xtra.model.ui.GameSort
 import com.github.andreyasadchy.xtra.ui.common.ClipsAdapter
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.PagedListFragment
-import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.Sortable
+import com.github.andreyasadchy.xtra.ui.common.VideosSortDialog
 import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
 import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
-import com.github.andreyasadchy.xtra.ui.common.VideosSortDialog
+import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentArgs
 import com.github.andreyasadchy.xtra.ui.game.clips.GameClipsViewModel.Companion.GameClipsViewModelFactory
-import kotlinx.coroutines.flow.collectLatest
+import com.github.andreyasadchy.xtra.ui.view.GridPage
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class GameClipsFragment : PagedListFragment(), Scrollable, Sortable, VideosSortDialog.OnFilter {
@@ -106,9 +107,6 @@ class GameClipsFragment : PagedListFragment(), Scrollable, Sortable, VideosSortD
                         }
                     )
                 )
-                viewModel.filtersText.value = if (viewModel.languages.isNotEmpty()) {
-                    resources.getQuantityString(R.plurals.languages, viewModel.languages.size, viewModel.languages.joinToString())
-                } else null
             }
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.flow.collectLatest { pagingData ->
@@ -136,7 +134,15 @@ class GameClipsFragment : PagedListFragment(), Scrollable, Sortable, VideosSortD
             }
         }
         sortBarJob?.cancel()
-        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filtersText)
+        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filter) {
+            sortBar.showFilterChips(emptyList<String>(), viewModel.languages.toList()) { _, languages ->
+                viewLifecycleOwner.lifecycleScope.launch {
+                    binding.scrollTop.visibility = View.GONE
+                    pagingAdapter.submitData(PagingData.empty())
+                    viewModel.setFilter(viewModel.period, languages.toTypedArray())
+                }
+            }
+        }
     }
 
     override fun onChange(sort: String, sortText: CharSequence, period: String, periodText: CharSequence, type: String, typeText: CharSequence, languages: Array<String>, changed: Boolean, saveSort: Boolean, saveDefault: Boolean) {
@@ -147,9 +153,6 @@ class GameClipsFragment : PagedListFragment(), Scrollable, Sortable, VideosSortD
                     pagingAdapter.submitData(PagingData.empty())
                     viewModel.setFilter(period, languages)
                     viewModel.sortText.value = getString(R.string.sort_and_period, sortText, periodText)
-                    viewModel.filtersText.value = if (languages.isNotEmpty()) {
-                        resources.getQuantityString(R.plurals.languages, languages.size, languages.joinToString())
-                    } else null
                 }
                 if (saveSort) {
                     args.gameId?.let { id ->

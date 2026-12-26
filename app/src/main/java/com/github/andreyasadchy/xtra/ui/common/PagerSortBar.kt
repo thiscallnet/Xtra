@@ -22,6 +22,8 @@ fun Fragment.installPagerSortBar(pager: ViewPager2, bar: SortBarBinding) {
     var boundPage: Fragment? = null
     fun clear() {
         boundPage = null
+        bar.filterChips.removeAllViews()
+        bar.filterScroll.isVisible = false
         bar.root.isVisible = false
         bar.root.setOnClickListener(null)
     }
@@ -64,11 +66,11 @@ fun Fragment.isCurrentSortPage(): Boolean =
 fun Fragment.collectSelectedSortBar(
     bar: SortBarBinding,
     sort: StateFlow<CharSequence?>,
-    filters: StateFlow<CharSequence?>? = null,
+    filters: StateFlow<*>? = null,
+    renderFilters: () -> Unit = {},
 ): Job {
     bar.sortText.text = sort.value
-    bar.filtersText.text = filters?.value
-    bar.filtersText.isVisible = filters?.value != null
+    if (filters == null) bar.filterScroll.isVisible = false else renderFilters()
     return viewLifecycleOwner.lifecycleScope.launch {
         repeatOnLifecycle(Lifecycle.State.RESUMED) {
             launch {
@@ -79,8 +81,7 @@ fun Fragment.collectSelectedSortBar(
             if (filters != null) launch {
                 filters.collect {
                     if ((parentFragment as? FragmentHost)?.currentFragment === this@collectSelectedSortBar) {
-                        bar.filtersText.text = it
-                        bar.filtersText.isVisible = it != null
+                        renderFilters()
                     }
                 }
             }

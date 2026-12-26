@@ -11,6 +11,10 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.GridLayout
+import android.widget.TextView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
+import com.google.android.material.color.MaterialColors
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Toast
@@ -36,6 +40,7 @@ import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewQualityMode
 import com.github.andreyasadchy.xtra.ui.multiview.ui.AddMultiviewStreamsSheet
 import com.github.andreyasadchy.xtra.ui.multiview.ui.MultiviewLayoutManager
 import com.github.andreyasadchy.xtra.ui.multiview.ui.MultiviewLayoutMode
+import com.github.andreyasadchy.xtra.ui.multiview.ui.TilePlacement
 import com.github.andreyasadchy.xtra.ui.multiview.ui.MultiviewSlotView
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
@@ -55,6 +60,7 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
         setControlsOverlayVisible(false)
         slotViews.values.forEach { it.setControlsVisible(false) }
     }
+    private var layoutDialog: androidx.appcompat.app.AlertDialog? = null
     private var latestState = MultiviewSessionState()
     private var latestPlayback: Map<String, MultiviewPlaybackSnapshot> = emptyMap()
     private var renderedChatKey: String? = null
@@ -174,6 +180,8 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
     }
 
     override fun onDestroyView() {
+        layoutDialog?.dismiss()
+        layoutDialog = null
         viewModel.stopRaidMonitoring()
         controlsHandler.removeCallbacks(hideControls)
         controlsLockCount = 0
@@ -286,23 +294,24 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
         binding.videoGrid.columnCount = plan.columnCount.coerceAtLeast(1)
         plan.placements.forEach { placement ->
             val slotView = slotViews[placement.identity] ?: return@forEach
-            val params = GridLayout.LayoutParams(
-                // Weight the full span, not just its first cell. This keeps
-                // asymmetric and focused tiles edge-to-edge when they span
-                // more than one row or column.
-                GridLayout.spec(placement.row, placement.rowSpan, placement.rowSpan.toFloat()),
-                GridLayout.spec(placement.column, placement.columnSpan, placement.columnSpan.toFloat()),
-            ).apply {
-                width = 0
-                height = 0
-                setMargins(dp(1), dp(1), dp(1), dp(1))
-            }
-            binding.videoGrid.addView(slotView, params)
+            binding.videoGrid.addView(slotView, placement.layoutParams())
             slotView.doOnLayout {
                 viewModel.playbackCoordinator.attach(placement.identity, slotView.playerView)
                 viewModel.playbackCoordinator.updateTileBounds(placement.identity, slotView.width, slotView.height)
             }
         }
+    }
+
+    private fun TilePlacement.layoutParams() = GridLayout.LayoutParams(
+        // Weight the full span, not just its first cell. This keeps
+        // asymmetric and focused tiles edge-to-edge when they span
+        // more than one row or column.
+        GridLayout.spec(row, rowSpan, rowSpan.toFloat()),
+        GridLayout.spec(column, columnSpan, columnSpan.toFloat()),
+    ).apply {
+        width = 0
+        height = 0
+        setMargins(dp(1), dp(1), dp(1), dp(1))
     }
 
     private fun renderTileBounds() {
@@ -457,21 +466,102 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
     private fun showLayoutMenu() {
         revealControls()
         lockControls()
-        val modes = MultiviewLayoutMode.entries
-        val labels = modes.map { mode -> getString(mode.labelRes()) }.toTypedArray()
-        MaterialAlertDialogBuilder(requireContext())
-            .setTitle(R.string.multiview_layout)
-            .setSingleChoiceItems(labels, modes.indexOf(latestState.layoutMode)) { dialog, which ->
-                val selected = modes[which]
-                if (selected == MultiviewLayoutMode.FOCUS && latestState.focusedIdentity == null) {
-                    viewModel.setFocus(latestState.activeIdentity ?: latestState.identities.firstOrNull())
+        val ctx = requireContext()
+        val state = latestState
+        var mode = state.layoutMode
+        var focus = state.focusedIdentity ?: state.activeIdentity ?: state.identities.firstOrNull()
+        var landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val panel = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+        }
+        val choices = ChipGroup(ctx).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+        }
+        val grid = GridLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK) }
+        fun orientationAction() = if (landscape) R.string.settings_player_swipe_orientation_portrait
+            else R.string.settings_player_swipe_orientation_landscape
+        val chips = MultiviewLayoutMode.entries.associateWith { option ->
+            Chip(ctx).apply {
+                id = View.generateViewId()
+                setText(option.labelRes())
+                isCheckable = true
+                choices.addView(this)
+            }
+        }
+        panel.addView(choices)
+        panel.addView(grid)
+        panel.addView(TextView(ctx).apply {
+            setText(R.string.tile_try)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, 0)
+        })
+        fun renderPreview() {
+            choices.check(chips.getValue(mode).id)
+            val plan = MultiviewLayoutManager.plan(state.identities, state.activeIdentity, mode, focus, landscape)
+            grid.removeAllViews()
+            grid.rowCount = plan.rowCount
+            grid.columnCount = plan.columnCount
+            grid.layoutParams = LinearLayout.LayoutParams(
+                if (landscape) -1 else dp(180), if (landscape) dp(156) else dp(252),
+            )
+            plan.placements.forEach { tile ->
+                val stream = state.streams.first { MultiviewSessionReducer.stableIdentity(it) == tile.identity }
+                val primary = tile.identity == (if (mode == MultiviewLayoutMode.FOCUS) focus else state.activeIdentity)
+                val label = TextView(ctx).apply {
+                    text = displayName(stream)
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    textSize = 12f
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(dp(3), 0, dp(3), 0)
+                    setBackgroundColor(MaterialColors.getColor(this, if (primary)
+                        androidx.appcompat.R.attr.colorPrimary else com.google.android.material.R.attr.colorSurfaceContainerHighest))
+                    setTextColor(MaterialColors.getColor(this, if (primary)
+                        com.google.android.material.R.attr.colorOnPrimary else com.google.android.material.R.attr.colorOnSurface))
+                    isFocusable = true
+                    setOnClickListener {
+                        focus = tile.identity
+                        mode = MultiviewLayoutMode.FOCUS
+                        renderPreview()
+                    }
                 }
-                viewModel.setLayoutMode(selected)
-                dialog.dismiss()
+                grid.addView(label, tile.layoutParams())
+            }
+        }
+        chips.forEach { (option, chip) ->
+            chip.setOnClickListener {
+                mode = option
+                renderPreview()
+            }
+        }
+        renderPreview()
+        layoutDialog = MaterialAlertDialogBuilder(ctx)
+            .setTitle(R.string.multiview_layout)
+            .setNeutralButton(orientationAction(), null)
+            .setView(androidx.core.widget.NestedScrollView(ctx).apply { addView(panel) })
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (mode == MultiviewLayoutMode.FOCUS) {
+                    focus?.takeIf { it in latestState.identities }?.let(viewModel::setFocus)
+                } else {
+                    viewModel.setLayoutMode(mode)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .setOnDismissListener { unlockControls() }
-            .show()
+            .setOnDismissListener {
+                layoutDialog = null
+                if (view != null) unlockControls()
+            }
+            .show().apply {
+                val rotate = getButton(android.content.DialogInterface.BUTTON_NEUTRAL)
+                rotate.setOnClickListener {
+                    landscape = !landscape
+                    rotate.setText(orientationAction())
+                    renderPreview()
+                }
+            }
     }
 
     private fun showMoreMenu(anchor: View) {

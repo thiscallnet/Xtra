@@ -1741,4 +1741,19 @@
     <string name="chat_below">↓ %1$s debaixo</string>
     <string name="pip_chat">Chat no modo imaxe dentro de imaxe</string>
     <string name="pip_chat_summary">Amosar o chat en directo ou a súa repetición baixo o vídeo nunha xanela flotante máis alta. O chat é de só lectura.</string>
+    <string name="range_full">Vídeo completo</string>
+    <string name="range_from_here">Desde aquí</string>
+    <string name="range_next_ten">Vindeiros 10 min</string>
+    <string name="range_selected">Selección de %1$s</string>
+    <string name="timer_ends">Detense ás %1$s</string>
+    <string name="swipe_try">Desliza aquí para probar os controis sen cambiar a configuración do dispositivo.</string>
+    <string name="buffer_order">O mínimo debe ser menor ca o máximo.</string>
+    <string name="seconds_full_label">Segundos</string>
+    <string name="caption_earlier">%1$s s antes</string>
+    <string name="caption_later">%1$s s despois</string>
+    <string name="caption_try">Mantén premidos os subtítulos e arrástraos para movelos.</string>
+    <string name="alert_expand">Expandir</string>
+    <string name="alert_collapse">Contraer</string>
+    <string name="tile_try">Toca unha emisión para destacala.</string>
+    <string name="filter_clear_all">Borrar todo</string>
 </resources>

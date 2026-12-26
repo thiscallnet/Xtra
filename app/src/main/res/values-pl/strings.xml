@@ -1743,4 +1743,19 @@
     <string name="chat_below">↓ %1$s poniżej</string>
     <string name="pip_chat">Czat w trybie obrazu w obrazie</string>
     <string name="pip_chat_summary">Pokazuj czat na żywo lub jego powtórkę pod filmem w wyższym oknie pływającym. Czat jest tam tylko do odczytu.</string>
+    <string name="range_full">Cały film</string>
+    <string name="range_from_here">Od tego miejsca</string>
+    <string name="range_next_ten">Kolejne 10 min</string>
+    <string name="range_selected">Wybrano %1$s</string>
+    <string name="timer_ends">Koniec o %1$s</string>
+    <string name="swipe_try">Przesuń tutaj, aby wypróbować sterowanie bez zmiany ustawień urządzenia.</string>
+    <string name="buffer_order">Minimum musi być mniejsze niż maksimum.</string>
+    <string name="seconds_full_label">Sekundy</string>
+    <string name="caption_earlier">%1$s s wcześniej</string>
+    <string name="caption_later">%1$s s później</string>
+    <string name="caption_try">Przytrzymaj i przeciągnij napisy, aby je przenieść.</string>
+    <string name="alert_expand">Rozwiń</string>
+    <string name="alert_collapse">Zwiń</string>
+    <string name="tile_try">Dotknij transmisji, aby ją wyróżnić.</string>
+    <string name="filter_clear_all">Wyczyść wszystko</string>
 </resources>

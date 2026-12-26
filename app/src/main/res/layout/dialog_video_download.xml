@@ -48,7 +48,7 @@
             app:layout_constraintTop_toBottomOf="@id/selectQuality"
             tools:visibility="visible">
 
-            <AutoCompleteTextView
+            <com.google.android.material.textfield.MaterialAutoCompleteTextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:hint="@string/select_quality"
@@ -89,16 +89,29 @@
                 android:textColor="?android:attr/textColorSecondary"
                 tools:text="Duration 69:13:37" />
 
+            <com.google.android.material.slider.RangeSlider
+                android:id="@+id/videoRange"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/specify_time"
+                android:saveEnabled="false" />
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/videoPresets"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center"
                 android:layout_marginTop="10dp"
-                android:orientation="vertical">
+                android:orientation="horizontal">
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/timeFrom"
-                    android:layout_width="match_parent"
+                    android:layout_weight="1"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:hint="@string/from"
                     app:expandedHintEnabled="false">
@@ -115,9 +128,10 @@
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/timeTo"
-                    android:layout_width="match_parent"
+                    android:layout_weight="1"
+                    android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
+                    android:layout_marginStart="8dp"
                     android:hint="@string/to"
                     app:expandedHintEnabled="false">
 
@@ -132,6 +146,14 @@
                 </com.google.android.material.textfield.TextInputLayout>
 
             </LinearLayout>
+
+            <TextView
+                android:id="@+id/selectionSummary"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:textAppearance="?attr/textAppearanceTitleSmall" />
         </LinearLayout>
 
         <include

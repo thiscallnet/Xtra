@@ -1739,4 +1739,19 @@
     <string name="chat_below">↓ 下方 %1$s 則</string>
     <string name="pip_chat">子母畫面聊天室</string>
     <string name="pip_chat_summary">在較高的浮動視窗中，於影片下方顯示直播聊天室或聊天重播。聊天內容僅供閱讀。</string>
+    <string name="range_full">完整影片</string>
+    <string name="range_from_here">從這裡開始</string>
+    <string name="range_next_ten">接下來 10 分鐘</string>
+    <string name="range_selected">已選取 %1$s</string>
+    <string name="timer_ends">將於 %1$s 停止</string>
+    <string name="swipe_try">在此滑動即可試用控制項，不會變更裝置設定。</string>
+    <string name="buffer_order">最小值必須小於最大值。</string>
+    <string name="seconds_full_label">秒</string>
+    <string name="caption_earlier">提前 %1$s 秒</string>
+    <string name="caption_later">延後 %1$s 秒</string>
+    <string name="caption_try">長按並拖曳字幕即可移動。</string>
+    <string name="alert_expand">展開</string>
+    <string name="alert_collapse">收合</string>
+    <string name="tile_try">輕觸直播畫面即可放大。</string>
+    <string name="filter_clear_all">全部清除</string>
 </resources>

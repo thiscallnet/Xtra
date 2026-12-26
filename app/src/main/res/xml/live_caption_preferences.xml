@@ -38,6 +38,10 @@
             app:iconSpaceReserved="false"
             app:seekBarIncrement="250"
             app:showSeekBarValue="true" />
+        <com.github.andreyasadchy.xtra.ui.settings.CaptionPreviewPreference
+            android:key="caption_preview"
+            android:selectable="false"
+            app:iconSpaceReserved="false" />
         <EditTextPreference
             android:defaultValue="0.0"
             android:key="player_live_caption_text_offset_seconds"

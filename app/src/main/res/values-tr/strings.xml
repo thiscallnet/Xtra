@@ -1742,4 +1742,19 @@
     <string name="chat_below">↓ Aşağıda %1$s</string>
     <string name="pip_chat">Pencere İçinde Pencere modunda sohbet</string>
     <string name="pip_chat_summary">Canlı sohbeti veya sohbet tekrarını daha uzun bir kayan pencerede videonun altında göster. Burada sohbet salt okunurdur.</string>
+    <string name="range_full">Tüm video</string>
+    <string name="range_from_here">Buradan itibaren</string>
+    <string name="range_next_ten">Sonraki 10 dk</string>
+    <string name="range_selected">%1$s seçildi</string>
+    <string name="timer_ends">Bitiş saati %1$s</string>
+    <string name="swipe_try">Cihaz ayarlarını değiştirmeden kontrolleri denemek için burada kaydırın.</string>
+    <string name="buffer_order">En düşük değer en yüksek değerden küçük olmalıdır.</string>
+    <string name="seconds_full_label">Saniye</string>
+    <string name="caption_earlier">%1$s sn önce</string>
+    <string name="caption_later">%1$s sn sonra</string>
+    <string name="caption_try">Altyazıları taşımak için basılı tutup sürükleyin.</string>
+    <string name="alert_expand">Genişlet</string>
+    <string name="alert_collapse">Daralt</string>
+    <string name="tile_try">Odaklanmak için yayına dokunun.</string>
+    <string name="filter_clear_all">Tümünü temizle</string>
 </resources>

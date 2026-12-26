@@ -22,25 +22,26 @@ import com.github.andreyasadchy.xtra.databinding.SortBarBinding
 import com.github.andreyasadchy.xtra.model.ui.GameSort
 import com.github.andreyasadchy.xtra.model.ui.SavedFilter
 import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.PagedListFragment
-import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.ui.common.PagingLoadStateAdapter
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.Sortable
-import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
-import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
+import com.github.andreyasadchy.xtra.ui.common.StreamFeedScreenController
 import com.github.andreyasadchy.xtra.ui.common.StreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.StreamsCompactAdapter
-import com.github.andreyasadchy.xtra.ui.common.StreamFeedScreenController
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
+import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
+import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
+import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentArgs
 import com.github.andreyasadchy.xtra.ui.game.streams.GameStreamsViewModel.Companion.GameStreamsViewModelFactory
+import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
-import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSortDialog.OnFilter {
@@ -113,31 +114,6 @@ class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSo
                     languages = args.languages ?: sortValues?.streamLanguages?.split(',')?.toTypedArray(),
                 )
                 viewModel.sortText.value = getString(StreamsSortDialog.labelRes(viewModel.sort))
-                viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {
-                    buildString {
-                        if (viewModel.tags.isNotEmpty()) {
-                            append(
-                                resources.getQuantityString(
-                                    R.plurals.tags,
-                                    viewModel.tags.size,
-                                    viewModel.tags.joinToString()
-                                )
-                            )
-                        }
-                        if (viewModel.languages.isNotEmpty()) {
-                            if (isNotEmpty()) {
-                                append(". ")
-                            }
-                            append(
-                                resources.getQuantityString(
-                                    R.plurals.languages,
-                                    viewModel.languages.size,
-                                    viewModel.languages.joinToString()
-                                )
-                            )
-                        }
-                    }
-                } else null
             }
             streamFeedScreenController.onSpecChanged(force = false, reason = RefreshReason.SCREEN_VISIBLE)
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -175,7 +151,12 @@ class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSo
             }
         }
         sortBarJob?.cancel()
-        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filtersText)
+        sortBarJob = collectSelectedSortBar(sortBar, viewModel.sortText, viewModel.filter) {
+            sortBar.showFilterChips(viewModel.tags.toList(), viewModel.languages.toList()) { tags, languages ->
+                viewModel.setFilter(viewModel.sort, tags.toTypedArray(), languages.toTypedArray())
+                streamFeedScreenController.onSpecChanged(force = true)
+            }
+        }
     }
 
     private fun addTag(tag: String) {
@@ -183,29 +164,6 @@ class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSo
             val tags = viewModel.tags.plus(tag).sortedArray()
             viewModel.setFilter(viewModel.sort, tags, viewModel.languages)
             streamFeedScreenController.onSpecChanged(force = true)
-            viewModel.filtersText.value = buildString {
-                if (viewModel.tags.isNotEmpty()) {
-                    append(
-                        resources.getQuantityString(
-                            R.plurals.tags,
-                            viewModel.tags.size,
-                            viewModel.tags.joinToString()
-                        )
-                    )
-                }
-                if (viewModel.languages.isNotEmpty()) {
-                    if (isNotEmpty()) {
-                        append(". ")
-                    }
-                    append(
-                        resources.getQuantityString(
-                            R.plurals.languages,
-                            viewModel.languages.size,
-                            viewModel.languages.joinToString()
-                        )
-                    )
-                }
-            }
         }
     }
 
@@ -216,31 +174,6 @@ class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSo
                     viewModel.setFilter(sort, tags, languages)
                     streamFeedScreenController.onSpecChanged(force = true)
                     viewModel.sortText.value = sortText.toString()
-                    viewModel.filtersText.value = if (viewModel.tags.isNotEmpty() || viewModel.languages.isNotEmpty()) {
-                        buildString {
-                            if (viewModel.tags.isNotEmpty()) {
-                                append(
-                                    resources.getQuantityString(
-                                        R.plurals.tags,
-                                        viewModel.tags.size,
-                                        viewModel.tags.joinToString()
-                                    )
-                                )
-                            }
-                            if (viewModel.languages.isNotEmpty()) {
-                                if (isNotEmpty()) {
-                                    append(". ")
-                                }
-                                append(
-                                    resources.getQuantityString(
-                                        R.plurals.languages,
-                                        viewModel.languages.size,
-                                        viewModel.languages.joinToString()
-                                    )
-                                )
-                            }
-                        }
-                    } else null
                 }
                 if (saveFilters && (tags.isNotEmpty() || languages.isNotEmpty())) {
                     viewModel.saveFilters(

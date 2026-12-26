@@ -1741,4 +1741,19 @@
     <string name="chat_below">↓ %1$s darunter</string>
     <string name="pip_chat">Chat im Bild-in-Bild-Modus</string>
     <string name="pip_chat_summary">Livechat oder Chatwiedergabe unter dem Video in einem höheren schwebenden Fenster anzeigen. Der Chat ist dort schreibgeschützt.</string>
+    <string name="range_full">Ganzes Video</string>
+    <string name="range_from_here">Ab hier</string>
+    <string name="range_next_ten">Nächste 10 Min.</string>
+    <string name="range_selected">%1$s ausgewählt</string>
+    <string name="timer_ends">Endet um %1$s</string>
+    <string name="swipe_try">Hier wischen zum Ausprobieren. Die Geräteeinstellungen bleiben unverändert.</string>
+    <string name="buffer_order">Das Minimum muss kleiner als das Maximum sein.</string>
+    <string name="seconds_full_label">Sekunden</string>
+    <string name="caption_earlier">%1$s s früher</string>
+    <string name="caption_later">%1$s s später</string>
+    <string name="caption_try">Untertitel gedrückt halten und verschieben.</string>
+    <string name="alert_expand">Ausklappen</string>
+    <string name="alert_collapse">Einklappen</string>
+    <string name="tile_try">Tippe auf einen Stream, um ihn hervorzuheben.</string>
+    <string name="filter_clear_all">Alle entfernen</string>
 </resources>

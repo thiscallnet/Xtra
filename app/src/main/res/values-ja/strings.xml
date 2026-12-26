@@ -1739,4 +1739,19 @@
     <string name="chat_below">↓ 下に%1$s件</string>
     <string name="pip_chat">ピクチャー イン ピクチャーでのチャット</string>
     <string name="pip_chat_summary">縦長のフローティングウィンドウで動画の下にライブチャットまたはチャットのリプレイを表示します。チャットは閲覧専用です。</string>
+    <string name="range_full">動画全体</string>
+    <string name="range_from_here">ここから</string>
+    <string name="range_next_ten">次の10分間</string>
+    <string name="range_selected">選択範囲 %1$s</string>
+    <string name="timer_ends">%1$s に停止</string>
+    <string name="swipe_try">ここをスワイプして操作を試せます。端末の設定は変わりません。</string>
+    <string name="buffer_order">最小値は最大値より小さくしてください。</string>
+    <string name="seconds_full_label">秒</string>
+    <string name="caption_earlier">%1$s 秒早く</string>
+    <string name="caption_later">%1$s 秒遅く</string>
+    <string name="caption_try">字幕を長押ししてドラッグすると移動できます。</string>
+    <string name="alert_expand">展開</string>
+    <string name="alert_collapse">折りたたむ</string>
+    <string name="tile_try">配信をタップして拡大します。</string>
+    <string name="filter_clear_all">すべてクリア</string>
 </resources>

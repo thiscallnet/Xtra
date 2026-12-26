@@ -3,17 +3,21 @@ package com.github.andreyasadchy.xtra.ui.settings
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
-import android.graphics.Typeface
-import android.graphics.DashPathEffect
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.util.AttributeSet
 import android.util.TypedValue
+import android.view.MotionEvent
 import android.view.View
+import android.widget.TextView
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.player.SwipeControlAction
+import com.github.andreyasadchy.xtra.ui.player.SwipeControlsSettings
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.color.MaterialColors
@@ -34,7 +38,10 @@ class PlayerSwipeControlsPreviewPreference @JvmOverloads constructor(
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
         holder.itemView.findViewById<PlayerSwipeControlsPreviewView>(R.id.playerSwipeControlsPreview)
-            .refreshPreview()
+            .apply {
+                feedback = holder.itemView.findViewById(R.id.swipeFeedback)
+                refreshPreview()
+            }
     }
 
     fun refreshPreview() = notifyChanged()
@@ -71,7 +78,40 @@ class PlayerSwipeControlsPreviewView @JvmOverloads constructor(
         isClickable = false
     }
 
+    internal var feedback: TextView? = null
+    private val restoreHint = Runnable { feedback?.setText(R.string.swipe_try) }
+    private var action = SwipeControlAction.OFF
+    private var startY = 0f
+    private var settings = SwipeControlsSettings.read(context)
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                action = settings.actionAt(event.x - frame.left, event.y - frame.top, frame.width().toInt(), frame.height().toInt())
+                if (action == SwipeControlAction.OFF) return false
+                removeCallbacks(restoreHint)
+                startY = event.y
+                parent.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_UP -> {
+                action = SwipeControlAction.OFF
+                parent.requestDisallowInterceptTouchEvent(false)
+                postDelayed(restoreHint, 2200L)
+                return true
+            }
+        }
+        if (action == SwipeControlAction.OFF) return false
+        val speed = action == SwipeControlAction.SPEED
+        val value = settings.valueAt(action, if (speed) 1f else 0.5f, startY - event.y, frame.height().toInt())
+        val label = if (speed) "%.2f×".format(value) else "${(value * 100).roundToInt()}%"
+        feedback?.text = "${gestureLabel(action.name.lowercase())}  ·  $label"
+        return true
+    }
+
     fun refreshPreview() {
+        removeCallbacks(restoreHint)
+        settings = SwipeControlsSettings.read(context)
+        feedback?.setText(R.string.swipe_try)
         val preferences = context.prefs()
         edgeWidthPercent = preferences.getInt(C.PLAYER_SWIPE_EDGE_WIDTH_PERCENT, 37).coerceIn(5, 50)
         speedHeightPercent = preferences.getInt(C.PLAYER_SWIPE_SPEED_ZONE_HEIGHT_PERCENT, 30).coerceIn(5, 75)
@@ -89,6 +129,11 @@ class PlayerSwipeControlsPreviewView @JvmOverloads constructor(
             speedHeightPercent,
         )
         invalidate()
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(restoreHint)
+        super.onDetachedFromWindow()
     }
 
     override fun onDraw(canvas: Canvas) {

@@ -2,9 +2,9 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
 import android.graphics.Canvas
-import com.github.andreyasadchy.xtra.ui.chat.ChatStripePainter
-import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableStringBuilder
+import android.text.style.ImageSpan
 import android.util.AttributeSet
 import android.view.View
 import android.widget.FrameLayout
@@ -19,7 +19,12 @@ import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.request.target
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.ui.chat.ChatBackgroundImageView
+import com.github.andreyasadchy.xtra.ui.chat.ChatSizing
+import com.github.andreyasadchy.xtra.ui.chat.ChatStripePainter
+import com.github.andreyasadchy.xtra.ui.chat.chatEdgePaddingDp
 import com.github.andreyasadchy.xtra.ui.chat.resolveChatAppearance
+import com.github.andreyasadchy.xtra.ui.chat.resolveChatSizing
 import com.github.andreyasadchy.xtra.ui.chat.shouldRenderChatBackground
 import com.google.android.material.color.MaterialColors
 import kotlin.math.roundToInt
@@ -135,16 +140,35 @@ class ChatAppearancePreviewView @JvmOverloads constructor(
             image.visibility = View.GONE
             scrim.visibility = View.GONE
         }
-        message.text = "Mira: ${context.getString(R.string.settings_chat_preview_message)}"
         message.setTextColor(appearance.messageTextColor)
-        message.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14f)
-        metadata.text = context.getString(R.string.settings_chat_preview_metadata)
         metadata.setTextColor(appearance.metadataTextColor)
-        metadata.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12f)
-        notice.text = context.getString(R.string.settings_chat_preview_notice)
         notice.setTextColor(appearance.messageTextColor)
-        notice.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
-        contentDescription = context.getString(R.string.settings_chat_appearance_preview_summary)
+        metadata.text = context.getString(R.string.settings_chat_preview_metadata)
+        showSizes(resolveChatSizing(context), chatEdgePaddingDp(context))
+    }
+
+    internal fun showSizes(sizing: ChatSizing, edge: Int) {
+        (message.parent as View).setPadding(dp(edge), dp(4), dp(edge), dp(4))
+        fun SpannableStringBuilder.icon(res: Int, size: Int) {
+            val icon = requireNotNull(context.getDrawable(res)).mutate()
+            icon.setBounds(0, 0, size, size)
+            if (res == R.drawable.ic_picker_star_24) icon.setTint(message.currentTextColor)
+            append("\uFFFC", ImageSpan(icon), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        message.text = SpannableStringBuilder().apply {
+            icon(R.drawable.ic_picker_star_24, sizing.badgeHeightPx)
+            append(" Mira: ").append(context.getString(R.string.settings_chat_preview_message))
+        }
+        notice.text = SpannableStringBuilder().apply {
+            append("Kai: ").append(context.getString(R.string.settings_chat_preview_notice)).append(" ")
+            icon(R.drawable.preview_emote, sizing.emoteHeightPx)
+        }
+        val surface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface)
+        background.setTint(surface)
+        message.textSize = sizing.textSizeSp
+        metadata.textSize = sizing.textSizeSp * 12f / 14f
+        notice.textSize = sizing.textSizeSp
+        image.invalidate()
     }
 
     override fun onAttachedToWindow() {

@@ -137,7 +137,6 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
     override fun setupSortBar(sortBar: SortBarBinding) {
         if (view == null || (parentFragment as? FragmentHost)?.currentFragment !== this) return
         sortBar.root.visibility = View.VISIBLE
-        sortBar.filtersText.visibility = View.GONE
         sortBar.root.setOnClickListener {
             if (!isCurrentSortPage()) return@setOnClickListener
             StreamsSortDialog.newInstance(

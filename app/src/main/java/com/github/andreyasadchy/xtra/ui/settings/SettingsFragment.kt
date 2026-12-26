@@ -1359,8 +1359,15 @@ class SettingsFragment : MaterialPreferenceFragment() {
     }
 
     private fun configureChatSizePreferences() {
-        appendCustomListValue(findPreference(C.CHAT_TEXT_SIZE), "sp")
-        appendCustomListValue(findPreference(C.CHAT_EMOTE_SIZE), "dp")
+        findPreference<SeekBarPreference>(C.CHAT_SIZE_MODIFIER)?.setOnPreferenceChangeListener { _, _ ->
+            listView.post { findPreference<ChatAppearancePreviewPreference>("chat_appearance_preview")?.refreshPreview() }
+            true
+        }
+        for ((key, unit) in listOf(C.CHAT_TEXT_SIZE to "sp", C.CHAT_EDGE_PADDING to "dp", C.CHAT_EMOTE_SIZE to "dp")) {
+            val preference = findPreference<ListPreference>(key) ?: continue
+            appendCustomListValue(preference, unit)
+            preference.summaryProvider = ListPreference.SimpleSummaryProvider.getInstance()
+        }
         findPreference<EditTextPreference>(C.CHAT_UI_BATCH_INTERVAL_MS)?.apply {
             extras.putString(MaterialEditTextPreference.VALIDATION_ERROR,
                 getString(R.string.settings_whole_number_range, "0", Long.MAX_VALUE.toString()))

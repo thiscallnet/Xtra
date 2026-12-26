@@ -1768,4 +1768,19 @@
     <string name="chat_below">↓ %1$s nižšie</string>
     <string name="pip_chat">Čet v režime obraz v obraze</string>
     <string name="pip_chat_summary">Zobraziť živý čet alebo jeho záznam pod videom vo vyššom plávajúcom okne. Čet je v ňom iba na čítanie.</string>
+    <string name="range_full">Celé video</string>
+    <string name="range_from_here">Odtiaľto</string>
+    <string name="range_next_ten">Ďalších 10 min</string>
+    <string name="range_selected">Vybrané %1$s</string>
+    <string name="timer_ends">Koniec o %1$s</string>
+    <string name="swipe_try">Potiahnutím tu vyskúšate ovládanie bez zmeny nastavení zariadenia.</string>
+    <string name="buffer_order">Minimum musí byť menšie ako maximum.</string>
+    <string name="seconds_full_label">Sekundy</string>
+    <string name="caption_earlier">O %1$s s skôr</string>
+    <string name="caption_later">O %1$s s neskôr</string>
+    <string name="caption_try">Podržaním a potiahnutím premiestnite titulky.</string>
+    <string name="alert_expand">Rozbaliť</string>
+    <string name="alert_collapse">Zbaliť</string>
+    <string name="tile_try">Ťuknutím na prenos ho zvýrazníte.</string>
+    <string name="filter_clear_all">Vymazať všetko</string>
 </resources>
