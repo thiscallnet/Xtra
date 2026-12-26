@@ -12,3 +12,16 @@ On Windows, use `.\gradlew.bat devBuild`. The APK is written to
 Gradle's task-output and configuration caches are enabled. Avoid `clean` between
 ordinary edits so Gradle can reuse compiled outputs. CI runs the unit test, lint,
 instrumentation, and release packaging jobs.
+
+## In-app release notes
+
+GitHub generates the changelog from PR titles. Describe the effect on viewers
+first. For a change with no effect on viewers, prefix the title with `internal:`
+when the files alone don't make that clear. The app also recognizes `ci:`,
+`build:`, `test:`, `docs:` and `tooling:`.
+
+The publisher adds a hidden HTML comment after the PR link when all changed
+paths are known internal files, such as workflows, tools, docs and tests.
+GitHub still shows the full list. Use `feat:` for a feature delivered entirely
+through packaging, such as a smaller bundled runtime. This skips the path check.
+If GitHub can't supply a complete diff, the publisher leaves the entry unmarked.

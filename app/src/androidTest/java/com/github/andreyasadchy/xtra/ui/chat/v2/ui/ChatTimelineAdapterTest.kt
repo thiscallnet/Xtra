@@ -197,6 +197,7 @@ class ChatTimelineAdapterTest {
         val context = ContextThemeWrapper(InstrumentationRegistry.getInstrumentation().targetContext, R.style.DarkTheme)
         val prefs = context.prefs()
         val saved = prefs.all[C.CHAT_ALTERNATING_ROWS] as? Boolean
+        val savedColor = prefs.getString(C.CHAT_ALTERNATE_COLOR, null)
         val list = RecyclerView(context).also {
             it.layoutManager = LinearLayoutManager(context)
             it.itemAnimator = null
@@ -224,7 +225,7 @@ class ChatTimelineAdapterTest {
             )))
             val plain = colors()
             assertEquals(plain[0], plain[1])
-            prefs.edit().putBoolean(C.CHAT_ALTERNATING_ROWS, true).commit()
+            prefs.edit().putBoolean(C.CHAT_ALTERNATING_ROWS, true).remove(C.CHAT_ALTERNATE_COLOR).commit()
             stripes.refresh()
             val striped = colors()
             assertTrue(striped[1] != striped[0])
@@ -232,12 +233,23 @@ class ChatTimelineAdapterTest {
             assertEquals(Color.RED, striped[3])
             assertTrue(adapter.appendDelta(listOf(row("e")), 1, 4))
             assertEquals(striped.drop(1), colors().take(3))
+            // Change the tint while the decoration is attached and history has shifted by one.
+            prefs.edit().putString(C.CHAT_ALTERNATE_COLOR, "#8000FF00").commit()
+            stripes.refresh()
+            assertEquals(listOf(0xFF008000.toInt(), striped[0], Color.RED), colors().take(3))
+            prefs.edit().putString(C.CHAT_ALTERNATE_COLOR, "#0000FF00").commit()
+            stripes.refresh()
+            assertEquals(striped[0], colors().first())
+            prefs.edit().putString(C.CHAT_ALTERNATE_COLOR, "invalid").commit()
+            stripes.refresh()
+            assertEquals(striped[1], colors().first())
             prefs.edit().putBoolean(C.CHAT_ALTERNATING_ROWS, false).commit()
             stripes.refresh()
             assertEquals(plain[0], colors().first())
         } finally {
             stripes.detach()
             list.adapter = null
+            prefs.edit().putString(C.CHAT_ALTERNATE_COLOR, savedColor).commit()
             if (saved == null) prefs.edit().remove(C.CHAT_ALTERNATING_ROWS).commit()
             else prefs.edit().putBoolean(C.CHAT_ALTERNATING_ROWS, saved).commit()
             bitmap.recycle()
@@ -327,6 +339,7 @@ class ChatTimelineAdapterTest {
         try {
             prefs.edit().putString(C.PLAYER_BACKGROUND_MODE, "inherit_app")
                 .putBoolean(C.APP_BACKGROUND_ENABLED, true).putString(C.APP_BACKGROUND_URI, uri)
+                .putString(C.CHAT_ALTERNATE_COLOR, "#205080")
                 .putBoolean(C.CHAT_ALTERNATING_ROWS, true).commit()
             val appearance = resolveChatAppearance(context, Color.WHITE, Color.BLACK, Color.GRAY)
             assertTrue(appearance.hasCustomBackground)
@@ -353,12 +366,15 @@ class ChatTimelineAdapterTest {
             bitmap.eraseColor(Color.WHITE)
             list.draw(Canvas(bitmap))
             assertEquals(Color.WHITE, bitmap.getPixel(2, 1))
-            assertTrue(bitmap.getPixel(2, list.getChildAt(1).top + 1) != Color.WHITE)
+            assertEquals(0xFF205080.toInt(), bitmap.getPixel(2, list.getChildAt(1).top + 1))
         } finally {
             stripes.detach()
             list.adapter = null
             val editor = prefs.edit()
-            for (key in listOf(C.PLAYER_BACKGROUND_MODE, C.APP_BACKGROUND_ENABLED, C.APP_BACKGROUND_URI, C.CHAT_ALTERNATING_ROWS)) {
+            for (key in listOf(
+                C.PLAYER_BACKGROUND_MODE, C.APP_BACKGROUND_ENABLED, C.APP_BACKGROUND_URI,
+                C.CHAT_ALTERNATING_ROWS, C.CHAT_ALTERNATE_COLOR,
+            )) {
                 when (val value = previous[key]) {
                     is Boolean -> editor.putBoolean(key, value)
                     is String -> editor.putString(key, value)

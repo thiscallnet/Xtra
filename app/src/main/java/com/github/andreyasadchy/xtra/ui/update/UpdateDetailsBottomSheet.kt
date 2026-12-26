@@ -97,19 +97,18 @@ class UpdateDetailsBottomSheet : BottomSheetDialogFragment() {
             model.progress,
             model.downloadManagerStatus,
         )
-        val showNotes = model.showReleaseNotes && release != null
-        binding.detailsNotesTitle.visibility = if (showNotes) View.VISIBLE else View.GONE
-        binding.detailsNotesContainer.visibility = if (showNotes) View.VISIBLE else View.GONE
-        if (showNotes) {
-            val notes = UpdateReleaseHistory.notesForUpdate(
+        val notes = if (model.showReleaseNotes && release != null) {
+            UpdateReleaseHistory.notesForUpdate(
                 historyComplete = repository.releaseHistoryComplete.value,
                 cumulativeReleases = repository.releasesSinceInstalled(release),
                 latestRelease = release,
             )
-            UpdateNotesBinder.bindHistory(binding.detailsNotesContainer, notes)
         } else {
-            binding.detailsNotesContainer.removeAllViews()
+            emptyList()
         }
+        binding.detailsNotesTitle.visibility = if (notes.isEmpty()) View.GONE else View.VISIBLE
+        binding.detailsNotesContainer.visibility = binding.detailsNotesTitle.visibility
+        UpdateNotesBinder.bindHistory(binding.detailsNotesContainer, notes, currentRelease = release)
         binding.earlierChangesButton.visibility = View.GONE
         binding.earlierChangesContainer.visibility = View.GONE
         binding.earlierChangesContainer.removeAllViews()

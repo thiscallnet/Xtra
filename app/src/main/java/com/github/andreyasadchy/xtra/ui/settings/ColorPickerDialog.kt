@@ -5,33 +5,44 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.SweepGradient
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
-import android.view.accessibility.AccessibilityNodeInfo
+import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.KeyEvent
-import android.widget.ScrollView
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.ViewCompat
+import androidx.core.view.doOnAttach
 import androidx.core.view.doOnLayout
 import com.github.andreyasadchy.xtra.R
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 internal object ColorPickerDialog {
 
@@ -57,6 +68,7 @@ internal object ColorPickerDialog {
         onColorSelected: (String) -> Boolean,
         onDefault: (() -> Boolean)? = null,
         savedState: Bundle? = null,
+        previewAlternateRows: Boolean = false,
     ): Session {
         val state = PickerState(initialColor, allowAlpha)
         savedState?.getFloatArray("pickerHsv")?.takeIf { it.size == 4 }?.let {
@@ -66,128 +78,124 @@ internal object ColorPickerDialog {
             state.alpha = it[3]
         }
         val density = context.resources.displayMetrics.density
+        val screen = context.resources.configuration
+        val wide = screen.screenWidthDp >= 600 && screen.screenHeightDp < 520
         val content = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(density, 24), 0, dp(density, 24), 0)
+            orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(density, 24), dp(density, 10), dp(density, 24), 0)
         }
-
-        val swatch = View(context).apply {
-            minimumHeight = dp(density, 34)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-            contentDescription = context.getString(R.string.settings_color_picker_preview)
-        }
-        content.addView(
-            swatch,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 34)).apply {
-                bottomMargin = dp(density, 12)
-            },
-        )
-
-        val sample = TextView(context).apply {
-            text = context.getString(R.string.settings_color_picker_sample)
-            setBackgroundColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurface))
-            setPadding(dp(density, 14), dp(density, 10), dp(density, 14), dp(density, 10))
-            minHeight = dp(density, 64)
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
-        }
-        content.addView(
-            sample,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(density, 14)
-            },
-        )
-        val contrastWarning = TextView(context).apply {
-            text = context.getString(R.string.settings_color_picker_low_contrast)
-            setTextColor(context.getColor(R.color.accent))
-            textSize = 12f
-            visibility = View.GONE
-        }
-        content.addView(
-            contrastWarning,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(density, 10)
-            },
-        )
-
-        val saturationValue = SaturationValueView(context, state).apply {
-            contentDescription = context.getString(R.string.settings_color_picker_saturation_brightness)
-        }
-        content.addView(
-            saturationValue,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 210)).apply {
-                bottomMargin = dp(density, 12)
-            },
-        )
-
-        val hue = HueView(context, state).apply {
-            contentDescription = context.getString(R.string.settings_color_picker_hue)
-        }
-        content.addView(
-            hue,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 48)).apply {
-                bottomMargin = dp(density, 12)
-            },
-        )
-
-        val alpha = if (allowAlpha) {
-            AlphaView(context, state).apply {
-                contentDescription = context.getString(R.string.settings_color_picker_alpha)
+        val wheel = ColorWheelView(context, state)
+        val controls = if (wide) {
+            content.addView(wheel, LinearLayout.LayoutParams(dp(density, 182), dp(density, 182)).apply {
+                marginEnd = dp(density, 12)
+            })
+            LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                content.addView(this, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
+        } else content
+
+        val surface = MaterialColors.getColor(content, com.google.android.material.R.attr.colorSurface)
+        val onSurface = MaterialColors.getColor(content, com.google.android.material.R.attr.colorOnSurface)
+        val chatPreview = if (previewAlternateRows) ChatAppearancePreviewView(context).apply {
+            setPadding(0, 0, 0, 0)
         } else null
-        alpha?.let {
-            content.addView(
-                it,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 48)).apply {
-                    bottomMargin = dp(density, 12)
-                },
-            )
+        val sample = if (chatPreview == null) TextView(context).apply {
+            text = context.getString(R.string.settings_color_picker_sample)
+            setPadding(dp(density, 14), dp(density, 10), dp(density, 14), dp(density, 10))
+        } else null
+        val sampleBackground = GradientDrawable().apply { cornerRadius = 12 * density }
+        sample?.background = sampleBackground
+        controls.addView(chatPreview ?: sample, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            if (wide) bottomMargin = dp(density, 4)
+        })
+        if (!wide) {
+            val wheelHeight = (screen.screenHeightDp / 4).coerceIn(156, 222)
+            controls.addView(wheel, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, wheelHeight)))
         }
 
+        val sliders = LinearLayout(context).also { controls.addView(it) }
+        fun addSlider(opacity: Boolean): ColorSliderView {
+            val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            sliders.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val label = TextView(context).apply {
+                textSize = 13f
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }
+            column.addView(label)
+            return ColorSliderView(context, state, opacity, label).also {
+                column.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(density, 48)))
+            }
+        }
+        val brightness = addSlider(opacity = false)
+        val alpha = if (allowAlpha) addSlider(opacity = true) else null
+
+        val hexRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        val chip = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setStroke(dp(density, 1), ColorUtils.setAlphaComponent(onSurface, 85))
+        }
+        val swatch = View(context).apply {
+            background = chip
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        }
+        hexRow.addView(swatch, LinearLayout.LayoutParams(dp(density, 40), dp(density, 40)).apply {
+            marginEnd = dp(density, 12)
+        })
         val inputLayout = TextInputLayout(context).apply {
             hint = context.getString(R.string.settings_color_picker_hex)
             endIconMode = TextInputLayout.END_ICON_CLEAR_TEXT
         }
         val hexInput = TextInputEditText(inputLayout.context).apply {
-            inputType = InputType.TYPE_CLASS_TEXT
+            textDirection = View.TEXT_DIRECTION_LTR
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setSingleLine(true)
             setSelectAllOnFocus(true)
         }
         inputLayout.addView(hexInput)
-        content.addView(inputLayout)
+        hexRow.addView(inputLayout, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        controls.addView(hexRow)
+        // Keep the touch targets stationary when the contrast warning appears mid-drag.
+        val contrastWarning = TextView(context).apply {
+            text = context.getString(R.string.settings_color_picker_low_contrast)
+            setTextColor(context.getColor(R.color.accent))
+            textSize = 12f
+            visibility = View.INVISIBLE
+        }
+        controls.addView(contrastWarning)
 
         var updatingHex = false
         fun refreshControls(updateHex: Boolean) {
-            swatch.setBackgroundColor(state.color())
-            sample.setTextColor(state.color())
-            val compositeColor = ColorUtils.compositeColors(state.color(), MaterialColors.getColor(sample, com.google.android.material.R.attr.colorSurface))
-            contrastWarning.visibility = if (ColorUtils.calculateContrast(compositeColor, MaterialColors.getColor(sample, com.google.android.material.R.attr.colorSurface)) < 4.5) {
-                View.VISIBLE
+            val color = state.color()
+            val hex = formatColor(color, allowAlpha)
+            chip.setColor(color)
+            swatch.contentDescription = context.getString(R.string.settings_color_picker_preview_value, hex)
+            val contrast = if (chatPreview != null) {
+                chatPreview.previewStripeColor(color)
+                chatPreview.stripeContrast()
             } else {
-                View.GONE
+                val background = if (allowAlpha) ColorUtils.compositeColors(color, surface) else surface
+                val foreground = if (allowAlpha) onSurface else color
+                sampleBackground.setColor(background)
+                sample?.setTextColor(foreground)
+                ColorUtils.calculateContrast(foreground, background)
             }
-            saturationValue.invalidate()
-            hue.invalidate()
-            alpha?.invalidate()
-            swatch.contentDescription = context.getString(
-                R.string.settings_color_picker_preview_value,
-                formatColor(state.color(), allowAlpha),
-            )
-            saturationValue.contentDescription = context.getString(
-                R.string.settings_color_picker_saturation_brightness_value,
-                (state.saturation * 100).roundToInt().coerceIn(0, 100),
-                (state.value * 100).roundToInt().coerceIn(0, 100),
-            )
-            hue.contentDescription = context.getString(
-                R.string.settings_color_picker_hue_value,
+            contrastWarning.visibility = if (contrast < 4.5) View.VISIBLE else View.INVISIBLE
+            wheel.contentDescription = context.getString(
+                R.string.settings_color_picker_wheel_value,
                 state.hue.roundToInt().mod(360),
+                (state.saturation * 100).roundToInt(),
             )
-            alpha?.contentDescription = context.getString(
-                R.string.settings_color_picker_alpha_value,
-                (state.alpha * 100).roundToInt().coerceIn(0, 100),
-            )
+            wheel.invalidate()
+            brightness.refresh()
+            alpha?.refresh()
             if (updateHex) {
                 updatingHex = true
-                hexInput.setText(formatColor(state.color(), allowAlpha))
+                hexInput.setText(hex)
                 hexInput.setSelection(hexInput.length())
                 updatingHex = false
             }
@@ -197,8 +205,8 @@ internal object ColorPickerDialog {
             inputLayout.error = null
             refreshControls(updateHex = true)
         }
-        saturationValue.onColorChanged = onStateChanged
-        hue.onColorChanged = onStateChanged
+        wheel.onColorChanged = onStateChanged
+        brightness.onColorChanged = onStateChanged
         alpha?.onColorChanged = onStateChanged
         hexInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -214,6 +222,7 @@ internal object ColorPickerDialog {
         })
 
         refreshControls(updateHex = true)
+        chatPreview?.doOnAttach { refreshControls(updateHex = false) }
         savedState?.getString("pickerHex")?.let {
             updatingHex = true
             hexInput.setText(it)
@@ -221,10 +230,14 @@ internal object ColorPickerDialog {
         }
         inputLayout.error = savedState?.getString("pickerError")
         val scroll = ScrollView(context).apply {
-            isFillViewport = false
+            isFocusableInTouchMode = true
+            descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
             addView(content)
         }
+        val verticalInset = dp(density, if (wide) 6 else 12)
         val builder = MaterialAlertDialogBuilder(context)
+            .setBackgroundInsetTop(verticalInset)
+            .setBackgroundInsetBottom(verticalInset)
             .setTitle(title)
             .setView(scroll)
             .setNegativeButton(android.R.string.cancel, null)
@@ -234,6 +247,10 @@ internal object ColorPickerDialog {
         }
         val dialog = builder.create()
         dialog.setOnShowListener {
+            if (wide) {
+                // Material's default landscape width leaves too little room for an eight-digit hex value.
+                dialog.window?.setLayout(dp(density, 600), ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
             dialog.findViewById<ViewGroup>(androidx.appcompat.R.id.buttonPanel)?.doOnLayout { panel ->
                 val actions = (panel as ViewGroup).getChildAt(0)
                 // Reserve the stacked actions before the scrollable picker consumes the remaining height.
@@ -263,7 +280,9 @@ internal object ColorPickerDialog {
             dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
                 val parsed = parsePickerColor(hexInput.text?.toString(), allowAlpha)
                 if (parsed == null) {
-                    inputLayout.error = context.getString(R.string.settings_color_picker_invalid)
+                    inputLayout.error = context.getString(
+                        if (allowAlpha) R.string.settings_color_picker_invalid_alpha else R.string.settings_color_picker_invalid,
+                    )
                     hexInput.requestFocus()
                     return@setOnClickListener
                 }
@@ -318,7 +337,7 @@ private class PickerState(initialColor: Int, private val allowAlpha: Boolean) {
     }
 }
 
-private abstract class PickerBarView(
+private abstract class PickerControlView(
     context: Context,
     protected val state: PickerState,
 ) : View(context) {
@@ -331,14 +350,44 @@ private abstract class PickerBarView(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
     }
 
+    protected val density = resources.displayMetrics.density
+    protected val inset = 12f * density
+
+    protected open fun hitTest(x: Float, y: Float) = true
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE || event.action == MotionEvent.ACTION_UP) {
-            updateFromTouch(event.x, event.y)
-            if (event.action != MotionEvent.ACTION_UP) parent.requestDisallowInterceptTouchEvent(true)
-            if (event.action == MotionEvent.ACTION_UP) performClick()
-            return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (!hitTest(event.x, event.y)) return false
+                parent.requestDisallowInterceptTouchEvent(true)
+            }
+            MotionEvent.ACTION_MOVE -> Unit
+            MotionEvent.ACTION_UP -> parent.requestDisallowInterceptTouchEvent(false)
+            MotionEvent.ACTION_CANCEL -> {
+                parent.requestDisallowInterceptTouchEvent(false)
+                return true
+            }
+            else -> return true
         }
-        return super.onTouchEvent(event)
+        updateFromTouch(event.x, event.y)
+        onColorChanged?.invoke()
+        if (event.actionMasked == MotionEvent.ACTION_UP) performClick()
+        return true
+    }
+
+    protected fun drawSelector(canvas: Canvas, x: Float, y: Float, color: Int) {
+        paint.shader = null
+        paint.style = Paint.Style.FILL
+        paint.color = color
+        canvas.drawCircle(x, y, 9f * density, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 4f * density
+        paint.color = 0x80000000.toInt()
+        canvas.drawCircle(x, y, 9f * density, paint)
+        paint.strokeWidth = 2.5f * density
+        paint.color = Color.WHITE
+        canvas.drawCircle(x, y, 9f * density, paint)
+        paint.style = Paint.Style.FILL
     }
 
     override fun performClick(): Boolean {
@@ -349,12 +398,12 @@ private abstract class PickerBarView(
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         val direction = when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MINUS -> -1
-            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_EQUALS -> 1
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MINUS -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_PLUS, KeyEvent.KEYCODE_EQUALS -> 1
             else -> 0
         }
         if (direction != 0) {
-            adjustForAccessibility(direction, keyCode)
+            adjustForAccessibility(direction, event)
             onColorChanged?.invoke()
             invalidate()
             announceAccessibilityState()
@@ -391,153 +440,165 @@ private abstract class PickerBarView(
 
     protected abstract fun updateFromTouch(x: Float, y: Float)
     protected abstract fun adjustForAccessibility(direction: Int)
-    protected open fun adjustForAccessibility(direction: Int, keyCode: Int) = adjustForAccessibility(direction)
+    protected open fun adjustForAccessibility(direction: Int, event: KeyEvent) = adjustForAccessibility(direction)
     protected open fun accessibilityRangeInfo(): AccessibilityNodeInfo.RangeInfo? = null
 
     private fun announceAccessibilityState() {
         sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_SELECTED)
         announceForAccessibility(contentDescription)
     }
-
-    protected fun position(value: Float, length: Float): Float = value.coerceIn(0f, 1f) * length
 }
 
-private class SaturationValueView(context: Context, state: PickerState) : PickerBarView(context, state) {
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val hueColor = Color.HSVToColor(floatArrayOf(state.hue, 1f, 1f))
-        paint.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, Color.WHITE, hueColor, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), Color.TRANSPARENT, Color.BLACK, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = null
-        drawSelector(canvas, position(state.saturation, width.toFloat()), position(1f - state.value, height.toFloat()))
+internal data class WheelSelection(val hue: Float, val saturation: Float) {
+    companion object {
+        fun fromTouch(dx: Float, dy: Float, radius: Float, previousHue: Float): WheelSelection {
+            val distance = hypot(dx, dy)
+            // Preserve hue at the neutral center so saturation can be raised again by keyboard.
+            val hue = if (distance == 0f) previousHue else Math.toDegrees(atan2(dy, dx).toDouble()).toFloat().mod(360f)
+            return WheelSelection(hue, (distance / radius).coerceIn(0f, 1f))
+        }
     }
+}
 
-    override fun updateFromTouch(x: Float, y: Float) {
-        state.saturation = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-        state.value = (1f - y / height.coerceAtLeast(1)).coerceIn(0f, 1f)
-        onColorChanged?.invoke()
-        invalidate()
-    }
+private class ColorWheelView(context: Context, state: PickerState) : PickerControlView(context, state) {
+    private var radius = 1f
+    private lateinit var hues: SweepGradient
+    private lateinit var saturation: RadialGradient
 
-    override fun adjustForAccessibility(direction: Int) {
-        state.value = (state.value + direction * 0.05f).coerceIn(0f, 1f)
-    }
-
-    override fun adjustForAccessibility(direction: Int, keyCode: Int) {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                state.saturation = (state.saturation + direction * 0.05f).coerceIn(0f, 1f)
-            }
-            else -> state.value = (state.value + direction * 0.05f).coerceIn(0f, 1f)
+    init {
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.settings_color_picker_more_saturation)) { _, _ ->
+            adjustSaturation(1)
+            onColorChanged?.invoke()
+            true
+        }
+        ViewCompat.addAccessibilityAction(this, context.getString(R.string.settings_color_picker_less_saturation)) { _, _ ->
+            adjustSaturation(-1)
+            onColorChanged?.invoke()
+            true
         }
     }
 
-    private fun drawSelector(canvas: Canvas, x: Float, y: Float) {
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = if (state.value > .5f) Color.BLACK else Color.WHITE
-        canvas.drawCircle(x, y, 9f, paint)
-        paint.style = Paint.Style.FILL
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        radius = (minOf(w, h) / 2f - inset).coerceAtLeast(1f)
+        hues = SweepGradient(w / 2f, h / 2f, intArrayOf(
+            Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED,
+        ), null)
+        saturation = RadialGradient(w / 2f, h / 2f, radius, Color.WHITE, 0x00FFFFFF, Shader.TileMode.CLAMP)
     }
-}
-
-private class HueView(context: Context, state: PickerState) : PickerBarView(context, state) {
-    private val colors = intArrayOf(Color.RED, Color.YELLOW, Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.RED)
 
     override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        paint.shader = LinearGradient(0f, 0f, width.toFloat(), 0f, colors, null, Shader.TileMode.CLAMP)
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = null
-        val x = position(state.hue / 360f, width.toFloat())
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
+        val cx = width / 2f
+        val cy = height / 2f
         paint.color = Color.WHITE
-        canvas.drawCircle(x, height / 2f, 9f, paint)
-        paint.color = Color.BLACK
-        paint.strokeWidth = 1f
-        canvas.drawCircle(x, height / 2f, 10f, paint)
-        paint.style = Paint.Style.FILL
+        paint.shader = hues
+        canvas.drawCircle(cx, cy, radius, paint)
+        paint.shader = saturation
+        canvas.drawCircle(cx, cy, radius, paint)
+        val radians = Math.toRadians(state.hue.toDouble())
+        val distance = state.saturation * radius
+        drawSelector(canvas, cx + cos(radians).toFloat() * distance, cy + sin(radians).toFloat() * distance,
+            state.color() or Color.BLACK)
     }
 
+    override fun hitTest(x: Float, y: Float) = hypot(x - width / 2f, y - height / 2f) <= radius + inset
+
     override fun updateFromTouch(x: Float, y: Float) {
-        state.hue = (x / width.coerceAtLeast(1) * 360f).coerceIn(0f, 359.99f)
-        onColorChanged?.invoke()
-        invalidate()
+        val selection = WheelSelection.fromTouch(x - width / 2f, y - height / 2f, radius, state.hue)
+        state.hue = selection.hue
+        state.saturation = selection.saturation
+    }
+
+    private fun adjustSaturation(direction: Int) {
+        state.saturation = (state.saturation + direction * 0.05f).coerceIn(0f, 1f)
     }
 
     override fun adjustForAccessibility(direction: Int) {
         state.hue = (state.hue + direction * 5f).mod(360f)
     }
 
-    override fun accessibilityRangeInfo(): AccessibilityNodeInfo.RangeInfo =
-        AccessibilityNodeInfo.RangeInfo.obtain(
-            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
-            0f,
-            360f,
-            state.hue,
-        )
-}
-
-private class AlphaView(context: Context, state: PickerState) : PickerBarView(context, state) {
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val tile = 8f * resources.displayMetrics.density
-        val checker = Paint()
-        for (x in 0 until (width / tile).toInt() + 1) {
-            for (y in 0 until (height / tile).toInt() + 1) {
-                checker.color = if ((x + y) % 2 == 0) 0xFFE0E0E0.toInt() else Color.WHITE
-                canvas.drawRect(x * tile, y * tile, (x + 1) * tile, (y + 1) * tile, checker)
-            }
+    override fun adjustForAccessibility(direction: Int, event: KeyEvent) {
+        // Leave up/down available for moving between the wheel, sliders and text field.
+        if (event.isShiftPressed || event.keyCode == KeyEvent.KEYCODE_MINUS ||
+            event.keyCode == KeyEvent.KEYCODE_PLUS || event.keyCode == KeyEvent.KEYCODE_EQUALS
+        ) {
+            adjustSaturation(direction)
+        } else {
+            adjustForAccessibility(direction)
         }
-        val opaque = Color.HSVToColor(floatArrayOf(state.hue, state.saturation, state.value))
-        paint.shader = LinearGradient(
-            0f,
-            0f,
-            width.toFloat(),
-            0f,
-            ColorUtils.setAlphaComponent(opaque, 0),
-            opaque,
-            Shader.TileMode.CLAMP,
-        )
-        canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paint)
-        paint.shader = null
-        val x = position(state.alpha, width.toFloat())
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = Color.WHITE
-        canvas.drawCircle(x, height / 2f, 9f, paint)
-        paint.color = Color.BLACK
-        paint.strokeWidth = 1f
-        canvas.drawCircle(x, height / 2f, 10f, paint)
-        paint.style = Paint.Style.FILL
     }
 
-    override fun updateFromTouch(x: Float, y: Float) {
-        state.alpha = (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)
-        onColorChanged?.invoke()
+    override fun accessibilityRangeInfo(): AccessibilityNodeInfo.RangeInfo =
+        AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, 0f, 360f, state.hue)
+}
+
+private class ColorSliderView(
+    context: Context,
+    state: PickerState,
+    private val opacity: Boolean,
+    private val label: TextView,
+) : PickerControlView(context, state) {
+    private val track = RectF()
+    private val clip = Path()
+    private var progress: Float
+        get() = if (opacity) state.alpha else state.value
+        set(value) {
+            if (opacity) state.alpha = value else state.value = value
+        }
+
+    fun refresh() {
+        val description = if (opacity) R.string.settings_color_picker_alpha_value else R.string.settings_color_picker_brightness_value
+        label.text = context.getString(description, (progress * 100).roundToInt())
+        contentDescription = label.text
         invalidate()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        val halfHeight = 8f * density
+        track.set(inset, h / 2f - halfHeight, w - inset, h / 2f + halfHeight)
+        clip.rewind()
+        clip.addRoundRect(track, halfHeight, halfHeight, Path.Direction.CW)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.save()
+        canvas.clipPath(clip)
+        if (opacity) {
+            val tile = track.height() / 2
+            canvas.drawColor(Color.WHITE)
+            paint.color = 0xFFBBBBBB.toInt()
+            for (i in 0..(track.width() / tile).toInt()) {
+                val x = track.left + i * tile
+                val y = track.top + (i % 2) * tile
+                canvas.drawRect(x, y, x + tile, y + tile, paint)
+            }
+        }
+        val opaque = state.color() or Color.BLACK
+        val start = if (opacity) ColorUtils.setAlphaComponent(opaque, 0) else Color.BLACK
+        val end = if (opacity) opaque else Color.HSVToColor(floatArrayOf(state.hue, state.saturation, 1f))
+        paint.shader = LinearGradient(track.left, 0f, track.right, 0f, start, end, Shader.TileMode.CLAMP)
+        canvas.drawRect(track, paint)
+        canvas.restore()
+        drawSelector(canvas, track.left + progress * track.width(), track.centerY(), if (opacity) Color.TRANSPARENT else opaque)
+    }
+
+    override fun updateFromTouch(x: Float, y: Float) {
+        progress = ((x - track.left) / track.width().coerceAtLeast(1f)).coerceIn(0f, 1f)
+    }
+
     override fun adjustForAccessibility(direction: Int) {
-        state.alpha = (state.alpha + direction * 0.05f).coerceIn(0f, 1f)
+        progress = (progress + direction * 0.05f).coerceIn(0f, 1f)
     }
 
     override fun accessibilityRangeInfo(): AccessibilityNodeInfo.RangeInfo =
-        AccessibilityNodeInfo.RangeInfo.obtain(
-            AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT,
-            0f,
-            1f,
-            state.alpha,
-        )
+        AccessibilityNodeInfo.RangeInfo.obtain(AccessibilityNodeInfo.RangeInfo.RANGE_TYPE_FLOAT, 0f, 1f, progress)
 }
+
+private val hexDigits = Regex("[0-9a-fA-F]+")
 
 internal fun parsePickerColor(raw: String?, allowAlpha: Boolean): Int? {
     val value = raw?.trim()?.removePrefix("#") ?: return null
     val validLength = if (allowAlpha) value.length == 6 || value.length == 8 else value.length == 6
-    if (!validLength || !value.matches(Regex("[0-9a-fA-F]+"))) return null
+    if (!validLength || !value.matches(hexDigits)) return null
     return if (value.length == 8) {
         (value.toLong(16).toInt())
     } else {

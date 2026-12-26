@@ -201,17 +201,21 @@ class UpdateRepository(
                         ensureCurrentCheck(generation)
                         val release = (parsed as? ReleaseParseResult.Success)?.release
                             ?: throw UpdateException((parsed as ReleaseParseResult.Failure).error, stage = UpdateStage.PARSE)
-                        if (!_releaseHistoryComplete.value || _releaseHistory.value.none { it.id == release.id }) {
+                        // Older clients stripped the marker with the GitHub attribution. Keep
+                        // their complete history usable offline until we can refresh it in full.
+                        val cached = _releaseHistoryComplete.value && _releaseHistory.value.any { it.id == release.id }
+                        val notesVersion = preferences.getInt(C.UPDATE_RELEASE_HISTORY_NOTES_VERSION, 0)
+                        if (!cached || notesVersion != RELEASE_HISTORY_NOTES_VERSION) {
                             when (val history = fetchReleaseHistory(url, networkLibrary, generation)) {
                                 is ReleaseHistoryResult.Complete -> updateReleaseHistory(
                                     releases = listOf(release) + history.releases,
                                     complete = true,
                                 )
-                                is ReleaseHistoryResult.Partial -> updateReleaseHistory(
+                                is ReleaseHistoryResult.Partial -> if (!cached) updateReleaseHistory(
                                     releases = listOf(release) + history.releases,
                                     complete = false,
                                 )
-                                ReleaseHistoryResult.Unavailable -> markReleaseHistoryIncomplete()
+                                ReleaseHistoryResult.Unavailable -> if (!cached) markReleaseHistoryIncomplete()
                             }
                         } else {
                             // Refresh the cached latest release from the canonical release body.
@@ -1322,7 +1326,7 @@ class UpdateRepository(
 
     private fun loadPersistedReleaseHistoryComplete(history: List<UpdateRelease>): Boolean = preferences
         .getBoolean(C.UPDATE_RELEASE_HISTORY_COMPLETE, false) &&
-        preferences.getInt(C.UPDATE_RELEASE_HISTORY_NOTES_VERSION, 0) == RELEASE_HISTORY_NOTES_VERSION &&
+        preferences.getInt(C.UPDATE_RELEASE_HISTORY_NOTES_VERSION, 0) in 1..RELEASE_HISTORY_NOTES_VERSION &&
         history.isNotEmpty()
 
     private fun compactPersistedReleaseHistory(history: List<UpdateRelease>) {
@@ -1971,6 +1975,6 @@ class UpdateRepository(
         private const val DAY_MILLIS = 86_400_000L
         private const val NOT_NOW_MILLIS = DAY_MILLIS
         private const val MAX_RELEASE_HISTORY_PAGES = 20
-        private const val RELEASE_HISTORY_NOTES_VERSION = 1
+        private const val RELEASE_HISTORY_NOTES_VERSION = 2
     }
 }

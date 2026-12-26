@@ -85,6 +85,7 @@ object ReleaseParser {
             expectedSha256 = expectedSha256,
             artifactSha256 = artifactSha256,
             releaseNoteKinds = structuredNotes.items.map(ChangeItem::kind),
+            releaseNotesFiltered = true,
         )
         return ReleaseParseResult.Success(release)
     }

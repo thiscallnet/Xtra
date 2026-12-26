@@ -1245,6 +1245,7 @@ class SettingsFragment : MaterialPreferenceFragment() {
         findPreference<Preference>("player_background_reset")?.setOnPreferenceClickListener {
             alternating?.isChecked = false
             repository.resetPlayerBackground()
+            findPreference<EditTextPreference>(C.CHAT_ALTERNATE_COLOR)?.text = null
             backgroundMode?.value = PlayerBackgroundMode.INHERIT_APP.preferenceValue
             backgroundVisibility?.value = DEFAULT_BACKGROUND_VISIBILITY
             updateChatAppearancePreferences()
@@ -1275,6 +1276,10 @@ class SettingsFragment : MaterialPreferenceFragment() {
         val base = repository.resolvedPlayerBackground()
         val showAlternate = preferences.getBoolean(C.CHAT_ALTERNATING_ROWS, false) && base.enabled && base.uri != null
         val alternate = repository.alternateChatImage()
+        findPreference<EditTextPreference>(C.CHAT_ALTERNATE_COLOR)?.apply {
+            summary = parsePickerColor(text, allowAlpha = true)?.let { formatColor(it, allowAlpha = true) }
+                ?: getString(R.string.settings_color_picker_default)
+        }
         findPreference<Preference>(C.CHAT_ALTERNATE_URI)?.apply {
             isVisible = showAlternate
             summary = when {
