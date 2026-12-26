@@ -1603,6 +1603,10 @@
     <string name="chat_highlight_title">Zvýrazniť moju správu</string>
     <string name="chat_watch_streak_reached">Dosiahnutá séria sledovania</string>
     <string name="chat_watch_streak_status">%1$s · séria %2$s streamov</string>
+    <string name="chat_automod_held">Čaká na kontrolu. Správa zatiaľ nebola odoslaná.</string>
+    <string name="chat_automod_approved">Moderátor správu schválil</string>
+    <string name="chat_automod_denied">Moderátor správu zamietol</string>
+    <string name="chat_automod_invalid">Stav správy nie je známy</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

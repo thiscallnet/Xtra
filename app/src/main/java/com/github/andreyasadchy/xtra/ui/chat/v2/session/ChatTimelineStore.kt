@@ -4,7 +4,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEvent
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAutoModStatus
-import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatModeration
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatModerationDisplayMode
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUserClearReason
@@ -157,7 +156,7 @@ class ChatTimelineStore(
                         var mergedExisting = false
                         operation.items.forEach { item ->
                             if (isSuppressed(item, deletedMessages, clearedUsers, globallyClearedAt)) return@forEach
-                            if (isLocalAutoModFallbackNotice(item) &&
+                            if (item.isAutoModHoldNotice &&
                                 items.any { autoModMessage -> isMatchingAutoModFallbackNotice(item, autoModMessage) }
                             ) return@forEach
                             val duplicateIndex = duplicateRewardIndex(item, items)
@@ -445,16 +444,11 @@ class ChatTimelineStore(
         return true
     }
 
-    private fun isLocalAutoModFallbackNotice(message: ChatMessage): Boolean =
-        message.kind == ChatMessageKind.NOTICE &&
-            (message.noticeType.equals("automod_held", ignoreCase = true) ||
-                (message.noticeType.equals("msg_rejected", ignoreCase = true) &&
-                    message.systemText?.contains("your message is being checked by mods", ignoreCase = true) == true))
-
     private fun isMatchingAutoModFallbackNotice(notice: ChatMessage, item: ChatMessage): Boolean =
-        isLocalAutoModFallbackNotice(notice) &&
+        notice.isAutoModHoldNotice &&
             item.autoModStatus != null &&
             notice.channelId == item.channelId &&
+            (notice.autoModSubmission == null || notice.autoModSubmission == item.rawText) &&
             kotlin.math.abs(notice.timestampMs - item.timestampMs) <= AUTOMOD_LOCAL_NOTICE_WINDOW_MS
 
     private fun recordChange(changes: ArrayDeque<TimelineChange>, change: TimelineChange) {

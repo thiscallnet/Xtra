@@ -6982,6 +6982,7 @@ class ChatViewModel(
         text: String?,
         channelId: String?,
         noticeType: String? = null,
+        autoModSubmission: String? = null,
     ) {
         val message = text?.trim()?.takeIf { it.isNotEmpty() } ?: return
         val notice = ChatMessage(
@@ -6992,7 +6993,7 @@ class ChatViewModel(
             timestamp = System.currentTimeMillis(),
         )
         onMessage(notice)
-        forwardLegacyNoticeToV2(notice, channelId)
+        forwardLegacyNoticeToV2(notice, channelId, autoModSubmission)
     }
 
     private fun addChatter(displayName: String?) {
@@ -7090,14 +7091,18 @@ class ChatViewModel(
 
     /** Legacy notices must enter the V2 timeline because live chat no longer reads the
      * ViewModel's legacy mutation stream. */
-    private suspend fun forwardLegacyNoticeToV2(message: ChatMessage, channelId: String?) {
+    private suspend fun forwardLegacyNoticeToV2(
+        message: ChatMessage,
+        channelId: String?,
+        autoModSubmission: String? = null,
+    ) {
         val targetChannelId = channelId ?: return
         val active = v2ActiveSession.value ?: return
         if (!active.spec.legacySupplementalSockets || active.spec.channelId != targetChannelId) return
         try {
             active.session.submit(
                 active.key,
-                TwitchChatEventParser.fromLegacyNotice(message, targetChannelId),
+                TwitchChatEventParser.fromLegacyNotice(message, targetChannelId, autoModSubmission),
             )
         } catch (error: CancellationException) {
             throw error
@@ -7563,7 +7568,10 @@ class ChatViewModel(
                             }
                             ChatSendResult.AutoModHeld -> {
                                 recordChatSendStatus(transport, "message_held", "automod_held", response.dropReasonCode)
-                                publishChatNotice(applicationContext.getString(R.string.chat_automod_held), channelId, "automod_held")
+                                publishChatNotice(
+                                    applicationContext.getString(R.string.chat_automod_held), channelId,
+                                    "automod_held", autoModSubmission = message.toString(),
+                                )
                             }
                             is ChatSendResult.Failure -> {
                                 recordChatSendStatus(transport, "message_rejected", "rejected", response.dropReasonCode)

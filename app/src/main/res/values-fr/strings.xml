@@ -1580,6 +1580,10 @@
     <string name="chat_highlight_title">Mettre mon message en avant</string>
     <string name="chat_watch_streak_reached">Série de visionnage atteinte</string>
     <string name="chat_watch_streak_status">%1$s · %2$s streams de suite</string>
+    <string name="chat_automod_held">En attente de vérification. Pas encore envoyé.</string>
+    <string name="chat_automod_approved">Message approuvé par la modération</string>
+    <string name="chat_automod_denied">Message refusé par la modération</string>
+    <string name="chat_automod_invalid">Statut du message inconnu</string>
     <string name="pinned_message_label">Pinned by</string>
     <string name="pinned_message_mark_seen">Mark pinned message as seen</string>
     <string name="pinned_message_minimize">Minimize pinned message</string>

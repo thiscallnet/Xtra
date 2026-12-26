@@ -78,6 +78,7 @@ data class ChatEventPresentation(
     val metadataPieces: List<ChatPiece> = emptyList(),
     val bodyPieces: List<ChatPiece> = emptyList(),
     val accessibilityText: String,
+    val leadingEdgeColor: Int? = null,
 ) {
     fun flatten(): List<ChatPiece> = buildList {
         icon?.let {
@@ -90,7 +91,7 @@ data class ChatEventPresentation(
             addAll(metadataPieces)
         }
         if (bodyPieces.isNotEmpty()) {
-            add(ChatPiece.Text("\n\u2003"))
+            add(ChatPiece.Text(if (leadingEdgeColor != null) "\n" else "\n\u2003"))
             addAll(bodyPieces)
         }
     }
