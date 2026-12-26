@@ -188,6 +188,9 @@ jobs:
     - name: Check Gradle profile summaries
       if: steps.inputs.outputs.skip != 'true'
       run: python3 .github/scripts/test-gradle-profile.py
+    - name: Check release notes
+      if: steps.inputs.outputs.skip != 'true'
+      run: python3 .github/scripts/test-release-notes.py
     - name: Run JVM tests
       if: steps.inputs.outputs.skip != 'true'
       timeout-minutes: 12

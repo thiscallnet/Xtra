@@ -38,13 +38,14 @@ object ReleaseNotes {
         val lines = body.orEmpty().lineSequence().toList()
         val hasUsefulBody = lines.any {
             val candidate = it.replace(markdownPrefix, "")
-            candidate.isNotBlank() && heading.matchEntire(it) == null && !isNoise(candidate)
+            candidate.isNotBlank() && heading.matchEntire(it) == null && !isBoilerplate(candidate)
         }
         var kind = ChangeKind.OTHER
         val items = mutableListOf<ChangeItem>()
         fun parseLines(sourceLines: List<String>) {
             sourceLines.forEach { sourceLine ->
                 val line = sourceLine.substringBefore('\n')
+                if (line.trimEnd().endsWith("<!-- xtra-internal -->")) return@forEach
                 val match = heading.matchEntire(line)
                 if (match != null) {
                     val headingText = clean(match.groupValues[1]) ?: return@forEach
@@ -53,26 +54,25 @@ object ReleaseNotes {
                     return@forEach
                 }
                 val parsed = parseLine(line) ?: return@forEach
+                if (isBoilerplate(parsed.text)) return@forEach
+                if (parsed.explicitKind != ChangeKind.NEW && InternalReleaseNotes.matches(parsed.text)) return@forEach
                 val finalKind = if (kind != ChangeKind.OTHER) kind else parsed.explicitKind ?: kindFor(parsed.text)
                 items += ChangeItem(parsed.text, finalKind)
             }
         }
-        // Release bodies are the curated user-facing notes. Compare commits contain the same
-        // changes with implementation-oriented wording, so use them only when the body is empty
-        // or contains generated changelog boilerplate.
+        // Choose the source before filtering. A GitHub body with only internal PRs must
+        // not bring those changes back via the more detailed compare commit messages.
         parseLines(if (hasUsefulBody) lines else commits)
         val merged = mutableListOf<ChangeItem>()
-        items.asSequence()
-            .filterNot { isNoise(it.text) }
-            .forEach { item ->
-                val duplicate = merged.firstOrNull { existing -> areDuplicates(existing, item) }
-                if (duplicate == null) {
-                    merged += item
-                } else if (duplicate.kind == ChangeKind.OTHER && item.kind != ChangeKind.OTHER) {
-                    val index = merged.indexOf(duplicate)
-                    merged[index] = duplicate.copy(kind = item.kind)
-                }
+        items.forEach { item ->
+            val duplicate = merged.firstOrNull { existing -> areDuplicates(existing, item) }
+            if (duplicate == null) {
+                merged += item
+            } else if (duplicate.kind == ChangeKind.OTHER && item.kind != ChangeKind.OTHER) {
+                val index = merged.indexOf(duplicate)
+                merged[index] = duplicate.copy(kind = item.kind)
             }
+        }
         return StructuredReleaseNotes(merged)
     }
 
@@ -104,6 +104,7 @@ object ReleaseNotes {
         val withoutPrefix = line.replace(markdownPrefix, "")
         if (mergeCommit.containsMatchIn(withoutPrefix)) return null
         val description = commitLine.matchEntire(withoutPrefix)?.groupValues?.get(1) ?: withoutPrefix
+        if (InternalReleaseNotes.hasPrefix(description)) return null
         val conventional = conventionalPrefix.find(description)
         val explicitKind = conventional?.groupValues?.getOrNull(1)?.let(::kindForPrefix)
         val cleaned = description
@@ -142,12 +143,11 @@ object ReleaseNotes {
         }
     }
 
-    private fun isNoise(value: String): Boolean {
+    private fun isBoilerplate(value: String): Boolean {
         val text = value.trim()
         return text.isBlank() || mergeCommit.containsMatchIn(text) ||
             generatedChangelog.containsMatchIn(text) ||
-            text.equals("what's changed", ignoreCase = true) ||
-            text.matches(Regex("(?i)(chore|ci|build)?\\s*[:\\-]?\\s*(release automation|automate master build releases|bump version).*"))
+            text.equals("what's changed", ignoreCase = true)
     }
 
     private fun areDuplicates(left: ChangeItem, right: ChangeItem): Boolean {
@@ -186,21 +186,17 @@ object UpdateReleaseHistory {
         installedVersionName: String,
         installedBuildNumber: Long?,
         fallbackRelease: UpdateRelease? = null,
-    ): List<UpdateRelease> {
-        val merged = merge(releases + listOfNotNull(fallbackRelease))
-        val pending = merged.filter { UpdatePolicy.isNewer(installedVersionName, installedBuildNumber, it) }
-        val installedOrOlder = merged.filterNot { UpdatePolicy.isNewer(installedVersionName, installedBuildNumber, it) }
-        return merge(pending + installedOrOlder.take(RECENT_RELEASE_COUNT))
-    }
+    ): List<UpdateRelease> = retainForInstalled(
+        releases + listOfNotNull(fallbackRelease), installedVersionName, installedBuildNumber,
+    ).filter { it.structuredReleaseNotes.items.isNotEmpty() }
 
     fun notesForUpdate(
         historyComplete: Boolean,
         cumulativeReleases: List<UpdateRelease>,
         latestRelease: UpdateRelease,
-    ): List<UpdateRelease> = if (historyComplete && cumulativeReleases.isNotEmpty()) {
-        cumulativeReleases
-    } else {
-        listOf(latestRelease)
+    ): List<UpdateRelease> {
+        val releases = if (historyComplete && cumulativeReleases.isNotEmpty()) cumulativeReleases else listOf(latestRelease)
+        return releases.filter { it.structuredReleaseNotes.items.isNotEmpty() }
     }
 
     fun retainForInstalled(releases: List<UpdateRelease>, installedVersionName: String, installedBuildNumber: Long?): List<UpdateRelease> {
@@ -210,10 +206,12 @@ object UpdateReleaseHistory {
         return merge(pending + installedOrOlder.take(RECENT_RELEASE_COUNT))
     }
 
-    fun formatGrouped(releases: List<UpdateRelease>, noReleaseNotes: String): String = releases.joinToString("\n\n") { release ->
-        val notes = release.releaseNotes.ifEmpty { listOf(noReleaseNotes) }.joinToString("\n") { "\u2022 $it" }
-        "${release.displayVersion}\n$notes"
-    }
+    fun formatGrouped(releases: List<UpdateRelease>, noReleaseNotes: String): String =
+        releases.mapNotNull { release ->
+            val items = release.structuredReleaseNotes.items.ifEmpty { return@mapNotNull null }
+            val notes = items.joinToString("\n") { "\u2022 ${it.text}" }
+            "${release.displayVersion}\n$notes"
+        }.joinToString("\n\n").ifEmpty { noReleaseNotes }
 
     fun formatForUpdate(historyComplete: Boolean, cumulativeReleases: List<UpdateRelease>, latestRelease: UpdateRelease, noReleaseNotes: String, incompleteHistoryMessage: String): String = if (historyComplete) {
         formatGrouped(cumulativeReleases, noReleaseNotes)
