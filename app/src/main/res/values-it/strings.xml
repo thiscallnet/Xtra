@@ -88,6 +88,7 @@
     <string name="search">Ricerca</string>
     <string name="chat_replay_unavailable">La replica della chat non è disponibile</string>
     <string name="video_subscribers_only">Questo video è disponibile solo per gli iscritti</string>
+    <string name="vod_decoder_stopped">Riproduzione interrotta. Riprova o cambia qualità.</string>
     <string name="player_error">Errore del lettore. Riprova</string>
     <string name="picture_in_picture">Immagine nell\'immagine</string>
     <string name="source_vod_start">Inizio: %s</string>

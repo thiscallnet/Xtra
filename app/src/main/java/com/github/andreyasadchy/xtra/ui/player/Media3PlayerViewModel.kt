@@ -227,6 +227,7 @@ class Media3PlayerViewModel(
     val videoResult = MutableStateFlow<String?>(null)
     var backupQualities: List<String>? = null
     var playbackPosition: Long? = null
+    internal val vodDecoderRecovery = VodDecoderRecovery()
     var pendingVodStartupPositionMs: Long? = null
     val savedPosition = MutableStateFlow<Long?>(null)
     val isBookmarked = MutableStateFlow<Boolean?>(null)

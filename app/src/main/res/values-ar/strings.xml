@@ -88,6 +88,7 @@
     <string name="search">بحث</string>
     <string name="chat_replay_unavailable">إعادة تشغيل الدردشة غير متاحة</string>
     <string name="video_subscribers_only">هذا الفيديو متاح فقط للمشتركين</string>
+    <string name="vod_decoder_stopped">توقف التشغيل. أعد المحاولة أو اختر جودة أخرى.</string>
     <string name="player_error">Player error. Retrying…</string>
     <string name="picture_in_picture">التشغيل في الخلفية</string>
     <string name="source_vod_start">البداية: %s</string>
