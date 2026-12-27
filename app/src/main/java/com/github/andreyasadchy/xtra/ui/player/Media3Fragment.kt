@@ -6178,6 +6178,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         animatedPreviewUrl = requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW),
                         totalDuration = totalDuration,
                         currentPosition = getCurrentPosition(),
+                        playbackQualityUrl = viewModel.quality?.url,
                         qualityNames = qualities?.map { it.name.toString() }?.toTypedArray(),
                         qualityCodecs = qualities?.map { it.codecs.toString() }?.toTypedArray(),
                         qualityBitrates = qualities?.map { it.bitrate.toString() }?.toTypedArray(),

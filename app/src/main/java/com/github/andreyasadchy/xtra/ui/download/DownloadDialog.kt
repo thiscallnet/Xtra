@@ -103,9 +103,10 @@ class DownloadDialog : DialogFragment() {
             }
         }
 
-        fun newVideoInstance(id: String?, channelId: String?, channelLogin: String?, channelName: String?, channelImage: String?, gameId: String?, gameSlug: String?, gameName: String?, title: String?, thumbnail: String?, createdAt: String?, durationSeconds: Int?, type: String?, animatedPreviewUrl: String?, totalDuration: Long? = null, currentPosition: Long? = null, qualityNames: Array<String>? = null, qualityCodecs: Array<String>? = null, qualityBitrates: Array<String>? = null, qualityUrls: Array<String>? = null): DownloadDialog {
+        fun newVideoInstance(id: String?, channelId: String?, channelLogin: String?, channelName: String?, channelImage: String?, gameId: String?, gameSlug: String?, gameName: String?, title: String?, thumbnail: String?, createdAt: String?, durationSeconds: Int?, type: String?, animatedPreviewUrl: String?, totalDuration: Long? = null, currentPosition: Long? = null, qualityNames: Array<String>? = null, qualityCodecs: Array<String>? = null, qualityBitrates: Array<String>? = null, qualityUrls: Array<String>? = null, playbackQualityUrl: String? = null): DownloadDialog {
             return DownloadDialog().apply {
                 arguments = Bundle().apply {
+                    putString("playbackQualityUrl", playbackQualityUrl)
                     putString(KEY_TYPE, VIDEO)
                     putString(KEY_VIDEO_ID, id)
                     putString(KEY_CHANNEL_ID, channelId)
@@ -383,6 +384,24 @@ class DownloadDialog : DialogFragment() {
             }
             if (type == VIDEO) {
                 timeLayout.visibility = View.VISIBLE
+                preload.isVisible = requireArguments().getLong(KEY_VIDEO_CURRENT_POSITION, -1) >= 0 &&
+                    !requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank() && totalDuration > 0
+                preload.isChecked = preload.isVisible && draft?.getBoolean("preload") == true
+                fun updatePreload() {
+                    preloadHint.isVisible = preload.isChecked
+                    download.setText(if (preload.isChecked) R.string.vod_preload else R.string.download)
+                }
+                updatePreload()
+                val initialQuality = spinner.editText?.text?.toString()
+                val playing = requireArguments().getString("playbackQualityUrl")
+                preload.setOnCheckedChangeListener { _, checked ->
+                    updatePreload()
+                    if (checked && playing != null && spinner.editText?.text?.toString() == initialQuality) {
+                        qualityMap.firstOrNull { it.second.url == playing }?.let {
+                            (spinner.editText as? MaterialAutoCompleteTextView)?.setText(it.first, false)
+                        }
+                    }
+                }
                 configureRange(totalDuration, currentPosition) {
                     qualityMap.firstOrNull { it.first == spinner.editText?.text.toString() }?.second?.bitrate
                 }
@@ -550,6 +569,9 @@ class DownloadDialog : DialogFragment() {
                                     return@setOnClickListener
                                 }
                                 from < to -> {
+                                    if (preload.isChecked) {
+                                        VodPlaybackIndex.enable(requireNotNull(requireArguments().getString(KEY_VIDEO_ID)), quality.url)
+                                    }
                                     (requireActivity() as? MainActivity)?.downloadVideo(
                                         filesDir = requireContext().filesDir.path,
                                         id = requireArguments().getString(KEY_VIDEO_ID),
@@ -571,7 +593,7 @@ class DownloadDialog : DialogFragment() {
                                         to = to,
                                         downloadChat = downloadChat,
                                         downloadChatEmotes = downloadChatEmotes,
-                                        playlistToFile = requireContext().prefs().getBoolean(C.DOWNLOAD_PLAYLIST_TO_FILE, false),
+                                        playlistToFile = !preload.isChecked && requireContext().prefs().getBoolean(C.DOWNLOAD_PLAYLIST_TO_FILE, false),
                                         wifiOnly = requireContext().prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)
                                     )
                                 }
@@ -723,16 +745,27 @@ class DownloadDialog : DialogFragment() {
                     select(left, right)
                 }
             }
+            var edited = draft != null
+            from.doOnTextChanged { _, _, _, _ -> if (!updatingTimes) edited = true }
+            to.doOnTextChanged { _, _, _, _ -> if (!updatingTimes) edited = true }
+            videoRange.addOnChangeListener { _, _, user -> if (user) edited = true }
+            val nextTen = minOf(total, start / 1000 * 1000 + 600000)
+            preload.setOnClickListener {
+                if (!edited && start < total) select(start, if (preload.isChecked) nextTen else total)
+            }
             fun preset(label: Int, left: Long, right: Long) {
                 videoPresets.addView(Chip(requireContext()).apply {
                     setText(label)
                     isCheckable = false
-                    setOnClickListener { select(left, right) }
+                    setOnClickListener {
+                        edited = true
+                        select(left, right)
+                    }
                 })
             }
             preset(R.string.range_full, 0, total)
             if (start in 1 until total) preset(R.string.range_from_here, start, total)
-            if (start < total) preset(R.string.range_next_ten, start, minOf(total, start / 1000 * 1000 + 600000))
+            if (start < total) preset(R.string.range_next_ten, start, nextTen)
         }
         from.doOnTextChanged { text, _, _, _ -> if (!updatingTimes && text?.length == clock(total).length) to.requestFocus() }
         addTextChangeListener(from)
@@ -805,6 +838,7 @@ class DownloadDialog : DialogFragment() {
                     .indexOf(binding.storageSelectionContainer.storageSpinner.editText?.text?.toString()))
                 putInt("storage", binding.storageSelectionContainer.radioGroup.checkedRadioButtonId)
                 putString("path", sharedPath)
+                putBoolean("preload", binding.preload.isChecked)
                 putBoolean("chat", binding.downloadChat.isChecked)
                 putBoolean("emotes", binding.downloadChatEmotes.isChecked)
             }

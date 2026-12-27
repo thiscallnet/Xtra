@@ -1813,4 +1813,6 @@
     <string name="language_ready">Disponible hors ligne</string>
     <string name="preview_moderator">Modérateur</string>
     <string name="preview_verified">Vérifié</string>
+    <string name="vod_preload">Précharger</string>
+    <string name="vod_preload_hint">Utilisé si la qualité correspond. La qualité du lecteur reste inchangée. Mettez le téléchargement en pause ou supprimez-le dans Téléchargements.</string>
 </resources>

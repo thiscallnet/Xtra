@@ -1811,4 +1811,6 @@
     <string name="language_ready">Offline verfügbar</string>
     <string name="preview_moderator">Moderator</string>
     <string name="preview_verified">Verifiziert</string>
+    <string name="vod_preload">Vorladen</string>
+    <string name="vod_preload_hint">Wird bei gleicher Qualität verwendet. Die Playerqualität bleibt unverändert. Unter Downloads pausieren oder entfernen.</string>
 </resources>

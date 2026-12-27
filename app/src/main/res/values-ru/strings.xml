@@ -1815,4 +1815,6 @@
     <string name="language_ready">Доступно офлайн</string>
     <string name="preview_moderator">Модератор</string>
     <string name="preview_verified">Подтверждённый аккаунт</string>
+    <string name="vod_preload">Предзагрузить</string>
+    <string name="vod_preload_hint">Используется при совпадении качества. Качество в плеере не изменится. Приостановить или удалить его можно в загрузках.</string>
 </resources>

@@ -43,6 +43,25 @@ internal class VodSegmentStore(private val directory: File) {
         return File(File(directory, key.take(2)), key)
     }
 
+    /** Return a verified snapshot so a concurrent delete or replacement cannot change the bytes served. */
+    fun readVerified(destination: String, source: String, open: () -> InputStream?): ByteArray? {
+        val file = receipt(destination)
+        if (file.length() != 64L) return null
+        val record = file.readBytes()
+        if (record.size != 64 || !record.copyOfRange(0, 32).contentEquals(sha256(source.toByteArray()))) return null
+        val bytes = open()?.use { input ->
+            // File-backed inputs expose their size. Skip pipes and unusually large segments
+            // rather than growing and copying an unbounded playback buffer.
+            val size = (input as? java.io.FileInputStream)?.channel?.size() ?: return null
+            if (size !in 1L..16L * 1024 * 1024) return null
+            val data = ByteArray(size.toInt())
+            java.io.DataInputStream(input).readFully(data)
+            if (input.read() != -1) return null
+            data
+        } ?: return null
+        return bytes.takeIf { record.copyOfRange(32, 64).contentEquals(sha256(it)) }
+    }
+
     fun hasReceipt(destination: String): Boolean = receipt(destination).isFile
 
     fun forget(destination: String) {

@@ -2875,4 +2875,6 @@ Tap to search everywhere</string>
     <string name="language_ready">Available offline</string>
     <string name="preview_moderator">Moderator</string>
     <string name="preview_verified">Verified</string>
+    <string name="vod_preload">Preload</string>
+    <string name="vod_preload_hint">Used when playback quality matches. Player quality stays unchanged. Pause or remove it in Downloads.</string>
 </resources>

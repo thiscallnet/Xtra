@@ -1813,4 +1813,6 @@
     <string name="language_ready">Disponível offline</string>
     <string name="preview_moderator">Moderador</string>
     <string name="preview_verified">Verificado</string>
+    <string name="vod_preload">Pré-carregar</string>
+    <string name="vod_preload_hint">Usado se a qualidade coincidir. A qualidade do player não muda. Pause ou remova em Downloads.</string>
 </resources>

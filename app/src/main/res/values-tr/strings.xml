@@ -1812,4 +1812,6 @@
     <string name="language_ready">Çevrimdışı kullanılabilir</string>
     <string name="preview_moderator">Moderatör</string>
     <string name="preview_verified">Doğrulanmış</string>
+    <string name="vod_preload">Önceden yükle</string>
+    <string name="vod_preload_hint">Kalite eşleştiğinde kullanılır. Oynatıcı kalitesi değişmez. İndirilenler bölümünde duraklatabilir veya kaldırabilirsin.</string>
 </resources>

@@ -1809,4 +1809,6 @@
     <string name="language_ready">オフラインで利用可能</string>
     <string name="preview_moderator">モデレーター</string>
     <string name="preview_verified">認証済み</string>
+    <string name="vod_preload">先読み</string>
+    <string name="vod_preload_hint">同じ画質で再生するときに使われます。再生画質は変わりません。ダウンロード画面で一時停止や削除ができます。</string>
 </resources>

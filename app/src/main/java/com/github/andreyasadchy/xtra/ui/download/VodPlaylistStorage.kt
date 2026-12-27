@@ -115,9 +115,11 @@ internal class VodPlaylistStorage(context: Context) {
             val name = files.getValue(uri)
             val file = directory?.let { File(it, name) }
             val document = documents[name]
+            val destination = file?.path ?: requireNotNull(document).toString()
+            val source = listOf(video.videoId, video.quality, rendition, uri).joinToString("\u0000")
             store.ensure(
                 destination = file?.path ?: documentIdentity(requireNotNull(document)),
-                source = listOf(video.videoId, video.quality, rendition, uri).joinToString("\u0000"),
+                source = source,
                 legacyComplete = legacyComplete,
                 open = {
                     if (file != null) file.takeIf { it.isFile }?.inputStream()
@@ -138,6 +140,7 @@ internal class VodPlaylistStorage(context: Context) {
                 staging = directory ?: staging,
                 fetch = { fetch(uri, it) },
             )
+            video.videoId?.let { VodPlaybackIndex.register(it, urlPath + uri, destination, source) }
         }
         playlist.initSegmentUri?.let { transfer(it, checkpoint > 0) }
         DownloadIo.forEachParallelOrdered(
