@@ -97,6 +97,12 @@
     <string name="no">No</string>
     <string name="search">Buscar</string>
     <string name="chat_replay_unavailable">La repetición del chat no está disponible</string>
+    <string name="vod_access_restricted">Acceso restringido</string>
+    <string name="vod_unavailable">Vídeo no disponible</string>
+    <string name="vod_cannot_resume">No se puede reanudar la descarga</string>
+    <string name="download_checkpoint_failed">No se pudo guardar el progreso de la descarga. La descarga se detuvo.</string>
+    <string name="vod_legacy_partial">No se puede verificar la parte guardada. Tus archivos siguen intactos. Abre el vídeo original para iniciar otra descarga.</string>
+    <string name="vod_offline">Sin conexión a Internet</string>
     <string name="video_subscribers_only">Este video solo está disponible para suscriptores.</string>
     <string name="vod_decoder_stopped">La reproducción se detuvo. Reinténtalo o elige otra calidad.</string>
     <string name="player_error">Error del reproductor. Reintentando</string>

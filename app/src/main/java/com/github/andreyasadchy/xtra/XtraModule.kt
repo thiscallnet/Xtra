@@ -724,6 +724,7 @@ class XtraModule(private val application: Application, databaseOverride: AppData
                 StreamFeedMigrations.FROM_52,
                 StreamFeedMigrations.FROM_53,
                 SearchHistoryMigrations.FROM_54,
+                OfflineVideoMigrations.FROM_55,
             )
         }.build()
 

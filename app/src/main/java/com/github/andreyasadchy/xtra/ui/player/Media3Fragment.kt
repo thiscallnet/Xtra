@@ -92,6 +92,8 @@ import com.github.andreyasadchy.xtra.ui.player.clip.LiveClipBufferManager
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.VodAvailability
+import com.github.andreyasadchy.xtra.util.vodAvailability
 import com.github.andreyasadchy.xtra.util.PlaybackAudioSettings
 import com.github.andreyasadchy.xtra.util.LivePlaybackSettings
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
@@ -1812,37 +1814,37 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                             return@addListener
                                         }
                                         if (result.get().resultCode == SessionResult.RESULT_SUCCESS) {
-                                            val responseCode = result.get().extras.getInt(PlaybackService.RESULT)
-                                            val connectivityManager = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                                            val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-                                            val isNetworkAvailable = networkCapabilities != null
-                                                    && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                                                    && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-                                            if (isNetworkAvailable) {
-                                                when {
-                                                    viewModel.shouldRetry && responseCode != 0 -> {
-                                                        viewModel.shouldRetry = false
-                                                        clearPlayerError()
-                                                        playVideo(true, player?.currentPosition)
-                                                    }
-                                                    responseCode == 403 -> {
-                                                        showPlayerError(R.string.video_subscribers_only)
-                                                    }
-                                                    else -> {
-                                                        showPlayerError(R.string.player_error) { if (stillFailed()) controller.prepare() }
-                                                        pendingVodRetry = viewLifecycleOwner.lifecycleScope.launch {
-                                                            delay(1500.milliseconds)
-                                                            if (!stillFailed()) return@launch
-                                                            try {
-                                                                controller.prepare()
-                                                            } catch (e: Exception) {
-                                                                if (e is CancellationException) throw e
-                                                            }
-                                                        }
+                                            val code = result.get().extras.getInt(PlaybackService.RESULT)
+                                            val availability = vodAvailability(code)
+                                            val position = positionForVideoSourceReplacement(controller)
+                                            val canRefresh = !requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank()
+                                            val online = hasValidatedInternet()
+                                            if (online && availability != null && canRefresh && viewModel.shouldRetry) {
+                                                viewModel.shouldRetry = false
+                                                clearPlayerError()
+                                                playVideo(position, ::stillFailed)
+                                            } else if (availability != null || !online) {
+                                                val message = when {
+                                                    !online -> R.string.connection_error
+                                                    availability == VodAvailability.RESTRICTED -> R.string.vod_access_restricted
+                                                    else -> R.string.vod_unavailable
+                                                }
+                                                showPlayerError(message) {
+                                                    if (stillFailed()) {
+                                                        if (availability != null && canRefresh) playVideo(position, ::stillFailed) else controller.prepare()
                                                     }
                                                 }
                                             } else {
-                                                showPlayerError(R.string.connection_error) { if (stillFailed()) controller.prepare() }
+                                                showPlayerError(R.string.player_error) { if (stillFailed()) controller.prepare() }
+                                                pendingVodRetry = viewLifecycleOwner.lifecycleScope.launch {
+                                                    delay(1500.milliseconds)
+                                                    if (!stillFailed()) return@launch
+                                                    try {
+                                                        controller.prepare()
+                                                    } catch (e: Exception) {
+                                                        if (e is CancellationException) throw e
+                                                    }
+                                                }
                                             }
                                         }
                                     }, ContextCompat.getMainExecutor(requireContext()))
@@ -2099,16 +2101,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 if (streamRecoveryRequestId == requestId) streamRecoveryJob = null
             }
         }
-    }
-
-    private fun hasValidatedInternet(): Boolean {
-        val context = context ?: return false
-        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-            ?: return false
-        val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-        return capabilities != null &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     private fun isStreamRecoveryWanted(requestId: Long = streamRecoveryRequestId): Boolean =
@@ -3521,7 +3513,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         if (
             multivariantPlaylist &&
             !requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank() &&
-            viewModel.playlistUrl == null &&
             !url.isNullOrBlank()
         ) {
             viewModel.playlistUrl = url.toUri()

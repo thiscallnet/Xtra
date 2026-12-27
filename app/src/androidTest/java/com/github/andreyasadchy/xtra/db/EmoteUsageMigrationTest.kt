@@ -49,6 +49,7 @@ class EmoteUsageMigrationTest {
                 StreamFeedMigrations.FROM_52,
                 StreamFeedMigrations.FROM_53,
                 SearchHistoryMigrations.FROM_54,
+                OfflineVideoMigrations.FROM_55,
             )
             .build()
         val db = checkNotNull(database)

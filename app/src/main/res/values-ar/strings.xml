@@ -92,6 +92,12 @@
     <string name="no">لا</string>
     <string name="search">بحث</string>
     <string name="chat_replay_unavailable">إعادة تشغيل الدردشة غير متاحة</string>
+    <string name="vod_access_restricted">الوصول مقيّد</string>
+    <string name="vod_unavailable">الفيديو غير متاح</string>
+    <string name="vod_cannot_resume">يتعذّر استئناف التنزيل</string>
+    <string name="download_checkpoint_failed">تعذّر حفظ تقدم التنزيل. توقف التنزيل.</string>
+    <string name="vod_legacy_partial">تعذّر التحقق من الجزء المحفوظ. لم تتغير ملفاتك. لبدء تنزيل جديد، افتح الفيديو الأصلي.</string>
+    <string name="vod_offline">لا يوجد اتصال بالإنترنت</string>
     <string name="video_subscribers_only">هذا الفيديو متاح فقط للمشتركين</string>
     <string name="vod_decoder_stopped">توقف التشغيل. أعد المحاولة أو اختر جودة أخرى.</string>
     <string name="player_error">Player error. Retrying…</string>

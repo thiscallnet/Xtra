@@ -1851,10 +1851,22 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     }
                     viewLifecycleOwner.lifecycleScope.launch {
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            viewModel.videoResult.collectLatest {
-                                if (it != null) {
-                                    startVideo(it, viewModel.playbackPosition, true)
-                                    viewModel.videoResult.value = null
+                            val requests = viewModel.vodRequests
+                            requests.result.collectLatest { response ->
+                                if (response == null || !requests.result.compareAndSet(response, null)) return@collectLatest
+                                val request = response.request
+                                if (!requests.accepts(request)) return@collectLatest
+                                val position = request.position
+                                response.result.onSuccess { (url, qualities) ->
+                                    viewModel.backupQualities = qualities
+                                    viewModel.pendingVodStartupPositionMs = position ?: 0L
+                                    viewModel.playbackPosition = position
+                                    startVideo(url, position, true)
+                                }.onFailure {
+                                    val message = if (hasValidatedInternet()) R.string.player_error else R.string.connection_error
+                                    showPlayerError(message) {
+                                        if (requests.accepts(request)) playVideo(position, requests.retryGuard(request))
+                                    }
                                 }
                             }
                         }
@@ -1863,7 +1875,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
                             viewModel.savedPosition.collectLatest {
                                 if (it != null) {
-                                    playVideo(false, it)
+                                    playVideo(it)
                                     viewModel.savedPosition.value = null
                                 }
                             }
@@ -5236,7 +5248,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         ?: 0L
                     args.putBoolean(KEY_IGNORE_SAVED_POSITION, false)
                     args.putLong(KEY_OFFSET, -1L)
-                    playVideo(false, offset)
+                    playVideo(offset)
                 } else if (requireContext().prefs().getBoolean(C.PLAYER_USE_VIDEO_POSITIONS, true)) {
                     val id = args.getString(KEY_VIDEO_ID)?.toLongOrNull()
                     if (id != null) {
@@ -5244,10 +5256,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                             .takeIf { it >= 0L }
                         viewModel.getVideoPosition(id, fallbackPosition)
                     } else {
-                        playVideo(false, 0)
+                        playVideo(0)
                     }
                 } else {
-                    playVideo(false, 0)
+                    playVideo(0)
                 }
             }
             CLIP -> {
@@ -5347,65 +5359,37 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         }
     }
 
-    protected fun playVideo(skipAccessToken: Boolean, playbackPosition: Long?) {
-        if (videoType == VIDEO) {
-            viewModel.pendingVodStartupPositionMs = playbackPosition ?: 0L
-        }
-        if (skipAccessToken && !requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW).isNullOrBlank()) {
-            requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW)?.let { preview ->
-                val urls = TwitchApiHelper.getVideoUrlsFromPreview(preview, requireArguments().getString(KEY_VIDEO_TYPE), viewModel.backupQualities)
-                val list = urls.map {
-                    VideoQuality(it.key, url = it.value)
-                }
-                val fallbackQualities = list
-                    .sortedByDescending {
-                        it.bitrate
-                    }
-                    .sortedByDescending {
-                        it.name?.substringAfter("p", "")?.takeWhile { it.isDigit() }?.toIntOrNull()
-                    }
-                    .sortedByDescending {
-                        it.name?.substringBefore("p", "")?.takeWhile { it.isDigit() }?.toIntOrNull()
-                    }
-                    .toMutableList().apply {
-                        find { it.name.equals("source", true) }?.let { source ->
-                            remove(source)
-                            add(0, VideoQuality(SOURCE_QUALITY, source.codecs, source.bitrate, source.url))
-                        }
-                        val audio = find { it.name?.startsWith("audio", true) == true }
-                        audio?.let { remove(it) }
-                        add(VideoQuality(AUDIO_ONLY_QUALITY, audio?.codecs, audio?.bitrate, audio?.url))
-                    }
-                val currentQuality = viewModel.quality
-                viewModel.qualities = fallbackQualities
-                viewModel.updateQualities = false
-                viewModel.quality = when {
-                    currentQuality != null -> resolvePlaybackQuality(fallbackQualities, currentQuality)
-                    requireArguments().getBoolean(KEY_RESTORED_PLAYBACK) ->
-                        restorePlaybackQuality(fallbackQualities)
-                    else -> null
-                } ?: fallbackQualities.firstOrNull()
-                viewModel.quality?.url
-            }?.let { url ->
-                startVideo(url, playbackPosition, false)
-            }
-        } else {
+    protected fun hasValidatedInternet(): Boolean {
+        val context = context ?: return false
+        val connectivityManager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+        return capabilities != null &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+    }
+
+    protected fun playVideo(playbackPosition: Long?, stillFailed: (() -> Boolean)? = null) {
+        val request = viewModel.vodRequests.begin(playbackPosition, stillFailed)
+        if (stillFailed == null) {
+            if (videoType == VIDEO) viewModel.pendingVodStartupPositionMs = playbackPosition ?: 0L
             viewModel.playbackPosition = playbackPosition
-            val videoId = requireArguments().getString(KEY_VIDEO_ID)
-            val directVideoUrl = requireArguments().getString(KEY_URL)
-            if (videoId.isNullOrBlank() && !directVideoUrl.isNullOrBlank()) {
-                val url = configureDirectVideoQualities(directVideoUrl)
-                startVideo(url ?: directVideoUrl, playbackPosition, multivariantPlaylist = true)
-                return
-            }
-            viewModel.loadVideo(
-                networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), requireContext().prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_VIDEO, true)),
-                videoId = videoId,
-                playerType = requireContext().prefs().getString(C.TOKEN_PLAYER_TYPE_VIDEO, "channel_home_live"),
-                supportedCodecs = requireContext().prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
-            )
         }
+        val videoId = requireArguments().getString(KEY_VIDEO_ID)
+        val directVideoUrl = requireArguments().getString(KEY_URL)
+        if (videoId.isNullOrBlank() && !directVideoUrl.isNullOrBlank()) {
+            val url = configureDirectVideoQualities(directVideoUrl)
+            startVideo(url ?: directVideoUrl, playbackPosition, multivariantPlaylist = true)
+            return
+        }
+        viewModel.loadVideo(
+            request = request,
+            networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
+            gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), requireContext().prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_VIDEO, true)),
+            videoId = videoId,
+            playerType = requireContext().prefs().getString(C.TOKEN_PLAYER_TYPE_VIDEO, "channel_home_live"),
+            supportedCodecs = requireContext().prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
+        )
     }
 
     protected fun configureDirectVideoQualities(
@@ -5928,6 +5912,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     }
 
     override fun onDestroyView() {
+        viewModel.vodRequests.detach()
         pipActions = null
         pipChatPreferenceListener?.let { context?.prefs()?.unregisterOnSharedPreferenceChangeListener(it) }
         pipChatPreferenceListener = null

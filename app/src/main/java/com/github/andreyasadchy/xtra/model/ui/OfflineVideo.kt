@@ -67,12 +67,21 @@ class OfflineVideo(
     val playlistToFile: Boolean = false,
     val live: Boolean = false,
     var lastSegmentUrl: String? = null,
+    var vodManifestHash: String? = null,
     var liveCommentsArrayStarted: Boolean = false,
 ) : Parcelable {
 
     @IgnoredOnParcel
     @PrimaryKey(autoGenerate = true)
     var id = 0
+
+    fun hasUnverifiedVodPartial(): Boolean =
+        !live && clipId == null && fromTime != null && toTime != null && vodManifestHash == null &&
+            sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true &&
+            (!url.isNullOrBlank() || progress > 0 || bytes > 0)
+
+    fun hasDownloadFailure(): Boolean = status == STATUS_FAILED || status == STATUS_VOD_RESTRICTED ||
+        status == STATUS_VOD_UNAVAILABLE || status == STATUS_VOD_OFFLINE
 
     companion object {
         const val STATUS_PENDING = 0
@@ -86,5 +95,8 @@ class OfflineVideo(
         const val STATUS_WAITING_FOR_WIFI = 8
         const val STATUS_WAITING_FOR_STREAM = 9
         const val STATUS_FAILED = 10
+        const val STATUS_VOD_RESTRICTED = 11
+        const val STATUS_VOD_UNAVAILABLE = 12
+        const val STATUS_VOD_OFFLINE = 13
     }
 }

@@ -53,14 +53,14 @@ import com.github.andreyasadchy.xtra.model.ui.TranslatedChannel
         GameFeedState::class,
         MetadataCacheEntry::class,
     ],
-    version = 55,
+    version = AppDatabase.VERSION,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
-        const val VERSION = 55
-        const val IDENTITY_HASH = "f5c1a07061d418a66e64a88784ca33a4"
+        const val VERSION = 56
+        const val IDENTITY_HASH = "a7535ffd5d536dd7d4e3d050fa8d42d4"
     }
 
     abstract fun offlineVideos(): OfflineVideosDao

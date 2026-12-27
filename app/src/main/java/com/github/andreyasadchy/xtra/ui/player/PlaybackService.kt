@@ -2277,7 +2277,10 @@ class PlaybackService : MediaSessionService() {
                             }
                             GET_ERROR_CODE -> {
                                 Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS, Bundle().apply {
-                                    putInt(RESULT, (session.player.playerError?.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode ?: 0)
+                                    val status = generateSequence(session.player.playerError?.cause) { it.cause }
+                                        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
+                                        .firstOrNull()?.responseCode
+                                    putInt(RESULT, status ?: 0)
                                 }))
                             }
                             GET_MEDIA_PLAYLIST -> {

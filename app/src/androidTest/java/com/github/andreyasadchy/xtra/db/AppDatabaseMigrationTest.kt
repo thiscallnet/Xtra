@@ -31,6 +31,26 @@ class AppDatabaseMigrationTest {
     }
 
     @Test
+    fun upgrade55PreservesPartialVideoWithoutInventingManifestIdentity() {
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val db = database.openHelper.writableDatabase
+            db.execSQL("DROP TABLE videos")
+            db.execSQL("CREATE TABLE videos (id INTEGER PRIMARY KEY, progress INTEGER NOT NULL, bytes INTEGER NOT NULL)")
+            db.execSQL("INSERT INTO videos VALUES (7, 3, 4096)")
+            OfflineVideoMigrations.FROM_55.migrate(db)
+            db.query("SELECT progress, bytes, vodManifestHash FROM videos WHERE id = 7").use {
+                assertTrue(it.moveToFirst())
+                assertEquals(3, it.getInt(0))
+                assertEquals(4096, it.getInt(1))
+                assertTrue(it.isNull(2))
+            }
+        } finally {
+            database.close()
+        }
+    }
+
+    @Test
     fun earlyVideoUpgradesKeepIdsVodFlagsAndBookmarkOnlyRows() {
         val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         try {
@@ -305,6 +325,7 @@ class AppDatabaseMigrationTest {
                 StreamFeedMigrations.FROM_52,
                 StreamFeedMigrations.FROM_53,
                 SearchHistoryMigrations.FROM_54,
+                OfflineVideoMigrations.FROM_55,
             )
             .build()
             .also { it.openHelper.writableDatabase }

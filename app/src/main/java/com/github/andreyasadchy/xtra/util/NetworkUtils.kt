@@ -315,6 +315,7 @@ object NetworkUtils {
         private val progressListener: ProgressListener? = null,
         private val maxBytes: Long = MAX_STREAM_BYTES,
         private val throwOnHttpError: Boolean = false,
+        private val validateStatus: ((Int) -> Unit)? = null,
     ): UrlRequest.Callback {
         private lateinit var channel: WritableByteChannel
         private var bytes = 0L
@@ -324,6 +325,13 @@ object NetworkUtils {
         }
 
         override fun onResponseStarted(request: UrlRequest, info: UrlResponseInfo) {
+            try {
+                validateStatus?.invoke(info.httpStatusCode)
+            } catch (e: IOException) {
+                fail(e)
+                request.cancel()
+                return
+            }
             if (throwOnHttpError && info.httpStatusCode !in 200..299) {
                 request.cancel()
                 fail(IOException("Request failed with HTTP ${info.httpStatusCode}"))
