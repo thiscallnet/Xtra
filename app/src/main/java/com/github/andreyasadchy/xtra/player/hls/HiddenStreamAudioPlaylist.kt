@@ -43,7 +43,7 @@ class HiddenStreamAudioPlaylist(
     private data class Time(val epochUs: Long, val durationUs: Long, val discontinuity: Int)
     private data class Boundary(val uri: String, val time: Time, val sequence: Long)
     private data class Route(val video: Uri, val audio: Uri, val discontinuity: Int)
-    private data class Window(val route: Route, val segments: List<Boundary>, val part: Boundary?) {
+    private data class Window(val route: Route, val segments: List<Boundary>, val part: Boundary?, val generation: Long) {
         val targets = segments.takeLast(3) + listOfNotNull(part)
     }
     private data class Ready(val window: Window, val audio: Map<Boundary, Audio>)
@@ -54,6 +54,7 @@ class HiddenStreamAudioPlaylist(
     private var audioUri: Uri? = null
     private var audioCodec: String? = null
     private var window: Window? = null
+    private var generation = 0L
     private var primed: Route? = null
     private var ready: Ready? = null
     private val suppressed = LinkedHashSet<Uri>()
@@ -105,19 +106,27 @@ class HiddenStreamAudioPlaylist(
             }
             audioUri = audio?.url
             audioCodec = audio?.format?.let { Util.getCodecsOfType(it.codecs, C.TRACK_TYPE_AUDIO) }
+            generation++
             window = null
             primed = null
             ready = null
         } else if (playlist is HlsMediaPlaylist) {
             val format = formats[uri.toString()] ?: return
             if (format.height <= 0) return
+            val previous = window
             val next = videoWindow(uri, playlist, format, twitchPrefetch)
-            if (next == window) return
-            window = next
-            if (primed != next?.route) {
+            if (next == previous) return
+            // A reconnect or a detour through an interstitial may reuse both URL and discontinuity.
+            val reset = previous == null || next == null || previous.route != next.route ||
+                next.segments.last().sequence < previous.segments.last().sequence ||
+                next.segments.last().time.epochUs < previous.segments.last().time.epochUs ||
+                previous.segments.none { old -> next.segments.any { it == old } }
+            if (reset) {
+                generation++
                 primed = null
                 ready = null
             }
+            window = if (reset) next?.copy(generation = generation) else next
             if (hidden && next != null && primed != null) changes.trySend(Unit)
         }
     }
@@ -130,12 +139,19 @@ class HiddenStreamAudioPlaylist(
         val last = playlist.segments.lastOrNull() ?: return null
         if (!clearSegment(last)) return null
         val disc = playlist.discontinuitySequence + last.relativeDiscontinuitySequence
-        val segments = boundaries(playlist).filter { it.time.discontinuity == disc }
+        val segments = buildList {
+            for (index in playlist.segments.indices.reversed()) {
+                val segment = playlist.segments[index]
+                if (segment.relativeDiscontinuitySequence != last.relativeDiscontinuitySequence) break
+                if (clearSegment(segment)) add(boundary(playlist, segment, index))
+                if (size == 8) break
+            }
+        }.asReversed()
         // Only Twitch's synthetic whole-segment hint can become a completed audio EXTINF.
         val part = playlist.trailingParts.singleOrNull()?.takeIf {
             twitchPrefetch && clearSegment(it) && it.relativeDiscontinuitySequence == last.relativeDiscontinuitySequence
         }?.let { boundary(playlist, it, playlist.segments.size) }
-        return Window(Route(uri, audio, disc), segments, part)
+        return Window(Route(uri, audio, disc), segments, part, generation)
     }
 
     @Synchronized
@@ -143,9 +159,9 @@ class HiddenStreamAudioPlaylist(
 
     // A new route needs a muxed segment in the actual player before we can omit its video.
     @Synchronized
-    private fun loadedVideo(uri: Uri) {
+    private fun loadedVideo(uri: Uri, openedGeneration: Long) {
         val current = window ?: return
-        if (primed == current.route) return
+        if (openedGeneration != generation || primed == current.route) return
         val url = uri.toString()
         if (current.segments.none { it.uri == url } && current.part?.uri != url) return
         primed = current.route
@@ -166,7 +182,7 @@ class HiddenStreamAudioPlaylist(
     }
 
     private inner class Session {
-        private var route: Route? = null
+        private var activeGeneration = -1L
         private var proof: TransportStreamAudio.Signature? = null
         private var failed: String? = null
         private var incompatible = false
@@ -182,8 +198,8 @@ class HiddenStreamAudioPlaylist(
         }
 
         suspend fun refresh(current: Window): Boolean {
-            if (current.route != route) {
-                route = current.route
+            if (current.generation != activeGeneration) {
+                activeGeneration = current.generation
                 proof = null
                 failed = null
                 incompatible = false
@@ -201,11 +217,12 @@ class HiddenStreamAudioPlaylist(
                 if (target == current.part && target.sequence != candidate.sequence) return@mapNotNull null
                 target to candidate
             }
-            val lagging = playlist.endTimeUs < current.segments.last().time.let { it.epochUs + it.durationUs }
+            val lagging = playlist.endTimeUs < current.targets.last().time.let { it.epochUs + it.durationUs }
             if (proof == null) {
                 val (video, candidate) = matches.lastOrNull { it.first != current.part } ?: return lagging
                 if (video.uri == failed || !isCurrent(current)) return false
                 val sample = audio(candidate) ?: return false
+                if (!isCurrent(current)) return false
                 val signature = TransportStreamAudio.inspect(read(Uri.parse(video.uri), 4 * 1024 * 1024))
                 if (signature == null || !signature.hasVideo || !signature.alignedWith(sample.signature)) {
                     incompatible = failed != null
@@ -220,13 +237,20 @@ class HiddenStreamAudioPlaylist(
             val next = mutableMapOf<Boundary, Audio>()
             for ((target, candidate) in matches.asReversed()) {
                 if (!isCurrent(current)) return false
-                val audio = audio(candidate) ?: continue
+                val audio = try {
+                    audio(candidate) ?: continue
+                } catch (error: IOException) {
+                    // A stale backfill must not discard newer, usable audio.
+                    if (next.isEmpty()) throw error
+                    break
+                }
                 if (verified.pid == audio.signature.pid && verified.config == audio.signature.config) {
                     next[target] = audio
                 }
             }
-            currentCoroutineContext().ensureActive()
+            val context = currentCoroutineContext()
             synchronized(this@HiddenStreamAudioPlaylist) {
+                context.ensureActive()
                 if (isCurrent(current)) ready = Ready(current, next)
             }
             return lagging
@@ -246,7 +270,6 @@ class HiddenStreamAudioPlaylist(
     private fun boundaries(playlist: HlsMediaPlaylist) = playlist.segments.mapIndexedNotNull { index, segment ->
         if (clearSegment(segment)) boundary(playlist, segment, index) else null
     }
-
 
     private suspend fun read(uri: Uri, limit: Int): ByteArray = runInterruptible {
         val source = network.createDataSource()
@@ -269,6 +292,8 @@ class HiddenStreamAudioPlaylist(
         private var openedUri: Uri? = null
         private var openedAudio: Audio? = null
         private var filtering = false
+        private var primeGeneration: Long? = null
+        private var sawPayload = false
         private val input by lazy(LazyThreadSafetyMode.NONE) { ByteArray(64 * 1024) }
         private var inputPosition = 0
         private var inputLength = 0
@@ -285,7 +310,12 @@ class HiddenStreamAudioPlaylist(
         override fun open(dataSpec: DataSpec): Long {
             val original = dataSpec.uri
             val retry = dataSpec.position > 0 && original == openedUri
+            sawPayload = false
+            primeGeneration = null
             if (!retry) synchronized(this@HiddenStreamAudioPlaylist) {
+                if (primed == null && dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()) {
+                    primeGeneration = generation
+                }
                 val snapshot = ready
                 val current = window
                 val match = if (hidden && snapshot != null && current != null && snapshot.window.route == current.route &&
@@ -302,14 +332,8 @@ class HiddenStreamAudioPlaylist(
             inputLength = 0
             skipPrefix = if (filtering) (dataSpec.position % 188).toInt() else 0
             if (!retry) videoPids.clear()
-            if (filtering) {
-                videoMayBeAbsent = true
-                log("filter_video")
-            }
             val source = if (audio != null) ByteArrayDataSource(audio.bytes).also { memory ->
                 listeners.forEach(memory::addTransferListener)
-                videoMayBeAbsent = true
-                log("route_audio", audio.bytes.size)
             } else upstream
             active = source
             val request = dataSpec.buildUpon().setUri(original)
@@ -317,6 +341,10 @@ class HiddenStreamAudioPlaylist(
                 .setLength(if (dataSpec.length == C.LENGTH_UNSET.toLong()) dataSpec.length else dataSpec.length + skipPrefix)
                 .build()
             val size = source.open(request)
+            if (audio != null || filtering) {
+                videoMayBeAbsent = true
+                if (filtering) log("filter_video") else log("route_audio", checkNotNull(audio).bytes.size)
+            }
             recordLoad(original, audio != null || filtering)
             return if (size == C.LENGTH_UNSET.toLong()) size else size - skipPrefix
         }
@@ -324,7 +352,13 @@ class HiddenStreamAudioPlaylist(
             val source = checkNotNull(active)
             if (!filtering || length == 0) {
                 val count = source.read(buffer, offset, length)
-                if (count == C.RESULT_END_OF_INPUT && source === upstream) openedUri?.let(::loadedVideo)
+                if (primeGeneration != null) {
+                    if (count > 0) sawPayload = true
+                    if (count == C.RESULT_END_OF_INPUT && sawPayload && source === upstream) {
+                        loadedVideo(checkNotNull(openedUri), checkNotNull(primeGeneration))
+                        primeGeneration = null
+                    }
+                }
                 return count
             }
             var written = 0

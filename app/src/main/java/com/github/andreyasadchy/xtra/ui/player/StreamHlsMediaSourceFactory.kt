@@ -210,7 +210,11 @@ class StreamHlsMediaSourceFactory(
                 vodId != null -> VodPlaybackIndex.factory(context, vodId, handoffFactory)
                 else -> handoffFactory
             },
-        ).also { sourceDataSourceFactories[mediaItem.mediaId] = it }
+        )
+        // Clip exports must never receive hidden playback's audio-only bytes or prime its decoder state.
+        sourceDataSourceFactories[mediaItem.mediaId] = if (hiddenAudio != null) {
+            DefaultDataSource.Factory(context, handoffFactory)
+        } else sourceDataSourceFactory
         val lowLatencyEnabled = configuration.lowLatency &&
             streamSource
         val factory = if (configuration.nativeHls) {

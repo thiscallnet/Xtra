@@ -6,10 +6,12 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,21 +20,28 @@ class HiddenStreamAudioPlaylistTest {
     private val root = "https://fixture.invalid/"
     private val requests = mutableListOf<String>()
     private var audioPlaylist = media("a", 0..1)
+    private var manifestOpens = 0
+    private var audioPtsShift = 0
+    private var expiredSegment: String? = null
     private val network = DataSource.Factory {
         ByteArrayDataSource { uri ->
             val name = requireNotNull(uri.lastPathSegment)
-            requests += name
             when (name) {
-                "audio.m3u8" -> audioPlaylist.toByteArray()
+                "audio.m3u8" -> {
+                    manifestOpens++
+                    audioPlaylist.toByteArray()
+                }
                 else -> {
+                    requests += name
+                    if (name == expiredSegment) throw IOException("Expired segment")
                     val index = name.substring(1).substringBefore('.').toInt()
-                    if (name.startsWith("a")) audio(index) else muxed(index)
+                    if (name.startsWith("a")) audio(index + audioPtsShift) else muxed(index)
                 }
             }
         }
     }
 
-    // The in-memory network completes inline, so each observation drains its refresh without sleeps.
+    // The in-memory network completes the initial refresh inline, without sleeps.
     private val playlist = HiddenStreamAudioPlaylist(network, Dispatchers.Unconfined)
     private val source = playlist.dataSource(network.createDataSource())
 
@@ -43,11 +52,11 @@ class HiddenStreamAudioPlaylistTest {
     fun absentAndIncompatibleVideoRoutesDoNotFetchAudioSegments() {
         master(videoAudioCodec = "mp4a.40.5")
         playlist.setHidden(true)
-        assertTrue(requests.none { it.endsWith(".ts") })
+        assertTrue(requests.isEmpty())
         playlist.setHidden(false)
         startVideo()
         playlist.setHidden(true)
-        assertTrue(requests.none { it.endsWith(".ts") })
+        assertTrue(requests.isEmpty())
         assertArrayEquals(muxed(1), read("v1.ts"))
     }
 
@@ -68,8 +77,10 @@ class HiddenStreamAudioPlaylistTest {
         }
         playlist.setHidden(false)
         assertArrayEquals(audio(1), prefix + read("v1.ts", prefix.size))
+        assertTrue(playlist.wasVideoSuppressed(Uri.parse(root + "v1.ts")))
         assertTrue(requests.isEmpty())
         assertArrayEquals(muxed(1), read("v1.ts"))
+        assertFalse(playlist.wasVideoSuppressed(Uri.parse(root + "v1.ts")))
         assertEquals(listOf("v1.ts"), requests)
     }
 
@@ -81,8 +92,61 @@ class HiddenStreamAudioPlaylistTest {
         assertArrayEquals(audio(1), read("v1.ts"))
         requests.clear()
         observe("video.m3u8", media("v", 1..2, discontinuity = 1))
-        assertTrue(requests.none { it.endsWith(".ts") })
+        assertTrue(requests.isEmpty())
         assertArrayEquals(muxed(1), read("v1.ts"))
+    }
+
+    @Test
+    fun reconnectWithIdenticalUrlsRequiresFreshTransportProof() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        assertArrayEquals(audio(1), read("v1.ts"))
+        audioPtsShift = 1
+        requests.clear()
+        master()
+        observe("video.m3u8", media("v", 0..1))
+        assertArrayEquals(muxed(0), read("v0.ts"))
+        assertTrue("Expected fresh audio and muxed probes: $requests", "a1.ts" in requests && "v1.ts" in requests)
+        assertArrayEquals(muxed(1), read("v1.ts"))
+    }
+
+    @Test
+    fun expiredBackfillDoesNotDiscardTheNewestVerifiedAudio() {
+        master()
+        startVideo()
+        expiredSegment = "a0.ts"
+        playlist.setHidden(true)
+        assertTrue("Expected backfill attempt: $requests", "a0.ts" in requests)
+        requests.clear()
+        assertArrayEquals(audio(1), read("v1.ts"))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun unchangedVideoWindowDoesNotReopenAudioManifest() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        assertEquals(1, manifestOpens)
+        repeat(3) { observe("video.m3u8", media("v", 0..1)) }
+        assertEquals(1, manifestOpens)
+        audioPlaylist = media("a", 1..2)
+        observe("video.m3u8", media("v", 1..2))
+        assertEquals(2, manifestOpens)
+        assertArrayEquals(audio(2), read("v2.ts"))
+    }
+
+    @Test
+    fun initialRangeReadCannotPrimeVideoForSubstitution() {
+        master()
+        observe("video.m3u8", media("v", 0..1))
+        playlist.setHidden(true)
+        assertArrayEquals(audio(0), read("v0.ts", offset = 188))
+        assertEquals(0, manifestOpens)
+        assertArrayEquals(muxed(0), read("v0.ts"))
+        assertEquals(1, manifestOpens)
+        assertArrayEquals(audio(1), read("v1.ts"))
     }
 
     @Test
