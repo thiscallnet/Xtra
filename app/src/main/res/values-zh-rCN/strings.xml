@@ -90,6 +90,7 @@
     <string name="vod_access_restricted">访问受限</string>
     <string name="vod_unavailable">视频不可用</string>
     <string name="vod_cannot_resume">无法继续下载</string>
+    <string name="download_checkpoint_failed">无法保存下载进度。下载已停止。</string>
     <string name="vod_legacy_partial">无法验证已保存的部分。文件未被更改。如需重新下载，请打开原视频。</string>
     <string name="vod_offline">无网络连接</string>
     <string name="video_subscribers_only">此视频仅供粉丝观看</string>

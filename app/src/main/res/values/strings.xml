@@ -969,6 +969,7 @@ Tap to search everywhere</string>
     <string name="vod_access_restricted">Access restricted</string>
     <string name="vod_unavailable">Video unavailable</string>
     <string name="vod_cannot_resume">Can’t resume this download</string>
+    <string name="download_checkpoint_failed">Couldn’t save download progress. The download stopped.</string>
     <string name="vod_legacy_partial">The saved part can’t be verified. Your files are unchanged. To start a new download, open the original video.</string>
     <string name="vod_offline">No internet connection</string>
     <string name="video_subscribers_only">This video is only available to subscribers.</string>

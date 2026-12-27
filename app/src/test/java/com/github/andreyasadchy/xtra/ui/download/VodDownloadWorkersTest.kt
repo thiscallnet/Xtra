@@ -21,6 +21,38 @@ class VodDownloadWorkersTest {
 
     @Test fun pauseAndImmediateResumeWaitForAppendAndPersistence() = exercise(DownloadWorkers.Stop.PAUSE)
 
+    @Test fun failedPauseDropsQueuedRestartAndReleasesWorker() = runBlocking {
+        var starts = 0
+        val entered = CompletableDeferred<Unit>()
+        val restarted = CompletableDeferred<Unit>()
+        val failed = CompletableDeferred<Exception>()
+        val finished = CompletableDeferred<Unit>()
+        val workers = DownloadWorkers(this, write = {
+            if (++starts == 1) {
+                entered.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            restarted.complete(Unit)
+        }, checkpoint = {
+            throw java.io.IOException("storage full")
+        }, finished = { _, _, idle ->
+            assertTrue(idle)
+            finished.complete(Unit)
+        }, checkpointFailed = { failed.complete(it) })
+        withTimeout(5000) {
+            workers.start(1)
+            entered.await()
+            workers.stop(1, DownloadWorkers.Stop.PAUSE)
+            workers.start(1)
+            finished.await()
+            assertEquals("storage full", failed.await().message)
+            assertEquals(1, starts)
+            workers.start(1)
+            restarted.await()
+        }
+        assertEquals(2, starts)
+    }
+
     private fun exercise(stop: DownloadWorkers.Stop) = runBlocking {
         val dir = java.nio.file.Files.createTempDirectory("worker").toFile()
         val destination = File(dir, "output")
@@ -54,7 +86,7 @@ class VodDownloadWorkersTest {
             pausedDownload(saved, progress)
             saving.complete(Unit)
             persisted.await()
-        }, finished = { _, _, idle -> if (idle) done.complete(Unit) })
+        }, finished = { _, _, idle -> if (idle) done.complete(Unit) }, checkpointFailed = { throw it })
         try {
             withTimeout(15000) {
                 workers.start(1)

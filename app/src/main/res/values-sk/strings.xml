@@ -491,6 +491,7 @@
     <string name="vod_access_restricted">Obmedzený prístup</string>
     <string name="vod_unavailable">Video nie je dostupné</string>
     <string name="vod_cannot_resume">Sťahovanie sa nedá obnoviť</string>
+    <string name="download_checkpoint_failed">Priebeh sťahovania sa nepodarilo uložiť. Sťahovanie sa zastavilo.</string>
     <string name="vod_legacy_partial">Uloženú časť sa nedá overiť. Súbory zostali nezmenené. Ak chcete spustiť nové sťahovanie, otvorte pôvodné video.</string>
     <string name="vod_offline">Bez pripojenia na internet</string>
     <string name="video_subscribers_only">Toto video je dostupné iba pre odberateľov.</string>

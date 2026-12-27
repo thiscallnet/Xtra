@@ -159,7 +159,10 @@ class VideoDownloadService : LifecycleService() {
     private val staging by lazy { VodStaging(noBackupFilesDir) }
     private lateinit var downloadSemaphore: Semaphore
     private val workers by lazy {
-        DownloadWorkers(lifecycleScope, ::runDownload, ::savePause, ::finishDownload)
+        DownloadWorkers(lifecycleScope, ::runDownload, ::savePause, ::finishDownload) { error ->
+            Log.e("VideoDownloadService", "Could not save paused download", error)
+            android.widget.Toast.makeText(this, R.string.download_checkpoint_failed, android.widget.Toast.LENGTH_LONG).show()
+        }
     }
     private val offlineVideos = java.util.concurrent.CopyOnWriteArrayList<OfflineVideo>()
     val activeDownloads = java.util.concurrent.CopyOnWriteArrayList<DownloadProgress>()
@@ -312,15 +315,7 @@ class VideoDownloadService : LifecycleService() {
         }
     }
 
-    // Chat and media share a mutable Room entity. Do not mutate it underneath
-    // an in-flight update, or sample the two halves of different appends.
-    private val checkpointMutex = Mutex()
-
-    private suspend fun saveProgress(repository: OfflineVideosRepository, video: OfflineVideo, progress: DownloadProgress) {
-        checkpointMutex.withLock {
-            repository.update(snapshotDownload(video, progress))
-        }
-    }
+    private val checkpoints = DownloadCheckpoints()
 
     private suspend fun savePause(id: Int) {
         val video = offlineVideos.find { it.id == id }
@@ -484,16 +479,12 @@ class VideoDownloadService : LifecycleService() {
                 downloadProgress.commitSegment(written)
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
-                val currentTime = System.currentTimeMillis()
-                if (currentTime - downloadProgress.lastSaved >= 5000L) {
-                    downloadProgress.lastSaved = currentTime
-                    saveProgress(repository, offlineVideo, downloadProgress)
-                }
+                checkpoints.save(offlineVideo, downloadProgress, repository::update)
             },
         )
         // Always persist the final committed segment, even when a short download
         // completes before the periodic checkpoint interval elapses.
-        saveProgress(repository, offlineVideo, downloadProgress)
+        checkpoints.save(offlineVideo, downloadProgress, repository::update, force = true)
         chatJob.join()
     }
 
@@ -635,11 +626,7 @@ class VideoDownloadService : LifecycleService() {
                 downloadProgress.commitSegment(0)
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
-                val currentTime = System.currentTimeMillis()
-                if (currentTime - downloadProgress.lastSaved >= 5000L) {
-                    downloadProgress.lastSaved = currentTime
-                    saveProgress(repository, offlineVideo, downloadProgress)
-                }
+                checkpoints.save(offlineVideo, downloadProgress, repository::update)
             },
         )
         chatJob.join()
@@ -726,7 +713,7 @@ class VideoDownloadService : LifecycleService() {
         val job = launch(Dispatchers.IO) {
             if (downloadProgress.progress < downloadProgress.maxProgress) {
                 downloadWholeFile(sourceUrl, videoFileUri, isShared, networkLibrary)
-                downloadProgress.progress = downloadProgress.maxProgress
+                synchronized(downloadProgress) { downloadProgress.progress = downloadProgress.maxProgress }
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
             }
@@ -755,13 +742,10 @@ class VideoDownloadService : LifecycleService() {
                     } else {
                         "$path${File.separator}$fileName"
                     }
-                    xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                        maxChatProgress = durationSeconds
-                        chatOffsetSeconds = startTimeSeconds
-                        chatUrl = fileUri
-                    })
-                    downloadProgress.maxChatProgress = durationSeconds
-                    downloadProgress.chatOffsetSeconds = startTimeSeconds
+                    checkpoints.initializeChat(
+                        offlineVideo, downloadProgress, fileUri, durationSeconds, startTimeSeconds,
+                        xtraModule.offlineVideosRepository::update,
+                    )
                     fileUri
                 }
                 val downloadEmotes = offlineVideo.downloadChatEmotes
@@ -1456,15 +1440,9 @@ class VideoDownloadService : LifecycleService() {
                     }
                     val lastOffsetSeconds = comments.lastNode?.contentOffsetSeconds
                     if (lastOffsetSeconds != null && lastOffsetSeconds < endTimeSeconds && !cursor.isNullOrBlank()) {
-                        downloadProgress.chatProgress = lastOffsetSeconds - startTimeSeconds
-                        downloadProgress.chatBytes = position
-                        downloadProgress.chatOffsetSeconds = lastOffsetSeconds
+                        downloadProgress.commitChat(lastOffsetSeconds - startTimeSeconds, position, lastOffsetSeconds)
                         listener?.update(downloadProgress)
-                        val currentTime = System.currentTimeMillis()
-                        if (currentTime - downloadProgress.lastSaved >= 5000L) {
-                            downloadProgress.lastSaved = currentTime
-                            saveProgress(xtraModule.offlineVideosRepository, offlineVideo, downloadProgress)
-                        }
+                        checkpoints.save(offlineVideo, downloadProgress, xtraModule.offlineVideosRepository::update)
                     } else {
                         if (isShared) {
                             openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
@@ -1473,17 +1451,13 @@ class VideoDownloadService : LifecycleService() {
                         }.use { writer ->
                             writer.write("}".also { position += 1 })
                         }
-                        downloadProgress.chatProgress = downloadProgress.maxChatProgress
-                        downloadProgress.chatBytes = position
-                        if (lastOffsetSeconds != null) {
-                            downloadProgress.chatOffsetSeconds = lastOffsetSeconds
-                        }
+                        downloadProgress.commitChat(downloadProgress.maxChatProgress, position, lastOffsetSeconds)
                         listener?.update(downloadProgress)
                         break
                     }
                 }
             } else {
-                downloadProgress.chatProgress = downloadProgress.maxChatProgress
+                downloadProgress.commitChat(downloadProgress.maxChatProgress, downloadProgress.chatBytes, null)
                 listener?.update(downloadProgress)
             }
         }

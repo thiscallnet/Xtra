@@ -91,6 +91,7 @@
     <string name="vod_access_restricted">Erişim kısıtlı</string>
     <string name="vod_unavailable">Video kullanılamıyor</string>
     <string name="vod_cannot_resume">İndirme sürdürülemiyor</string>
+    <string name="download_checkpoint_failed">İndirme ilerlemesi kaydedilemedi. İndirme durduruldu.</string>
     <string name="vod_legacy_partial">Kaydedilen bölüm doğrulanamıyor. Dosyalarınız değişmedi. Yeni bir indirme başlatmak için asıl videoyu açın.</string>
     <string name="vod_offline">İnternet bağlantısı yok</string>
     <string name="video_subscribers_only">Bu video yalnızca aboneler tarafından izlenebilir</string>

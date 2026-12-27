@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.download
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -12,6 +13,7 @@ internal class DownloadWorkers(
     private val write: suspend (Int) -> Unit,
     private val checkpoint: suspend (Int) -> Unit,
     private val finished: (id: Int, stop: Stop?, idle: Boolean) -> Unit,
+    private val checkpointFailed: (Exception) -> Unit,
 ) {
     enum class Stop { PAUSE, STOP, CANCEL }
 
@@ -31,7 +33,17 @@ internal class DownloadWorkers(
         workers[id] = worker
         scope.launch {
             worker.job.join()
-            if (worker.stop == Stop.PAUSE || worker.stop == Stop.STOP) checkpoint(id)
+            if (worker.stop == Stop.PAUSE || worker.stop == Stop.STOP) {
+                try {
+                    checkpoint(id)
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    // Never start from a checkpoint that may predate the final append.
+                    worker.restart = false
+                    worker.stop = Stop.STOP
+                    checkpointFailed(e)
+                }
+            }
             workers.remove(id)
             finished(id, worker.stop, workers.isEmpty() && !worker.restart)
             if (worker.restart) start(id)

@@ -90,6 +90,7 @@
     <string name="vod_access_restricted">Acceso restrinxido</string>
     <string name="vod_unavailable">Vídeo non dispoñible</string>
     <string name="vod_cannot_resume">Non se pode retomar a descarga</string>
+    <string name="download_checkpoint_failed">Non se puido gardar o progreso da descarga. A descarga detívose.</string>
     <string name="vod_legacy_partial">Non se pode verificar a parte gardada. Os ficheiros seguen intactos. Abre o vídeo orixinal para iniciar outra descarga.</string>
     <string name="vod_offline">Sen conexión a Internet</string>
     <string name="video_subscribers_only">Este vídeo só está dispoñible para subscritores.</string>
