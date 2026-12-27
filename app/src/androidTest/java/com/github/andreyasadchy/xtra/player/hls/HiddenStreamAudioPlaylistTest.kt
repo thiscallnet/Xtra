@@ -138,6 +138,18 @@ class HiddenStreamAudioPlaylistTest {
     }
 
     @Test
+    fun delayedPlayerCanStillReadAnEarlierVerifiedSegment() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        audioPlaylist = media("a", 0..5)
+        observe("video.m3u8", media("v", 0..5))
+        requests.clear()
+        assertArrayEquals(audio(1), read("v1.ts"))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
     fun initialRangeReadCannotPrimeVideoForSubstitution() {
         master()
         observe("video.m3u8", media("v", 0..1))

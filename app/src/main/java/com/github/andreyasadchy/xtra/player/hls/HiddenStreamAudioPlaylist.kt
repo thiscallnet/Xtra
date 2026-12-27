@@ -46,7 +46,10 @@ class HiddenStreamAudioPlaylist(
     private data class Window(val route: Route, val segments: List<Boundary>, val part: Boundary?, val generation: Long) {
         val targets = segments.takeLast(3) + listOfNotNull(part)
     }
-    private data class Ready(val window: Window, val audio: Map<Boundary, Audio>)
+    // A loader can trail the live edge by more than one playlist refresh.
+    private val ready = LinkedHashMap<Boundary, Audio>()
+    private var verifiedGeneration: Long? = null
+    private var lastMediaUri: String? = null
 
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val changes = Channel<Unit>(Channel.CONFLATED)
@@ -56,7 +59,6 @@ class HiddenStreamAudioPlaylist(
     private var window: Window? = null
     private var generation = 0L
     private var primed: Route? = null
-    private var ready: Ready? = null
     private val suppressed = LinkedHashSet<Uri>()
     private var closed = false
     @Volatile var hidden = false
@@ -71,7 +73,8 @@ class HiddenStreamAudioPlaylist(
         if (closed || value == hidden) return
         hidden = value
         worker?.cancel()
-        ready = null
+        ready.clear()
+        verifiedGeneration = null
         worker = if (value) scope.launch {
             val session = Session()
             for (change in changes) {
@@ -109,7 +112,7 @@ class HiddenStreamAudioPlaylist(
             generation++
             window = null
             primed = null
-            ready = null
+            resetAudio()
         } else if (playlist is HlsMediaPlaylist) {
             val format = formats[uri.toString()] ?: return
             if (format.height <= 0) return
@@ -124,11 +127,17 @@ class HiddenStreamAudioPlaylist(
             if (reset) {
                 generation++
                 primed = null
-                ready = null
+                resetAudio()
             }
             window = if (reset) next?.copy(generation = generation) else next
             if (hidden && next != null && primed != null) changes.trySend(Unit)
         }
+    }
+
+    private fun resetAudio() {
+        ready.clear()
+        verifiedGeneration = null
+        lastMediaUri = null
     }
 
     private fun videoWindow(uri: Uri, playlist: HlsMediaPlaylist, format: Format, twitchPrefetch: Boolean): Window? {
@@ -144,7 +153,7 @@ class HiddenStreamAudioPlaylist(
                 val segment = playlist.segments[index]
                 if (segment.relativeDiscontinuitySequence != last.relativeDiscontinuitySequence) break
                 if (clearSegment(segment)) add(boundary(playlist, segment, index))
-                if (size == 8) break
+                if (size == 32) break
             }
         }.asReversed()
         // Only Twitch's synthetic whole-segment hint can become a completed audio EXTINF.
@@ -174,6 +183,10 @@ class HiddenStreamAudioPlaylist(
     @Synchronized
     private fun recordLoad(uri: Uri, omitted: Boolean) {
         if (closed) return
+        val key = uri.toString()
+        if (window?.let { it.part?.uri == key || it.segments.any { segment -> segment.uri == key } } == true) {
+            lastMediaUri = key
+        }
         suppressed.remove(uri)
         if (omitted) {
             suppressed.add(uri)
@@ -212,14 +225,18 @@ class HiddenStreamAudioPlaylist(
                 .parse(uri, ByteArrayInputStream(bytes)) as? HlsMediaPlaylist ?: return false
             if (!playlist.hasProgramDateTime || playlist.hasEndTag || TwitchVaftDetector.requiresVaft(playlist)) return false
             val available = boundaries(playlist).associateBy { it.time }
-            val matches = current.targets.mapNotNull { target ->
+            // Include the next requested boundaries for players running behind (e.g. after a stall).
+            val last = synchronized(this@HiddenStreamAudioPlaylist) { lastMediaUri }
+            val index = current.segments.indexOfLast { it.uri == last }
+            val upcoming = if (index >= 0) current.segments.drop(index + 1).take(3) else emptyList()
+            val matches = (current.targets + upcoming).distinct().mapNotNull { target ->
                 val candidate = available[target.time] ?: return@mapNotNull null
                 if (target == current.part && target.sequence != candidate.sequence) return@mapNotNull null
                 target to candidate
             }
             val lagging = playlist.endTimeUs < current.targets.last().time.let { it.epochUs + it.durationUs }
             if (proof == null) {
-                val (video, candidate) = matches.lastOrNull { it.first != current.part } ?: return lagging
+                val (video, candidate) = matches.lastOrNull { it.first != current.part && it.first in current.targets } ?: return lagging
                 if (video.uri == failed || !isCurrent(current)) return false
                 val sample = audio(candidate) ?: return false
                 if (!isCurrent(current)) return false
@@ -237,6 +254,7 @@ class HiddenStreamAudioPlaylist(
             val next = mutableMapOf<Boundary, Audio>()
             for ((target, candidate) in matches.asReversed()) {
                 if (!isCurrent(current)) return false
+                if (synchronized(this@HiddenStreamAudioPlaylist) { target in ready }) continue
                 val audio = try {
                     audio(candidate) ?: continue
                 } catch (error: IOException) {
@@ -251,7 +269,12 @@ class HiddenStreamAudioPlaylist(
             val context = currentCoroutineContext()
             synchronized(this@HiddenStreamAudioPlaylist) {
                 context.ensureActive()
-                if (isCurrent(current)) ready = Ready(current, next)
+                if (isCurrent(current)) {
+                    verifiedGeneration = current.generation
+                    ready.putAll(next)
+                    while (ready.size > 32) ready.remove(ready.keys.first())
+                    if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=ready matched=${next.size} cached=${ready.size}")
+                }
             }
             return lagging
         }
@@ -316,12 +339,12 @@ class HiddenStreamAudioPlaylist(
                 if (primed == null && dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()) {
                     primeGeneration = generation
                 }
-                val snapshot = ready
                 val current = window
-                val match = if (hidden && snapshot != null && current != null && snapshot.window.route == current.route &&
+                val url = original.toString()
+                val match = if (hidden && current != null && verifiedGeneration == current.generation &&
                     dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
-                ) current.targets.firstOrNull { it.uri == original.toString() } else null
-                openedAudio = match?.let { snapshot?.audio?.get(it) }
+                ) current.part?.takeIf { it.uri == url } ?: current.segments.lastOrNull { it.uri == url } else null
+                openedAudio = match?.let { ready[it] }
                 filtering = match != null && openedAudio == null
             }
             val audio = openedAudio
@@ -415,7 +438,7 @@ class HiddenStreamAudioPlaylist(
         hidden = false
         scope.cancel()
         window = null
-        ready = null
+        resetAudio()
         primed = null
         formats.clear()
         suppressed.clear()
