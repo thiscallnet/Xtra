@@ -168,12 +168,12 @@ class GameVideosDataSource(
             limit = params.loadSize,
             offset = offset,
         )
-        val users = response.data.mapNotNull { it.channelId }.let {
+        val usersById = response.data.mapNotNull { it.channelId }.let {
             helixRepository.getUsers(
                 networkLibrary = networkLibrary,
                 headers = helixHeaders,
                 ids = it,
-            ).data
+            ).data.firstHelixUsersById()
         }
         val list = response.data.map {
             Video(
@@ -181,9 +181,7 @@ class GameVideosDataSource(
                 channelId = it.channelId,
                 channelLogin = it.channelLogin,
                 channelName = it.channelName,
-                channelImageURL = it.channelId?.let { id ->
-                    users.find { user -> user.id == id }?.profileImageURL
-                },
+                channelImageURL = it.channelId?.let(usersById::get)?.profileImageURL,
                 title = it.title,
                 thumbnailURL = it.thumbnailURL,
                 createdAt = it.createdAt,

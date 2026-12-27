@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -29,6 +30,20 @@ class VideoHistoryDaoTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun freshInsertSkipsUpdateAndConflictMergesOnlyMetadata() = runBlocking {
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL("CREATE TRIGGER reject_update BEFORE UPDATE ON video_history BEGIN SELECT RAISE(ABORT, 'unexpected update'); END")
+        val dao = database.videoHistory()
+        val original = history(id = 1, position = 45_000, updatedAt = 10, durationSeconds = 100)
+        assertTrue(dao.upsertMetadata(original))
+        assertEquals(original, dao.getContinueWatching(1).first().single())
+
+        sql.execSQL("DROP TRIGGER reject_update")
+        assertFalse(dao.upsertMetadata(history(id = 1, position = 0, updatedAt = 20, title = "Changed")))
+        assertEquals(original.copy(title = "Changed"), dao.getContinueWatching(1).first().single())
     }
 
     @Test

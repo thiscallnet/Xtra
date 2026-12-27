@@ -55,7 +55,7 @@ interface VideoHistoryDao {
 
     @Transaction
     fun upsertMetadata(item: VideoHistory): Boolean {
-        val inserted = insertIfMissing(item) != -1L
+        if (insertIfMissing(item) != -1L) return true
         updateMetadata(
             id = item.id,
             durationSeconds = item.durationSeconds,
@@ -70,7 +70,7 @@ interface VideoHistoryDao {
             gameName = item.gameName,
             createdAt = item.createdAt,
         )
-        return inserted
+        return false
     }
 
     @Query("UPDATE video_history SET position = :position, updatedAt = :updatedAt WHERE id = :id")

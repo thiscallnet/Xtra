@@ -21,14 +21,35 @@ import com.github.andreyasadchy.xtra.model.twitchinbox.TwitchUserSummary
 import com.github.andreyasadchy.xtra.model.twitchinbox.WhisperThread
 import com.github.andreyasadchy.xtra.ui.common.personPlaceholder
 import com.github.andreyasadchy.xtra.ui.inbox.relativeTime
+import com.github.andreyasadchy.xtra.ui.whispers.WhisperRows.Row
 import java.lang.ref.WeakReference
 
-class WhisperThreadsAdapter(
+// Both lists show the same conversations, but each RecyclerView owns its differ.
+internal class WhisperRows private constructor(
+    private val items: List<WhisperThread>,
+    private val selectedPeerId: String?,
+) {
+    data class Row(val item: WhisperThread, val selected: Boolean)
+
+    val rows = items.map { Row(it, it.peer.id == selectedPeerId) }
+
+    fun updated(value: List<WhisperThread>, selectedPeerId: String?): WhisperRows {
+        if (items != value) return WhisperRows(value.toList(), selectedPeerId)
+        if (this.selectedPeerId != selectedPeerId) return WhisperRows(items, selectedPeerId)
+        return this
+    }
+
+    fun currentItem(id: String) = items.firstOrNull { it.id == id }
+
+    companion object {
+        val Empty = WhisperRows(emptyList(), null)
+    }
+}
+
+internal class WhisperThreadsAdapter(
     private val onClick: (WhisperThread) -> Unit,
     private val onAvatarClick: (TwitchUserSummary) -> Unit,
 ) : RecyclerView.Adapter<WhisperThreadsAdapter.ViewHolder>() {
-    private data class Row(val item: WhisperThread, val selected: Boolean)
-
     private val differ = AsyncListDiffer(this, object : DiffUtil.ItemCallback<Row>() {
         override fun areItemsTheSame(oldItem: Row, newItem: Row) = oldItem.item.id == newItem.item.id
         override fun areContentsTheSame(oldItem: Row, newItem: Row) = oldItem == newItem
@@ -40,15 +61,13 @@ class WhisperThreadsAdapter(
                 ) == newItem.item
             ) STATE else null
     })
-    private var submittedItems: List<WhisperThread> = emptyList()
-    private var selectedPeerId: String? = null
+    private var submitted = WhisperRows.Empty
     private var recyclerView = WeakReference<RecyclerView>(null)
 
-    fun submitList(value: List<WhisperThread>, selectedPeerId: String? = null) {
-        if (submittedItems == value && this.selectedPeerId == selectedPeerId) return
-        submittedItems = value.toList()
-        this.selectedPeerId = selectedPeerId
-        differ.submitList(submittedItems.map { Row(it, it.peer.id == selectedPeerId) }) {
+    fun submitList(value: WhisperRows) {
+        if (submitted === value) return
+        submitted = value
+        differ.submitList(value.rows) {
             // Selection/unread updates keep their preview and avatar. Refresh
             // attached relative labels separately, without formatting every row.
             refreshTimes()
@@ -56,7 +75,7 @@ class WhisperThreadsAdapter(
     }
 
     private fun currentItem(item: WhisperThread): WhisperThread? =
-        submittedItems.firstOrNull { it.id == item.id }
+        submitted.currentItem(item.id)
 
     override fun onAttachedToRecyclerView(recyclerView: RecyclerView) {
         super.onAttachedToRecyclerView(recyclerView)

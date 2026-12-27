@@ -125,9 +125,7 @@ class BookmarksViewModel(
             viewModelScope.launch {
                 val bookmarks = bookmarksRepository.getAll()
                 val ignored = bookmarksRepository.getIgnoredUsers()
-                bookmarks.mapNotNull { bookmark ->
-                    bookmark.userId?.takeIf { ignored.find { it.userId == bookmark.userId } == null }
-                }.chunked(100).forEach { ids ->
+                refreshBookmarkUsers(bookmarks, ignored, update = { bookmarksRepository.update(it) }) { ids ->
                     try {
                         val response = graphQLRepository.loadQueryUsersType(networkLibrary, gqlHeaders, ids)
                         response.data!!.users?.mapNotNull {
@@ -170,17 +168,6 @@ class BookmarksViewModel(
                                 null
                             }
                         } else null
-                    }?.forEach { user ->
-                        user.id?.let { id ->
-                            bookmarks.filter { it.userId == id }
-                        }?.forEach { bookmark ->
-                            if (user.type != bookmark.userType || user.broadcasterType != bookmark.userBroadcasterType) {
-                                bookmarksRepository.update(bookmark.apply {
-                                    userType = user.type
-                                    userBroadcasterType = user.broadcasterType
-                                })
-                            }
-                        }
                     }
                 }
                 updatedUsers = true
@@ -316,6 +303,7 @@ class BookmarksViewModel(
         if (!updatedVideos) {
             viewModelScope.launch {
                 val bookmarks = bookmarksRepository.getAll()
+                val firstByVideo = bookmarks.firstByVideoId()
                 bookmarks.mapNotNull { it.videoId }.chunked(100).forEach { ids ->
                     helixRepository.getVideos(
                         networkLibrary = networkLibrary,
@@ -335,7 +323,7 @@ class BookmarksViewModel(
                         )
                     }.forEach { video ->
                         video.id.takeIf { !it.isNullOrBlank() }?.let { id ->
-                            bookmarks.find { it.videoId == id }
+                            firstByVideo[id]
                         }?.let { bookmark ->
                             if (bookmark.userId != video.channelId ||
                                 bookmark.userLogin != video.channelLogin ||
@@ -446,4 +434,35 @@ class BookmarksViewModel(
             }
         }
     }
+}
+
+internal suspend fun refreshBookmarkUsers(
+    bookmarks: List<Bookmark>,
+    ignored: List<BookmarkIgnoredUser>,
+    update: suspend (Bookmark) -> Unit,
+    load: suspend (List<String>) -> List<User>?,
+) {
+    val ignoredIds = ignored.mapTo(HashSet()) { it.userId }
+    val byUser = bookmarks.groupBy { it.userId }
+    // Requests retain duplicates and order. Ignored IDs only filter requests, never responses.
+    bookmarks.mapNotNull { it.userId?.takeUnless(ignoredIds::contains) }.chunked(100).forEach { ids ->
+        load(ids)?.forEach { user ->
+            user.id?.let { byUser[it] }?.forEach { bookmark ->
+                if (user.type != bookmark.userType || user.broadcasterType != bookmark.userBroadcasterType) {
+                    update(bookmark.apply {
+                        userType = user.type
+                        userBroadcasterType = user.broadcasterType
+                    })
+                }
+            }
+        }
+    }
+}
+
+internal fun List<Bookmark>.firstByVideoId(): Map<String, Bookmark> {
+    val first = HashMap<String, Bookmark>()
+    for (bookmark in this) {
+        bookmark.videoId?.let { first.getOrPut(it) { bookmark } }
+    }
+    return first
 }

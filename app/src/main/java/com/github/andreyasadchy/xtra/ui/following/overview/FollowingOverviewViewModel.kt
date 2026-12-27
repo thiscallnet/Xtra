@@ -86,11 +86,23 @@ private fun observeLiveStatus(state: StreamFeedState?, refreshing: Boolean) = fl
     }
 }
 
-internal class OverviewFeed(val keys: List<String>, streams: List<Stream>, val status: LiveStatus = LiveStatus.CURRENT) {
-    val live = streams.take(LIVE_SHELF_LIMIT)
-    val liveIds: Set<String> = if (overviewFeedLimit(keys) == Int.MAX_VALUE) {
-        streams.mapNotNullTo(hashSetOf()) { it.channelId }
-    } else emptySet()
+internal class OverviewFeed private constructor(
+    val keys: List<String>,
+    val live: List<Stream>,
+    val liveIds: Set<String>,
+    val status: LiveStatus,
+) {
+    constructor(keys: List<String>, streams: List<Stream>) : this(
+        keys,
+        streams.take(LIVE_SHELF_LIMIT),
+        if (overviewFeedLimit(keys) == Int.MAX_VALUE) {
+            streams.mapNotNullTo(hashSetOf()) { it.channelId }
+        } else emptySet(),
+        LiveStatus.CURRENT,
+    )
+
+    fun withStatus(status: LiveStatus) =
+        if (this.status == status) this else OverviewFeed(keys, live, liveIds, status)
 }
 
 internal fun overviewFeedLimit(keys: List<String>): Int = when {
@@ -154,11 +166,11 @@ class FollowingOverviewViewModel(
         val limit = overviewFeedLimit(keys)
         if (limit == 0) flowOf(OverviewFeed(keys, emptyList()))
         else combine(
-            streamFeedCache.activeItemsFlow(key, limit),
+            streamFeedCache.activeItemsFlow(key, limit).map { OverviewFeed(keys, it) },
             combine(streamFeedCache.observeState(key), refreshCoordinator.isRefreshing(key), ::Pair)
                 .flatMapLatest { (state, refreshing) -> observeLiveStatus(state, refreshing) }
                 .distinctUntilChanged(),
-        ) { streams, status -> OverviewFeed(keys, streams, status) }
+        ) { feed, status -> feed.withStatus(status) }
     }
 
     private val recentFollowedVideos = MutableStateFlow<List<Video>>(emptyList())

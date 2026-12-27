@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.db.CachedGameFeedItem
 import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
@@ -172,14 +173,17 @@ class DiscoverViewModel(
             }
         }
         viewModelScope.launch {
-            gameFeedCache.activeItemsFlow(topGamesSpec.key, CATEGORY_LIMIT).collect { items ->
-                topGamesSection.update { current ->
-                    current.copy(
-                        data = items.map { it.toGame() },
-                        hasLoadedOnce = current.hasLoadedOnce || items.isNotEmpty(),
-                    )
+            gameFeedCache.activeItemsFlow(topGamesSpec.key, CATEGORY_LIMIT)
+                .distinctUntilChanged(::sameCategoryStrip)
+                .collect { items ->
+                    val games = items.map { it.toGame() }
+                    topGamesSection.update { current ->
+                        current.copy(
+                            data = games,
+                            hasLoadedOnce = current.hasLoadedOnce || games.isNotEmpty(),
+                        )
+                    }
                 }
-            }
         }
         viewModelScope.launch {
             topGamesSection
@@ -439,6 +443,25 @@ class DiscoverViewModel(
             }
         }
     }
+}
+
+// A new cache generation can contain the same visible categories. Compare the
+// inputs to toGame() in display order before decoding tags and allocating Games.
+internal fun sameCategoryStrip(
+    first: List<CachedGameFeedItem>,
+    second: List<CachedGameFeedItem>,
+): Boolean = first.size == second.size && first.indices.all { index ->
+    val old = first[index]
+    val new = second[index]
+    old === new || (old.feedKey == new.feedKey &&
+        old.itemKey == new.itemKey &&
+        old.gameId == new.gameId &&
+        old.gameSlug == new.gameSlug &&
+        old.gameName == new.gameName &&
+        old.boxArtURL == new.boxArtURL &&
+        old.viewerCount == new.viewerCount &&
+        old.broadcasterCount == new.broadcasterCount &&
+        old.tags == new.tags)
 }
 
 private fun recommendationStreamsSame(
