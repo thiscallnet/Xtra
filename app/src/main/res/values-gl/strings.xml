@@ -93,6 +93,7 @@
     <string name="search">Buscar</string>
     <string name="chat_replay_unavailable">A repetición do chat non está dispoñible</string>
     <string name="video_subscribers_only">Este vídeo só está dispoñible para subscritores.</string>
+    <string name="vod_decoder_stopped">A reprodución detívose. Téntao de novo ou cambia a calidade.</string>
     <string name="player_error">Erro do reprodutor, reintentando…</string>
     <string name="picture_in_picture">Imaxe dentro de imaxe</string>
     <string name="source_vod_start">Inicio: %s</string>

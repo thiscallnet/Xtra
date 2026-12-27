@@ -93,6 +93,7 @@
     <string name="search">Suchen</string>
     <string name="chat_replay_unavailable">Chat-Wiederholung ist nicht verfügbar</string>
     <string name="video_subscribers_only">Dieses Video ist nur für Abonnenten verfügbar</string>
+    <string name="vod_decoder_stopped">Wiedergabe gestoppt. Erneut versuchen oder Qualität ändern.</string>
     <string name="player_error">Abspielfehler. Erneuter Versuch</string>
     <string name="picture_in_picture">Bild-in-Bild</string>
     <string name="source_vod_start">Start: %s</string>

@@ -1582,6 +1582,62 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun replySwipePreservesStandaloneSpriteUpdates() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val sheet = Bitmap.createBitmap(6, 3, Bitmap.Config.ARGB_8888)
+        sheet.eraseColor(Color.RED)
+        Canvas(sheet).drawRect(3f, 0f, 6f, 3f, Paint().apply { color = Color.BLUE })
+        val atlas = FrameAtlas(sheet, intArrayOf(1, 1, 2, 30_000, 30_000))
+        val sprite = atlas.newDrawable()
+        val spec = ChatAssetSpec(ChatAssetKey("swipe"), 1, 1, 32)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { sprite } })
+        val attached = attachView(repository)
+        val view = attached.view
+        var replied = false
+        fun touch(action: Int, x: Float) {
+            val event = MotionEvent.obtain(0, 40, action, x, 20f, 0)
+            try {
+                assertTrue(view.onTouchEvent(event))
+            } finally {
+                event.recycle()
+            }
+        }
+        try {
+            runOnMain {
+                view.layoutDirection = View.LAYOUT_DIRECTION_LTR
+                view.swipeReplyAction = { { replied = true } }
+                view.bind(row(spec))
+            }
+            awaitSettled(repository, listOf(spec.key))
+            awaitPreDraw(view)
+            runOnMain {
+                assertTrue(view.isHardwareAccelerated && sprite.isRunning && sprite.layerOnly)
+                touch(MotionEvent.ACTION_DOWN, 10f)
+                touch(MotionEvent.ACTION_MOVE, 590f)
+            }
+            awaitPreDraw(view) // Force an inline draw while the reply offset is nonzero.
+            // The old node must not consume this update while the sprite is inline.
+            runOnMain { atlas.tick(atlas.startedAt + 30_000) }
+            awaitAtlasFrame(view) { pixels -> pixels.count { it == Color.BLUE } == 32 * 32 }
+            runOnMain { touch(MotionEvent.ACTION_UP, 590f) }
+            awaitPreDraw(view)
+            runOnMain {
+                assertTrue(replied)
+                assertTrue(sprite.isRunning && sprite.layerOnly)
+                // A node-only update changes pixels without invalidating the text row.
+                assertFalse(view.isDirty)
+                atlas.tick(atlas.startedAt + 60_000)
+                assertFalse(view.isDirty)
+            }
+            awaitAtlasFrame(view) { pixels -> pixels.count { it == Color.RED } == 32 * 32 }
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun sharedAtlasUpdatesBothStandaloneAndOverlaidEmotes() = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
         // Long frame durations let the test drive a single transition without racing vsync.
@@ -1606,28 +1662,9 @@ class ChatMessageTextViewTest {
             }
             awaitSettled(repository, listOf(plain.key, overlay.key))
             awaitPreDraw(view)
-            val rect = runOnMainValue {
-                assertTrue(view.isHardwareAccelerated)
-                val location = IntArray(2)
-                view.getLocationInWindow(location)
-                Rect(0, 0, view.width, view.height).apply { offset(location[0], location[1]) }
-            }
-            lateinit var window: android.view.Window
-            requireNotNull(host).onActivity { window = it.window }
-            val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            val handler = Handler(Looper.getMainLooper())
-            suspend fun awaitFrame(color: Int) = withTimeout(5_000) {
-                while (true) {
-                    val copied = CompletableDeferred<Int>()
-                    PixelCopy.request(window, Rect(rect), bitmap, { copied.complete(it) }, handler)
-                    assertEquals(PixelCopy.SUCCESS, copied.await())
-                    bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-                    if (pixels.count { it == color } == 2 * 32 * 32 - 16 * 16 &&
-                        pixels.count { it == Color.GREEN } == 16 * 16
-                    ) break
-                    delay(32)
-                }
+            suspend fun awaitFrame(color: Int) = awaitAtlasFrame(view) { pixels ->
+                pixels.count { it == color } == 2 * 32 * 32 - 16 * 16 &&
+                    pixels.count { it == Color.GREEN } == 16 * 16
             }
             awaitFrame(Color.RED)
             // No forced invalidate here. A node-only update would leave the composite red.
@@ -2611,6 +2648,30 @@ class ChatMessageTextViewTest {
             (textLayout.getPrimaryHorizontal(start) + textLayout.getPrimaryHorizontal(end)) / 2f
         val y = view.totalPaddingTop + (textLayout.getLineTop(line) + textLayout.getLineBottom(line)) / 2f
         return x to y
+    }
+
+    private suspend fun awaitAtlasFrame(view: ChatMessageTextView, matches: (IntArray) -> Boolean) {
+        val rect = runOnMainValue {
+            assertTrue(view.isHardwareAccelerated)
+            val location = IntArray(2)
+            view.getLocationInWindow(location)
+            Rect(0, 0, view.width, view.height).apply { offset(location[0], location[1]) }
+        }
+        lateinit var window: android.view.Window
+        requireNotNull(host).onActivity { window = it.window }
+        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        val handler = Handler(Looper.getMainLooper())
+        withTimeout(5_000) {
+            while (true) {
+                val copied = CompletableDeferred<Int>()
+                PixelCopy.request(window, Rect(rect), bitmap, { copied.complete(it) }, handler)
+                assertEquals(PixelCopy.SUCCESS, copied.await())
+                bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                if (matches(pixels)) break
+                delay(32)
+            }
+        }
     }
 
     private fun awaitPreDraw(view: View) {

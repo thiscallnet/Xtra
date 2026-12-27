@@ -561,6 +561,29 @@ class ControlledVaftPlaylistInstrumentedTest {
         } finally { controlled.close() }
     }
 
+    @Test fun publishedTwitchPartSurvivesControlledFeedRebuilds() {
+        val controlled = controlled(Network())
+        try {
+            val factory = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true, transform = controlled::transform)
+            val master = HlsMultivariantPlaylist.createSingleVariantMultivariantPlaylist(uri.toString())
+            fun refresh(last: Int, prior: HlsMediaPlaylist?, hint: Boolean = true): HlsMediaPlaylist {
+                val raw = media(0..last) + if (hint) "#EXT-X-TWITCH-PREFETCH:s${last + 1}.ts\n" else ""
+                return factory.createPlaylistParser(master, prior)
+                    .parse(uri, ByteArrayInputStream(raw.toByteArray())) as HlsMediaPlaylist
+            }
+            val first = refresh(2, null)
+            val second = refresh(3, first)
+            val third = refresh(4, second, hint = false)
+            assertEquals(first.trailingParts.single().url, second.segments[3].parts.single().url)
+            assertEquals(first.trailingParts.single().url, third.segments[3].parts.single().url)
+            assertEquals(second.trailingParts.single().url, third.segments[4].parts.single().url)
+            assertEquals(6_000_000L, third.segments[3].parts.single().relativeStartTimeUs)
+            assertTrue(third.trailingParts.isEmpty())
+        } finally {
+            controlled.close()
+        }
+    }
+
     @Test fun freshKnownRouteKeepsVerifiedPartsBeforeNextFullSegment() {
         val network = Network().apply { response = media(0..4) }
         val controlled = controlled(network)

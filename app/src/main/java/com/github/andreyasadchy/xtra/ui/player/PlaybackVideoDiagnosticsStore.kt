@@ -15,12 +15,18 @@ import kotlin.math.roundToInt
 
 /** Small lock-free snapshot store shared by Media3 callbacks and the service command path. */
 class PlaybackVideoDiagnosticsStore {
-    private data class LastLoadError(
+    internal data class LastLoadError(
         val type: String,
         val httpStatus: Int?,
         val requestType: String,
+        val taskId: Long,
         val elapsedRealtimeMs: Long,
-    )
+    ) {
+        // Media3 reports the end time on completion. Retries keep the original task ID.
+        fun isRecoveredBy(completedTaskId: Long, completedAtMs: Long, durationMs: Long): Boolean =
+            completedAtMs >= elapsedRealtimeMs &&
+                (completedTaskId == taskId || completedAtMs - durationMs.coerceAtLeast(0L) >= elapsedRealtimeMs)
+    }
 
     private data class PendingVideoSize(val width: Int, val height: Int)
     private data class ConfirmedVideoQuality(
@@ -107,13 +113,15 @@ class PlaybackVideoDiagnosticsStore {
         type: String,
         httpStatus: Int?,
         requestType: String,
-        elapsedRealtimeMs: Long = SystemClock.elapsedRealtime(),
+        taskId: Long,
+        elapsedRealtimeMs: Long,
     ) {
         lastLoadError.set(
             LastLoadError(
                 type = type.take(MAX_LOAD_ERROR_TYPE_LENGTH),
                 httpStatus = httpStatus?.takeIf { it in 100..599 },
                 requestType = requestType.take(MAX_LOAD_ERROR_REQUEST_TYPE_LENGTH),
+                taskId = taskId,
                 elapsedRealtimeMs = elapsedRealtimeMs,
             ),
         )
@@ -121,12 +129,14 @@ class PlaybackVideoDiagnosticsStore {
 
     fun clearLoadError(
         completedRequestType: String,
-        requestStartedElapsedRealtimeMs: Long,
+        taskId: Long,
+        completedAtMs: Long,
+        durationMs: Long,
     ) {
         lastLoadError.updateAndGet { error ->
             error?.takeUnless {
                 it.requestType == completedRequestType &&
-                    requestStartedElapsedRealtimeMs >= it.elapsedRealtimeMs
+                    it.isRecoveredBy(taskId, completedAtMs, durationMs)
             }
         }
     }

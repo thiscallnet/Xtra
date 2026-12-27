@@ -93,6 +93,7 @@
     <string name="search">Поиск</string>
     <string name="chat_replay_unavailable">Повтор чата недоступен</string>
     <string name="video_subscribers_only">Видео только для подписчиков</string>
+    <string name="vod_decoder_stopped">Воспроизведение остановлено. Повторите попытку или измените качество.</string>
     <string name="player_error">Ошибка воспроизведения. Переподключение</string>
     <string name="picture_in_picture">Картинка в картинке</string>
     <string name="source_vod_start">Начало: %s</string>

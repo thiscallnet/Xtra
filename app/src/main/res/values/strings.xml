@@ -972,6 +972,7 @@ Tap to search everywhere</string>
     <string name="search_history_matches">Recent</string>
     <string name="chat_replay_unavailable">Chat replay is unavailable</string>
     <string name="video_subscribers_only">This video is only available to subscribers.</string>
+    <string name="vod_decoder_stopped">Playback stopped. Retry or choose another quality.</string>
     <string name="player_error">Player error, retrying…</string>
     <string name="playback_troubleshoot_title">Playback problem report</string>
     <string name="playback_troubleshoot_repeated">Buffering stopped %1$d times in 2 minutes</string>

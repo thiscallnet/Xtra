@@ -14,6 +14,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -28,8 +29,47 @@ import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Opt in with -e videoBenchmark true and an eight-second AVC/AAC TS in cache/video-benchmark.ts. */
+/**
+ * Opt in with -e videoBenchmark true and an eight-second AVC/AAC TS in cache/video-benchmark.ts.
+ * Add -e codecQueueBenchmark true to compare queueing with deadlines off. Media3 applies the
+ * queueing mode to both audio and video. Its default can already be asynchronous.
+ */
 class VideoDeadlineBenchmark {
+    private enum class QueueMode { DEFAULT, SYNC, ASYNC }
+
+    private class QueueMetrics : AnalyticsListener {
+        var video = "none"
+        var audio = "none"
+        var underruns = 0
+
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            video = decoderName
+        }
+
+        override fun onAudioDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            audio = decoderName
+        }
+
+        override fun onAudioUnderrun(
+            eventTime: AnalyticsListener.EventTime,
+            bufferSize: Int,
+            bufferSizeMs: Long,
+            elapsedSinceLastFeedMs: Long,
+        ) {
+            underruns++
+        }
+    }
+
     @Test
     fun replayIdenticalTransport() {
         assumeTrue(InstrumentationRegistry.getArguments().getString("videoBenchmark") == "true")
@@ -47,9 +87,20 @@ class VideoDeadlineBenchmark {
                     surface = SurfaceView(it)
                     it.root.addView(surface, it.resources.displayMetrics.widthPixels, it.resources.displayMetrics.widthPixels * 9 / 16)
                 }
-                // Warm both paths, then alternate which one goes first.
-                val order = listOf(false, true, false, true, true, false, true, false, false, true)
-                for ((index, deadlines) in order.withIndex()) {
+                val compareQueues = InstrumentationRegistry.getArguments().getString("codecQueueBenchmark") == "true"
+                val warmups = if (compareQueues) 3 else 2
+                val order = if (compareQueues) {
+                    // Warm once per mode, then rotate so each mode runs first, second and third.
+                    val modes = QueueMode.entries
+                    (modes + modes + modes.drop(1) + modes.take(1) + modes.drop(2) + modes.take(2))
+                        .map { it to false }
+                } else {
+                    listOf(false, true, false, true, true, false, true, false, false, true)
+                        .map { QueueMode.DEFAULT to it }
+                }
+                for ((index, setting) in order.withIndex()) {
+                    val (queueMode, deadlines) = setting
+                    val metrics = if (compareQueues) QueueMetrics() else null
                     val done = CountDownLatch(1)
                     var failure: PlaybackException? = null
                     val calls = AtomicInteger()
@@ -85,10 +136,16 @@ class VideoDeadlineBenchmark {
                         }
                         factory.enableNativePlayback()
                         factory.useVideoDeadlines = deadlines
+                        when (queueMode) {
+                            QueueMode.DEFAULT -> Unit
+                            QueueMode.SYNC -> factory.forceDisableMediaCodecAsynchronousQueueing()
+                            QueueMode.ASYNC -> factory.forceEnableMediaCodecAsynchronousQueueing()
+                        }
                         val source = HlsMediaSource.Factory(DefaultDataSource.Factory(activity))
                             .setExtractorFactory(NativeHlsExtractorFactory())
                             .createMediaSource(MediaItem.fromUri(Uri.fromFile(manifest)))
                         player = ExoPlayer.Builder(activity, factory).build()
+                        if (metrics != null) player.addAnalyticsListener(metrics)
                         player.setVideoSurfaceView(surface)
                         player.addListener(object : Player.Listener {
                             override fun onPlayerError(error: PlaybackException) {
@@ -113,11 +170,16 @@ class VideoDeadlineBenchmark {
                             val counters = checkNotNull(player.videoDecoderCounters)
                             counters.ensureUpdated()
                             check(counters.renderedOutputBufferCount > 0)
+                            val details = if (metrics == null) "" else {
+                                " queue=$queueMode video=${metrics.video} audio=${metrics.audio}" +
+                                    " underruns=${metrics.underruns} inputDrops=${counters.droppedInputBufferCount}" +
+                                    " maxConsecutive=${counters.maxConsecutiveDroppedBufferCount}"
+                            }
                             Log.i(
                                 "VideoBench",
-                                "run=${index - 2} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
+                                "run=${index - warmups} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
                                     "rendered=${counters.renderedOutputBufferCount} drops=${counters.droppedBufferCount} " +
-                                    "width=${player.videoSize.width} height=${player.videoSize.height}",
+                                    "width=${player.videoSize.width} height=${player.videoSize.height}$details",
                             )
                         } finally {
                             player.release()

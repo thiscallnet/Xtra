@@ -350,6 +350,17 @@ private fun useInventoryDropState(
     }
     .toList()
 
+internal inline fun dispatchAcceptedChatMessage(
+    message: ChatMessage,
+    fromReplay: Boolean,
+    append: (List<ChatMessage>) -> Unit,
+    recordUsers: (List<ChatMessage>) -> Unit,
+) {
+    val messages = listOf(message)
+    append(messages)
+    if (!fromReplay) recordUsers(messages)
+}
+
 internal fun appendChatMessageToHistory(
     messages: MutableList<ChatMessage>,
     message: ChatMessage,
@@ -2080,18 +2091,19 @@ class ChatViewModel(
                 ),
             )
         }
-        synchronized(chatMessages) {
-            val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
-            chatRevision++
-            chatMutationEvents.trySend(
-                ChatMutation.Append(
-                    revision = chatRevision,
-                    messages = listOf(message),
-                    trimCount = removeCount,
+        dispatchAcceptedChatMessage(message, fromReplay = replayPositionMs != null, append = { messages ->
+            synchronized(chatMessages) {
+                val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
+                chatRevision++
+                chatMutationEvents.trySend(
+                    ChatMutation.Append(
+                        revision = chatRevision,
+                        messages = messages,
+                        trimCount = removeCount,
+                    )
                 )
-            )
-        }
-        recordChatUsers(listOf(message))
+            }
+        }, recordUsers = ::recordChatUsers)
     }
 
     fun isSlowModeBlocked(): Boolean = slowModeState.value.blocked

@@ -494,6 +494,7 @@
     <string name="search">Hledat</string>
     <string name="chat_replay_unavailable">Přehrání chatu není k dispozici</string>
     <string name="video_subscribers_only">Toto video je dostupné pouze odběratelům.</string>
+    <string name="vod_decoder_stopped">Přehrávání se zastavilo. Zkuste to znovu nebo změňte kvalitu.</string>
     <string name="player_error">Chyba přehrávače, opakování…</string>
 
     <string name="playback_troubleshoot_title">Přehled problému s přehráváním</string>

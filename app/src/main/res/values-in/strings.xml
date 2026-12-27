@@ -93,6 +93,7 @@
     <string name="search">Cari</string>
     <string name="chat_replay_unavailable">Rekaman chat tidak tersedia</string>
     <string name="video_subscribers_only">Video ini hanya tersedia untuk subscriber</string>
+    <string name="vod_decoder_stopped">Pemutaran berhenti. Coba lagi atau pilih kualitas lain.</string>
     <string name="player_error">Pemutar eror. Mencoba kembali</string>
     <string name="picture_in_picture">Gambar-dalam-Gambar</string>
     <string name="source_vod_start">Mulai: %s</string>
