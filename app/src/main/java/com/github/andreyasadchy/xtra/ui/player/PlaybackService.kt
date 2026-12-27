@@ -938,7 +938,11 @@ class PlaybackService : MediaSessionService() {
                     "live event=$event t=${SystemClock.elapsedRealtime()} state=${player.playbackState} " +
                         "playing=${player.isPlaying} buffer=${player.totalBufferedDuration} offset=${player.currentLiveOffset} " +
                         "queued=${counters?.queuedInputBufferCount} rendered=${counters?.renderedOutputBufferCount} " +
-                        "dropped=${counters?.droppedBufferCount} skipped=${counters?.skippedInputBufferCount}$load",
+                        "dropped=${counters?.droppedBufferCount} skipped=${counters?.skippedInputBufferCount}$load " +
+                        "droppedInput=${counters?.droppedInputBufferCount} skippedOutput=${counters?.skippedOutputBufferCount} " +
+                        "toKeyframe=${counters?.droppedToKeyframeCount} maxConsecutive=${counters?.maxConsecutiveDroppedBufferCount} " +
+                        "processingOffsetUs=${counters?.totalVideoFrameProcessingOffsetUs} " +
+                        "processingCount=${counters?.videoFrameProcessingOffsetCount}",
                 )
             }
 

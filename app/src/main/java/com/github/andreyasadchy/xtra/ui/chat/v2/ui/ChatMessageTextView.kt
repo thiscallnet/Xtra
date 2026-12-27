@@ -75,6 +75,9 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.preview.formatClipDuration
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.parseClipTimestamp
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatNamePaint
 import com.github.andreyasadchy.xtra.ui.view.CenteredImageSpan
+import java.util.Collections
+import java.util.IdentityHashMap
+import java.util.WeakHashMap
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -142,8 +145,12 @@ open class ChatMessageTextView private constructor(
     private var initialPaddingEnd = layoutPaddingEnd + edgePaddingPx()
     private val initialPaddingBottom = paddingBottom
     private var keys = emptySet<ChatAssetKey>()
-    private val drawables = HashMap<ChatAssetKey, Drawable>()
-    private val drawableHandles = HashMap<ChatAssetKey, ChatImageHandle>()
+    private class RowDrawable(val handle: ChatImageHandle, val drawable: Drawable) {
+        var drawnIn = -1L
+    }
+
+    private val drawables = HashMap<ChatAssetKey, RowDrawable>()
+    private var animationPeers: IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>>? = null
     private val assetObservers = HashMap<ChatAssetKey, ChatObserverRegistration>()
     private val stagedAssetObservers = HashMap<ChatAssetKey, ChatObserverRegistration>()
     private val clipMetadataObservers = HashMap<String, ChatObserverRegistration>()
@@ -367,7 +374,8 @@ open class ChatMessageTextView private constructor(
     private fun bindRow(row: ChatRowUiModel, bindAssets: ChatRowBindAssets) {
         restoreInteractionBackground()
         invalidateClipDrawCache()
-        if (boundMessageId != row.id) {
+        val sameMessage = boundMessageId == row.id
+        if (!sameMessage) {
             cancelTouchGesture()
             latchedFailedCompositionKeys.clear()
             latchedFailedDirectKeys.clear()
@@ -381,9 +389,18 @@ open class ChatMessageTextView private constructor(
         isLongClickable = onMessageLongClick != null || onEmoteLongClick != null || onEmoteMessageLongClick != null
         val oldKeys = keys
         val oldClipPreviewSlugs = clipPreviewSlugs
-        drawables.values.forEach(Drawable::disconnectAndStopIfNeeded)
-        drawables.clear()
-        drawableHandles.clear()
+        // A decoded dimension or style refresh rebuilds the spans. Keep unchanged
+        // animations in phase, but never carry a preview, changed handle or removed
+        // composition across the bind.
+        if (drawables.isNotEmpty()) {
+            val sameAssets = sameMessage && initialAssetSpecs == bindAssets.initialAssetSpecs
+            drawables.entries.removeAll { (key, entry) ->
+                val keep = sameAssets && key in bindAssets.animatedPieceAssetKeys &&
+                    key in animatedPieceAssetKeys && (assets.peek(key) as? ChatAssetState.Ready)?.image === entry.handle
+                if (!keep) entry.drawable.disconnectAndStopIfNeeded()
+                !keep
+            }
+        }
         val newKeys = bindAssets.observedKeys()
         oldKeys.forEach { if (it !in newKeys) removeAssetObserver(it) }
         keys = newKeys
@@ -740,7 +757,9 @@ open class ChatMessageTextView private constructor(
         } else {
             ChatRenderDiagnostics.recordDrawOnlyInvalidation()
         }
-        postInvalidateOnAnimation()
+        // The coalescer already dispatched in the animation phase. Include this
+        // refresh in the same traversal as requestLayout and any incoming rows.
+        invalidate()
     }
 
     private fun observeAsset(key: ChatAssetKey) {
@@ -862,8 +881,7 @@ open class ChatMessageTextView private constructor(
     // Repeated emotes share a drawable. Only reuse a successful lookup inside one
     // draw pass so eviction, retries and animation visibility are checked next frame.
     private var drawingRow = false
-    private var lastDrawKey: ChatAssetKey? = null
-    private var lastDrawable: Drawable? = null
+    private var drawPass = 0L
     private var spriteLayer: ChatSpriteLayer? = null
 
     private fun placeSprite(sprite: AtlasSprite, left: Int, top: Int): Boolean {
@@ -900,6 +918,7 @@ open class ChatMessageTextView private constructor(
             canvas.translate(replyOffset, 0f)
         }
         try {
+            drawPass++
             drawingRow = true
             if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
                 spriteLayer?.begin(width, height)
@@ -919,8 +938,6 @@ open class ChatMessageTextView private constructor(
             if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
                 spriteLayer?.finish(canvas)
             }
-            lastDrawKey = null
-            lastDrawable = null
             if (swiping) canvas.restore()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
         }
@@ -1029,7 +1046,7 @@ open class ChatMessageTextView private constructor(
         val thumbBottom = top + height - 6 * density
         card.thumbnailSpec?.let { spec ->
             if (!isDirectAssetFailureLatched(spec.key)) drawableFor(spec.key)?.let { drawable ->
-                drawable.setBounds(0, 0, thumbRight.toInt() - thumbLeft.toInt(), thumbBottom.toInt() - thumbTop.toInt())
+                drawable.setChatBounds(thumbRight.toInt() - thumbLeft.toInt(), thumbBottom.toInt() - thumbTop.toInt())
                 val saveCount = canvas.save()
                 canvas.translate(thumbLeft.toInt().toFloat(), thumbTop.toInt().toFloat())
                 drawable.draw(canvas)
@@ -1577,27 +1594,22 @@ open class ChatMessageTextView private constructor(
         previewKey != null && assets.peek(previewKey) is ChatAssetState.Ready
 
     private fun drawableFor(key: ChatAssetKey): Drawable? {
-        if (key == lastDrawKey) return lastDrawable
+        val cached = drawables[key]
+        if (drawingRow && cached?.drawnIn == drawPass) return cached.drawable
         val handle = (assets.peek(key) as? ChatAssetState.Ready)?.image ?: return null
-        val drawable = if (drawableHandles[key] !== handle) {
-            drawables.remove(key)?.also(Drawable::disconnectAndStopIfNeeded)
-            drawableHandles[key] = handle
+        val entry = if (cached != null && cached.handle === handle) cached else {
+            cached?.drawable?.disconnectAndStopIfNeeded()
             val created = handle.newDrawable()
             if (created == null) {
-                drawableHandles.remove(key)
+                drawables.remove(key)
                 assets.retryIfDrawableUnavailable(key)
                 return null
             }
-            created.also { drawables[key] = it }
-        } else {
-            drawables[key] ?: return null
+            RowDrawable(handle, created).also { drawables[key] = it }
         }
-        updateAnimationState(key, drawable)
-        if (drawingRow) {
-            lastDrawKey = key
-            lastDrawable = drawable
-        }
-        return drawable
+        updateAnimationState(key, entry.drawable)
+        if (drawingRow) entry.drawnIn = drawPass
+        return entry.drawable
     }
 
     fun recycle() {
@@ -1611,9 +1623,8 @@ open class ChatMessageTextView private constructor(
         stagedAssetObservers.keys.toList().forEach(::removeStagedAssetObserver)
         clipMetadataObservers.keys.toList().forEach(::removeClipMetadataObserver)
         clipThumbnailObservers.keys.toList().forEach(::removeClipThumbnailObserver)
-        drawables.values.forEach(Drawable::disconnectAndStopIfNeeded)
+        drawables.values.forEach { it.drawable.disconnectAndStopIfNeeded() }
         drawables.clear()
-        drawableHandles.clear()
         keys = emptySet()
         animatedPieceAssetKeys = emptySet()
         animatedAssetKeys = emptySet()
@@ -1653,7 +1664,7 @@ open class ChatMessageTextView private constructor(
         flattened: List<ChatAssetSpec>,
     ): ChatAssetRenderState {
         for (layer in flattened) {
-            if (layer.key == lastDrawKey) continue
+            if (drawingRow && drawables[layer.key]?.drawnIn == drawPass) continue
             val state = assets.peek(layer.key)
             if (state is ChatAssetState.Ready || layer.hasPreview()) continue
             if (compositionKey in latchedFailedCompositionKeys ||
@@ -1676,8 +1687,8 @@ open class ChatMessageTextView private constructor(
     }
 
     private fun updateDrawableAnimations() {
-        drawables.forEach { (key, drawable) ->
-            updateAnimationState(key, drawable)
+        drawables.forEach { (key, entry) ->
+            updateAnimationState(key, entry.drawable)
         }
     }
 
@@ -1685,13 +1696,49 @@ open class ChatMessageTextView private constructor(
         val animatable = drawable as? Animatable ?: return
         val shouldRun = animateGifs && renderingActive && windowAttached && aggregatedVisible && key in animatedAssetKeys
         if (shouldRun) {
-            drawable.callback = this
+            val owner = drawable.callback
+            if (owner !== this) {
+                if (owner is ChatMessageTextView) {
+                    owner.peerMap().getOrPut(drawable) { Collections.newSetFromMap(WeakHashMap()) }.add(this)
+                } else {
+                    drawable.callback = this
+                }
+            }
             if (!animatable.isRunning) {
                 animatable.start()
                 ChatRenderDiagnostics.recordAnimationStarted()
             }
         } else {
             drawable.disconnectAndStopIfNeeded()
+        }
+    }
+
+    // Coil's ScaleDrawable has no ConstantState. Only allocate a peer set when two
+    // visible rows actually receive the same instance. Its callback owns the set.
+    private fun peerMap(): IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>> =
+        animationPeers ?: IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>>().also {
+            animationPeers = it
+        }
+
+    private fun Drawable.disconnectAndStopIfNeeded() {
+        val row = this@ChatMessageTextView
+        val peers = row.animationPeers?.remove(this)
+        val owner = callback
+        if (owner is ChatMessageTextView && owner !== row) {
+            owner.animationPeers?.get(this)?.remove(row)
+            return
+        }
+        val next = peers?.firstOrNull()
+        if (peers != null && next != null) {
+            peers.remove(next)
+            if (peers.isNotEmpty()) next.peerMap()[this] = peers
+            callback = next
+            return
+        }
+        callback = null
+        if (this is Animatable && isRunning) {
+            stop()
+            ChatRenderDiagnostics.recordAnimationStopped()
         }
     }
 
@@ -1721,7 +1768,7 @@ open class ChatMessageTextView private constructor(
             stagedAssetObservers.keys.toList().forEach(::removeStagedAssetObserver)
             clipMetadataObservers.keys.toList().forEach(::removeClipMetadataObserver)
             clipThumbnailObservers.keys.toList().forEach(::removeClipThumbnailObserver)
-            drawables.forEach { (key, drawable) -> updateAnimationState(key, drawable) }
+            updateDrawableAnimations()
         }
     }
 
@@ -1757,7 +1804,7 @@ open class ChatMessageTextView private constructor(
         stagedAssetObservers.keys.toList().forEach(::removeStagedAssetObserver)
         clipMetadataObservers.keys.toList().forEach(::removeClipMetadataObserver)
         clipThumbnailObservers.keys.toList().forEach(::removeClipThumbnailObserver)
-        drawables.values.forEach(Drawable::disconnectAndStopIfNeeded)
+        drawables.values.forEach { it.drawable.disconnectAndStopIfNeeded() }
         super.onDetachedFromWindow()
     }
 
@@ -1778,9 +1825,10 @@ open class ChatMessageTextView private constructor(
     }
 
     override fun verifyDrawable(who: Drawable): Boolean =
-        super.verifyDrawable(who) || drawables.values.any { it === who }
+        super.verifyDrawable(who) || drawables.values.any { it.drawable === who }
 
     override fun invalidateDrawable(drawable: Drawable) {
+        animationPeers?.get(drawable)?.forEach { it.invalidate() }
         if (BuildConfig.PERF_DIAGNOSTICS && drawable is Animatable) {
             ChatRenderDiagnostics.recordAnimationInvalidation((drawable as Animatable).isRunning)
         }
@@ -1801,13 +1849,21 @@ private fun chatRowBackgroundColor(color: Int, row: ChatRowUiModel): Int =
 
 private fun Int?.orZero(): Int = this ?: 0
 
-private fun Drawable.disconnectAndStopIfNeeded() {
+private fun Drawable.setChatBounds(width: Int, height: Int) {
+    val old = bounds
+    if (old.left == 0 && old.top == 0 && old.right == width && old.bottom == height) return
+    // setBounds invalidates the previous rectangle synchronously. Two rows using
+    // different sizes would continually invalidate each other while drawing.
+    val owner = callback
+    if (owner !is ChatMessageTextView || old.isEmpty) {
+        setBounds(0, 0, width, height)
+        return
+    }
     callback = null
-    (this as? Animatable)?.let { animatable ->
-        if (animatable.isRunning) {
-            animatable.stop()
-            ChatRenderDiagnostics.recordAnimationStopped()
-        }
+    try {
+        setBounds(0, 0, width, height)
+    } finally {
+        callback = owner
     }
 }
 
@@ -2003,7 +2059,7 @@ private class ChatAssetSpan(
             val layerTop = (centerY - height / 2f).roundToInt()
             // Repeated emotes share a drawable within the row. Move the canvas instead
             // of invalidating its bounds at every occurrence on every animation frame.
-            drawable.setBounds(0, 0, layerSpec.computedWidth, layerSpec.targetHeight)
+            drawable.setChatBounds(layerSpec.computedWidth, layerSpec.targetHeight)
             if (drawable is AtlasSprite && canvas.isHardwareAccelerated) {
                 if (layerSpecs.size == 1 && layerSpec.effects == 0) {
                     if (placeSprite(drawable, left, layerTop)) continue
