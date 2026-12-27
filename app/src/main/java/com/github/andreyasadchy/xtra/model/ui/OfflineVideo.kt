@@ -67,6 +67,7 @@ class OfflineVideo(
     val playlistToFile: Boolean = false,
     val live: Boolean = false,
     var lastSegmentUrl: String? = null,
+    var vodManifestHash: String? = null,
     var liveCommentsArrayStarted: Boolean = false,
 ) : Parcelable {
 

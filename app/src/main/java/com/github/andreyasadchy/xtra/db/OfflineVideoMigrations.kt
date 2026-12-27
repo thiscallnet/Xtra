@@ -52,6 +52,13 @@ internal object OfflineVideoMigrations {
         db.execSQL("ALTER TABLE videos ADD COLUMN lastSegmentUrl TEXT")
     }
 
+    val FROM_55 = Migration(55, 56) { db ->
+        val hasManifestHash = db.query("SELECT * FROM videos LIMIT 0").use {
+            it.getColumnIndex("vodManifestHash") >= 0
+        }
+        if (!hasManifestHash) db.execSQL("ALTER TABLE videos ADD COLUMN vodManifestHash TEXT")
+    }
+
     val FROM_34 = Migration(34, 35) { db ->
         db.execSQL("ALTER TABLE videos ADD COLUMN liveCommentsArrayStarted INTEGER NOT NULL DEFAULT 0")
     }

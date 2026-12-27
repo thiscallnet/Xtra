@@ -3,6 +3,8 @@ package com.github.andreyasadchy.xtra.ui.download
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.util.VodAvailability
 import com.github.andreyasadchy.xtra.util.vodAvailability
+import com.github.andreyasadchy.xtra.util.m3u8.MediaPlaylist
+import com.github.andreyasadchy.xtra.util.m3u8.Segment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -69,6 +71,19 @@ class VodRecoveryTest {
         assertEquals(VodAvailability.UNAVAILABLE, vodAvailability(404))
         assertNull(vodAvailability(503))
         assertThrows(IOException::class.java) { checkVodResponse(206) }
+    }
+
+    @Test fun unchangedManifestResumesButUnverifiedLegacyBytesArePreserved() {
+        val playlist = MediaPlaylist(10, emptyList(), null, listOf(Segment("0.ts", 10f, null, null)), true)
+        val video = OfflineVideo()
+        assertEquals(true, verifyVodManifest(video, playlist, 0, 10000))
+        video.bytes = 1024
+        video.progress = 1
+        assertEquals(false, verifyVodManifest(video, playlist, 0, 10000))
+        video.vodManifestHash = null
+        assertThrows(IOException::class.java) { verifyVodManifest(video, playlist, 0, 10000) }
+        assertEquals(1024L, video.bytes)
+        assertNull(video.vodManifestHash)
     }
 
     @Test fun rejectEmptyOrChangedRangesBeforeWriting() {
