@@ -350,6 +350,17 @@ private fun useInventoryDropState(
     }
     .toList()
 
+internal inline fun dispatchAcceptedChatMessage(
+    message: ChatMessage,
+    fromReplay: Boolean,
+    append: (List<ChatMessage>) -> Unit,
+    recordUsers: (List<ChatMessage>) -> Unit,
+) {
+    val messages = listOf(message)
+    append(messages)
+    if (!fromReplay) recordUsers(messages)
+}
+
 internal fun appendChatMessageToHistory(
     messages: MutableList<ChatMessage>,
     message: ChatMessage,
@@ -2060,7 +2071,7 @@ class ChatViewModel(
         }
     }
 
-    suspend fun onMessage(message: ChatMessage) {
+    suspend fun onMessage(message: ChatMessage, fromReplay: Boolean = false) {
         if (message.type == ChatMessage.USER_MESSAGE &&
             (applicationContext.applicationContext as? XtraApp)?.xtraModule
                 ?.isBlockedChatUser(message.userId, message.userLogin) == true
@@ -2075,18 +2086,19 @@ class ChatViewModel(
                 ),
             )
         }
-        synchronized(chatMessages) {
-            val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
-            chatRevision++
-            chatMutationEvents.trySend(
-                ChatMutation.Append(
-                    revision = chatRevision,
-                    messages = listOf(message),
-                    trimCount = removeCount,
+        dispatchAcceptedChatMessage(message, fromReplay, append = { messages ->
+            synchronized(chatMessages) {
+                val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
+                chatRevision++
+                chatMutationEvents.trySend(
+                    ChatMutation.Append(
+                        revision = chatRevision,
+                        messages = messages,
+                        trimCount = removeCount,
+                    )
                 )
-            )
-        }
-        recordChatUsers(listOf(message))
+            }
+        }, recordUsers = ::recordChatUsers)
     }
 
     fun isSlowModeBlocked(): Boolean = slowModeState.value.blocked
@@ -8333,7 +8345,7 @@ class ChatViewModel(
         }
 
         override suspend fun onChatMessage(message: ChatMessage) {
-            onMessage(message)
+            onMessage(message, fromReplay = true)
         }
 
         override suspend fun clearMessages() {
