@@ -36,6 +36,7 @@ import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 @UnstableApi
@@ -66,9 +67,11 @@ class NativeIngestionTest {
         declared: Int? = bytes.size,
         jitter: Boolean = false,
         hold: CountDownLatch? = null,
+        serverCpuUs: AtomicLong? = null,
         read: (DataSpec) -> Unit,
     ) = ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use { server ->
         val worker = thread(isDaemon = true) {
+            val startCpu = android.os.Debug.threadCpuTimeNanos()
             try {
                 server.accept().use { socket ->
                     socket.soTimeout = 5000
@@ -91,6 +94,8 @@ class NativeIngestionTest {
                 }
             } catch (_: IOException) {
                 // A short consumer or a failed assertion can close the socket early.
+            } finally {
+                serverCpuUs?.set((android.os.Debug.threadCpuTimeNanos() - startCpu) / 1000)
             }
         }
         try {
@@ -208,9 +213,13 @@ class NativeIngestionTest {
         val (format, sample) = runBlocking { capture(requireNotNull(channel)) }
         withSources { sources ->
             val reference = NativeTransportTest().extract(DefaultHlsExtractorFactory(), sample, codecs = format.codecs).first
-            for ((pass, index) in listOf(0, 1, 2, 0, 1, 2, 2, 1, 0, 1, 0, 2, 2, 0, 1).withIndex()) {
+            val order = listOf(0, 1, 2, 2, 1, 0, 1, 0, 2, 2, 0, 1, 0, 2, 1, 1, 2, 0)
+            for ((pass, index) in (listOf(0, 1, 2) + order).withIndex()) {
                 val source = sources[index]
-                serve(sample, jitter = true) { spec ->
+                val serverCpu = AtomicLong(-1)
+                var processMs = 0L
+                serve(sample, jitter = true, serverCpuUs = serverCpu) { spec ->
+                    val processStart = android.os.Process.getElapsedCpuTime()
                     try {
                         val start = SystemClock.elapsedRealtimeNanos()
                         val cpu = android.os.Debug.threadCpuTimeNanos()
@@ -226,6 +235,7 @@ class NativeIngestionTest {
                         while (extractor.read(input)) { }
                         val wallUs = (SystemClock.elapsedRealtimeNanos() - start) / 1000
                         val cpuUs = (android.os.Debug.threadCpuTimeNanos() - cpu) / 1000
+                        processMs = android.os.Process.getElapsedCpuTime() - processStart
                         assertTrue(output.events.isNotEmpty() && extractor.mergedPackets > 0)
                         assertEquals(reference.events, output.events)
                         assertArrayEquals(reference.data.toByteArray(), output.data.toByteArray())
@@ -234,6 +244,9 @@ class NativeIngestionTest {
                         source.close()
                     }
                 }
+                // Process ticks are coarse. Aggregate by mode after warmup and report server cost separately.
+                check(serverCpu.get() >= 0)
+                Log.i("IngestTest", "pass=$pass mode=$index processMs=$processMs serverCpuUs=${serverCpu.get()}")
             }
         }
     }
