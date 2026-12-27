@@ -3703,10 +3703,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     protected fun startupQualityName(): String {
         val connectivityManager = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val profile = PlayerQualityNetworkProfile.from(connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork))
-        val configured = profile.qualityPreference(requireContext().prefs())?.substringBefore(" ")
-        return if (configured == "saved") {
-            requireContext().prefs().getString(C.PLAYER_QUALITY, "720p60")?.substringBefore(" ") ?: AUTO_QUALITY
-        } else configured ?: AUTO_QUALITY
+        val prefs = requireContext().prefs()
+        return preferredStartupQuality(profile.qualityPreference(prefs), prefs.getString(C.PLAYER_QUALITY, "720p60"))
     }
 
     private fun resolveDefaultQualityForNetwork(profile: PlayerQualityNetworkProfile): VideoQuality? {
@@ -5395,13 +5393,24 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 requireArguments().getString(KEY_VIDEO_TYPE),
             )
             if (qualities.isNotEmpty()) {
-                viewModel.shouldRetry = true
-                viewModel.playlistUrl = null
-                viewModel.qualities = qualities
-                viewModel.updateQualities = false
-                setDefaultQuality()
-                startVideo(viewModel.quality?.url ?: qualities.first().url, playbackPosition, multivariantPlaylist = false)
-                return
+                val restored = when {
+                    viewModel.restoredQualityBootstrapConsumed -> viewModel.quality?.name
+                    requireArguments().getBoolean(KEY_RESTORED_PLAYBACK) ->
+                        decodePlaybackQuality(xtraModule.json, requireArguments().getString(KEY_RESTORED_QUALITY))?.name ?: AUTO_QUALITY
+                    else -> null
+                }
+                val selected = viewModel.vodRequests.selectPreview(qualities, startupQualityName(), restored)
+                if (selected != null) {
+                    viewModel.shouldRetry = true
+                    viewModel.playlistUrl = null
+                    viewModel.qualities = qualities
+                    viewModel.updateQualities = false
+                    restorePlaybackQuality(qualities)
+                    viewModel.quality = selected
+                    viewModel.restoredQualityBootstrapConsumed = true
+                    startVideo(selected.url, playbackPosition, multivariantPlaylist = false)
+                    return
+                }
             }
         }
         viewModel.loadVideo(

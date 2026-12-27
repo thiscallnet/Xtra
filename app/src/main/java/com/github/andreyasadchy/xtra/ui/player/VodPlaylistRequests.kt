@@ -30,9 +30,23 @@ internal class VodPlaylistRequests {
             return emptyList()
         }
         val clean = url.newBuilder().query(null).fragment(null).build().toString()
-        usingPreview = true
         return TwitchApiHelper.getVideoUrlsFromPreview(clean, type, TwitchApiHelper.defaultQualityList)
             .map { (name, url) -> VideoQuality(name, url = url) }
+    }
+
+    // The inferred catalog has no adaptive master. Never substitute its first
+    // row for Auto or for a rendition we can't represent.
+    fun selectPreview(
+        qualities: List<VideoQuality>,
+        preferred: String,
+        restored: String?,
+    ): VideoQuality? {
+        val name = restored ?: preferred
+        val resolution = name.removeSuffix("p").toIntOrNull()
+        val rendition = if (resolution != null) "${resolution}p30" else name
+        val selected = qualities.firstOrNull { it.name.equals(rendition, ignoreCase = true) }
+        if (selected != null) usingPreview = true
+        return selected
     }
 
     fun masterStarted() {

@@ -20,6 +20,7 @@ class VodPlaylistRequestsTest {
         val qualities = requests.previewQualities(initial, "$preview?size=small", "archive")
         assertEquals("https://cdn.example/video/chunked/index-dvr.m3u8", qualities.first().url)
         assertEquals("https://cdn.example/video/audio_only/index-dvr.m3u8", qualities.last().url)
+        assertEquals("720p60", requests.selectPreview(qualities, preferredStartupQuality("saved", "720p60"), null)?.name)
         assertTrue(requests.usingPreview)
         val fallback = requests.begin(initial.position) { true }
         assertTrue(requests.previewQualities(fallback, preview, "archive").isEmpty())
@@ -30,6 +31,26 @@ class VodPlaylistRequestsTest {
         assertEquals(initial.position, retry.position)
         requests.masterStarted()
         assertFalse(requests.usingPreview)
+    }
+
+    @Test fun configuredSavedAndRestoredAutoNeedTheAdaptiveMaster() {
+        val requests = VodPlaylistRequests()
+        val qualities = requests.previewQualities(requests.begin(null, null), preview, "archive")
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("auto", "720p60"), null))
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("saved", "auto"), null))
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("720p60", "source"), "auto"))
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("720p60", "source"), "chat_only"))
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("1440p60", "source"), null))
+        assertFalse(requests.usingPreview)
+    }
+
+    @Test fun fixedQualityUsesMatchingPreviewIncludingRestoredSelection() {
+        val requests = VodPlaylistRequests()
+        val qualities = requests.previewQualities(requests.begin(null, null), preview, "archive")
+        assertEquals("source", requests.selectPreview(qualities, preferredStartupQuality("Source", "auto"), null)?.name)
+        assertEquals("720p30", requests.selectPreview(qualities, preferredStartupQuality("720", "auto"), null)?.name)
+        assertEquals("720p60", requests.selectPreview(qualities, preferredStartupQuality("auto", "auto"), "720p60")?.name)
+        assertTrue(requests.usingPreview)
     }
 
     @Test fun highlightUsesVideoNumberFromStoryboard() {
