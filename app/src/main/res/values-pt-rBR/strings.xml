@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">Momentos do vídeo</string>
+    <string name="vod_moments_search">Pesquisar no chat recente da reprodução</string>
+    <string name="vod_moments_activity">Atividade recente do chat da reprodução</string>
+    <string name="vod_moments_save">Salvar %1$s</string>
+    <string name="vod_moments_more">Mostrar mais</string>
     <string name="settings_chat_compress_gifts">Agrupar inscrições presenteadas</string>
     <string name="settings_chat_compress_gifts_summary">Para presentes com 5 inscrições ou mais, mantém o resumo e oculta os avisos de cada pessoa presenteada.</string>
     <string name="discover">Descobrir</string>

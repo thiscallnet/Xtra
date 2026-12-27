@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">Моменты записи</string>
+    <string name="vod_moments_search">Поиск по недавним сообщениям записи</string>
+    <string name="vod_moments_activity">Активность недавно просмотренного чата</string>
+    <string name="vod_moments_save">Сохранить %1$s</string>
+    <string name="vod_moments_more">Показать ещё</string>
     <string name="settings_chat_compress_gifts">Группировать подаренные подписки</string>
     <string name="settings_chat_compress_gifts_summary">Для подарков от 5 подписок оставлять сводное сообщение и скрывать уведомления о получателях.</string>
     <string name="discover">Открывай</string>

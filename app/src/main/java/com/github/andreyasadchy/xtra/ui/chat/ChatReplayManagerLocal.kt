@@ -109,7 +109,10 @@ class ChatReplayManagerLocal(
                     continue
                 }
                 val row = offsets.row(next)
-                listener.onChatMessage(liveMessages?.get(row) ?: messages!!.get(row).asReplayMessage(createdAt))
+                listener.onReplayMessage(
+                    liveMessages?.get(row) ?: messages!!.get(row).asReplayMessage(createdAt),
+                    offsets.time(next) - startTime,
+                )
                 currentCoroutineContext().ensureActive()
                 next++
             }

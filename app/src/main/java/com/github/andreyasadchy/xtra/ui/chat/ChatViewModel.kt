@@ -2060,11 +2060,16 @@ class ChatViewModel(
         }
     }
 
-    suspend fun onMessage(message: ChatMessage) {
+    suspend fun onMessage(message: ChatMessage) = acceptMessage(message, null)
+
+    private suspend fun acceptMessage(message: ChatMessage, replayPositionMs: Long?) {
         if (message.type == ChatMessage.USER_MESSAGE &&
             (applicationContext.applicationContext as? XtraApp)?.xtraModule
                 ?.isBlockedChatUser(message.userId, message.userLogin) == true
         ) return
+        if (replayPositionMs != null && message.type == ChatMessage.USER_MESSAGE && message.message != null) {
+            replayMoments.add(message.id, ReplayMoments.Row(replayPositionMs, message.userLogin, message.userName, message.message))
+        }
         if (message.type == ChatMessage.USER_MESSAGE && message.message != null && message.msgId == null && isOwnChatMessage(message)) {
             updateSlowModeApplicabilityFromBadges(message.badges)
             onAcceptedOwnChatMessage(
@@ -8275,7 +8280,12 @@ class ChatViewModel(
         )
     }
 
+    private var replayMoments = ReplayMoments()
+
+    internal fun replaySnapshot() = replayMoments.snapshot()
+
     fun stopReplayChat() {
+        replayMoments = ReplayMoments()
         chatReplayManager?.stop()
         chatReplayManagerLocal?.stop()
         // ChatReplayManager is intentionally one-shot: stop() cancels its jobs,
@@ -8332,8 +8342,8 @@ class ChatViewModel(
             _replayReconnecting.value = visible
         }
 
-        override suspend fun onChatMessage(message: ChatMessage) {
-            onMessage(message)
+        override suspend fun onReplayMessage(message: ChatMessage, positionMs: Long) {
+            acceptMessage(message, positionMs)
         }
 
         override suspend fun clearMessages() {

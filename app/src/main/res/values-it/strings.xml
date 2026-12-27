@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">Momenti del video</string>
+    <string name="vod_moments_search">Cerca nei messaggi recenti del replay</string>
+    <string name="vod_moments_activity">Attività recente della chat del replay</string>
+    <string name="vod_moments_save">Salva %1$s</string>
+    <string name="vod_moments_more">Mostra altro</string>
     <string name="settings_chat_compress_gifts">Raggruppa gli abbonamenti regalati</string>
     <string name="settings_chat_compress_gifts_summary">Per i regali di almeno 5 abbonamenti, mantiene il riepilogo e nasconde le notifiche dei singoli destinatari.</string>
     <string name="discover">Scopri</string>

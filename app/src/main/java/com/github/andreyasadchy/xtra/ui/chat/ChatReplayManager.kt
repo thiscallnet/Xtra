@@ -389,7 +389,7 @@ class ChatReplayManager(
                     if (!isActive) {
                         break
                     }
-                    listener.onChatMessage(message.asReplayMessage(createdAt))
+                    listener.onReplayMessage(message.asReplayMessage(createdAt), messageOffset - startTime)
                     if (!cursor.isNullOrBlank() && !isLoading && needsNextPage(currentPosition)) {
                         load()
                     }
@@ -448,6 +448,7 @@ class ChatReplayManager(
 
     interface Listener {
         fun onReconnecting(visible: Boolean) {}
+        suspend fun onReplayMessage(message: ChatMessage, positionMs: Long) = onChatMessage(message)
         suspend fun onChatMessage(message: ChatMessage) {}
         suspend fun clearMessages() {}
         suspend fun getIntegrityToken() {}

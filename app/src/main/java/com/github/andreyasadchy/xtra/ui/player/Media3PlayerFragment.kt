@@ -162,7 +162,7 @@ import kotlin.time.Instant
  * subclass and adds the screen-specific behaviour (video info, clip editing).
  */
 @OptIn(UnstableApi::class)
-abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFragment.OnSortOptionChanged, RadioButtonDialogFragment.HeaderProvider, RadioButtonDialogFragment.OnRetryOptions, TvRemoteKeyHandler {
+abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, RadioButtonDialogFragment.OnSortOptionChanged, RadioButtonDialogFragment.HeaderProvider, RadioButtonDialogFragment.OnRetryOptions, TvRemoteKeyHandler {
 
     private enum class ChatRulesLoadState { IDLE, LOADING, LOADED, FAILED }
 
@@ -629,14 +629,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
         enterLiveRewindChat(positionMs)
     }
     open fun startOfflineVideo(url: String?, position: Long) {}
-    open fun getCurrentPosition(): Long? = null
+    override fun getCurrentPosition(): Long? = null
     open fun getCurrentSpeed(): Float? = null
     open fun getCurrentVolume(): Float? = null
     protected open fun isPlaybackRequested(): Boolean = true
     open fun playPause() {}
     open fun rewind() {}
     open fun fastForward() {}
-    open fun seek(position: Long) {}
+    override fun seek(position: Long) {}
     open fun seekToLivePosition() {}
     protected open fun seekToLivePosition(origin: String) = seekToLivePosition()
     protected fun clearPausedLivePositionForSourceReplacement(playbackRequested: Boolean) {
@@ -3516,6 +3516,20 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             )
         )
         minimize()
+    }
+
+    override fun momentDuration() = requireArguments().getInt(KEY_DURATION_SECONDS) * 1000L
+
+    override fun momentSnapshot() = chatFragment?.takeIf { it.isAdded }?.replaySnapshot()
+
+    override fun momentKey(): String? {
+        val args = requireArguments()
+        return when (videoType) {
+            VIDEO -> args.getString(KEY_VIDEO_ID)?.takeIf { it.isNotBlank() }?.let { "vod:$it" }
+            OFFLINE_VIDEO -> args.getInt(KEY_OFFLINE_VIDEO_ID).takeIf { it > 0 && args.getString(KEY_CLIP_ID).isNullOrBlank() }
+                ?.let { "download:$it" }
+            else -> null
+        }
     }
 
     fun showVodGames() {

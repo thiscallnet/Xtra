@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">视频时刻</string>
+    <string name="vod_moments_search">搜索最近回放的聊天消息</string>
+    <string name="vod_moments_activity">最近回放的聊天活跃度</string>
+    <string name="vod_moments_save">保存 %1$s</string>
+    <string name="vod_moments_more">显示更多</string>
     <string name="settings_chat_compress_gifts">合并订阅礼物通知</string>
     <string name="settings_chat_compress_gifts_summary">赠送 5 个或更多订阅时保留汇总消息，并隐藏每位接收者的通知。</string>
     <string name="discover">发现</string>
