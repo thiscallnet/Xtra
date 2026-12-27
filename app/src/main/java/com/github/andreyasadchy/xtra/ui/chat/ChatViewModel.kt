@@ -194,6 +194,33 @@ internal fun Flow<ChatCatalogState>.hydratedRecommendationSnapshots(): Flow<Chat
     map { state -> state.snapshot.takeIf { state.hydrated } }
         .distinctUntilChanged { previous, next -> previous === next }
 
+internal data class PickerProviders(val sevenTv: Boolean, val bttv: Boolean, val ffz: Boolean)
+
+private fun ChatCatalogSnapshot.hasSamePickerInputsAs(other: ChatCatalogSnapshot): Boolean =
+    twitch === other.twitch &&
+        sevenTv.hasSameSendableValuesAs(other.sevenTv) &&
+        bttv.hasSameSendableValuesAs(other.bttv) &&
+        ffz.hasSameSendableValuesAs(other.ffz)
+
+internal class ThirdPartyPickerUpdate(
+    val state: ChatCatalogState,
+    val providers: PickerProviders,
+    val refresh: Any,
+)
+
+internal fun Flow<ChatCatalogState>.thirdPartyPickerUpdates(
+    refreshes: Flow<Unit>,
+    providers: () -> PickerProviders,
+): Flow<ThirdPartyPickerUpdate> =
+    // Each explicit update must rebind even unchanged cells so failed images can retry.
+    combine(this, refreshes.onStart { emit(Unit) }.map { Any() }) { state, refresh ->
+        ThirdPartyPickerUpdate(state, providers(), refresh)
+    }.distinctUntilChanged { previous, next ->
+        previous.refresh === next.refresh && previous.providers == next.providers &&
+            previous.state.copy(snapshot = next.state.snapshot) == next.state &&
+            previous.state.snapshot.hasSamePickerInputsAs(next.state.snapshot)
+    }
+
 internal fun resolveCurrentLiveStreamId(currentStreamId: String?, initialStreamId: String?): String? =
     currentStreamId ?: initialStreamId
 
@@ -527,7 +554,7 @@ class ChatViewModel(
 
     private val pickerCatalogCacheLock = Any()
     private var cachedPickerSnapshot: com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot? = null
-    private var cachedPickerProviders = 0
+    private var cachedPickerProviders: PickerProviders? = null
     private var cachedPickerCatalog: PickerCatalog? = null
 
     fun pickerCatalogFor(
@@ -607,25 +634,20 @@ class ChatViewModel(
         if (!matchesV2PickerSession(session.spec, expectedChannelId, expectedChannelLogin)) {
             flowOf(null)
         } else {
-            combine(
-                session.catalog.state,
-                thirdPartyEmotesUpdated.onStart { emit(Unit) },
-            ) { state, _ ->
-                if (!state.hydrated) ThirdPartyPickerState.Loading
-                else thirdPartyPickerStateFor(state.snapshot, state.thirdPartyRefreshFailed) {
-                    session.catalog.refresh(force = true)
-                }
+            session.catalog.state.thirdPartyPickerUpdates(thirdPartyEmotesUpdated, ::pickerProviders).map { update ->
+                thirdPartyPickerStateFor(update) { session.catalog.refresh(force = true) }
             }
         }
     }
 
     private fun thirdPartyPickerStateFor(
-        snapshot: com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot,
-        refreshFailed: Boolean,
+        update: ThirdPartyPickerUpdate,
         retry: () -> Unit,
     ): ThirdPartyPickerState {
-        val emotes = pickerCatalogFor(snapshot).thirdParty
-        return if (emotes.isEmpty() && refreshFailed) ThirdPartyPickerState.Error(retry)
+        val state = update.state
+        if (!state.hydrated) return ThirdPartyPickerState.Loading
+        val emotes = pickerCatalogFor(state.snapshot, update.providers).thirdParty
+        return if (emotes.isEmpty() && state.thirdPartyRefreshFailed) ThirdPartyPickerState.Error(retry)
         else if (emotes.isEmpty()) ThirdPartyPickerState.Empty
         else ThirdPartyPickerState.Ready(emotes)
     }
@@ -4079,29 +4101,31 @@ class ChatViewModel(
         return SevenTvFavoriteCatalog(channelId, byName, byKey)
     }
 
-    private fun pickerCatalogFor(
-        snapshot: com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot,
-    ): PickerCatalog = synchronized(pickerCatalogCacheLock) {
+    private fun pickerProviders(): PickerProviders {
         val prefs = applicationContext.prefs()
-        val sevenTv = prefs.getBoolean(C.CHAT_ENABLE_STV, true)
-        val bttv = prefs.getBoolean(C.CHAT_ENABLE_BTTV, true)
-        val ffz = prefs.getBoolean(C.CHAT_ENABLE_FFZ, true)
-        val providers = (if (sevenTv) 1 else 0) or (if (bttv) 2 else 0) or (if (ffz) 4 else 0)
+        return PickerProviders(
+            sevenTv = prefs.getBoolean(C.CHAT_ENABLE_STV, true),
+            bttv = prefs.getBoolean(C.CHAT_ENABLE_BTTV, true),
+            ffz = prefs.getBoolean(C.CHAT_ENABLE_FFZ, true),
+        )
+    }
+
+    private fun pickerCatalogFor(
+        snapshot: ChatCatalogSnapshot,
+        providers: PickerProviders = pickerProviders(),
+    ): PickerCatalog = synchronized(pickerCatalogCacheLock) {
         val cached = cachedPickerSnapshot
-        if (cached != null && cachedPickerProviders == providers &&
-            cached.twitch === snapshot.twitch &&
-            cached.sevenTv.hasSameSendableValuesAs(snapshot.sevenTv) &&
-            cached.bttv.hasSameSendableValuesAs(snapshot.bttv) &&
-            cached.ffz.hasSameSendableValuesAs(snapshot.ffz)
-        ) return@synchronized requireNotNull(cachedPickerCatalog)
+        if (cached != null && cachedPickerProviders == providers && cached.hasSamePickerInputsAs(snapshot)) {
+            return@synchronized requireNotNull(cachedPickerCatalog)
+        }
         val sendable = snapshot.viewerSendableValues()
         val thirdParty = sendable.asSequence()
             .filter {
                 when (it.provider) {
                     ChatAssetProvider.TWITCH -> false
-                    ChatAssetProvider.SEVEN_TV -> sevenTv
-                    ChatAssetProvider.BTTV -> bttv
-                    ChatAssetProvider.FFZ -> ffz
+                    ChatAssetProvider.SEVEN_TV -> providers.sevenTv
+                    ChatAssetProvider.BTTV -> providers.bttv
+                    ChatAssetProvider.FFZ -> providers.ffz
                     else -> true
                 }
             }
