@@ -210,7 +210,11 @@ class StreamHlsMediaSourceFactory(
                 vodId != null -> VodPlaybackIndex.factory(context, vodId, handoffFactory)
                 else -> handoffFactory
             },
-        ).also { sourceDataSourceFactories[mediaItem.mediaId] = it }
+        )
+        // Clip exports must never receive hidden playback's audio-only bytes or prime its decoder state.
+        sourceDataSourceFactories[mediaItem.mediaId] = if (hiddenAudio != null) {
+            DefaultDataSource.Factory(context, handoffFactory)
+        } else sourceDataSourceFactory
         val lowLatencyEnabled = configuration.lowLatency &&
             streamSource
         val factory = if (configuration.nativeHls) {
@@ -225,11 +229,8 @@ class StreamHlsMediaSourceFactory(
                     preferInitialVariant = initialQuality?.takeUnless { it.isAuto }?.let { quality ->
                         { format -> format.label.equals(quality.name, ignoreCase = true) && quality.matches(format) }
                     },
-                    transform = { uri, parsed ->
-                        hiddenAudio?.observe(uri, parsed)
-                        val published = controlled?.transform(uri, parsed) ?: parsed
-                        hiddenAudio?.transform(published) ?: published
-                    },
+                    onSourcePlaylist = hiddenAudio?.let { it::observe },
+                    transform = { uri, parsed -> controlled?.transform(uri, parsed) ?: parsed },
                     diagnostics = TwitchHlsDiagnosticsSink { diagnostics, parsed ->
                         val programDateTimeShiftMs = diagnostics.programDateTimeShiftMs
                         if (state.shouldReportProgramDateTimeShift(
