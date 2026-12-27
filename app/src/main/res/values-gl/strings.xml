@@ -1805,4 +1805,6 @@
     <string name="language_ready">Dispoñible sen conexión</string>
     <string name="preview_moderator">Moderador</string>
     <string name="preview_verified">Verificado</string>
+    <string name="vod_preload">Precargar</string>
+    <string name="vod_preload_hint">Úsase se a calidade coincide. A calidade do reprodutor non cambia. Podes pausalo ou eliminalo en Descargas.</string>
 </resources>

@@ -1813,4 +1813,6 @@
     <string name="language_ready">متاح بلا إنترنت</string>
     <string name="preview_moderator">مشرف</string>
     <string name="preview_verified">موثّق</string>
+    <string name="vod_preload">تحميل مسبق</string>
+    <string name="vod_preload_hint">يُستخدم عند تطابق الجودة. لن تتغير جودة المشغّل. يمكنك إيقاف التحميل مؤقتًا أو إزالته من التنزيلات.</string>
 </resources>

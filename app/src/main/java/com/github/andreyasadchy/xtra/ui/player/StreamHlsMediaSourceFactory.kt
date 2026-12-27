@@ -12,6 +12,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.datasource.DataSource
+import com.github.andreyasadchy.xtra.ui.download.VodPlaybackIndex
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -201,9 +202,14 @@ class StreamHlsMediaSourceFactory(
                 networkFactory, mediaItem.localConfiguration?.uri, configuration.fingerprint,
             )
         } else networkFactory
+        val vodId = if (!streamSource) VodPlaybackIndex.videoId(mediaItem.mediaId) else null
         val sourceDataSourceFactory = DefaultDataSource.Factory(
             context,
-            if (hiddenAudio != null) DataSource.Factory { hiddenAudio.dataSource(handoffFactory.createDataSource()) } else handoffFactory,
+            when {
+                hiddenAudio != null -> DataSource.Factory { hiddenAudio.dataSource(handoffFactory.createDataSource()) }
+                vodId != null -> VodPlaybackIndex.factory(context, vodId, handoffFactory)
+                else -> handoffFactory
+            },
         ).also { sourceDataSourceFactories[mediaItem.mediaId] = it }
         val lowLatencyEnabled = configuration.lowLatency &&
             streamSource
