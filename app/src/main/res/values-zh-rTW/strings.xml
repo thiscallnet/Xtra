@@ -1803,4 +1803,6 @@
     <string name="language_ready">可離線使用</string>
     <string name="preview_moderator">實況管理員</string>
     <string name="preview_verified">已驗證</string>
+    <string name="vod_preload">預先載入</string>
+    <string name="vod_preload_hint">僅在畫質相符時使用。不會變更播放畫質。可在下載清單中暫停或移除。</string>
 </resources>

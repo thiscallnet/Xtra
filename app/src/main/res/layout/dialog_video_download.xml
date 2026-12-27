@@ -69,6 +69,24 @@
             app:layout_constraintTop_toBottomOf="@id/spinner"
             tools:visibility="visible">
 
+            <CheckBox
+                android:id="@+id/preload"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_horizontal"
+                android:saveEnabled="false"
+                android:text="@string/vod_preload"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/preloadHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center"
+                android:text="@string/vod_preload_hint"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/specifyTime"
                 android:layout_width="wrap_content"

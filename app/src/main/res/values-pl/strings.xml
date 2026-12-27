@@ -1807,4 +1807,6 @@
     <string name="language_ready">Dostępny offline</string>
     <string name="preview_moderator">Moderator</string>
     <string name="preview_verified">Zweryfikowany</string>
+    <string name="vod_preload">Wczytaj wcześniej</string>
+    <string name="vod_preload_hint">Używane przy zgodnej jakości. Jakość odtwarzania się nie zmieni. Pobieranie możesz wstrzymać lub usunąć w sekcji Pobrane.</string>
 </resources>

@@ -1,6 +1,12 @@
 package com.github.andreyasadchy.xtra.ui.download
 
 import android.content.Context
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.core.net.toUri
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
@@ -17,6 +23,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
+@OptIn(UnstableApi::class)
 class VodPlaylistStorageTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     @get:Rule val folder = TemporaryFolder(context.cacheDir)
@@ -176,20 +183,54 @@ class VodPlaylistStorageTest {
             val saved = File(dir, "$date.m3u8").inputStream().use(PlaylistUtils::parseMediaPlaylist)
             assertEquals(tracks.map { provider?.uri(File(dir, it.uri))?.toString() ?: it.uri }, saved.segments.map { it.uri })
         }
+        fun play(videoId: String = id, path: String = "720p/2.ts", offset: Long = 0): String {
+            val source = VodPlaybackIndex.factory(ctx, videoId, DataSource.Factory {
+                ByteArrayDataSource("network".toByteArray())
+            }).createDataSource()
+            return try {
+                val spec = DataSpec.Builder().setUri("https://example.org/$path".toUri()).setPosition(offset).build()
+                val data = ByteArray(source.open(spec).toInt())
+                assertEquals(data.size, source.read(data, 0, data.size))
+                data.decodeToString()
+            } finally { source.close() }
+        }
         try {
+            assertEquals(id, VodPlaybackIndex.videoId("xtra-live:config:vod:$id:hash:1:2"))
+            assertEquals(null, VodPlaybackIndex.videoId("xtra-live:config:channel:hash:1:2"))
+            val playlistUrl = "https://example.org/720p/index.m3u8"
+            VodPlaybackIndex.enable(id, playlistUrl)
+            assertEquals("network", play())
             download(1, 1..3)
+            assertEquals("2.ts", play())
+            assertEquals("ts", play(offset = 2))
+            assertEquals("network", play(videoId = "other"))
+            assertEquals("network", play(path = "480p/2.ts"))
+            assertEquals("network", play(path = "720p/index.m3u8"))
             assertEquals(listOf("1.ts", "2.ts", "3.ts", "init.mp4"), fetched.sorted())
             fetched.clear()
             download(2, 2..4)
             assertEquals(listOf("4.ts"), fetched.toList())
             fetched.clear()
+            if (provider != null) {
+                // Finish a new registration before the original provider read reports failure.
+                provider.onRead = {
+                    provider.onRead = null
+                    runBlocking { download(2, 2..4, 3) }
+                    throw java.io.FileNotFoundException("stale handle")
+                }
+                assertEquals("network", play())
+                assertEquals("2.ts", play())
+                assertEquals(true, fetched.isEmpty())
+            }
             val savedRange = File(dir, "2.m3u8").readText()
             val mismatch = runCatching { download(2, 1..3, 1) }.exceptionOrNull()
             assertEquals(true, mismatch is com.github.andreyasadchy.xtra.util.DownloadStorageException)
             assertEquals(savedRange, File(dir, "2.m3u8").readText())
             assertEquals(true, fetched.isEmpty())
             File(dir, "2.ts").writeText("oops")
+            assertEquals("network", play())
             download(2, 2..4, 3)
+            assertEquals("2.ts", play())
             assertEquals(listOf("2.ts"), fetched.toList())
             assertEquals("2.ts", File(dir, "2.ts").readText())
         } finally {

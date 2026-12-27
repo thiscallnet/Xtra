@@ -1832,4 +1832,6 @@
     <string name="language_ready">Dostupné offline</string>
     <string name="preview_moderator">Moderátor</string>
     <string name="preview_verified">Ověřený účet</string>
+    <string name="vod_preload">Přednačíst</string>
+    <string name="vod_preload_hint">Použije se při shodné kvalitě. Kvalita přehrávání se nezmění. Stahování lze pozastavit nebo odstranit v sekci Stažené.</string>
 </resources>
