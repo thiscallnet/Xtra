@@ -109,6 +109,38 @@ class TwitchHlsPlaylistParserFactoryTest {
     }
 
     @Test
+    fun slowPrefetchSurvivesSlidingRefreshesAndMissingHints() {
+        val parser = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true).createPlaylistParser()
+        fun snapshot(first: Int, last: Int, hint: String = "#EXT-X-TWITCH-PREFETCH:${last + 1}.ts") =
+            parser.parse(
+                Uri.parse("https://video.example.test/live/stream.m3u8"),
+                playlistBytes(buildString {
+                    appendLine("#EXTM3U")
+                    appendLine("#EXT-X-TARGETDURATION:2")
+                    appendLine("#EXT-X-MEDIA-SEQUENCE:$first")
+                    appendLine("#EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:0${(first - 100) * 2}Z")
+                    for (n in first..last) appendLine("#EXTINF:2.0,\n$n.ts")
+                    appendLine(hint)
+                }),
+            ) as HlsMediaPlaylist
+
+        assertEquals("101.ts", snapshot(100, 100).trailingParts.single().url)
+        assertEquals("101.ts", snapshot(100, 101).segments.last().parts.single().url)
+        val slid = snapshot(101, 102)
+        assertEquals(listOf("101.ts", "102.ts"), slid.segments.map { it.parts.single().url })
+        assertEquals(0L, slid.segments.first().parts.single().relativeStartTimeUs)
+        val paused = snapshot(101, 103, "")
+        assertEquals(listOf("101.ts", "102.ts", "103.ts"), paused.segments.map { it.parts.single().url })
+        assertTrue(paused.trailingParts.isEmpty())
+        val resumed = snapshot(102, 104)
+        assertEquals(listOf("102.ts", "103.ts", null), resumed.segments.map { it.parts.singleOrNull()?.url })
+
+        val standard = snapshot(102, 105, "#EXT-X-PART-INF:PART-TARGET=1.0\n#EXT-X-PART:DURATION=1.0,URI=\"106.ts\",INDEPENDENT=YES")
+        assertTrue(standard.segments.all { it.parts.isEmpty() })
+        assertTrue(snapshot(103, 106).segments.all { it.parts.isEmpty() })
+    }
+
+    @Test
     fun prefetchSnapshotsRemainDistinctMediaSequences() {
         val parser = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true)
             .createPlaylistParser()
@@ -147,10 +179,6 @@ class TwitchHlsPlaylistParserFactoryTest {
         assertEquals("segment-101.ts", first.trailingParts.single().url)
         assertEquals(listOf("segment-100.ts", "segment-101.ts"), second.segments.map { it.url })
         assertEquals("segment-102.ts", second.trailingParts.single().url)
-        val retained = second.retainTwitchPart(first)
-        assertEquals("segment-101.ts", retained.segments.last().parts.single().url)
-        assertEquals(second.durationUs, retained.durationUs)
-        assertEquals(second.trailingParts, retained.trailingParts)
         assertEquals(101L, first.mediaSequence + first.segments.size)
         assertEquals(102L, second.mediaSequence + second.segments.size)
     }

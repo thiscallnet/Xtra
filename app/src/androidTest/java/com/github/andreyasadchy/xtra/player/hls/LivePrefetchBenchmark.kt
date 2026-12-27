@@ -36,7 +36,17 @@ class LivePrefetchBenchmark {
         assertTrue("repeated loads after promotion: $retained", retained == 0)
     }
 
-    private fun replay(clips: List<ByteArray>, retain: Boolean): Int {
+    @Test
+    fun slowPrefetchStaysPublishedAcrossTwoRefreshes() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("livePrefetch") == "true")
+        val dir = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "live-test")
+        val clips = List(16) { File(dir, "$it.ts").readBytes() }
+        val repeats = replay(clips, retain = true, delayPart = true)
+        assertTrue("slow load was requested again", repeats == 0)
+    }
+
+    private fun replay(clips: List<ByteArray>, retain: Boolean, delayPart: Boolean = false): Int {
+        val coveredRefreshes = AtomicInteger()
         val refresh = AtomicInteger()
         val requests = ConcurrentLinkedQueue<Int>()
         val factory = DataSource.Factory {
@@ -53,7 +63,18 @@ class LivePrefetchBenchmark {
                     }.toByteArray()
                 } else {
                     val index = path.removeSuffix(".ts").toInt()
-                    requests.add(index)
+                    if (delayPart && index == 6 && index !in requests) {
+                        val before = refresh.get()
+                        requests.add(index)
+                        // Hold the first request while Media3 refreshes the primary playlist.
+                        val deadline = SystemClock.elapsedRealtime() + 8_000
+                        while (refresh.get() < before + 2 && SystemClock.elapsedRealtime() < deadline) {
+                            SystemClock.sleep(50)
+                        }
+                        coveredRefreshes.set(refresh.get() - before)
+                    } else {
+                        requests.add(index)
+                    }
                     clips[index]
                 }
             }
@@ -90,7 +111,7 @@ class LivePrefetchBenchmark {
                 }
                 scenario.onActivity {
                     val active = requireNotNull(player)
-                    Log.i("LivePrefetch", "retain=$retain requests=$requests rendered=${active.videoDecoderCounters?.renderedOutputBufferCount} error=${active.playerError?.errorCode}")
+                    Log.i("LivePrefetch", "retain=$retain covered=$coveredRefreshes requests=$requests rendered=${active.videoDecoderCounters?.renderedOutputBufferCount} error=${active.playerError?.errorCode}")
                     assertTrue(active.playerError == null && (active.videoDecoderCounters?.renderedOutputBufferCount ?: 0) > 0)
                 }
             } finally {
@@ -98,6 +119,7 @@ class LivePrefetchBenchmark {
             }
         }
         assertTrue(refresh.get() >= 7 && requests.distinct().size >= 6)
+        if (delayPart) assertTrue("did not span two refreshes", coveredRefreshes.get() >= 2)
         return requests.size - requests.distinct().size
     }
 }
