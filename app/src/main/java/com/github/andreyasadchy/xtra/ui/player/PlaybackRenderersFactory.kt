@@ -3,10 +3,12 @@ package com.github.andreyasadchy.xtra.ui.player
 import android.content.Context
 import android.os.Build
 import android.os.Handler
+import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.ExperimentalApi
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -35,6 +37,15 @@ open class PlaybackRenderersFactory(
 
     private val preferences = context.applicationContext.prefs()
     private lateinit var delay: PlaybackDelay
+
+    // Keep the replacement Goldfish renderer in sync with the regular renderer in A/B tests.
+    @androidx.annotation.VisibleForTesting
+    internal var useVideoDeadlines = false
+        @OptIn(ExperimentalApi::class)
+        set(value) {
+            field = value
+            setEnableMediaCodecVideoRendererDurationToProgressUs(value)
+        }
 
     internal fun enableNativePlayback() {
         // Keep platform codec quirks and format checks. Prefer hardware without
@@ -113,6 +124,7 @@ open class PlaybackRenderersFactory(
         }
     }
 
+    @OptIn(ExperimentalApi::class)
     override fun buildVideoRenderers(
         context: Context,
         extensionRendererMode: Int,
@@ -137,6 +149,7 @@ open class PlaybackRenderersFactory(
             out[videoRendererIndex] = GoldfishVideoRenderer(
                 MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(codecAdapterFactory)
+                    .setEnableDurationToProgressUs(useVideoDeadlines)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
