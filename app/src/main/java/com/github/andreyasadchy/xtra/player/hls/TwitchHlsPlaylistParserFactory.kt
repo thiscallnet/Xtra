@@ -57,7 +57,10 @@ internal fun HlsMediaPlaylist.copyWithInterstitials(
 )
 
 @androidx.media3.common.util.UnstableApi
-private fun HlsMediaPlaylist.copyWithStartTimeUs(startTimeUs: Long): HlsMediaPlaylist = HlsMediaPlaylist(
+private fun HlsMediaPlaylist.copyWithTiming(
+    startTimeUs: Long = this.startTimeUs,
+    segments: List<HlsMediaPlaylist.Segment> = this.segments,
+): HlsMediaPlaylist = HlsMediaPlaylist(
     playlistType,
     baseUri,
     tags,
@@ -81,6 +84,38 @@ private fun HlsMediaPlaylist.copyWithStartTimeUs(startTimeUs: Long): HlsMediaPla
     interstitials,
     lastSeenInitSegment,
 )
+
+// Twitch publishes a full TS segment as one speculative part. Media3 considers
+// a missing part on the next refresh a replacement and discards its buffered samples.
+@androidx.media3.common.util.UnstableApi
+internal fun HlsMediaPlaylist.retainTwitchPart(previous: HlsMediaPlaylist): HlsMediaPlaylist {
+    val part = previous.trailingParts.singleOrNull() ?: return this
+    val index = previous.mediaSequence - mediaSequence + previous.segments.size
+    if (index !in 0L until segments.size.toLong()) return this
+    val segment = segments[index.toInt()]
+    if (part.isPreload || !part.isIndependent || segment.parts.isNotEmpty() ||
+        part.hasGapTag || segment.hasGapTag ||
+        part.initializationSegment != null || segment.initializationSegment != null ||
+        part.drmInitData != null || segment.drmInitData != null ||
+        part.fullSegmentEncryptionKeyUri != null || segment.fullSegmentEncryptionKeyUri != null ||
+        part.byteRangeLength != C.LENGTH_UNSET.toLong() || segment.byteRangeLength != C.LENGTH_UNSET.toLong() ||
+        previous.discontinuitySequence + part.relativeDiscontinuitySequence !=
+            discontinuitySequence + segment.relativeDiscontinuitySequence ||
+        UriUtil.resolve(previous.baseUri, part.url) != UriUtil.resolve(baseUri, segment.url)
+    ) return this
+
+    val published = with(segment) {
+        val finalizedPart = HlsMediaPlaylist.Part(
+            url, null, durationUs, relativeDiscontinuitySequence, relativeStartTimeUs,
+            null, null, null, byteRangeOffset, byteRangeLength, false, true, false,
+        )
+        HlsMediaPlaylist.Segment(
+            url, null, title, durationUs, relativeDiscontinuitySequence, relativeStartTimeUs,
+            null, null, null, byteRangeOffset, byteRangeLength, false, listOf(finalizedPart),
+        )
+    }
+    return copyWithTiming(segments = segments.toMutableList().apply { set(index.toInt(), published) })
+}
 
 @androidx.media3.common.util.UnstableApi
 private data class ProgramDateTimeContinuityAdjustment(
@@ -236,6 +271,12 @@ class TwitchHlsPlaylistParserFactory(
                     playlist = playlistBeforeInterstitialRestore,
                     playlistText = finalAdaptation.playlistText,
                 )
+            }
+            if (finalAdaptation.diagnostics.twitchPrefetchTranslated && parsed is HlsMediaPlaylist) {
+                val previous = previousMediaPlaylist ?: cachedPrevious?.playlist
+                if (previous != null && previous.baseUri == parsed.baseUri) {
+                    parsed = parsed.retainTwitchPart(previous)
+                }
             }
             val continuityAdjustment = preserveProgramDateTimeContinuity(
                 previousPlaylist = continuityPrevious,
@@ -449,7 +490,7 @@ class TwitchHlsPlaylistParserFactory(
         val shiftUs = updatedPlaylist.startTimeUs - continuousStartTimeUs
         if (shiftUs == 0L) return null
         return ProgramDateTimeContinuityAdjustment(
-            playlist = updatedPlaylist.copyWithStartTimeUs(continuousStartTimeUs),
+            playlist = updatedPlaylist.copyWithTiming(continuousStartTimeUs),
             shiftMs = shiftUs / 1_000L,
             source = source,
         )

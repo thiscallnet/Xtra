@@ -76,6 +76,39 @@ class TwitchHlsPlaylistParserFactoryTest {
     }
 
     @Test
+    fun rollingPlaylistKeepsOnlyMatchingWholeSegmentParts() {
+        fun refresh(url: String, extra: String = ""): HlsMediaPlaylist {
+            val parser = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true).createPlaylistParser()
+            fun parse(sequence: Int, segment: String, next: String, tags: String) = parser.parse(
+                Uri.parse("https://video.example.test/live/stream.m3u8"),
+                playlistBytes(
+                    """
+                    #EXTM3U
+                    #EXT-X-TARGETDURATION:6
+                    #EXT-X-MEDIA-SEQUENCE:$sequence
+                    #EXT-X-PROGRAM-DATE-TIME:2026-01-01T00:00:0${(sequence - 100) * 2}Z
+                    $tags
+                    #EXTINF:2.0,
+                    $segment
+                    #EXT-X-TWITCH-PREFETCH:$next
+                    """,
+                ),
+            ) as HlsMediaPlaylist
+            parse(100, "100.ts", "101.ts", "")
+            return parse(101, url, "102.ts", extra)
+        }
+
+        val committed = refresh("101.ts")
+        assertEquals("101.ts", committed.segments.single().parts.single().url)
+        assertEquals("102.ts", committed.trailingParts.single().url)
+        assertEquals(4_000_000L, committed.durationUs)
+        assertTrue(refresh("replacement.ts").segments.single().parts.isEmpty())
+        assertTrue(refresh("101.ts", "#EXT-X-DISCONTINUITY").segments.single().parts.isEmpty())
+        assertTrue(refresh("101.ts", "#EXT-X-BYTERANGE:188@0").segments.single().parts.isEmpty())
+        assertTrue(refresh("101.ts", "#EXT-X-GAP").segments.single().parts.isEmpty())
+    }
+
+    @Test
     fun prefetchSnapshotsRemainDistinctMediaSequences() {
         val parser = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true)
             .createPlaylistParser()
@@ -114,6 +147,10 @@ class TwitchHlsPlaylistParserFactoryTest {
         assertEquals("segment-101.ts", first.trailingParts.single().url)
         assertEquals(listOf("segment-100.ts", "segment-101.ts"), second.segments.map { it.url })
         assertEquals("segment-102.ts", second.trailingParts.single().url)
+        val retained = second.retainTwitchPart(first)
+        assertEquals("segment-101.ts", retained.segments.last().parts.single().url)
+        assertEquals(second.durationUs, retained.durationUs)
+        assertEquals(second.trailingParts, retained.trailingParts)
         assertEquals(101L, first.mediaSequence + first.segments.size)
         assertEquals(102L, second.mediaSequence + second.segments.size)
     }
