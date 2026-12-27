@@ -38,8 +38,32 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Optional paired run using the real chat row and a two-frame, 10 fps GIF. Pass -e distinctAtlases true for five clocks per row. */
 class ChatAnimationBenchmark {
+    /** Pass -e animatedChatBenchmark true. Optionally add -e chatAtlas true to force the native decoder. */
+    @Test
+    fun replayAnimatedTimeline() {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        assumeTrue(InstrumentationRegistry.getArguments().getString("animatedChatBenchmark") == "true")
+        val workload = AnimatedChatWorkload(InstrumentationRegistry.getArguments().getString("chatAtlas") == "true")
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            for (run in -1..2) {
+                val start = SystemClock.elapsedRealtime()
+                val cpu = Process.getElapsedCpuTime()
+                scenario.onActivity { workload.start(it) }
+                try {
+                    Thread.sleep(8000)
+                } finally {
+                    val elapsed = SystemClock.elapsedRealtime() - start
+                    val used = Process.getElapsedCpuTime() - cpu
+                    scenario.onActivity {
+                        Log.i("ChatBench", "run=$run cpuMs=$used wallMs=$elapsed ${workload.stop()}")
+                    }
+                }
+            }
+        }
+    }
+
+    /** Paired two-frame, 10 fps GIF. Pass -e distinctAtlases true for five clocks per row. */
     @Test
     fun compareAnimatedRows() {
         assumeTrue(Build.VERSION.SDK_INT >= 31)

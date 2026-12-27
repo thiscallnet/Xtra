@@ -1744,6 +1744,144 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun interleavedEmotesCheckAnimationOncePerDrawablePerDraw() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val created = mutableListOf<RecordingAnimatedDrawable>()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader {
+            ChatImageHandle { RecordingAnimatedDrawable().also { created.add(it) } }
+        })
+        val first = ChatAssetSpec(ChatAssetKey("first"), 20, 20, 28)
+        val second = first.copy(key = ChatAssetKey("second"))
+        try {
+            runOnMain {
+                val view = TestTextView(context, repository)
+                view.layoutParams = ViewGroup.LayoutParams(600, ViewGroup.LayoutParams.WRAP_CONTENT)
+                view.bind(emoteSpamRow(ChatMessageId("mixed"), listOf(first, second, first, second)))
+                layoutForTouch(view)
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(bitmap)
+                    view.draw(canvas)
+                    assertEquals(2, created.size)
+                    val checks = created.map { it.runningChecks }
+                    view.draw(canvas)
+                    created.forEachIndexed { index, image ->
+                        assertEquals(1, image.runningChecks - checks[index])
+                        assertEquals(4, image.drawCount)
+                    }
+                } finally {
+                    view.recycle()
+                    bitmap.recycle()
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun rebindPreservesAnimationUntilItIsDisabledOrReplaced() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val created = mutableListOf<RecordingAnimatedDrawable>()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader {
+            ChatImageHandle { RecordingAnimatedDrawable().also { created.add(it) } }
+        })
+        val spec = ChatAssetSpec(ChatAssetKey("rebind"), 20, 20, 28)
+        try {
+            runOnMain {
+                val view = TestTextView(context, repository)
+                fun drawEmote() {
+                    val text = view.text as Spanned
+                    val span = text.getSpans(0, text.length, ReplacementSpan::class.java).single()
+                    draw(span, text, Paint.FontMetricsInt()).recycle()
+                }
+                view.bind(row(spec))
+                drawEmote()
+                view.attachedForTest()
+                try {
+                    val first = created.single()
+                    assertTrue(first.isRunning)
+                    view.bind(row(spec, username = "changed"))
+                    drawEmote()
+                    assertEquals(1, created.size)
+                    assertEquals(1, first.startCount)
+                    assertEquals(0, first.stopCount)
+                    view.bind(row(spec, animated = false))
+                    assertEquals(1, first.stopCount)
+                    assertEquals(null, first.callback)
+                    view.bind(row(spec))
+                    drawEmote()
+                    val second = created.last()
+                    assertTrue(second.isRunning)
+                    view.bind(row(spec, id = ChatMessageId("other")))
+                    assertEquals(1, second.stopCount)
+                    assertEquals(null, second.callback)
+                } finally {
+                    view.detachedForTest()
+                    view.recycle()
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun recycledRowsReleaseOnlyTheirOwnSharedAnimation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val shared = RecordingAnimatedDrawable()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { shared } })
+        val spec = ChatAssetSpec(ChatAssetKey("shared"), 20, 20, 28)
+        try {
+            runOnMain {
+                val views = List(3) { TestTextView(context, repository) }
+                val (first, second, third) = views
+                try {
+                    views.forEachIndexed { index, view ->
+                        view.bind(row(spec.copy(targetHeight = 28 + index), id = ChatMessageId("shared-$index")))
+                        view.attachedForTest()
+                        val text = view.text as Spanned
+                        val span = text.getSpans(0, text.length, ReplacementSpan::class.java).single()
+                        val before = view.invalidations
+                        draw(span, text, Paint.FontMetricsInt()).recycle()
+                        assertEquals(before, view.invalidations)
+                        assertEquals(28 + index, shared.bounds.height())
+                    }
+                    assertTrue(shared.callback === first)
+                    val before = second.invalidations
+                    shared.invalidateSelf()
+                    assertTrue(second.invalidations > before)
+                    third.setAnimateGifs(false)
+                    val disabled = third.invalidations
+                    shared.invalidateSelf()
+                    assertEquals(disabled, third.invalidations)
+                    third.setAnimateGifs(true)
+                    first.detachedForTest()
+                    first.recycle()
+                    assertTrue(shared.callback === second || shared.callback === third)
+                    second.recycle()
+                    assertTrue(shared.callback === third)
+                    assertEquals(1, shared.startCount)
+                    assertEquals(0, shared.stopCount)
+                    third.setRenderingActive(false)
+                    assertEquals(1, shared.stopCount)
+                    assertEquals(null, shared.callback)
+                    assertEquals(null, shared.callbackAtStop)
+                } finally {
+                    second.detachedForTest()
+                    third.detachedForTest()
+                    views.forEach { it.recycle() }
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun repeatedEmotesDoNotChangeDrawableBoundsEveryFrame() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -2743,6 +2881,12 @@ class ChatMessageTextViewTest {
         repository: ChatAssetRepository,
         clipPreviews: ChatClipPreviewRepository? = null,
     ) : ChatMessageTextView(context, repository, clipPreviews) {
+        var invalidations = 0
+        override fun invalidate() {
+            invalidations++
+            super.invalidate()
+        }
+
         fun attachedForTest() {
             onAttachedToWindow()
             onVisibilityAggregated(true)
@@ -2765,10 +2909,11 @@ class ChatMessageTextViewTest {
         var callbackAtStop: Drawable.Callback? = null
         var runningChecks = 0
         var boundsChangeCount = 0
+        var drawCount = 0
 
         override fun onBoundsChange(bounds: android.graphics.Rect) { boundsChangeCount++ }
 
-        override fun draw(canvas: Canvas) = Unit
+        override fun draw(canvas: Canvas) { drawCount++ }
         override fun setAlpha(alpha: Int) = Unit
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) = Unit
         override fun getOpacity(): Int = PixelFormat.TRANSLUCENT

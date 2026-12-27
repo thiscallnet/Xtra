@@ -3,6 +3,8 @@ package com.github.andreyasadchy.xtra.ui.player
 import android.content.Context
 import android.os.Build
 import android.os.Handler
+import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -24,6 +26,7 @@ import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.text.TextOutput
 import androidx.media3.exoplayer.video.MediaCodecVideoRenderer
 import androidx.media3.exoplayer.video.VideoRendererEventListener
+import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.ui.player.captions.CaptionPresentationDelayAudioProcessor
 import java.nio.ByteBuffer
@@ -46,6 +49,17 @@ open class PlaybackRenderersFactory(
             field = value
             setEnableMediaCodecVideoRendererDurationToProgressUs(value)
         }
+
+    @androidx.annotation.VisibleForTesting
+    internal var videoEarlySchedulingThresholdUs = MediaCodecVideoRenderer.DEFAULT_EARLY_SCHEDULING_THRESHOLD_US
+        @OptIn(ExperimentalApi::class)
+        set(value) {
+            field = value
+            setVideoRendererEarlySchedulingThresholdUs(value)
+        }
+
+    @androidx.annotation.VisibleForTesting
+    internal var traceVideoPacing = BuildConfig.PERF_DIAGNOSTICS && Log.isLoggable("PlaybackPerf", Log.VERBOSE)
 
     internal fun enableNativePlayback() {
         // Keep platform codec quirks and format checks. Prefer hardware without
@@ -150,6 +164,7 @@ open class PlaybackRenderersFactory(
                 MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(codecAdapterFactory)
                     .setEnableDurationToProgressUs(useVideoDeadlines)
+                    .setEarlySchedulingThresholdUs(videoEarlySchedulingThresholdUs)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
                     .setAllowedJoiningTimeMs(allowedVideoJoiningTimeMs)
@@ -159,6 +174,10 @@ open class PlaybackRenderersFactory(
             )
         }
         for (index in firstRenderer until out.size) {
+            // Observe the corrected media position, inside the delay wrapper.
+            if (BuildConfig.PERF_DIAGNOSTICS && traceVideoPacing) {
+                out[index] = VideoPacingRenderer(out[index], eventHandler)
+            }
             out[index] = object : ForwardingRenderer(out[index]) {
                 private var speed = 1f
                 private var offsetUs = 0L
@@ -178,6 +197,25 @@ open class PlaybackRenderersFactory(
 
                 override fun isReady(): Boolean = super.isReady() || videoMayBeAbsent()
             }
+        }
+    }
+
+    private class VideoPacingRenderer(renderer: Renderer, eventHandler: Handler) : ForwardingRenderer(renderer) {
+        private val id = System.identityHashCode(renderer)
+        private val pacing = VideoPacing { window ->
+            eventHandler.post { Log.i("PlaybackPerf", "pacing renderer=$id $window") }
+        }
+
+        override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+            if (state != Renderer.STATE_STARTED) return super.render(positionUs, elapsedRealtimeUs)
+            val startUs = SystemClock.elapsedRealtimeNanos() / 1000
+            super.render(positionUs, elapsedRealtimeUs)
+            pacing.record(startUs, SystemClock.elapsedRealtimeNanos() / 1000, positionUs, readingPositionUs)
+        }
+
+        override fun stop() {
+            super.stop()
+            pacing.finish()
         }
     }
 
