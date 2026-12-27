@@ -922,6 +922,38 @@ class PlaybackService : MediaSessionService() {
             }
         )
         player.addAnalyticsListener(object : AnalyticsListener {
+            // Event-driven snapshots avoid a polling timer on the playback path.
+            private fun traceLive(event: String, info: LoadEventInfo? = null, data: MediaLoadData? = null) {
+                if (!BuildConfig.PERF_DIAGNOSTICS || viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) return
+                val counters = player.videoDecoderCounters
+                counters?.ensureUpdated()
+                val load = if (info != null && data != null) {
+                    val span = if (data.mediaStartTimeMs != Media3C.TIME_UNSET && data.mediaEndTimeMs != Media3C.TIME_UNSET) {
+                        data.mediaEndTimeMs - data.mediaStartTimeMs
+                    } else -1L
+                    " task=${info.loadTaskId} type=${data.dataType} duration=${info.loadDurationMs} span=$span bytes=${info.bytesLoaded}"
+                } else ""
+                Log.i(
+                    PERF_TAG,
+                    "live event=$event t=${SystemClock.elapsedRealtime()} state=${player.playbackState} " +
+                        "playing=${player.isPlaying} buffer=${player.totalBufferedDuration} offset=${player.currentLiveOffset} " +
+                        "queued=${counters?.queuedInputBufferCount} rendered=${counters?.renderedOutputBufferCount} " +
+                        "dropped=${counters?.droppedBufferCount} skipped=${counters?.skippedInputBufferCount}$load",
+                )
+            }
+
+            override fun onPlaybackStateChanged(eventTime: AnalyticsListener.EventTime, state: Int) {
+                traceLive("state")
+            }
+
+            override fun onLoadCanceled(
+                eventTime: AnalyticsListener.EventTime,
+                loadEventInfo: LoadEventInfo,
+                mediaLoadData: MediaLoadData,
+            ) {
+                traceLive("cancel", loadEventInfo, mediaLoadData)
+            }
+
             override fun onLoadError(
                 eventTime: AnalyticsListener.EventTime,
                 loadEventInfo: LoadEventInfo,
@@ -929,6 +961,7 @@ class PlaybackService : MediaSessionService() {
                 error: java.io.IOException,
                 wasCanceled: Boolean,
             ) {
+                traceLive("error", loadEventInfo, mediaLoadData)
                 if (wasCanceled || viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) return
                 val loadedMediaItem = runCatching {
                     eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
@@ -947,7 +980,8 @@ class PlaybackService : MediaSessionService() {
                     type = rootCauseType,
                     httpStatus = responseCode,
                     requestType = requestType,
-                    elapsedRealtimeMs = loadEventInfo.elapsedRealtimeMs + loadEventInfo.loadDurationMs.coerceAtLeast(0L),
+                    taskId = loadEventInfo.loadTaskId,
+                    elapsedRealtimeMs = loadEventInfo.elapsedRealtimeMs,
                 )
                 if (!xtraModule.diagnosticsLogger.isEnabled) return
                 val errorKey = "${loadedMediaItem.mediaId}:$requestType:${uri.host}:${error.javaClass.simpleName}:${responseCode ?: "none"}"
@@ -982,6 +1016,7 @@ class PlaybackService : MediaSessionService() {
                 loadEventInfo: LoadEventInfo,
                 mediaLoadData: MediaLoadData,
             ) {
+                traceLive("start", loadEventInfo, mediaLoadData)
                 if (viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE ||
                     !xtraModule.diagnosticsLogger.isEnabled
                 ) return
@@ -1086,6 +1121,7 @@ class PlaybackService : MediaSessionService() {
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                traceLive("decoder")
                 val classification = classifyVideoDecoder(decoderName)
                 diagnostics.update {
                     it.copy(
@@ -1145,6 +1181,7 @@ class PlaybackService : MediaSessionService() {
                 droppedFrames: Int,
                 elapsedMs: Long,
             ) {
+                traceLive("drop")
                 diagnostics.recordDroppedVideoFrames(droppedFrames)
                 if (BuildConfig.PERF_DIAGNOSTICS) {
                     Log.i(
@@ -1219,6 +1256,7 @@ class PlaybackService : MediaSessionService() {
                 loadEventInfo: LoadEventInfo,
                 mediaLoadData: MediaLoadData,
             ) {
+                traceLive("end", loadEventInfo, mediaLoadData)
                 diagnostics.recordLoad(mediaLoadData.dataType, loadEventInfo.bytesLoaded)
                 if (viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) {
                     val loadedMediaItem = runCatching {
@@ -1227,7 +1265,9 @@ class PlaybackService : MediaSessionService() {
                     if (loadedMediaItem != null && loadedMediaItem.mediaId == player.currentMediaItem?.mediaId) {
                         diagnostics.clearLoadError(
                             completedRequestType = playbackLoadRequestType(mediaLoadData.dataType),
-                            requestStartedElapsedRealtimeMs = loadEventInfo.elapsedRealtimeMs,
+                            taskId = loadEventInfo.loadTaskId,
+                            completedAtMs = loadEventInfo.elapsedRealtimeMs,
+                            durationMs = loadEventInfo.loadDurationMs,
                         )
                     }
                 }

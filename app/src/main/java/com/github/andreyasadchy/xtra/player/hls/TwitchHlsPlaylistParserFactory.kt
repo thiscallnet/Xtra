@@ -57,7 +57,10 @@ internal fun HlsMediaPlaylist.copyWithInterstitials(
 )
 
 @androidx.media3.common.util.UnstableApi
-private fun HlsMediaPlaylist.copyWithStartTimeUs(startTimeUs: Long): HlsMediaPlaylist = HlsMediaPlaylist(
+private fun HlsMediaPlaylist.copyWithTiming(
+    startTimeUs: Long = this.startTimeUs,
+    segments: List<HlsMediaPlaylist.Segment> = this.segments,
+): HlsMediaPlaylist = HlsMediaPlaylist(
     playlistType,
     baseUri,
     tags,
@@ -81,6 +84,65 @@ private fun HlsMediaPlaylist.copyWithStartTimeUs(startTimeUs: Long): HlsMediaPla
     interstitials,
     lastSeenInitSegment,
 )
+
+// Only parts synthesized by this parser are whole Twitch segments. Media3 keeps
+// the Part objects when it adjusts a snapshot's start time and discontinuity.
+@androidx.media3.common.util.UnstableApi
+private class TwitchPartHistory {
+    private val synthetic = java.util.WeakHashMap<HlsMediaPlaylist.Part, Boolean>()
+
+    @Synchronized
+    fun publish(
+        playlist: HlsMediaPlaylist,
+        previous: HlsMediaPlaylist?,
+        translated: Boolean,
+    ): HlsMediaPlaylist {
+        if (translated) playlist.trailingParts.singleOrNull()?.let { synthetic[it] = true }
+        if (previous == null || previous.baseUri != playlist.baseUri || synthetic.isEmpty()) return playlist
+        var updated: MutableList<HlsMediaPlaylist.Segment>? = null
+        // A slow load may span several refreshes, including one with no new prefetch.
+        for ((index, segment) in playlist.segments.withIndex()) {
+            val prior = playlist.mediaSequence - previous.mediaSequence + index
+            if (prior !in 0L..previous.segments.size.toLong()) continue
+            val parts = previous.segments.getOrNull(prior.toInt())?.parts ?: previous.trailingParts
+            val part = parts.singleOrNull() ?: continue
+            if (!synthetic.containsKey(part)) continue
+            val published = playlist.promote(segment, previous, part) ?: continue
+            synthetic[published.parts.single()] = true
+            if (updated == null) updated = playlist.segments.toMutableList()
+            updated[index] = published
+        }
+        return updated?.let { playlist.copyWithTiming(segments = it) } ?: playlist
+    }
+
+    private fun HlsMediaPlaylist.promote(
+        segment: HlsMediaPlaylist.Segment,
+        previous: HlsMediaPlaylist,
+        part: HlsMediaPlaylist.Part,
+    ): HlsMediaPlaylist.Segment? {
+        if (part.isPreload || !part.isIndependent || segment.parts.isNotEmpty() ||
+            part.hasGapTag || segment.hasGapTag || TwitchVaftDetector.isVaftTitle(segment.title) ||
+            part.initializationSegment != null || segment.initializationSegment != null ||
+            part.drmInitData != null || segment.drmInitData != null ||
+            part.fullSegmentEncryptionKeyUri != null || segment.fullSegmentEncryptionKeyUri != null ||
+            part.byteRangeLength != C.LENGTH_UNSET.toLong() || segment.byteRangeLength != C.LENGTH_UNSET.toLong() ||
+            previous.discontinuitySequence + part.relativeDiscontinuitySequence !=
+                discontinuitySequence + segment.relativeDiscontinuitySequence ||
+            UriUtil.resolve(previous.baseUri, part.url) != UriUtil.resolve(baseUri, segment.url)
+        ) return null
+
+        return with(segment) {
+            val finalizedPart = HlsMediaPlaylist.Part(
+                url, null, durationUs, relativeDiscontinuitySequence, relativeStartTimeUs,
+                null, null, null, byteRangeOffset, byteRangeLength, false, true, false,
+            )
+            HlsMediaPlaylist.Segment(
+                url, null, title, durationUs, relativeDiscontinuitySequence, relativeStartTimeUs,
+                null, null, null, byteRangeOffset, byteRangeLength, false, listOf(finalizedPart),
+            )
+        }
+    }
+}
 
 @androidx.media3.common.util.UnstableApi
 private data class ProgramDateTimeContinuityAdjustment(
@@ -156,6 +218,7 @@ class TwitchHlsPlaylistParserFactory(
 
     private val delegate = DefaultHlsPlaylistParserFactory()
     private val parseCount = AtomicInteger()
+    private val partHistory = TwitchPartHistory()
 
     override fun createPlaylistParser(): ParsingLoadable.Parser<HlsPlaylist> =
         wrap(delegate.createPlaylistParser(), previousMediaPlaylist = null)
@@ -235,6 +298,16 @@ class TwitchHlsPlaylistParserFactory(
                     playlistUri = uri,
                     playlist = playlistBeforeInterstitialRestore,
                     playlistText = finalAdaptation.playlistText,
+                )
+            }
+            val hints = finalAdaptation.diagnostics
+            if (lowLatencyEnabled && parsed is HlsMediaPlaylist && !parsed.hasEndTag &&
+                !hints.standardLowLatencyTagsPresent && !hints.hasExtXMap &&
+                (hints.twitchPrefetchTranslated || !hints.twitchPrefetchDetected) &&
+                !TwitchVaftDetector.requiresVaft(parsed)
+            ) {
+                parsed = partHistory.publish(
+                    parsed, previousMediaPlaylist ?: cachedPrevious?.playlist, hints.twitchPrefetchTranslated,
                 )
             }
             val continuityAdjustment = preserveProgramDateTimeContinuity(
@@ -449,7 +522,7 @@ class TwitchHlsPlaylistParserFactory(
         val shiftUs = updatedPlaylist.startTimeUs - continuousStartTimeUs
         if (shiftUs == 0L) return null
         return ProgramDateTimeContinuityAdjustment(
-            playlist = updatedPlaylist.copyWithStartTimeUs(continuousStartTimeUs),
+            playlist = updatedPlaylist.copyWithTiming(continuousStartTimeUs),
             shiftMs = shiftUs / 1_000L,
             source = source,
         )
