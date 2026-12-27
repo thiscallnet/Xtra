@@ -65,6 +65,7 @@ class ChatViewportController(
         appendedCount: Int,
         retainedGeometryUnchanged: Boolean = false,
         removedAtHead: Int = 0,
+        positionsUnchanged: Boolean = false,
     ) {
         if (state.followMode == FollowMode.FOLLOWING_BOTTOM) {
             if (rows.isNotEmpty()) recyclerView.scrollToPosition(rows.lastIndex)
@@ -77,7 +78,8 @@ class ChatViewportController(
         val expected = capturedPosition - removedAtHead
         val position = when {
             anchor == null -> -1
-            retainedGeometryUnchanged && rows.getOrNull(expected)?.id == anchor.messageId -> expected
+            (positionsUnchanged || retainedGeometryUnchanged) &&
+                rows.getOrNull(expected)?.id == anchor.messageId -> expected
             else -> rows.indexOfFirst { it.id == anchor.messageId }
         }
         if (position >= 0) {

@@ -110,7 +110,7 @@ class ChatTimelineStore(
             // These tombstones belong to the active generation. Replace(emptyList()) is the
             // processor's generation boundary and resets them before a new channel is accepted.
             val deletedMessages = LinkedHashMap<ChatMessageId, ChatModerationDisplayMode>(MODERATION_TOMBSTONE_LIMIT)
-            val clearedUsers = ArrayDeque<UserModeration>(MODERATION_TOMBSTONE_LIMIT)
+            val clearedUsers = UserClearIndex()
             val changes = ArrayDeque<TimelineChange>(TIMELINE_CHANGE_HISTORY_LIMIT)
             var globallyClearedAt: Long? = null
             var version = 0L
@@ -155,7 +155,8 @@ class ChatTimelineStore(
                         val appended = ArrayList<ChatMessage>(operation.items.size)
                         var mergedExisting = false
                         operation.items.forEach { item ->
-                            if (isSuppressed(item, deletedMessages, clearedUsers, globallyClearedAt)) return@forEach
+                            val clear = clearedUsers.match(item)
+                            if (isSuppressed(item, deletedMessages, clear, globallyClearedAt)) return@forEach
                             if (item.isAutoModHoldNotice &&
                                 items.any { autoModMessage -> isMatchingAutoModFallbackNotice(item, autoModMessage) }
                             ) return@forEach
@@ -164,7 +165,8 @@ class ChatTimelineStore(
                                 val existing = items.elementAt(duplicateIndex)
                                 val merged = mergeDuplicateReward(existing, item)
                                 if (merged != existing) {
-                                    replaceAt(items, ids, duplicateIndex, decorate(merged, deletedMessages, clearedUsers))
+                                    val strike = clearedUsers.match(merged, strikesOnly = true)
+                                    replaceAt(items, ids, duplicateIndex, decorate(merged, deletedMessages, strike))
                                     mergedExisting = true
                                 }
                                 return@forEach
@@ -177,7 +179,7 @@ class ChatTimelineStore(
                                     }
                                 }
                             } else if (ids.add(item.id)) {
-                                val decorated = decorate(item, deletedMessages, clearedUsers)
+                                val decorated = decorate(item, deletedMessages, clear)
                                 items.addLast(decorated)
                                 appended += decorated
                             } else {
@@ -186,7 +188,7 @@ class ChatTimelineStore(
                                     val approved = decorate(
                                         item.copy(autoModStatus = ChatAutoModStatus.APPROVED),
                                         deletedMessages,
-                                        clearedUsers,
+                                        clear,
                                     )
                                     replaceAt(items, ids, duplicateIndex, approved)
                                     mergedExisting = true
@@ -208,7 +210,8 @@ class ChatTimelineStore(
                     }
                     is TimelineOperation.UpsertAutoMod -> {
                         val status = operation.item.autoModStatus ?: continue
-                        if (isSuppressed(operation.item, deletedMessages, clearedUsers, globallyClearedAt)) continue
+                        val clear = clearedUsers.match(operation.item)
+                        if (isSuppressed(operation.item, deletedMessages, clear, globallyClearedAt)) continue
                         val removedFallbackNotice = removeLocalAutoModFallbackNotice(operation.item, items, ids)
                         fun updatedMessage(existing: ChatMessage): ChatMessage = when {
                             existing.autoModStatus == null -> existing.copy(
@@ -232,14 +235,15 @@ class ChatTimelineStore(
                             val updated = updatedMessage(existing)
                             if (updated != existing || removedFallbackNotice) {
                                 if (updated != existing) {
-                                    replaceAt(items, ids, existingIndex, decorate(updated, deletedMessages, clearedUsers))
+                                    val strike = clearedUsers.match(updated, strikesOnly = true)
+                                    replaceAt(items, ids, existingIndex, decorate(updated, deletedMessages, strike))
                                 }
                                 version++
                                 recordChange(changes, TimelineChange(version, ChatTimelineDelta.Full))
                                 _version.value = version
                             }
                         } else if (ids.add(operation.item.id)) {
-                            val added = decorate(operation.item, deletedMessages, clearedUsers)
+                            val added = decorate(operation.item, deletedMessages, clear)
                             items.addLast(added)
                             val evicted = trimToSize(items, ids)
                             version++
@@ -259,19 +263,21 @@ class ChatTimelineStore(
                         }
                         continue
                     }
-                    is TimelineOperation.Prepend -> operation.items.asReversed().forEach { item ->
-                        if (isSuppressed(item, deletedMessages, clearedUsers, globallyClearedAt)) continue
+                    is TimelineOperation.Prepend -> for (item in operation.items.asReversed()) {
+                        val clear = clearedUsers.match(item)
+                        if (isSuppressed(item, deletedMessages, clear, globallyClearedAt)) continue
                         val duplicateIndex = duplicateRewardIndex(item, items)
                         if (duplicateIndex >= 0) {
                             val existing = items.elementAt(duplicateIndex)
                             val merged = mergeDuplicateReward(existing, item)
                             if (merged != existing) {
-                                replaceAt(items, ids, duplicateIndex, decorate(merged, deletedMessages, clearedUsers))
+                                val strike = clearedUsers.match(merged, strikesOnly = true)
+                                replaceAt(items, ids, duplicateIndex, decorate(merged, deletedMessages, strike))
                             }
                             continue
                         }
                         if ((!hasScrollback || item.id !in archive) && ids.add(item.id)) {
-                            items.addFirst(decorate(item, deletedMessages, clearedUsers))
+                            items.addFirst(decorate(item, deletedMessages, clear))
                         } else {
                             val duplicateIndex = items.indexOfFirst { it.id == item.id }
                             if (duplicateIndex >= 0 && items.elementAt(duplicateIndex).autoModStatus != null) {
@@ -279,7 +285,7 @@ class ChatTimelineStore(
                                     items,
                                     ids,
                                     duplicateIndex,
-                                    decorate(item.copy(autoModStatus = ChatAutoModStatus.APPROVED), deletedMessages, clearedUsers),
+                                    decorate(item.copy(autoModStatus = ChatAutoModStatus.APPROVED), deletedMessages, clear),
                                 )
                             }
                         }
@@ -308,22 +314,15 @@ class ChatTimelineStore(
                                 items.addAll(decorated)
                             }
                         }
-                        trimModerationTombstones(deletedMessages, clearedUsers)
+                        if (deletedMessages.size > MODERATION_TOMBSTONE_LIMIT) {
+                            deletedMessages.remove(deletedMessages.entries.first().key)
+                        }
                     }
                     is TimelineOperation.ClearUser -> {
                         if (operation.userId == null && operation.userLogin == null) continue
                         if (operation.displayMode == ChatModerationDisplayMode.NOTICE) continue
                         archive.clearUser(operation)
-                        clearedUsers.addLast(
-                            UserModeration(
-                                userId = operation.userId,
-                                userLogin = operation.userLogin,
-                                atMs = operation.atMs,
-                                moderation = operation.moderation,
-                                displayMode = operation.displayMode,
-                            ),
-                        )
-                        trimModerationTombstones(deletedMessages, clearedUsers)
+                        clearedUsers.add(operation)
                         when (operation.displayMode) {
                             ChatModerationDisplayMode.NOTICE -> Unit
                             ChatModerationDisplayMode.HIDE -> items.removeIf { item ->
@@ -363,8 +362,9 @@ class ChatTimelineStore(
                     is TimelineOperation.Reconcile -> {
                         val mergedById = LinkedHashMap<ChatMessageId, ChatMessage>()
                         (items.toList() + operation.recent.mapNotNull {
-                            if (isSuppressed(it, deletedMessages, clearedUsers, globallyClearedAt)) null
-                            else decorate(it, deletedMessages, clearedUsers)
+                            val clear = clearedUsers.match(it)
+                            if (isSuppressed(it, deletedMessages, clear, globallyClearedAt)) null
+                            else decorate(it, deletedMessages, clear)
                         }).forEach { item ->
                             val existing = mergedById[item.id]
                             when {
@@ -494,30 +494,24 @@ class ChatTimelineStore(
     private fun isSuppressed(
         message: ChatMessage,
         deletedMessages: Map<ChatMessageId, ChatModerationDisplayMode>,
-        clearedUsers: Collection<UserModeration>,
+        clear: TimelineOperation.ClearUser?,
         globallyClearedAt: Long?,
     ): Boolean {
         if (deletedMessages[message.id] == ChatModerationDisplayMode.HIDE) return true
         if (globallyClearedAt?.let { message.timestampMs <= it } == true) return true
-        return clearedUsers.any {
-            it.displayMode == ChatModerationDisplayMode.HIDE && it.matches(message)
-        }
+        return clear?.displayMode == ChatModerationDisplayMode.HIDE
     }
 
     private fun decorate(
         message: ChatMessage,
         deletedMessages: Map<ChatMessageId, ChatModerationDisplayMode>,
-        clearedUsers: Collection<UserModeration>,
+        clear: TimelineOperation.ClearUser?,
     ): ChatMessage {
         if (message.moderation != null) return message
         if (deletedMessages[message.id] == ChatModerationDisplayMode.STRIKETHROUGH) {
             return message.copy(moderation = ChatModeration(ChatUserClearReason.MESSAGE_DELETED))
         }
-        val moderation = clearedUsers.asSequence()
-            .filter { it.displayMode == ChatModerationDisplayMode.STRIKETHROUGH }
-            .lastOrNull { it.matches(message) }
-            ?.moderation
-        return moderation?.let { message.copy(moderation = it) } ?: message
+        return clear?.let { message.copy(moderation = it.moderation) } ?: message
     }
 
     /**
@@ -635,27 +629,81 @@ class ChatTimelineStore(
         }
     }
 
-    private fun trimModerationTombstones(
-        deletedMessages: LinkedHashMap<ChatMessageId, ChatModerationDisplayMode>,
-        clearedUsers: ArrayDeque<UserModeration>,
-    ) {
-        while (deletedMessages.size > MODERATION_TOMBSTONE_LIMIT) {
-            deletedMessages.remove(deletedMessages.entries.first().key)
-        }
-        while (clearedUsers.size > MODERATION_TOMBSTONE_LIMIT) clearedUsers.removeFirst()
-    }
+    private class UserClearIndex {
+        private class Entry(val order: Long, val clear: TimelineOperation.ClearUser)
 
-    private data class UserModeration(
-        val userId: String?,
-        val userLogin: String?,
-        val atMs: Long,
-        val moderation: ChatModeration,
-        val displayMode: ChatModerationDisplayMode,
-    ) {
-        fun matches(message: ChatMessage): Boolean =
-            message.timestampMs <= atMs &&
-                ((userId != null && message.user?.id == userId) ||
-                    (userLogin != null && message.user?.login?.equals(userLogin, ignoreCase = true) == true))
+        // String.lowercase() can expand characters and differs from equals(ignoreCase = true).
+        private class Login(val value: String) {
+            override fun equals(other: Any?) = other is Login && value.equals(other.value, ignoreCase = true)
+
+            override fun hashCode(): Int {
+                var hash = 0
+                for (char in value) {
+                    // Runtimes can compare supplementary letters as code points or as UTF-16 units.
+                    val folded = if (char.isSurrogate()) 0 else char.uppercaseChar().lowercaseChar().code
+                    hash = 31 * hash + folded
+                }
+                return hash
+            }
+        }
+
+        private val retained = ArrayDeque<Entry>()
+        private val byId = HashMap<String, ArrayDeque<Entry>>()
+        private val byLogin = HashMap<Login, ArrayDeque<Entry>>()
+        private var nextOrder = 0L
+
+        fun add(clear: TimelineOperation.ClearUser) {
+            val entry = Entry(nextOrder++, clear)
+            retained.addLast(entry)
+            clear.userId?.let { byId.getOrPut(it) { ArrayDeque(1) }.addLast(entry) }
+            clear.userLogin?.let { byLogin.getOrPut(Login(it)) { ArrayDeque(1) }.addLast(entry) }
+            if (retained.size > MODERATION_TOMBSTONE_LIMIT) {
+                val oldest = retained.removeFirst().clear
+                oldest.userId?.let { byId.evict(it) }
+                oldest.userLogin?.let { byLogin.evict(Login(it)) }
+            }
+        }
+
+        private fun <K> MutableMap<K, ArrayDeque<Entry>>.evict(key: K) {
+            val bucket = getValue(key)
+            bucket.removeFirst()
+            if (bucket.isEmpty()) remove(key)
+        }
+
+        fun clear() {
+            retained.clear()
+            byId.clear()
+            byLogin.clear()
+        }
+
+        // Merges can change the user or timestamp. Re-decorate those rows without reapplying hides.
+        fun match(message: ChatMessage, strikesOnly: Boolean = false): TimelineOperation.ClearUser? {
+            if (retained.isEmpty()) return null
+            val user = message.user ?: return null
+            val idMatch = user.id?.let { byId[it] }?.match(message.timestampMs, strikesOnly)
+            if (idMatch?.clear?.displayMode == ChatModerationDisplayMode.HIDE) return idMatch.clear
+            val loginMatch = user.login?.takeIf { byLogin.isNotEmpty() }?.let { byLogin[Login(it)] }
+                ?.match(message.timestampMs, strikesOnly) ?: return idMatch?.clear
+            // A hide wins regardless of age. Strikes compete by arrival order, not event time.
+            return if (loginMatch.clear.displayMode == ChatModerationDisplayMode.HIDE ||
+                idMatch == null || loginMatch.order > idMatch.order
+            ) loginMatch.clear else idMatch.clear
+        }
+
+        private fun ArrayDeque<Entry>.match(timestampMs: Long, strikesOnly: Boolean): Entry? {
+            var strike: Entry? = null
+            for (index in lastIndex downTo 0) {
+                val entry = this[index]
+                if (timestampMs > entry.clear.atMs) continue
+                if (entry.clear.displayMode == ChatModerationDisplayMode.HIDE) {
+                    if (!strikesOnly) return entry
+                } else if (strike == null) {
+                    if (strikesOnly) return entry
+                    strike = entry
+                }
+            }
+            return strike
+        }
     }
 
     private fun TimelineOperation.ClearUser.matches(message: ChatMessage): Boolean =

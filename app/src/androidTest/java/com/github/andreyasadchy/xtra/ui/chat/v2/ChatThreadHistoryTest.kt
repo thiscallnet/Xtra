@@ -28,6 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -36,6 +37,140 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ChatThreadHistoryTest {
+    @Test
+    fun newGenerationRestoresIdenticalLiveTailBeforeTranslating() = runBlocking<Unit> {
+        val scope = CoroutineScope(Dispatchers.Default)
+        val session = ChatSession(scope, object : ChatTransport {
+            override fun events(session: ChatSessionKey) = emptyFlow<ChatEvent>()
+        }, maxTimelineSize = 40, scrollbackLimit = 240)
+        val active = ActiveChatSession(
+            LiveChatSessionSpec("room", "room"), ChatSessionKey("room", 1), session,
+            ChatCatalogRepository(scope, ChatCatalogSource { error("No network in this fixture") }),
+        )
+        val sessions = MutableStateFlow(active)
+        val input = List(120) { i ->
+            ChatMessage(
+                ChatMessageId("$i"), "room", i.toLong(), ChatUser("1", "river", "River", null),
+                emptyList(), listOf(ChatSegment.Text("Message $i")), kind = ChatMessageKind.CHAT,
+            )
+        }
+        try {
+            session.timeline.apply(TimelineOperation.Append(input))
+            val tail = session.snapshot()
+            val archived = CompletableDeferred<Unit>()
+            val restored = CompletableDeferred<Unit>()
+            val translated = CompletableDeferred<Unit>()
+            val translations = java.util.concurrent.ConcurrentHashMap<String, String>()
+            ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+                lateinit var renderer: ChatV2RendererController
+                scenario.onActivity { activity ->
+                    val binding = FragmentChatBinding.inflate(activity.layoutInflater)
+                    activity.setContentView(binding.root)
+                    renderer = ChatV2RendererController(
+                        binding.recyclerView, sessions, (activity.application as XtraApp).xtraModule.chatAssetRepository,
+                        "room", "room", translation = { translations[it.id.value] },
+                        initialState = ChatViewportState(
+                            FollowMode.USER_SCROLLED_UP, anchor = ChatViewportAnchor(input[15].id, 0),
+                        ),
+                        onDisplayedRowsChanged = { _, rows ->
+                            if (rows.any { it.id == input[15].id }) archived.complete(Unit)
+                            if (archived.isCompleted && rows.map { it.id } == tail.map { it.id }) restored.complete(Unit)
+                            if (rows.lastOrNull()?.translatedText == "new") translated.complete(Unit)
+                        },
+                    )
+                    renderer.attach(activity)
+                }
+                withTimeout(5_000) { archived.await() }
+                sessions.value = active.copy(key = ChatSessionKey("room", 2))
+                assertNotNull("New session did not replace scrollback", kotlinx.coroutines.withTimeoutOrNull(5_000) { restored.await() })
+                scenario.onActivity {
+                    translations[tail.last().id.value] = "new"
+                    renderer.invalidateTranslation(tail.last().id.value)
+                }
+                withTimeout(5_000) { translated.await() }
+                scenario.onActivity {
+                    assertEquals(tail.map { it.id }, renderer.currentRows().map { it.id })
+                    assertEquals("new", renderer.currentRows().last().translatedText)
+                    renderer.detach()
+                }
+            }
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun translationOnlyReplacesMatchingRowsAndSurvivesReconciliation() = runBlocking<Unit> {
+        val translations = java.util.concurrent.ConcurrentHashMap<String, String>()
+        val messages = List(60) { index ->
+            ChatMessage(
+                ChatMessageId(if (index == 1) "12" else "$index"), "room", index.toLong(), ChatUser("1", "river", "River", null),
+                emptyList(), listOf(ChatSegment.Text("Message $index")), kind = ChatMessageKind.CHAT,
+            )
+        }
+        ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
+            lateinit var renderer: ChatV2RendererController
+            lateinit var binding: FragmentChatBinding
+            var publications = 0
+            scenario.onActivity { activity ->
+                binding = FragmentChatBinding.inflate(activity.layoutInflater)
+                activity.setContentView(binding.root)
+                renderer = ChatV2RendererController(
+                    binding.recyclerView, emptyFlow(), (activity.application as XtraApp).xtraModule.chatAssetRepository,
+                    "room", "room", translation = { translations[it.id.value] },
+                    onPublicationChanged = { _, _, _, _ -> publications++ },
+                )
+                renderer.attach(activity)
+            }
+            val layout = binding.recyclerView.layoutManager as LinearLayoutManager
+            suspend fun draw(action: suspend () -> Unit) {
+                val drawn = CompletableDeferred<Unit>()
+                withContext(Dispatchers.Main) {
+                    action()
+                    binding.root.post {
+                        binding.root.doOnPreDraw { drawn.complete(Unit) }
+                        binding.root.invalidate()
+                    }
+                }
+                withTimeout(5_000) { drawn.await() }
+            }
+            draw { renderer.replaceExternalMessages(messages) }
+            draw {
+                renderer.onUserScrollStarted()
+                layout.scrollToPositionWithOffset(12, -5)
+            }
+            val before = renderer.currentRows().toList()
+            val top = withContext(Dispatchers.Main) { layout.findViewByPosition(12)!!.top }
+            draw {
+                translations["12"] = "Longer translation ".repeat(10)
+                renderer.invalidateTranslation("12")
+                renderer.invalidateTranslation("gone")
+            }
+            draw {
+                val after = renderer.currentRows()
+                assertEquals(1, publications)
+                assertEquals(translations["12"], after[12].translatedText)
+                assertEquals(translations["12"], after[1].translatedText)
+                before.indices.filter { it != 12 && it != 1 }.forEach { assertSame(before[it], after[it]) }
+                assertEquals(12, layout.findFirstVisibleItemPosition())
+                assertEquals(top, layout.findViewByPosition(12)!!.top)
+                translations["13"] = "late"
+                renderer.invalidateTranslation("13")
+                renderer.replaceExternalMessages(messages.drop(1))
+            }
+            draw {
+                assertEquals(translations["12"], renderer.currentRows()[11].translatedText)
+                assertEquals("late", renderer.currentRows()[12].translatedText)
+                translations.clear()
+                renderer.resetTranslations()
+            }
+            scenario.onActivity {
+                assertTrue(renderer.currentRows().none { it.translatedText != null })
+                renderer.detach()
+            }
+        }
+    }
+
     @Test
     fun arrivalsPreserveReadingPositionAndJumpOnlyInsideThread() = runBlocking<Unit> {
         val root = ChatMessageId("0")
@@ -167,8 +302,9 @@ class ChatThreadHistoryTest {
         }
         try {
             session.timeline.apply(TimelineOperation.Append(input))
-            val tail = session.snapshot()
             val commits = Channel<Unit>(Channel.UNLIMITED)
+            val translations = java.util.concurrent.ConcurrentHashMap<String, String>()
+            var cardText: String? = null
             ActivityScenario.launch(ChatEventFixtureActivity::class.java).use { scenario ->
                 lateinit var renderer: ChatV2RendererController
                 lateinit var dock: ChatThreadDock
@@ -180,6 +316,10 @@ class ChatThreadHistoryTest {
                     dock = ChatThreadDock(binding, {}, { fail("Unexpected reply") })
                     renderer = ChatV2RendererController(
                         binding.recyclerView, flowOf(active), assets, "room", "room",
+                        translation = { translations[it.id.value] },
+                        onDisplayedRowsChanged = { _, rows ->
+                            cardText = rows.singleOrNull { it.id == input[15].id }?.translatedText
+                        },
                         initialState = ChatViewportState(
                             FollowMode.USER_SCROLLED_UP, anchor = ChatViewportAnchor(input[15].id, 0),
                         ),
@@ -211,12 +351,28 @@ class ChatThreadHistoryTest {
                     assertEquals(listOf("10", "15", "235"), dock.adapter!!.messages.map { it.id })
                     assertTrue(binding.threadDock.threadReply.isShown)
                     assertFalse(binding.threadDock.threadNewReplies.isShown)
+                    translations["15"] = "archived"
+                    renderer.invalidateTranslation("15")
+                }
+                withTimeout(10_000) { commits.receive() }
+                scenario.onActivity {
+                    assertEquals("archived", cardText)
+                    assertEquals("archived", renderer.replyThread("10").single { it.message.id == input[15].id }.row.translatedText)
+                }
+                val arrival = input.last().copy(id = ChatMessageId("240"), timestampMs = 240)
+                session.timeline.apply(TimelineOperation.Append(listOf(arrival)))
+                val tail = session.snapshot()
+                withTimeout(10_000) { commits.receive() }
+                scenario.onActivity {
+                    assertEquals("archived", cardText)
+                    assertTrue(renderer.currentMessages().any { it.id == input[15].id })
                 }
                 session.timeline.apply(TimelineOperation.Delete(input[15].id, 300, ChatModerationDisplayMode.HIDE))
                 assertEquals(tail, session.snapshot())
                 withTimeout(10_000) { commits.receive() }
                 scenario.onActivity {
                     assertFalse(renderer.currentMessages().any { it.id == input[15].id })
+                    assertNull(cardText)
                     assertEquals(listOf("10", "235"), dock.adapter!!.messages.map { it.id })
                     assertNull(dock.adapter!!.selectedMessage)
                     assertFalse(binding.threadDock.threadReply.isShown)

@@ -157,10 +157,38 @@ class ChatReplayManagerLocal(
 /** Parse timestamps once per file. Keep original order for messages with the same offset. */
 internal class ReplayIndex(count: Int, offset: (Int) -> Long?) {
     private val times = LongArray(count) { offset(it) ?: Long.MAX_VALUE }
-    private val order = if ((1 until count).any { times[it] < times[it - 1] }) {
-        times.indices.sortedBy { times[it] }.toIntArray()
-    } else null
-    val size = times.count { it != Long.MAX_VALUE }
+    private val order: IntArray?
+    val size: Int
+
+    init {
+        var previous = Long.MIN_VALUE
+        var playable = 0
+        var inverted = false
+        var hasGaps = false
+        for (i in times.indices) {
+            val time = times[i]
+            if (time == Long.MAX_VALUE) continue
+            if (i != playable) hasGaps = true
+            if (time < previous) inverted = true
+            previous = time
+            playable++
+        }
+        size = playable
+        order = when {
+            inverted -> times.indices.sortedBy { times[it] }.toIntArray()
+            hasGaps -> {
+                // Untimed reply rows sort last. Preserve file order in both groups.
+                val rows = IntArray(count)
+                var timed = 0
+                var missing = size
+                for (i in times.indices) {
+                    if (times[i] == Long.MAX_VALUE) rows[missing++] = i else rows[timed++] = i
+                }
+                rows
+            }
+            else -> null
+        }
+    }
 
     fun row(i: Int) = order?.get(i) ?: i
     fun time(i: Int) = times[row(i)]

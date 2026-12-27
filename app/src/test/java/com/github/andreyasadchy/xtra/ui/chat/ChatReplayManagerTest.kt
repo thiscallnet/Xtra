@@ -259,6 +259,31 @@ class ChatReplayManagerTest {
     }
 
     @Test
+    fun localIndexMatchesStableSortAndLinearSeeksAcrossMissingRowsAndTies() {
+        val ordered = List<Long?>(240) { if (it % 5 == 0) null else it / 3L - 20 }
+        val cases = listOf(
+            emptyList(),
+            listOf(null, Long.MAX_VALUE, null),
+            ordered.filterNotNull() + listOf(null, Long.MAX_VALUE),
+            ordered + listOf(Long.MAX_VALUE, 100L, null),
+            ordered + listOf(null, Long.MIN_VALUE, 0L, Long.MAX_VALUE, -1L),
+        )
+        for (offsets in cases) {
+            val times = offsets.map { it ?: Long.MAX_VALUE }
+            val expected = times.indices.sortedBy { times[it] }
+            val index = ReplayIndex(offsets.size) { offsets[it] }
+            val playable = times.filter { it != Long.MAX_VALUE }
+            assertEquals(playable.size, index.size)
+            assertEquals(expected, times.indices.map(index::row))
+            assertEquals(times.sorted(), times.indices.map(index::time))
+            for (position in (-25L..105L) + listOf(Long.MIN_VALUE, Long.MAX_VALUE)) {
+                val due = playable.count { it <= position }
+                assertEquals((due - REPLAY_CONTEXT_ROWS).coerceAtLeast(0), index.contextStart(position))
+            }
+        }
+    }
+
+    @Test
     fun localIndexHandlesGapsTiesAndOutOfOrderRowsWithoutReparsing() {
         var reads = 0
         val index = ReplayIndex(100_000) { i ->

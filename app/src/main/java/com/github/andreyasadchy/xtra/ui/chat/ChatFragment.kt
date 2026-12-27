@@ -89,6 +89,7 @@ import com.github.andreyasadchy.xtra.ui.drops.dropsImageUrl
 import com.github.andreyasadchy.xtra.ui.common.BaseNetworkFragment
 import com.github.andreyasadchy.xtra.ui.common.restoreDecodedMemoryImage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUser
@@ -159,6 +160,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -201,7 +203,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private var chatLayoutVisible = true
     private var selectedV2Message: V2ChatMessage? = null
     private var selectedPinnedMessage: ChatMessage? = null
-    private val v2Translations = mutableMapOf<String, String>()
+    private val v2Translations = ConcurrentHashMap<String, String>()
 
     private val sharedSessionOnly: Boolean
         get() = arguments?.getBoolean(KEY_SHARED_SESSION_ONLY, false) == true
@@ -370,8 +372,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     private val replyDialog: ReplyClickedDialog?
         get() = childFragmentManager.findFragmentByTag("replyDialog") as? ReplyClickedDialog
 
-    private var languageIdentifier: LanguageIdentifier? = null
-    private val translators = mutableMapOf<String, Translator>()
+    private var translationRequests: ChatTranslationRequests? = null
+    private var translationSession: ChatSessionKey? = null
+    private val identifiers = TranslationClients<LanguageIdentifier>(1) { it.close() }
+    private val translators = TranslationClients<Translator>(3) { it.close() }
 
     override fun channelPointsFlow(): StateFlow<ChannelPoints?> = viewModel.channelPoints
 
@@ -551,6 +555,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        updateTranslationTarget()
         chatPaused = false
         showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)
         threadDockController = ChatThreadDock(binding, {
@@ -575,6 +580,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // pick up a changed edge padding until the player is reopened.
         chatPreferenceListener?.let { requireContext().prefs().unregisterOnSharedPreferenceChangeListener(it) }
         chatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == C.CHAT_TRANSLATE_TARGET && isAdded) updateTranslationTarget()
             if (key == C.CHAT_THREAD_DOCK) threadDockController?.close()
             if (key == C.CHAT_BELOW_COUNT) {
                 showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)
@@ -1060,7 +1066,12 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             onEmoteClick = ::onV2EmoteClick,
                             onGifClick = ::onV2GifClick,
                             onThreadWindowChanged = ::refreshReplyThread,
-                            onPublicationChanged = ::onV2PublicationChanged,
+                            onPublicationChanged = { messages, _, evicted, appended ->
+                                pinnedChatMentionsController.onChatMessages(messages, appended)
+                                viewModel.reconcileV2ChatUsers(messages, evicted, appended)
+                            },
+                            onDisplayedRowsChanged = ::refreshMessageHistory,
+                            onTranslationSession = ::bindTranslationSession,
                         ).also {
                             it.setOverlayBackgroundOpacityEnabled(overlayBackgroundOpacityPercent != null)
                             it.setVisible(chatLayoutVisible)
@@ -3887,14 +3898,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         ).show(childFragmentManager, "messageDialog")
     }
 
-    private fun onV2PublicationChanged(
-        messages: List<V2ChatMessage>,
-        rows: List<ChatRowUiModel>,
-        evictedHeadCount: Int?,
-        appendedCount: Int?,
-    ) {
-        pinnedChatMentionsController.onChatMessages(messages, appendedCount)
-        viewModel.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
+    private fun refreshMessageHistory(messages: List<V2ChatMessage>, rows: List<ChatRowUiModel>) {
         if (selectedV2Message == null) return
         messageDialog?.let { dialog ->
             val owner = dialog.adapter ?: return@let
@@ -4354,113 +4358,141 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         (parentFragment as? Media3PlayerFragment)?.minimize()
     }
 
+    private fun bindTranslationSession(key: ChatSessionKey) {
+        if (translationSession != null && translationSession != key) {
+            v2Translations.clear()
+            updateTranslationTarget(restart = true)
+        }
+        translationSession = key
+    }
+
+    private fun updateTranslationTarget(restart: Boolean = false) {
+        val target = requireContext().prefs().getString(C.CHAT_TRANSLATE_TARGET, "en") ?: "en"
+        if (!restart && translationRequests?.target == target && translationRequests?.closed == false) return
+        val changed = translationRequests?.let { it.target != target } == true
+        closeTranslationRequests()
+        translationRequests = ChatTranslationRequests(target)
+        if (changed) {
+            v2Translations.clear()
+            chatV2Renderer?.resetTranslations()
+        }
+    }
+
+    private fun closeTranslationRequests() {
+        translationRequests?.close()
+        identifiers.clear()
+        translators.clear()
+    }
+
     override fun onTranslateMessageClicked(chatMessage: ChatMessage, languageTag: String?) {
-        val message = chatMessage.message ?: chatMessage.systemMsg
-        if (message != null) {
+        requestTranslation(chatMessage, languageTag, automatic = false)
+    }
+
+    private fun requestV2Translation(message: V2ChatMessage) {
+        requestTranslation(v2MessageToLegacy(message), null, automatic = true)
+    }
+
+    private fun requestTranslation(
+        chatMessage: ChatMessage,
+        languageTag: String?,
+        automatic: Boolean,
+        download: Boolean = false,
+    ) {
+        val requests = translationRequests ?: return
+        val message = chatMessage.message ?: chatMessage.systemMsg ?: return
+        requests.request(chatMessage.id, message, languageTag, automatic, deliver = { result ->
+            val language = result.source?.let { Locale.forLanguageTag(it).displayLanguage }
+            chatMessage.translatedMessage = when {
+                result.text != null -> getString(R.string.translated_message, language, result.text)
+                language != null -> getString(R.string.translate_failed, language)
+                else -> getString(R.string.translate_failed_id)
+            }
+            chatMessage.translationFailed = result.text == null
+            chatMessage.messageLanguage = result.source.takeIf { result.text == null }
+            syncV2Translation(chatMessage)
+        }) { complete ->
             if (languageTag != null) {
-                translateMessage(message, chatMessage, languageTag)
+                translateMessage(requests, message, languageTag, download, complete)
             } else {
-                val languageIdentifier = languageIdentifier ?: LanguageIdentification.getClient().also { languageIdentifier = it }
-                languageIdentifier.identifyLanguage(message)
-                    .addOnSuccessListener { tag ->
-                        translateMessage(message, chatMessage, tag)
+                identifiers.acquire("auto", { LanguageIdentification.getClient() }) { identifier, release ->
+                    identifier.identifyLanguage(message).addOnCompleteListener { task ->
+                        release()
+                        if (task.isCanceled) {
+                            complete(null)
+                        } else {
+                            val tag = if (task.isSuccessful) task.result else null
+                            translateMessage(requests, message, tag, download, complete)
+                        }
                     }
-                    .addOnFailureListener {
-                        chatMessage.translatedMessage = getString(R.string.translate_failed_id)
-                        chatMessage.translationFailed = true
-                        chatMessage.messageLanguage = null
-                        syncV2Translation(chatMessage)
-                    }
+                }
             }
         }
     }
 
-    private fun translateMessage(message: String, chatMessage: ChatMessage, tag: String) {
-        val targetLanguage = requireContext().prefs().getString(C.CHAT_TRANSLATE_TARGET, "en") ?: "en"
-        if (tag != "und" && tag != targetLanguage) {
-            TranslateLanguage.fromLanguageTag(tag)?.let { sourceLanguage ->
-                val translator = translators[sourceLanguage] ?: Translation.getClient(
-                    TranslatorOptions.Builder()
-                        .setSourceLanguage(sourceLanguage)
-                        .setTargetLanguage(targetLanguage)
-                        .build()
-                ).also {
-                    if (translators.size >= 3) {
-                        val entry = translators.entries.first()
-                        translators.remove(entry.key)
-                        entry.value.close()
+    private fun translateMessage(
+        requests: ChatTranslationRequests,
+        message: String,
+        tag: String?,
+        download: Boolean,
+        complete: (ChatTranslationResult?) -> Unit,
+    ) {
+        if (requests.closed) return
+        if (tag == null || tag == "und" || tag == requests.target) {
+            complete(ChatTranslationResult(null, null))
+            return
+        }
+        val source = TranslateLanguage.fromLanguageTag(tag)
+        if (source == null) {
+            complete(null)
+            return
+        }
+        translators.acquire(source, {
+            Translation.getClient(
+                TranslatorOptions.Builder()
+                    .setSourceLanguage(source)
+                    .setTargetLanguage(requests.target)
+                    .build()
+            )
+        }) { translator, release ->
+            fun runTranslation() {
+                translator.translate(message).addOnCompleteListener { task ->
+                    release()
+                    when {
+                        task.isSuccessful -> complete(ChatTranslationResult(source, task.result))
+                        download || task.isCanceled -> complete(null)
+                        else -> complete(ChatTranslationResult(source, null))
                     }
-                    translators[sourceLanguage] = it
-                    }
-                translator.translate(message)
-                    .addOnSuccessListener { text ->
-                        val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
-                        chatMessage.translatedMessage = getString(R.string.translated_message, languageName, text)
-                        chatMessage.translationFailed = false
-                        chatMessage.messageLanguage = null
-                        syncV2Translation(chatMessage)
-                    }
-                    .addOnFailureListener {
-                        val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
-                        chatMessage.translatedMessage = getString(R.string.translate_failed, languageName)
-                        chatMessage.translationFailed = true
-                        chatMessage.messageLanguage = sourceLanguage
-                        syncV2Translation(chatMessage)
-                    }
+                }
             }
-        } else {
-            chatMessage.translatedMessage = getString(R.string.translate_failed_id)
-            chatMessage.translationFailed = true
-            chatMessage.messageLanguage = null
-            syncV2Translation(chatMessage)
+            if (download) {
+                translator.downloadModelIfNeeded().addOnCompleteListener { task ->
+                    if (task.isSuccessful && !requests.closed) {
+                        runTranslation()
+                    } else {
+                        release()
+                        complete(null)
+                    }
+                }
+            } else {
+                runTranslation()
+            }
         }
     }
 
     private fun syncV2Translation(chatMessage: ChatMessage) {
-        if (chatMessage.id.isNullOrBlank()) return
-        chatMessage.translatedMessage?.let { v2Translations[chatMessage.id!!] = it }
-            ?: v2Translations.remove(chatMessage.id!!)
-        chatV2Renderer?.invalidatePresentation()
-    }
-
-    private fun requestV2Translation(message: V2ChatMessage) {
-        onTranslateMessageClicked(v2MessageToLegacy(message), null)
+        val id = chatMessage.id?.takeIf { it.isNotBlank() } ?: return
+        chatMessage.translatedMessage?.let { v2Translations[id] = it } ?: v2Translations.remove(id)
+        chatV2Renderer?.invalidateTranslation(id)
     }
 
     private fun showLanguageDownloadDialog(chatMessage: ChatMessage, sourceLanguage: String) {
+        val requests = translationRequests ?: return
         val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
         requireContext().getAlertDialogBuilder()
             .setMessage(getString(R.string.download_language_model_message, languageName))
             .setNegativeButton(getString(R.string.no), null)
             .setPositiveButton(getString(R.string.yes)) { _, _ ->
-                val targetLanguage = requireContext().prefs().getString(C.CHAT_TRANSLATE_TARGET, "en") ?: "en"
-                val translator = translators[sourceLanguage] ?: Translation.getClient(
-                    TranslatorOptions.Builder()
-                        .setSourceLanguage(sourceLanguage)
-                        .setTargetLanguage(targetLanguage)
-                        .build()
-                ).also {
-                    if (translators.size >= 3) {
-                        val entry = translators.entries.first()
-                        translators.remove(entry.key)
-                        entry.value.close()
-                    }
-                    translators[sourceLanguage] = it
-                }
-                translator.downloadModelIfNeeded()
-                    .addOnSuccessListener {
-                        val message = chatMessage.message ?: chatMessage.systemMsg
-                        if (message != null) {
-                            translator.translate(message)
-                                .addOnSuccessListener { text ->
-                                    val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
-                                    chatMessage.translatedMessage = getString(R.string.translated_message, languageName, text)
-                                    chatMessage.translationFailed = false
-                                    chatMessage.messageLanguage = null
-                                    syncV2Translation(chatMessage)
-                                }
-                        }
-                    }
+                if (!requests.closed) requestTranslation(chatMessage, sourceLanguage, automatic = false, download = true)
             }
             .show()
     }
@@ -4519,6 +4551,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onDestroyView() {
+        closeTranslationRequests()
         threadDockController?.close()
         threadDockController = null
         clearReplyPreview()
@@ -4643,10 +4676,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     override fun onDestroy() {
         chatV2SessionSlot.invalidate()
         super.onDestroy()
-        languageIdentifier?.close()
-        translators.forEach {
-            it.value.close()
-        }
     }
 
     class SpaceTokenizer : MultiAutoCompleteTextView.Tokenizer {
