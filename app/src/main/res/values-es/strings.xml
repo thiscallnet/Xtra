@@ -5,6 +5,11 @@
   - Traducir "buffer" como "búfer".
 -->
 <resources>
+    <string name="vod_moments">Momentos del vídeo</string>
+    <string name="vod_moments_search">Buscar en mensajes recientes del vídeo</string>
+    <string name="vod_moments_activity">Actividad reciente del chat reproducido</string>
+    <string name="vod_moments_save">Guardar %1$s</string>
+    <string name="vod_moments_previous">Anterior</string>
     <string name="settings_chat_compress_gifts">Agrupar suscripciones regaladas</string>
     <string name="settings_chat_compress_gifts_summary">Para regalos de 5 suscripciones o más, conserva el resumen y oculta los avisos de cada destinatario.</string>
     <string name="discover">Descubrir</string>

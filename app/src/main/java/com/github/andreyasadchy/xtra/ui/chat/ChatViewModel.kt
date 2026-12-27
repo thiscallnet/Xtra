@@ -2071,11 +2071,16 @@ class ChatViewModel(
         }
     }
 
-    suspend fun onMessage(message: ChatMessage, fromReplay: Boolean = false) {
+    suspend fun onMessage(message: ChatMessage) = acceptMessage(message, null)
+
+    private suspend fun acceptMessage(message: ChatMessage, replayPositionMs: Long?) {
         if (message.type == ChatMessage.USER_MESSAGE &&
             (applicationContext.applicationContext as? XtraApp)?.xtraModule
                 ?.isBlockedChatUser(message.userId, message.userLogin) == true
         ) return
+        if (replayPositionMs != null && message.type == ChatMessage.USER_MESSAGE && message.message != null) {
+            replayMoments.record(replayPositionMs, message)
+        }
         if (message.type == ChatMessage.USER_MESSAGE && message.message != null && message.msgId == null && isOwnChatMessage(message)) {
             updateSlowModeApplicabilityFromBadges(message.badges)
             onAcceptedOwnChatMessage(
@@ -2086,7 +2091,7 @@ class ChatViewModel(
                 ),
             )
         }
-        dispatchAcceptedChatMessage(message, fromReplay, append = { messages ->
+        dispatchAcceptedChatMessage(message, fromReplay = replayPositionMs != null, append = { messages ->
             synchronized(chatMessages) {
                 val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
                 chatRevision++
@@ -8287,7 +8292,12 @@ class ChatViewModel(
         )
     }
 
+    private var replayMoments = ReplayMoments()
+
+    internal fun replaySnapshot() = replayMoments.snapshot()
+
     fun stopReplayChat() {
+        replayMoments = ReplayMoments()
         chatReplayManager?.stop()
         chatReplayManagerLocal?.stop()
         // ChatReplayManager is intentionally one-shot: stop() cancels its jobs,
@@ -8344,8 +8354,8 @@ class ChatViewModel(
             _replayReconnecting.value = visible
         }
 
-        override suspend fun onChatMessage(message: ChatMessage) {
-            onMessage(message, fromReplay = true)
+        override suspend fun onReplayMessage(message: ChatMessage, positionMs: Long) {
+            acceptMessage(message, positionMs)
         }
 
         override suspend fun clearMessages() {

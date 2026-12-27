@@ -2525,6 +2525,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         viewModel.startReplayChatLoad()
     }
 
+    internal fun replayPreview(row: ReplayMoments.Row, timestamp: String) =
+        row.message?.let { chatV2Renderer?.replayPreview(replayMessageToV2(it), timestamp) }
+
+    internal fun replaySnapshot() = viewModel.replaySnapshot()
+
     fun updatePosition(position: Long) {
         viewModel.updatePosition(position)
     }

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">VOD moments</string>
+    <string name="vod_moments_search">Search recent replay chat</string>
+    <string name="vod_moments_activity">Activity in recent replay chat</string>
+    <string name="vod_moments_save">Save %1$s</string>
+    <string name="vod_moments_previous">Previous</string>
     <string name="app_name" translatable="false">Xtra</string>
     <string name="tv_browser_remote_hint">Use the D-pad to move the pointer. Press OK to select.</string>
     <string name="notification_downloads_channel_id" translatable="false">xtra_downloads_channel</string>
