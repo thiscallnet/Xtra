@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
@@ -29,12 +30,29 @@ internal fun VideoChatMessage.replayTimestampMs(vodStartTimestampMs: Long?): Lon
         offsetSeconds?.toLong()?.times(1000L)?.let { offset -> start + offset }
     }
 
-private fun VideoChatMessage.playbackOffsetMs(vodStartTimestampMs: Long?): Long? {
+internal fun VideoChatMessage.playbackOffsetMs(vodStartTimestampMs: Long?): Long? {
     val elapsed = vodStartTimestampMs?.let { start -> replayTimestampMs(null)?.minus(start) }
     val second = offsetSeconds?.times(1000L) ?: return elapsed
     // Wall clocks can drift from the VOD timeline. Only use their precision within the reported second.
     return elapsed?.takeIf { it in second until second + 1000L } ?: second
 }
+
+internal fun VideoChatMessage.asReplayMessage(createdAt: Long?): ChatMessage = ChatMessage(
+    type = ChatMessage.USER_MESSAGE,
+    id = id,
+    userId = userId,
+    userLogin = userLogin,
+    userName = userName,
+    message = this.message,
+    color = color,
+    emotes = emotes,
+    badges = badges,
+    bits = 0,
+    timestamp = replayTimestampMs(createdAt),
+    fullMsg = fullMsg
+)
+
+internal const val REPLAY_CONTEXT_ROWS = 40
 
 /** Time-based replay pages can include several seconds of already queued comments. */
 internal class ReplayWindow(startSecond: Int) {
@@ -91,7 +109,7 @@ class ChatReplayManager(
     private var cursor: String? = null
     private var useTimeWindows = false
     private var window = ReplayWindow(0)
-    private val list = mutableListOf<VideoChatMessage>()
+    private val list = ArrayDeque<VideoChatMessage>()
     private var started = false
     private var isLoading = false
     private var loadGeneration = 0L
@@ -109,9 +127,6 @@ class ChatReplayManager(
             lastCheckedPosition = currentPosition
             playbackSpeed = getCurrentSpeed()
             list.clear()
-            coroutineScope.launch {
-                listener.clearMessages()
-            }
             load(currentPosition + startTime)
         }
     }
@@ -128,7 +143,50 @@ class ChatReplayManager(
     private data class ReplayPage(val messages: List<VideoChatMessage>, val nextCursor: String?)
     private class CursorUnavailable : Exception()
 
-    private fun load(position: Long? = null) {
+    // Session-local only. Retain the cursor with its page so a revisit can continue normally.
+    private class CachedPage(val destination: ReplayPage, var history: List<VideoChatMessage>? = null)
+
+    private val pages = object : LinkedHashMap<Int, CachedPage>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, CachedPage>?) = size > 12
+    }
+
+    private suspend fun seekPage(second: Int, position: Long, restoreContext: Boolean): ReplayPage {
+        val cached = pages[second] ?: run {
+            if (restoreContext) delay(120) // Coalesce consecutive scrub targets before doing I/O.
+            CachedPage(loadPage(second, null)).also { pages[second] = it }
+        }
+        val page = cached.destination
+        val due = page.messages.count { (it.playbackOffsetMs(createdAt) ?: Long.MAX_VALUE) <= position }
+        if (second == 0 || due >= REPLAY_CONTEXT_ROWS) return page
+        if (!restoreContext && due > 0 && cached.history == null) return page
+        // Cache successful empty lookups too. A transient failure leaves the destination
+        // intact and allows another attempt on a subsequent visit.
+        val history = cached.history ?: loadHistory(second, page)?.also { cached.history = it } ?: return page
+        return page.copy(messages = history.takeLast(REPLAY_CONTEXT_ROWS - due) + page.messages)
+    }
+
+    private suspend fun loadHistory(second: Int, page: ReplayPage): List<VideoChatMessage>? {
+        // Never walk a busy channel's intervening pages. One optional earlier probe is
+        // enough to fill a quiet landing without changing the destination cursor.
+        val span = (page.messages.lastOrNull()?.offsetSeconds ?: second) - second
+        val lookback = if (page.messages.isEmpty()) 120 else
+            (span * REPLAY_CONTEXT_ROWS / page.messages.size).coerceIn(2, 120)
+        val from = (second - lookback).coerceAtLeast(0)
+        val previous = try {
+            withTimeoutOrNull(750L) { loadPage(from, null) }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            null // History is optional. A failed probe must not discard a valid destination.
+        } ?: return null
+        val ids = page.messages.mapNotNullTo(hashSetOf()) { it.id }
+        return previous.messages.filter { message ->
+            val time = message.playbackOffsetMs(createdAt)
+            time != null && time < second * 1000L && (message.id == null || message.id !in ids)
+        }.takeLast(REPLAY_CONTEXT_ROWS)
+    }
+
+    private fun load(position: Long? = null, restoreContext: Boolean = false, forward: Boolean = false) {
         if (!isActive) return
         loadJob?.cancel()
         val generation = ++loadGeneration
@@ -141,6 +199,7 @@ class ChatReplayManager(
         // All replay state belongs to the caller's UI scope. Repository calls move network I/O
         // to their own dispatcher, so they cannot race the message ticker or a seek.
         loadJob = coroutineScope.launch {
+            if (position != null && !forward) listener.clearMessages()
             var retryDelayMs = 1_000L
             try {
                 while (isActive && generation == loadGeneration) {
@@ -151,12 +210,17 @@ class ChatReplayManager(
                             else -> null
                         }
                         val requestedCursor = if (second == null) cursor else null
-                        val page = loadPage(second, requestedCursor)
+                        val page = if (position != null) {
+                            seekPage(requireNotNull(second), position, restoreContext)
+                        } else loadPage(second, requestedCursor)
                         currentCoroutineContext().ensureActive()
                         if (generation != loadGeneration) return@launch
                         check(requestedCursor == null || page.nextCursor != requestedCursor) {
                             "Replay pagination did not advance"
                         }
+                        // Keep valid earlier rows on screen until their replacements are ready.
+                        // A rewind must clear immediately to avoid showing future messages.
+                        if (forward) listener.clearMessages()
                         retryNotice.reset()
                         messageJob?.cancel()
                         list.addAll(window.append(page.messages, second))
@@ -299,6 +363,13 @@ class ChatReplayManager(
         }
     }
 
+    private fun needsNextPage(position: Long): Boolean {
+        if (list.size <= 25) return true
+        if (list.size > 100 || (playbackSpeed ?: 1f) <= 1f) return false
+        val end = list.last().playbackOffsetMs(createdAt) ?: return false
+        return end - position <= 3_000L * (playbackSpeed ?: 1f)
+    }
+
     private fun startJob() {
         messageJob = coroutineScope.launch {
             while (isActive) {
@@ -318,23 +389,8 @@ class ChatReplayManager(
                     if (!isActive) {
                         break
                     }
-                    listener.onChatMessage(
-                        ChatMessage(
-                            type = ChatMessage.USER_MESSAGE,
-                            id = message.id,
-                            userId = message.userId,
-                            userLogin = message.userLogin,
-                            userName = message.userName,
-                            message = message.message,
-                            color = message.color,
-                            emotes = message.emotes,
-                            badges = message.badges,
-                            bits = 0,
-                            timestamp = message.replayTimestampMs(createdAt),
-                            fullMsg = message.fullMsg
-                        )
-                    )
-                    if (list.size <= 25 && !cursor.isNullOrBlank() && !isLoading) {
+                    listener.onChatMessage(message.asReplayMessage(createdAt))
+                    if (!cursor.isNullOrBlank() && !isLoading && needsNextPage(currentPosition)) {
                         load()
                     }
                 } else {
@@ -342,7 +398,7 @@ class ChatReplayManager(
                         break
                     }
                 }
-                list.remove(message)
+                list.removeFirst()
                 if (list.isEmpty()) retryNotice.bufferDrained()
             }
         }
@@ -357,10 +413,11 @@ class ChatReplayManager(
                 loadJob?.cancel()
                 messageJob?.cancel()
                 list.clear()
-                coroutineScope.launch {
-                    listener.clearMessages()
-                }
-                load(position + startTime)
+                load(
+                    position + startTime,
+                    restoreContext = position - lastCheckedPosition !in 0..20000,
+                    forward = position > lastCheckedPosition,
+                )
             } else {
                 messageJob?.cancel()
                 startJob()

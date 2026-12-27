@@ -11,9 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Instant
 
 class ChatReplayManagerLocal(
     private val createdAt: Long?,
@@ -25,8 +23,9 @@ class ChatReplayManagerLocal(
     private var liveMessages: List<ChatMessage>? = null
     private var messages: List<VideoChatMessage>? = null
     private var startTime = 0L
-    private val liveList = ArrayDeque<ChatMessage>()
-    private val list = ArrayDeque<VideoChatMessage>()
+    private var index: ReplayIndex? = null
+    private var next = 0
+    private var pendingPosition = 0L
     private var started = false
     private var loadGeneration = 0L
     private var loadJob: Job? = null
@@ -36,6 +35,7 @@ class ChatReplayManagerLocal(
     var isActive = true
 
     fun setMessages(newLiveMessages: List<ChatMessage>, newMessages: List<VideoChatMessage>, newStartTime: Long) {
+        index = null
         liveMessages = newLiveMessages.takeIf { it.isNotEmpty() }
         messages = newMessages
         startTime = if (liveMessages != null) {
@@ -62,11 +62,6 @@ class ChatReplayManagerLocal(
         val currentPosition = getCurrentPosition() ?: 0
         lastCheckedPosition = currentPosition
         playbackSpeed = getCurrentSpeed()
-        liveList.clear()
-        list.clear()
-        coroutineScope.launch {
-            listener.clearMessages()
-        }
         load(currentPosition + startTime)
     }
 
@@ -79,128 +74,54 @@ class ChatReplayManagerLocal(
 
     private fun load(position: Long) {
         if (!isActive) return
+        pendingPosition = position
+        if (index == null && loadJob?.isActive == true) return
         loadJob?.cancel()
         messageJob?.cancel()
         val generation = ++loadGeneration
-        val liveSnapshot = liveMessages
-        val replaySnapshot = messages
+        val live = liveMessages
+        val replay = messages.orEmpty()
         loadJob = coroutineScope.launch {
-            val filtered = withContext(Dispatchers.Default) {
-                val minimumOffset = max(position - 20000, 0)
-                val live = liveSnapshot.orEmpty().filter { message ->
-                    val offset = if (createdAt != null && message.timestamp != null) message.timestamp - createdAt else null
-                    offset != null && offset >= minimumOffset
+            listener.clearMessages()
+            val offsets = index ?: withContext(Dispatchers.Default) {
+                ReplayIndex(live?.size ?: replay.size) { i ->
+                    if (live != null) {
+                        createdAt?.let { live[i].timestamp?.minus(it) }
+                    } else replay[i].playbackOffsetMs(createdAt)
                 }
-                val replay = if (liveSnapshot.isNullOrEmpty()) replaySnapshot.orEmpty().filter { message ->
-                    val offset = if (createdAt != null && !message.createdAt.isNullOrBlank()) {
-                        Instant.parseOrNull(message.createdAt)?.toEpochMilliseconds()?.takeIf { it > 0 }?.minus(createdAt)
-                    } else null
-                    val messageOffset = offset ?: message.offsetSeconds?.times(1000L)
-                    messageOffset != null && messageOffset >= minimumOffset
-                } else emptyList()
-                live to replay
             }
             if (generation != loadGeneration) return@launch
-            liveList.clear()
-            list.clear()
-            liveList.addAll(filtered.first)
-            list.addAll(filtered.second)
+            index = offsets
+            next = if (pendingPosition == 0L) 0 else offsets.contextStart(pendingPosition)
             startJob()
         }
     }
 
     private fun startJob() {
+        val offsets = index ?: return
         messageJob = coroutineScope.launch {
-            while (isActive) {
-                if (!liveMessages.isNullOrEmpty()) {
-                    val message = liveList.firstOrNull() ?: break
-                    val messageOffset = if (createdAt != null && message.timestamp != null) {
-                        message.timestamp - createdAt
-                    } else {
-                        null
-                    }
-                    if (messageOffset != null) {
-                        var currentPosition: Long
-                        while (
-                            (getCurrentPosition() ?: 0).let { position ->
-                                lastCheckedPosition = position
-                                currentPosition = position + startTime
-                                currentPosition < messageOffset
-                            }
-                        ) {
-                            delay(max((messageOffset - currentPosition).div(playbackSpeed ?: 1f).toLong(), 0).milliseconds)
-                        }
-                        if (!isActive) {
-                            break
-                        }
-                        listener.onChatMessage(message)
-                    } else {
-                        if (!isActive) {
-                            break
-                        }
-                    }
-                    currentCoroutineContext().ensureActive()
-                    liveList.removeFirst()
-                } else {
-                    val message = list.firstOrNull() ?: break
-                    val messageOffset = if (createdAt != null && !message.createdAt.isNullOrBlank()) {
-                        Instant.parseOrNull(message.createdAt)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.minus(createdAt)
-                    } else {
-                        null
-                    } ?: message.offsetSeconds?.times(1000L)
-                    if (messageOffset != null) {
-                        var currentPosition: Long
-                        while (
-                            (getCurrentPosition() ?: 0).let { position ->
-                                lastCheckedPosition = position
-                                currentPosition = position + startTime
-                                currentPosition < messageOffset
-                            }
-                        ) {
-                            delay(max((messageOffset - currentPosition).div(playbackSpeed ?: 1f).toLong(), 0).milliseconds)
-                        }
-                        if (!isActive) {
-                            break
-                        }
-                        listener.onChatMessage(
-                            ChatMessage(
-                                type = ChatMessage.USER_MESSAGE,
-                                id = message.id,
-                                userId = message.userId,
-                                userLogin = message.userLogin,
-                                userName = message.userName,
-                                message = message.message,
-                                color = message.color,
-                                emotes = message.emotes,
-                                badges = message.badges,
-                                bits = 0,
-                                timestamp = message.replayTimestampMs(createdAt),
-                                fullMsg = message.fullMsg
-                            )
-                        )
-                    } else {
-                        if (!isActive) {
-                            break
-                        }
-                    }
-                    currentCoroutineContext().ensureActive()
-                    list.removeFirst()
+            while (isActive && next < offsets.size) {
+                val position = getCurrentPosition() ?: lastCheckedPosition
+                lastCheckedPosition = position
+                val wait = offsets.time(next) - (position + startTime)
+                if (wait > 0) {
+                    delay((wait / (playbackSpeed ?: 1f)).toLong().coerceAtLeast(1).milliseconds)
+                    continue
                 }
+                val row = offsets.row(next)
+                listener.onChatMessage(liveMessages?.get(row) ?: messages!!.get(row).asReplayMessage(createdAt))
+                currentCoroutineContext().ensureActive()
+                next++
             }
         }
     }
 
     fun updatePosition(position: Long) {
-        if (started && (!liveMessages.isNullOrEmpty() || !messages.isNullOrEmpty()) && lastCheckedPosition != position) {
-            if (position - lastCheckedPosition !in 0..20000) {
-                loadJob?.cancel()
-                messageJob?.cancel()
-                liveList.clear()
-                list.clear()
-                coroutineScope.launch {
-                    listener.clearMessages()
-                }
-                load(position + startTime)
+        if (isActive && started && (!liveMessages.isNullOrEmpty() || !messages.isNullOrEmpty()) && lastCheckedPosition != position) {
+            val destination = position + startTime
+            val offsets = index
+            if (offsets == null || position - lastCheckedPosition !in 0..20000 || offsets.contextStart(destination) > next) {
+                load(destination)
             } else {
                 messageJob?.cancel()
                 startJob()
@@ -210,7 +131,7 @@ class ChatReplayManagerLocal(
     }
 
     fun updateSpeed(speed: Float) {
-        if (started && (!liveMessages.isNullOrEmpty() || !messages.isNullOrEmpty()) && playbackSpeed != speed) {
+        if (isActive && started && (!liveMessages.isNullOrEmpty() || !messages.isNullOrEmpty()) && playbackSpeed != speed) {
             playbackSpeed = speed
             messageJob?.cancel()
             startJob()
@@ -227,5 +148,27 @@ class ChatReplayManagerLocal(
             messageJob?.cancel()
             startJob()
         }
+    }
+}
+
+/** Parse timestamps once per file. Keep original order for messages with the same offset. */
+internal class ReplayIndex(count: Int, offset: (Int) -> Long?) {
+    private val times = LongArray(count) { offset(it) ?: Long.MAX_VALUE }
+    private val order = if ((1 until count).any { times[it] < times[it - 1] }) {
+        times.indices.sortedBy { times[it] }.toIntArray()
+    } else null
+    val size = times.count { it != Long.MAX_VALUE }
+
+    fun row(i: Int) = order?.get(i) ?: i
+    fun time(i: Int) = times[row(i)]
+
+    fun contextStart(position: Long): Int {
+        var low = 0
+        var high = size
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (time(mid) <= position) low = mid + 1 else high = mid
+        }
+        return (low - REPLAY_CONTEXT_ROWS).coerceAtLeast(0)
     }
 }
