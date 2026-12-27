@@ -23,6 +23,7 @@ class HiddenStreamAudioPlaylistTest {
     private var manifestOpens = 0
     private var audioPtsShift = 0
     private var expiredSegment: String? = null
+    private var onSegmentOpen: ((String) -> Unit)? = null
     private val network = DataSource.Factory {
         ByteArrayDataSource { uri ->
             val name = requireNotNull(uri.lastPathSegment)
@@ -33,6 +34,7 @@ class HiddenStreamAudioPlaylistTest {
                 }
                 else -> {
                     requests += name
+                    onSegmentOpen?.invoke(name)
                     if (name == expiredSegment) throw IOException("Expired segment")
                     val index = name.substring(1).substringBefore('.').toInt()
                     if (name.startsWith("a")) audio(index + audioPtsShift) else muxed(index)
@@ -109,6 +111,57 @@ class HiddenStreamAudioPlaylistTest {
         assertArrayEquals(muxed(0), read("v0.ts"))
         assertTrue("Expected fresh audio and muxed probes: $requests", "a1.ts" in requests && "v1.ts" in requests)
         assertArrayEquals(muxed(1), read("v1.ts"))
+    }
+
+    @Test
+    fun audioSequenceResetRequiresFreshProofEvenWhenVideoKeepsAdvancing() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        assertArrayEquals(audio(1), read("v1.ts"))
+        requests.clear()
+        audioPtsShift = 1
+        audioPlaylist = media("a", 1..2).replace("#EXT-X-MEDIA-SEQUENCE:101", "#EXT-X-MEDIA-SEQUENCE:0")
+        observe("video.m3u8", media("v", 1..2))
+        assertTrue("Expected fresh transport probes: $requests", "a2.ts" in requests && "v2.ts" in requests)
+        assertArrayEquals(muxed(1), read("v1.ts"))
+        assertArrayEquals(muxed(2), read("v2.ts"))
+    }
+
+    @Test
+    fun expiredUpcomingSegmentCannotBlockFreshLiveEdgeAudio() {
+        master()
+        observe("video.m3u8", media("v", 0..8))
+        assertArrayEquals(muxed(0), read("v0.ts"))
+        audioPlaylist = media("a", 0..8)
+        expiredSegment = "a3.ts"
+        playlist.setHidden(true)
+        assertTrue("Expected delayed-player backfill: $requests", "a3.ts" in requests)
+        assertTrue("Expected live edge first: $requests", requests.indexOf("a7.ts") in 0 until requests.indexOf("a3.ts"))
+        requests.clear()
+        assertArrayEquals(audio(8), read("v8.ts"))
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun overlappingVideoRefreshWhileDownloadingAudioKeepsTheCompletedBoundary() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        audioPlaylist = media("a", 0..2)
+        onSegmentOpen = { name ->
+            if (name == "a2.ts") {
+                onSegmentOpen = null
+                // v2 remains playable but falls outside the next refresh's three live targets.
+                audioPlaylist = media("a", 1..6)
+                observe("video.m3u8", media("v", 1..6))
+            }
+        }
+        observe("video.m3u8", media("v", 0..2))
+        assertEquals(1, requests.count { it == "a2.ts" })
+        requests.clear()
+        assertArrayEquals(audio(2), read("v2.ts"))
+        assertTrue(requests.isEmpty())
     }
 
     @Test

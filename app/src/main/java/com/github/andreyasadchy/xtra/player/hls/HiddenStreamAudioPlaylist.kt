@@ -83,7 +83,7 @@ class HiddenStreamAudioPlaylist(
                     if (session.refresh(current)) {
                         // Allow one catch-up when the newest audio EXTINF trails the video.
                         delay(1_000L)
-                        if (isCurrent(current)) session.refresh(current)
+                        if (synchronized(this@HiddenStreamAudioPlaylist) { window === current }) session.refresh(current)
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -164,7 +164,7 @@ class HiddenStreamAudioPlaylist(
     }
 
     @Synchronized
-    private fun isCurrent(current: Window) = hidden && window === current && primed == current.route
+    private fun isCurrent(current: Window) = hidden && generation == current.generation && primed == current.route
 
     // A new route needs a muxed segment in the actual player before we can omit its video.
     @Synchronized
@@ -196,6 +196,7 @@ class HiddenStreamAudioPlaylist(
 
     private inner class Session {
         private var activeGeneration = -1L
+        private var previousAudio = emptyList<Boundary>()
         private var proof: TransportStreamAudio.Signature? = null
         private var failed: String? = null
         private var incompatible = false
@@ -210,13 +211,18 @@ class HiddenStreamAudioPlaylist(
             return audio
         }
 
+        private fun resetProof() {
+            proof = null
+            failed = null
+            incompatible = false
+            cached.clear()
+            previousAudio = emptyList()
+        }
+
         suspend fun refresh(current: Window): Boolean {
             if (current.generation != activeGeneration) {
                 activeGeneration = current.generation
-                proof = null
-                failed = null
-                incompatible = false
-                cached.clear()
+                resetProof()
             }
             if (incompatible || !isCurrent(current)) return false
             val uri = current.route.audio
@@ -224,12 +230,32 @@ class HiddenStreamAudioPlaylist(
             val playlist = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = false).createPlaylistParser()
                 .parse(uri, ByteArrayInputStream(bytes)) as? HlsMediaPlaylist ?: return false
             if (!playlist.hasProgramDateTime || playlist.hasEndTag || TwitchVaftDetector.requiresVaft(playlist)) return false
-            val available = boundaries(playlist).associateBy { it.time }
+            val audioWindow = boundaries(playlist).takeLast(32)
+            if (audioWindow.isEmpty()) return false
+            // Audio can reconnect independently. Compare its own sequence and clock, not the
+            // video sequence, which may have a different base on some renditions.
+            if (previousAudio.isNotEmpty() && (
+                    audioWindow.last().sequence < previousAudio.last().sequence ||
+                        audioWindow.last().time.epochUs < previousAudio.last().time.epochUs ||
+                        previousAudio.none { it in audioWindow }
+                    )
+            ) {
+                val context = currentCoroutineContext()
+                synchronized(this@HiddenStreamAudioPlaylist) {
+                    context.ensureActive()
+                    if (!isCurrent(current)) return false
+                    verifiedGeneration = null
+                    ready.clear()
+                }
+                resetProof()
+            }
+            previousAudio = audioWindow
+            val available = audioWindow.associateBy { it.time }
             // Include the next requested boundaries for players running behind (e.g. after a stall).
             val last = synchronized(this@HiddenStreamAudioPlaylist) { lastMediaUri }
             val index = current.segments.indexOfLast { it.uri == last }
             val upcoming = if (index >= 0) current.segments.drop(index + 1).take(3) else emptyList()
-            val matches = (current.targets + upcoming).distinct().mapNotNull { target ->
+            val matches = (current.targets + upcoming).distinct().sortedBy { it.sequence }.mapNotNull { target ->
                 val candidate = available[target.time] ?: return@mapNotNull null
                 if (target == current.part && target.sequence != candidate.sequence) return@mapNotNull null
                 target to candidate
@@ -271,7 +297,11 @@ class HiddenStreamAudioPlaylist(
                 context.ensureActive()
                 if (isCurrent(current)) {
                     verifiedGeneration = current.generation
-                    ready.putAll(next)
+                    // A newer overlapping video playlist may have arrived while the probe ran.
+                    val latest = checkNotNull(window)
+                    for ((boundary, audio) in next) {
+                        if (boundary == latest.part || boundary in latest.segments) ready[boundary] = audio
+                    }
                     while (ready.size > 32) ready.remove(ready.keys.first())
                     if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=ready matched=${next.size} cached=${ready.size}")
                 }

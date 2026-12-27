@@ -136,6 +136,7 @@ class HiddenAudioLiveTest {
         private val owner = Thread.currentThread()
         lateinit var snapshot: Snapshot
         var manifests = fixture.masterBytes.toLong()
+        var refreshes = 0
         var probes = 0L
         var audio = 0L
         var delivery = 0L
@@ -148,7 +149,7 @@ class HiddenAudioLiveTest {
             override fun addTransferListener(transferListener: TransferListener) = Unit
             override fun open(dataSpec: DataSpec): Long {
                 check(Thread.currentThread() === owner)
-                val bytes = if (dataSpec.uri == fixture.audioUri) snapshot.audio
+                val bytes = if (dataSpec.uri == fixture.audioUri) snapshot.audio.also { refreshes++ }
                     else checkNotNull(fixture.bodies[dataSpec.uri])
                 delegate = ByteArrayDataSource(bytes)
                 return delegate.open(dataSpec)
@@ -228,7 +229,7 @@ class HiddenAudioLiveTest {
             val full = network.total - restored
             check(full == recent.sumOf { fixture.bodies.getValue(it).size.toLong() })
             Log.i("HiddenAudioBench", "case=$label segments=${recent.size} substituted=${substitutions.size} filtered=$filtered " +
-                "manifestB=${network.manifests} probeB=${network.probes} audioB=${network.audio} precedingB=$preceding " +
+                "refreshes=${network.refreshes} manifestB=${network.manifests} probeB=${network.probes} audioB=${network.audio} precedingB=$preceding " +
                 "hiddenDeliveryB=${hidden - preceding - network.manifests - network.probes - network.audio} " +
                 "hiddenTotalB=${hidden - setup} setupB=$setup retryB=${restored - hidden} restoredB=$full totalB=${network.total} " +
                 "elapsedUs=$elapsedUs cpuUs=$cpuUs")
