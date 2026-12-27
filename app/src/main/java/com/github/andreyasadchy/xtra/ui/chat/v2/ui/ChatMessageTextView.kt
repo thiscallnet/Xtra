@@ -2005,11 +2005,14 @@ private class ChatAssetSpan(
             // of invalidating its bounds at every occurrence on every animation frame.
             drawable.setBounds(0, 0, layerSpec.computedWidth, layerSpec.targetHeight)
             if (drawable is AtlasSprite && canvas.isHardwareAccelerated) {
-                if (layerSpecs.size == 1 && layerSpec.effects == 0 &&
-                    placeSprite(drawable, left, layerTop)
-                ) continue
-                // This asset may also appear in a composite within this row.
-                drawable.layerOnly = false
+                if (layerSpecs.size == 1 && layerSpec.effects == 0) {
+                    if (placeSprite(drawable, left, layerTop)) continue
+                    // A swipe temporarily draws the whole row inline. The empty sprite
+                    // layer already falls back to row invalidation until the next draw.
+                } else {
+                    // This sprite may also occur standalone in the same row.
+                    drawable.layerOnly = false
+                }
             }
             val saveCount = canvas.save()
             canvas.translate(left.toFloat(), layerTop.toFloat())
