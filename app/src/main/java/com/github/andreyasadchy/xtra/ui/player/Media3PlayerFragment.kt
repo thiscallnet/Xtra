@@ -1858,6 +1858,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                                 if (!requests.accepts(request)) return@collectLatest
                                 val position = request.position
                                 response.result.onSuccess { (url, qualities) ->
+                                    if (requests.usingPreview) {
+                                        requests.masterStarted()
+                                        viewModel.qualities = null
+                                        viewModel.quality = null
+                                        viewModel.updateQualities = true
+                                    }
                                     viewModel.backupQualities = qualities
                                     viewModel.pendingVodStartupPositionMs = position ?: 0L
                                     viewModel.playbackPosition = position
@@ -5381,6 +5387,22 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             val url = configureDirectVideoQualities(directVideoUrl)
             startVideo(url ?: directVideoUrl, playbackPosition, multivariantPlaylist = true)
             return
+        }
+        if (!videoId.isNullOrBlank()) {
+            val qualities = viewModel.vodRequests.previewQualities(
+                request,
+                requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW),
+                requireArguments().getString(KEY_VIDEO_TYPE),
+            )
+            if (qualities.isNotEmpty()) {
+                viewModel.shouldRetry = true
+                viewModel.playlistUrl = null
+                viewModel.qualities = qualities
+                viewModel.updateQualities = false
+                setDefaultQuality()
+                startVideo(viewModel.quality?.url ?: qualities.first().url, playbackPosition, multivariantPlaylist = false)
+                return
+            }
         }
         viewModel.loadVideo(
             request = request,

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -11,6 +12,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VodPlaylistRequestsTest {
+    private val preview = "https://cdn.example/video/storyboards/123-preview.webm"
+
+    @Test fun startupUsesStoryboardButFailureAndManualRetryUseMaster() = runBlocking {
+        val requests = VodPlaylistRequests()
+        val initial = requests.begin(1234, null)
+        val qualities = requests.previewQualities(initial, "$preview?size=small", "archive")
+        assertEquals("https://cdn.example/video/chunked/index-dvr.m3u8", qualities.first().url)
+        assertEquals("https://cdn.example/video/audio_only/index-dvr.m3u8", qualities.last().url)
+        assertTrue(requests.usingPreview)
+        val fallback = requests.begin(initial.position) { true }
+        assertTrue(requests.previewQualities(fallback, preview, "archive").isEmpty())
+        requests.load(fallback) { error("offline") }
+        val retry = requests.begin(fallback.position, requests.retryGuard(fallback))
+        assertTrue(requests.previewQualities(retry, preview, "archive").isEmpty())
+        assertTrue(requests.previewQualities(initial, preview, "archive").isEmpty())
+        assertEquals(initial.position, retry.position)
+        requests.masterStarted()
+        assertFalse(requests.usingPreview)
+    }
+
+    @Test fun highlightUsesVideoNumberFromStoryboard() {
+        val requests = VodPlaylistRequests()
+        val qualities = requests.previewQualities(requests.begin(null, null), preview, "HIGHLIGHT")
+        assertEquals("https://cdn.example/video/chunked/highlight-123.m3u8", qualities.first().url)
+    }
+
+    @Test fun missingOrUnusablePreviewGoesStraightToMaster() {
+        for (invalid in listOf(null, "", "invalid", "https://cdn.example/thumbnail.jpg",
+            "https://cdn.example/video/storyboards/", "https://cdn.example/video/storyboards/preview.webm")
+        ) {
+            val requests = VodPlaylistRequests()
+            assertTrue(requests.previewQualities(requests.begin(null, null), invalid, "highlight").isEmpty())
+            assertFalse(requests.usingPreview)
+        }
+    }
+
     @Test fun lateSuccessOrErrorCannotReplaceNewerResult() = runBlocking {
         for (error in listOf(false, true)) {
             val requests = VodPlaylistRequests()
