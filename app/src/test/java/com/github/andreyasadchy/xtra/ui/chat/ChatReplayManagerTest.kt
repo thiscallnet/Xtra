@@ -217,6 +217,48 @@ class ChatReplayManagerTest {
     }
 
     @Test
+    fun rewindEnrichesCachedStartupPageWithoutRefetchingDestination() = runBlocking {
+        val requests = CopyOnWriteArrayList<String>()
+        val client = replayClient(requests) { key ->
+            when (key) {
+                "350" -> page("landing", more = false, offset = 350)
+                "348" -> page("earlier", "landing", more = false, offset = 349, remainingOffset = 350)
+                "500" -> page("later", more = false, offset = 500)
+                "498" -> page("later", more = false, offset = 500)
+                else -> error("Unexpected request $key")
+            }
+        }
+        val json = Json { ignoreUnknownKeys = true }
+        val repository = GraphQLRepository(lazy { null }, lazy { error("Unused transport") }, lazy { client }, json)
+        var position = 350_000L
+        val received = Channel<String?>(Channel.UNLIMITED)
+        val manager = ChatReplayManager(C.OKHTTP, emptyMap(), repository, json, "fixture", null, 0L,
+            { position }, { 1f }, this, object : ChatReplayManager.Listener {
+                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+            })
+        try {
+            withTimeout(5_000) {
+                manager.start()
+                assertEquals("landing", received.receive())
+                repeat(2) {
+                    position = 500_000L
+                    manager.updatePosition(position)
+                    assertEquals("later", received.receive())
+                    position = 350_000L
+                    manager.updatePosition(position)
+                    assertEquals("earlier", received.receive())
+                    assertEquals("landing", received.receive())
+                }
+            }
+            assertEquals(listOf("350", "500", "498", "348"), requests)
+        } finally {
+            manager.stop()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
     fun localIndexHandlesGapsTiesAndOutOfOrderRowsWithoutReparsing() {
         var reads = 0
         val index = ReplayIndex(100_000) { i ->

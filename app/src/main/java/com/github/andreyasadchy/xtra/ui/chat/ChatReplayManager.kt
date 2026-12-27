@@ -144,19 +144,28 @@ class ChatReplayManager(
     private class CursorUnavailable : Exception()
 
     // Session-local only. Retain the cursor with its page so a revisit can continue normally.
-    private val pages = object : LinkedHashMap<Int, ReplayPage>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, ReplayPage>?) = size > 12
+    private class CachedPage(val destination: ReplayPage, var history: List<VideoChatMessage>? = null)
+
+    private val pages = object : LinkedHashMap<Int, CachedPage>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, CachedPage>?) = size > 12
     }
 
     private suspend fun seekPage(second: Int, position: Long, restoreContext: Boolean): ReplayPage {
-        pages[second]?.let { return it }
-        if (restoreContext) delay(120) // Coalesce consecutive scrub targets before doing I/O.
-        val page = loadPage(second, null)
-        val due = page.messages.count { (it.playbackOffsetMs(createdAt) ?: Long.MAX_VALUE) <= position }
-        if (second == 0 || due >= REPLAY_CONTEXT_ROWS || (!restoreContext && due > 0)) {
-            pages[second] = page
-            return page
+        val cached = pages[second] ?: run {
+            if (restoreContext) delay(120) // Coalesce consecutive scrub targets before doing I/O.
+            CachedPage(loadPage(second, null)).also { pages[second] = it }
         }
+        val page = cached.destination
+        val due = page.messages.count { (it.playbackOffsetMs(createdAt) ?: Long.MAX_VALUE) <= position }
+        if (second == 0 || due >= REPLAY_CONTEXT_ROWS) return page
+        if (!restoreContext && due > 0 && cached.history == null) return page
+        // Cache successful empty lookups too. A transient failure leaves the destination
+        // intact and allows another attempt on a subsequent visit.
+        val history = cached.history ?: loadHistory(second, page)?.also { cached.history = it } ?: return page
+        return page.copy(messages = history.takeLast(REPLAY_CONTEXT_ROWS - due) + page.messages)
+    }
+
+    private suspend fun loadHistory(second: Int, page: ReplayPage): List<VideoChatMessage>? {
         // Never walk a busy channel's intervening pages. One optional earlier probe is
         // enough to fill a quiet landing without changing the destination cursor.
         val span = (page.messages.lastOrNull()?.offsetSeconds ?: second) - second
@@ -169,13 +178,12 @@ class ChatReplayManager(
             throw error
         } catch (_: Exception) {
             null // History is optional. A failed probe must not discard a valid destination.
-        } ?: return page
+        } ?: return null
         val ids = page.messages.mapNotNullTo(hashSetOf()) { it.id }
-        val context = previous.messages.filter { message ->
+        return previous.messages.filter { message ->
             val time = message.playbackOffsetMs(createdAt)
             time != null && time < second * 1000L && (message.id == null || message.id !in ids)
-        }.takeLast(REPLAY_CONTEXT_ROWS - due)
-        return page.copy(messages = context + page.messages).also { pages[second] = it }
+        }.takeLast(REPLAY_CONTEXT_ROWS)
     }
 
     private fun load(position: Long? = null, restoreContext: Boolean = false, forward: Boolean = false) {
