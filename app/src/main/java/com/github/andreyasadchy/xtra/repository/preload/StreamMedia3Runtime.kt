@@ -801,7 +801,7 @@ class StreamMedia3Runtime(
             controller = adaptiveLiveController,
             initialPolicy = initialLivePolicy,
             hiddenAudioBufferLimitUs = {
-                if (primaryHiddenAudio?.hidden == true && primaryHiddenAudio?.videoMayBeAbsent == true) 8_000_000L else null
+                primaryHiddenAudio?.bufferedAudioLimitUs
             },
             // Live latency settings only apply to actual live items. VOD keeps the
             // 15–50 second normal buffer policy for stable seeks and transient networks.

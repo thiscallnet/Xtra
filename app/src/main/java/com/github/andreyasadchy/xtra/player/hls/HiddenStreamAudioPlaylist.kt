@@ -29,6 +29,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -66,24 +68,39 @@ class HiddenStreamAudioPlaylist(
     // Once a gap has entered this source's video queue, video must not gate its audio clock.
     @Volatile var videoMayBeAbsent = false
         private set
+    // Keep the muxed fallback's network cushion. While serving verified local bytes,
+    // a shorter queue lets the original video track return without draining 8?10 s of audio.
+    @Volatile private var servingCachedAudio = false
+    val bufferedAudioLimitUs: Long?
+        get() = when {
+            !hidden || !videoMayBeAbsent -> null
+            servingCachedAudio -> 3_000_000L
+            else -> 8_000_000L
+        }
     private var worker: Job? = null
 
     @Synchronized
     fun setHidden(value: Boolean) {
         if (closed || value == hidden) return
         hidden = value
+        servingCachedAudio = false
         worker?.cancel()
         ready.clear()
         verifiedGeneration = null
         worker = if (value) scope.launch {
             val session = Session()
-            for (change in changes) {
+            var pending = false
+            while (isActive) {
+                if (!pending) changes.receive()
+                pending = false
                 val current = synchronized(this@HiddenStreamAudioPlaylist) { window?.takeIf { it.route == primed } } ?: continue
                 try {
                     if (session.refresh(current)) {
-                        // Allow one catch-up when the newest audio EXTINF trails the video.
-                        delay(1_000L)
-                        if (synchronized(this@HiddenStreamAudioPlaylist) { window === current }) session.refresh(current)
+                        // Retry a lagging edge once, unless a newer playlist is already available.
+                        pending = withTimeoutOrNull(1_000L) { changes.receive() } != null
+                        if (!pending && synchronized(this@HiddenStreamAudioPlaylist) { window === current }) {
+                            session.refresh(current)
+                        }
                     }
                 } catch (error: CancellationException) {
                     throw error
@@ -135,6 +152,7 @@ class HiddenStreamAudioPlaylist(
     }
 
     private fun resetAudio() {
+        servingCachedAudio = false
         ready.clear()
         verifiedGeneration = null
         lastMediaUri = null
@@ -245,6 +263,7 @@ class HiddenStreamAudioPlaylist(
                     context.ensureActive()
                     if (!isCurrent(current)) return false
                     verifiedGeneration = null
+                    servingCachedAudio = false
                     ready.clear()
                 }
                 resetProof()
@@ -395,6 +414,7 @@ class HiddenStreamAudioPlaylist(
                 .build()
             val size = source.open(request)
             if (audio != null || filtering) {
+                servingCachedAudio = audio != null
                 videoMayBeAbsent = true
                 if (filtering) log("filter_video") else log("route_audio", checkNotNull(audio).bytes.size)
             }

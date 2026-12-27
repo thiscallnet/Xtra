@@ -203,6 +203,24 @@ class HiddenStreamAudioPlaylistTest {
     }
 
     @Test
+    fun newerVideoInterruptsLagRetryAndOnlyLocalAudioShortensTheQueue() {
+        master()
+        startVideo()
+        audioPlaylist = media("a", 0..0)
+        playlist.setHidden(true)
+        assertEquals(null, playlist.bufferedAudioLimitUs)
+        read("v1.ts")
+        assertEquals(8_000_000L, playlist.bufferedAudioLimitUs)
+        audioPlaylist = media("a", 0..2)
+        observe("video.m3u8", media("v", 0..2))
+        assertEquals(2, manifestOpens)
+        assertArrayEquals(audio(2), read("v2.ts"))
+        assertEquals(3_000_000L, playlist.bufferedAudioLimitUs)
+        playlist.setHidden(false)
+        assertEquals(null, playlist.bufferedAudioLimitUs)
+    }
+
+    @Test
     fun initialRangeReadCannotPrimeVideoForSubstitution() {
         master()
         observe("video.m3u8", media("v", 0..1))
