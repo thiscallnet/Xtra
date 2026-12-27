@@ -4,7 +4,7 @@
     <string name="vod_moments_search">Buscar nas mensaxes recentes do vídeo</string>
     <string name="vod_moments_activity">Actividade recente do chat reproducido</string>
     <string name="vod_moments_save">Gardar %1$s</string>
-    <string name="vod_moments_more">Amosar máis</string>
+    <string name="vod_moments_previous">Anterior</string>
     <string name="settings_chat_compress_gifts">Agrupar subscricións agasalladas</string>
     <string name="settings_chat_compress_gifts_summary">Nos agasallos de 5 subscricións ou máis, mantén o resumo e oculta os avisos dos destinatarios.</string>
     <string name="discover">Descubrir</string>

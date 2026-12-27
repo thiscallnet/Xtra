@@ -91,6 +91,7 @@ import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.chat.ChatFragment
+import com.github.andreyasadchy.xtra.ui.chat.ReplayMoments
 import com.github.andreyasadchy.xtra.ui.common.BaseNetworkFragment
 import com.github.andreyasadchy.xtra.ui.common.RadioButtonDialogFragment
 import com.github.andreyasadchy.xtra.ui.common.formatStreamUptime
@@ -3519,6 +3520,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     }
 
     override fun momentDuration() = requireArguments().getInt(KEY_DURATION_SECONDS) * 1000L
+
+    override fun momentPreview(row: ReplayMoments.Row, timestamp: String) =
+        chatFragment?.takeIf { it.isAdded }?.replayPreview(row, timestamp)
 
     override fun momentSnapshot() = chatFragment?.takeIf { it.isAdded }?.replaySnapshot()
 

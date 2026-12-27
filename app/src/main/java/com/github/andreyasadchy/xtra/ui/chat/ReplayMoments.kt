@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import com.github.andreyasadchy.xtra.model.chat.ChatMessage
+
 /** Only replay rows already presented to this viewer belong in this session index. */
 class ReplayMoments(private val capacity: Int = 10_000) {
     init { require(capacity > 0) }
@@ -9,16 +11,28 @@ class ReplayMoments(private val capacity: Int = 10_000) {
         val login: String?,
         val displayName: String?,
         val text: String,
+        val message: ChatMessage? = null,
     )
 
     private val rows = LinkedHashMap<Any, Row>(128, 0.75f, true)
 
-    // Called on the replay UI scope. Do not retain badges, emote assets or raw payloads.
+    // Called on the replay UI scope. Keep rendering metadata, never raw payloads or compiled views.
     fun add(id: String?, row: Row) {
         if (row.positionMs < 0 || row.text.isBlank()) return
-        val key = id?.takeIf { it.isNotBlank() } ?: row
+        val key = id?.takeIf { it.isNotBlank() } ?: row.copy(message = null)
         rows[key] = row
         if (rows.size > capacity) rows.remove(rows.keys.first())
+    }
+
+    fun record(positionMs: Long, source: ChatMessage) {
+        val text = source.message ?: return
+        val message = ChatMessage(
+            type = source.type, id = source.id, userId = source.userId,
+            userLogin = source.userLogin, userName = source.userName, message = text,
+            color = source.color, emotes = source.emotes, badges = source.badges,
+            isAction = source.isAction, bits = source.bits, timestamp = source.timestamp,
+        )
+        add(source.id, Row(positionMs, source.userLogin, source.userName, text, message))
     }
 
     /** Snapshot on the replay scope before moving search and histogram work off the UI thread. */

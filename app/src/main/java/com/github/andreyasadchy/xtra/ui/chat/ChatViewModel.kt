@@ -2068,7 +2068,7 @@ class ChatViewModel(
                 ?.isBlockedChatUser(message.userId, message.userLogin) == true
         ) return
         if (replayPositionMs != null && message.type == ChatMessage.USER_MESSAGE && message.message != null) {
-            replayMoments.add(message.id, ReplayMoments.Row(replayPositionMs, message.userLogin, message.userName, message.message))
+            replayMoments.record(replayPositionMs, message)
         }
         if (message.type == ChatMessage.USER_MESSAGE && message.message != null && message.msgId == null && isOwnChatMessage(message)) {
             updateSlowModeApplicabilityFromBadges(message.badges)

@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 
 internal interface VodMomentsHost {
     fun momentKey(): String?
+    fun momentPreview(row: ReplayMoments.Row, timestamp: String): TextView? = null
     fun momentSnapshot(): ReplayMoments.Snapshot?
     fun momentDuration(): Long
     fun getCurrentPosition(): Long?
@@ -59,6 +60,9 @@ class VodMomentsDialog : BottomSheetDialogFragment(R.layout.dialog_vod_moments) 
         val host = parentFragment as? VodMomentsHost ?: return dismiss()
         val key = host.momentKey() ?: return dismiss()
         val context = view.context
+        val sheet = view.parent as View
+        val surface = MaterialColors.getColor(requireActivity().window.decorView, com.google.android.material.R.attr.colorSurface)
+        sheet.backgroundTintList = android.content.res.ColorStateList.valueOf(surface)
         val binding = DialogVodMomentsBinding.bind(view)
         val scope = viewLifecycleOwner.lifecycleScope
         val snapshot = host.momentSnapshot()
@@ -126,6 +130,7 @@ class VodMomentsDialog : BottomSheetDialogFragment(R.layout.dialog_vod_moments) 
             binding.rows.removeAllViews()
             binding.heading.isVisible = false
             binding.more.isVisible = false
+            binding.previous.isVisible = false
             searchJob = scope.launch {
                 val showingMarks = !searching && marks.isNotEmpty()
                 val rows = if (searching && snapshot != null) {
@@ -141,19 +146,22 @@ class VodMomentsDialog : BottomSheetDialogFragment(R.layout.dialog_vod_moments) 
                     rows.isEmpty() -> getString(R.string.search_all_empty)
                     else -> getString(R.string.chat) + " · " + rows.size
                 }
-                fun append() {
-                    val start = binding.rows.childCount
+                fun showPage(start: Int) {
+                    binding.rows.removeAllViews()
                     rows.subList(start, minOf(start + 20, rows.size)).forEach { row ->
                         val line = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
                         val label = listOfNotNull(time(row.positionMs), row.displayName ?: row.login,
                             row.text.takeIf { it.isNotBlank() }).joinToString("   ")
-                        line.addView(TextView(context).apply {
+                        val preview = if (showingMarks) null else host.momentPreview(row, time(row.positionMs))
+                        val content = preview ?: TextView(context).apply {
                             val primary = MaterialColors.getColor(view, androidx.appcompat.R.attr.colorPrimary)
                             text = buildSpannedString {
                                 val timestamp = time(row.positionMs)
                                 color(primary) { append(timestamp) }
                                 append(label.substring(timestamp.length))
                             }
+                        }
+                        content.apply {
                             if (!showingMarks && !searching) {
                                 maxLines = 2
                                 ellipsize = TextUtils.TruncateAt.END
@@ -161,8 +169,10 @@ class VodMomentsDialog : BottomSheetDialogFragment(R.layout.dialog_vod_moments) 
                             minHeight = dp(48)
                             gravity = Gravity.CENTER_VERTICAL
                             setPadding(0, dp(8), dp(8), dp(8))
-                            setOnClickListener { jump(row.positionMs) }
-                        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                        }
+                        val target = if (preview == null) content else line
+                        target.setOnClickListener { jump(row.positionMs) }
+                        line.addView(content, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
                         if (showingMarks) line.addView(ImageButton(context).apply {
                             setImageResource(R.drawable.ic_close)
                             setBackgroundColor(android.graphics.Color.TRANSPARENT)
@@ -179,10 +189,16 @@ class VodMomentsDialog : BottomSheetDialogFragment(R.layout.dialog_vod_moments) 
                         }, dp(48), dp(48))
                         binding.rows.addView(line)
                     }
-                    binding.more.isVisible = binding.rows.childCount < rows.size
+                    binding.previous.isVisible = start > 0
+                    binding.more.isVisible = start + 20 < rows.size
+                    fun navigate(offset: Int) {
+                        showPage(offset)
+                        binding.root.scrollTo(0, binding.heading.top)
+                    }
+                    binding.previous.setOnClickListener { navigate(start - 20) }
+                    binding.more.setOnClickListener { navigate(start + 20) }
                 }
-                binding.more.setOnClickListener { append() }
-                append()
+                showPage(0)
             }
         }
         // Freeze the displayed position while the user names it, even if playback continues.

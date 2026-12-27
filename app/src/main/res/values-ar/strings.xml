@@ -4,7 +4,7 @@
     <string name="vod_moments_search">البحث في رسائل الإعادة الأخيرة</string>
     <string name="vod_moments_activity">نشاط رسائل الإعادة الأخيرة</string>
     <string name="vod_moments_save">حفظ %1$s</string>
-    <string name="vod_moments_more">عرض المزيد</string>
+    <string name="vod_moments_previous">السابق</string>
     <string name="settings_chat_compress_gifts">تجميع الاشتراكات المهداة</string>
     <string name="settings_chat_compress_gifts_summary">للهدايا التي تضم 5 اشتراكات أو أكثر، أبقِ ملخص المجموعة وأخفِ إشعارات المستلمين.</string>
     <string name="discover">استكشاف</string>

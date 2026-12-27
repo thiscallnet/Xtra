@@ -5,7 +5,7 @@
     <string name="vod_moments_search">Son tekrar sohbetinde ara</string>
     <string name="vod_moments_activity">Son tekrar sohbeti etkinliği</string>
     <string name="vod_moments_save">%1$s konumunu kaydet</string>
-    <string name="vod_moments_more">Daha fazla göster</string>
+    <string name="vod_moments_previous">Önceki</string>
     <string name="settings_chat_compress_gifts">Hediye abonelikleri grupla</string>
     <string name="settings_chat_compress_gifts_summary">5 veya daha fazla abonelik içeren hediyelerde özet mesajı gösterir, alıcı bildirimlerini gizler.</string>
     <string name="discover">Keşfet</string>

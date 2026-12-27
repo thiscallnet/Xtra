@@ -1,9 +1,27 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import com.github.andreyasadchy.xtra.model.chat.Badge
+import com.github.andreyasadchy.xtra.model.chat.ChatMessage
+import com.github.andreyasadchy.xtra.model.chat.TwitchEmote
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ReplayMomentsTest {
+    @Test fun searchPreservesReplayDecorationsWithoutRawPayloads() {
+        val index = ReplayMoments()
+        val message = ChatMessage(
+            type = ChatMessage.USER_MESSAGE, userName = "Luna", userLogin = "luna",
+            color = "#127ABB", message = "Kappa", fullMsg = "raw",
+            badges = listOf(Badge("moderator", "1")), emotes = listOf(TwitchEmote("25", "Kappa")),
+        )
+        repeat(2) { index.record(12000, message) }
+        val result = requireNotNull(index.snapshot().search("luna").single().message)
+        assertEquals(message.badges, result.badges)
+        assertEquals(message.emotes, result.emotes)
+        assertEquals(message.color, result.color)
+        assertEquals(null, result.fullMsg)
+    }
+
     private fun row(position: Long, text: String) = ReplayMoments.Row(position, "caster", "Hráč", text)
 
     @Test fun revisitingDoesNotInflateActivityOrMergeDifferentIds() {

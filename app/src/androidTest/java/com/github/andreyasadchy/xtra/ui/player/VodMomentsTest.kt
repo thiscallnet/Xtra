@@ -75,7 +75,10 @@ class VodMomentsTest {
                 val ui = DialogVodMomentsBinding.bind(sheet.requireView())
                 assertEquals(20, ui.rows.childCount)
                 ui.more.performClick()
-                assertEquals(40, ui.rows.childCount)
+                assertEquals(20, ui.rows.childCount)
+                assertTrue(ui.previous.isShown)
+                ui.previous.performClick()
+                assertEquals(20, ui.rows.childCount)
                 (ui.rows.getChildAt(1) as ViewGroup).getChildAt(0).performClick()
                 assertEquals(1000L, host.target)
                 host.showChat = false

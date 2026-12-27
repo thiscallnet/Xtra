@@ -307,6 +307,23 @@ class ChatV2RendererController(
         historyPage = null
     }
 
+    internal fun replayPreview(message: ChatMessage, timestamp: String): ChatMessageTextView {
+        val row = compileForInteraction(message)
+        return ChatMessageTextView(recyclerView.context, assets, displayOnly = true).apply {
+            timelineLineHeightPx = renderStyle.emoteHeightPx
+            setEdgePaddingDp(0)
+            setMessageTextSizeSp(renderStyle.textSizeSp)
+            setAnimateGifs(renderStyle.animateGifs)
+            messageTextColor?.let(::setTextColor)
+            bind(row.copy(
+                timestampText = timestamp,
+                timestampColor = secondaryTextColor ?: row.timestampColor,
+                accessibilityText = "$timestamp ${row.accessibilityText}",
+                background = Color.TRANSPARENT,
+            ))
+        }
+    }
+
     /** Compiles an interaction-only row with the renderer's current style and catalog. */
     internal fun compileForInteraction(message: ChatMessage): ChatRowUiModel = presentation.resolve(
         message,
