@@ -87,6 +87,9 @@
     <string name="no">否</string>
     <string name="search">搜尋</string>
     <string name="chat_replay_unavailable">聊天記錄無法重播</string>
+    <string name="vod_access_restricted">存取受限</string>
+    <string name="vod_unavailable">影片無法播放</string>
+    <string name="vod_offline">未連線至網際網路</string>
     <string name="video_subscribers_only">此影片僅供訂閱者觀看</string>
     <string name="player_error">播放器錯誤。正在重試</string>
     <string name="picture_in_picture">子母畫面</string>

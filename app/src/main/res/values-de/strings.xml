@@ -87,6 +87,9 @@
     <string name="no">Nein</string>
     <string name="search">Suchen</string>
     <string name="chat_replay_unavailable">Chat-Wiederholung ist nicht verfügbar</string>
+    <string name="vod_access_restricted">Zugriff eingeschränkt</string>
+    <string name="vod_unavailable">Video nicht verfügbar</string>
+    <string name="vod_offline">Keine Internetverbindung</string>
     <string name="video_subscribers_only">Dieses Video ist nur für Abonnenten verfügbar</string>
     <string name="player_error">Abspielfehler. Erneuter Versuch</string>
     <string name="picture_in_picture">Bild-in-Bild</string>

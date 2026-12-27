@@ -92,6 +92,9 @@
     <string name="no">No</string>
     <string name="search">Buscar</string>
     <string name="chat_replay_unavailable">La repetición del chat no está disponible</string>
+    <string name="vod_access_restricted">Acceso restringido</string>
+    <string name="vod_unavailable">Vídeo no disponible</string>
+    <string name="vod_offline">Sin conexión a Internet</string>
     <string name="video_subscribers_only">Este video solo está disponible para suscriptores.</string>
     <string name="player_error">Error del reproductor. Reintentando</string>
     <string name="picture_in_picture">Imagen-en-imagen</string>

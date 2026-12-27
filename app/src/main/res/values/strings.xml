@@ -966,6 +966,9 @@ Tap to search everywhere</string>
     <string name="search_history_undo">Undo</string>
     <string name="search_history_matches">Recent</string>
     <string name="chat_replay_unavailable">Chat replay is unavailable</string>
+    <string name="vod_access_restricted">Access restricted</string>
+    <string name="vod_unavailable">Video unavailable</string>
+    <string name="vod_offline">No internet connection</string>
     <string name="video_subscribers_only">This video is only available to subscribers.</string>
     <string name="player_error">Player error, retrying…</string>
     <string name="playback_troubleshoot_title">Playback problem report</string>

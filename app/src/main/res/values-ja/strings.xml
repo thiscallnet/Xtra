@@ -87,6 +87,9 @@
     <string name="no">いいえ</string>
     <string name="search">検索</string>
     <string name="chat_replay_unavailable">チャットのリプレイは利用できません</string>
+    <string name="vod_access_restricted">アクセス制限あり</string>
+    <string name="vod_unavailable">動画を視聴できません</string>
+    <string name="vod_offline">インターネット未接続</string>
     <string name="video_subscribers_only">この動画は、サブスクライバーのみ視聴可能です</string>
     <string name="player_error">プレーヤーエラーです。再試行しています</string>
     <string name="picture_in_picture">ピクチャー イン ピクチャー</string>

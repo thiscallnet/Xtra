@@ -87,6 +87,9 @@
     <string name="no">否</string>
     <string name="search">搜索</string>
     <string name="chat_replay_unavailable">聊天记录无法重播</string>
+    <string name="vod_access_restricted">访问受限</string>
+    <string name="vod_unavailable">视频不可用</string>
+    <string name="vod_offline">无网络连接</string>
     <string name="video_subscribers_only">此视频仅供粉丝观看</string>
     <string name="player_error">播放器错误。正在重试</string>
     <string name="picture_in_picture">子母画面</string>

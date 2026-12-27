@@ -488,6 +488,9 @@
     <string name="no">Ne</string>
     <string name="search">Hledat</string>
     <string name="chat_replay_unavailable">Přehrání chatu není k dispozici</string>
+    <string name="vod_access_restricted">Přístup omezen</string>
+    <string name="vod_unavailable">Video není dostupné</string>
+    <string name="vod_offline">Bez připojení k internetu</string>
     <string name="video_subscribers_only">Toto video je dostupné pouze odběratelům.</string>
     <string name="player_error">Chyba přehrávače, opakování…</string>
 

@@ -224,7 +224,7 @@ class Media3PlayerViewModel(
     var vaftAdActive = false
     var vaftPrimaryUri: String? = null
 
-    val videoResult = MutableStateFlow<String?>(null)
+    val videoResult = MutableStateFlow<Result<String>?>(null)
     var backupQualities: List<String>? = null
     var playbackPosition: Long? = null
     var pendingVodStartupPositionMs: Long? = null
@@ -710,10 +710,11 @@ class Media3PlayerViewModel(
             viewModelScope.launch {
                 try {
                     val result = playerRepository.loadVideoPlaylistUrl(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
-                    videoResult.value = result.first
                     backupQualities = result.second
+                    videoResult.value = Result.success(result.first)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
+                    videoResult.value = Result.failure(e)
                 }
             }
         }

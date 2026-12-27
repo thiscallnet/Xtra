@@ -975,7 +975,7 @@ class DownloadsViewModel(
 
     companion object {
         fun canSelectForDeletion(video: OfflineVideo): Boolean =
-            video.status == OfflineVideo.STATUS_DOWNLOADED || video.status == OfflineVideo.STATUS_FAILED
+            video.status == OfflineVideo.STATUS_DOWNLOADED || video.hasDownloadFailure()
 
         val DownloadsViewModelFactory = viewModelFactory {
             initializer {

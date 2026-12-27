@@ -74,6 +74,9 @@ class OfflineVideo(
     @PrimaryKey(autoGenerate = true)
     var id = 0
 
+    fun hasDownloadFailure(): Boolean = status == STATUS_FAILED || status == STATUS_VOD_RESTRICTED ||
+        status == STATUS_VOD_UNAVAILABLE || status == STATUS_VOD_OFFLINE
+
     companion object {
         const val STATUS_PENDING = 0
         const val STATUS_DOWNLOADING = 1
@@ -86,5 +89,8 @@ class OfflineVideo(
         const val STATUS_WAITING_FOR_WIFI = 8
         const val STATUS_WAITING_FOR_STREAM = 9
         const val STATUS_FAILED = 10
+        const val STATUS_VOD_RESTRICTED = 11
+        const val STATUS_VOD_UNAVAILABLE = 12
+        const val STATUS_VOD_OFFLINE = 13
     }
 }

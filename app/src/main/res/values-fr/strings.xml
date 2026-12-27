@@ -87,6 +87,9 @@
     <string name="no">Non</string>
     <string name="search">Rechercher</string>
     <string name="chat_replay_unavailable">La rediffusion du chat n\'est pas disponible</string>
+    <string name="vod_access_restricted">Accès restreint</string>
+    <string name="vod_unavailable">Vidéo indisponible</string>
+    <string name="vod_offline">Pas de connexion Internet</string>
     <string name="video_subscribers_only">Cette vidéo n\'est disponible que pour les abonnés</string>
     <string name="player_error">Erreur de lecteur. Nouvelle tentative</string>
     <string name="picture_in_picture">Image dans l\'image (PiP)</string>

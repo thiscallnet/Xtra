@@ -88,6 +88,9 @@
     <string name="no">Hayır</string>
     <string name="search">Ara</string>
     <string name="chat_replay_unavailable">Sohbet tekrarı mevcut değil</string>
+    <string name="vod_access_restricted">Erişim kısıtlı</string>
+    <string name="vod_unavailable">Video kullanılamıyor</string>
+    <string name="vod_offline">İnternet bağlantısı yok</string>
     <string name="video_subscribers_only">Bu video yalnızca aboneler tarafından izlenebilir</string>
     <string name="player_error">Oynatıcı hatası. Tekrar deneniyor</string>
     <string name="picture_in_picture">Pencere İçinde Pencere</string>

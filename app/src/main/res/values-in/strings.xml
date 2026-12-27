@@ -87,6 +87,9 @@
     <string name="no">Tidak</string>
     <string name="search">Cari</string>
     <string name="chat_replay_unavailable">Rekaman chat tidak tersedia</string>
+    <string name="vod_access_restricted">Akses dibatasi</string>
+    <string name="vod_unavailable">Video tidak tersedia</string>
+    <string name="vod_offline">Tidak ada koneksi internet</string>
     <string name="video_subscribers_only">Video ini hanya tersedia untuk subscriber</string>
     <string name="player_error">Pemutar eror. Mencoba kembali</string>
     <string name="picture_in_picture">Gambar-dalam-Gambar</string>

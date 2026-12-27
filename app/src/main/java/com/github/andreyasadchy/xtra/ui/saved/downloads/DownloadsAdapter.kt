@@ -114,11 +114,15 @@ class DownloadsAdapter(
                         OfflineVideo.STATUS_DOWNLOADING, OfflineVideo.STATUS_QUEUED, OfflineVideo.STATUS_WAITING_FOR_NETWORK, OfflineVideo.STATUS_WAITING_FOR_WIFI, OfflineVideo.STATUS_WAITING_FOR_STREAM -> {
                             menu.findItem(R.id.stopDownload).isVisible = true
                         }
-                        OfflineVideo.STATUS_PENDING, OfflineVideo.STATUS_FAILED -> {
+                        OfflineVideo.STATUS_PENDING, OfflineVideo.STATUS_FAILED, OfflineVideo.STATUS_VOD_RESTRICTED,
+                        OfflineVideo.STATUS_VOD_UNAVAILABLE, OfflineVideo.STATUS_VOD_OFFLINE -> {
                             if (item.live) {
                                 menu.findItem(R.id.stopDownload).isVisible = true
                             }
-                            menu.findItem(R.id.resumeDownload).isVisible = true
+                            menu.findItem(R.id.resumeDownload).apply {
+                                isVisible = true
+                                if (item.hasDownloadFailure()) setTitle(R.string.retry)
+                            }
                         }
                         else -> {
                             menu.findItem(R.id.moveVideo).apply {
@@ -175,6 +179,9 @@ class DownloadsAdapter(
                     OfflineVideo.STATUS_WAITING_FOR_WIFI -> context.getString(R.string.download_blocked_wifi)
                     OfflineVideo.STATUS_WAITING_FOR_STREAM -> context.getString(R.string.download_waiting_for_stream)
                     OfflineVideo.STATUS_FAILED -> context.getString(R.string.download_failed)
+                    OfflineVideo.STATUS_VOD_RESTRICTED -> context.getString(R.string.vod_access_restricted)
+                    OfflineVideo.STATUS_VOD_UNAVAILABLE -> context.getString(R.string.vod_unavailable)
+                    OfflineVideo.STATUS_VOD_OFFLINE -> context.getString(R.string.vod_offline)
                     else -> context.getString(R.string.download_pending)
                 }
                 if (item.downloadChat && itemStatus == OfflineVideo.STATUS_DOWNLOADING && progress != null && !item.live) {
@@ -233,7 +240,7 @@ class DownloadsAdapter(
                     val startFromBeginning = position != null && videoDuration != null && videoDuration > 0 && position >= videoDuration
                     root.setOnClickListener {
                         if (selection.click(item.id.toString(), canSelect(item))) return@setOnClickListener
-                        if (item.status == OfflineVideo.STATUS_FAILED) {
+                        if (item.hasDownloadFailure()) {
                             resumeDownload(item)
                         } else {
                             (fragment.activity as MainActivity).startOfflineVideo(
