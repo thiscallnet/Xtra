@@ -158,9 +158,11 @@ class VideoDownloadService : LifecycleService() {
     private var notificationManager: NotificationManager? = null
     private val staging by lazy { VodStaging(noBackupFilesDir) }
     private lateinit var downloadSemaphore: Semaphore
-    private val downloadJobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
-    private val offlineVideos = mutableListOf<OfflineVideo>()
-    val activeDownloads = mutableListOf<DownloadProgress>()
+    private val workers by lazy {
+        DownloadWorkers(lifecycleScope, ::runDownload, ::savePause, ::finishDownload)
+    }
+    private val offlineVideos = java.util.concurrent.CopyOnWriteArrayList<OfflineVideo>()
+    val activeDownloads = java.util.concurrent.CopyOnWriteArrayList<DownloadProgress>()
     var listener: Listener? = null
 
     interface Listener {
@@ -181,150 +183,178 @@ class VideoDownloadService : LifecycleService() {
         }
     }
 
-    private fun start(videoId: Int) {
-        if (videoId !in downloadJobs.keys && activeDownloads.none { it.id == videoId }) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                val offlineVideo = xtraModule.offlineVideosRepository.getById(videoId)
-                if (offlineVideo != null) {
-                    val downloadProgress = DownloadProgress(
-                        id = videoId,
-                        progress = offlineVideo.progress,
-                        maxProgress = offlineVideo.maxProgress,
-                        bytes = offlineVideo.bytes,
-                        chatProgress = offlineVideo.chatProgress,
-                        maxChatProgress = offlineVideo.maxChatProgress,
-                        chatBytes = offlineVideo.chatBytes,
-                        chatOffsetSeconds = offlineVideo.chatOffsetSeconds,
-                    )
-                    offlineVideos.add(offlineVideo)
-                    activeDownloads.add(downloadProgress)
-                    if (downloadSemaphore.availablePermits <= 0) {
-                        // Keep provider and storage failures visible instead of silently requeueing them.
-                        xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                            status = OfflineVideo.STATUS_QUEUED
-                        })
-                    }
-                    downloadSemaphore.withPermit {
-                        xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                            status = OfflineVideo.STATUS_DOWNLOADING
-                        })
-                        notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
-                        val channelId = getString(R.string.notification_downloads_channel_id)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager?.getNotificationChannel(channelId) == null) {
-                            notificationManager?.createNotificationChannel(
-                                NotificationChannel(
-                                    channelId,
-                                    ContextCompat.getString(this@VideoDownloadService, R.string.notification_downloads_channel_title),
-                                    NotificationManager.IMPORTANCE_DEFAULT
-                                ).apply {
-                                    setSound(null, null)
-                                }
-                            )
-                        }
-                        sendNotification(offlineVideo, downloadProgress)
-                        var failureStatus: Int? = null
-                        val isVod = offlineVideo.sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true
-                        try {
-                            val sourceUrl = offlineVideo.sourceUrl!!
-                            if (offlineVideo.hasUnverifiedVodPartial()) {
-                                failureStatus = OfflineVideo.STATUS_FAILED
-                            } else if (isVod) {
-                                downloadWithVodRefresh(sourceUrl, offlineVideo.videoId, ::loadVodMaster) { url ->
-                                    downloadVideo(offlineVideo, downloadProgress, url)
-                                }
-                            } else {
-                                downloadClip(offlineVideo, downloadProgress, sourceUrl)
-                            }
-                        } catch (e: CancellationException) {
-                            ensureActive()
-                        } catch (e: DownloadStorageException) {
-                            failureStatus = OfflineVideo.STATUS_FAILED
-                            Log.e("VideoDownloadService", "Download storage failed", e)
-                        } catch (e: VodSourceFailure) {
-                            failureStatus = when (e.reason) {
-                                VodAvailability.RESTRICTED -> OfflineVideo.STATUS_VOD_RESTRICTED
-                                VodAvailability.UNAVAILABLE -> OfflineVideo.STATUS_VOD_UNAVAILABLE
-                            }
-                        } catch (e: Exception) {
-                            if (isVod) {
-                                val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                val network = manager.getNetworkCapabilities(manager.activeNetwork)
-                                failureStatus = if (network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) {
-                                    OfflineVideo.STATUS_FAILED
-                                } else OfflineVideo.STATUS_VOD_OFFLINE
-                            }
-                            Log.w("VideoDownloadService", "Download interrupted: ${e.javaClass.simpleName}")
-                        }
-                        offlineVideos.remove(offlineVideo)
-                        activeDownloads.remove(downloadProgress)
-                        val done = failureStatus == null && downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
-                        xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                            status = when {
-                                done -> OfflineVideo.STATUS_DOWNLOADED
-                                failureStatus != null -> failureStatus
-                                else -> {
-                                    val waitForWifi = if (prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)) {
-                                        val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-                                        val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-                                        networkCapabilities != null && networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-                                    } else false
-                                    if (waitForWifi) {
-                                        OfflineVideo.STATUS_WAITING_FOR_WIFI
-                                    } else {
-                                        OfflineVideo.STATUS_PENDING
-                                    }
-                                }
-                            }
-                            progress = downloadProgress.progress
-                            maxProgress = downloadProgress.maxProgress
-                            bytes = downloadProgress.bytes
-                            chatProgress = downloadProgress.chatProgress
-                            maxChatProgress = downloadProgress.maxChatProgress
-                            chatBytes = downloadProgress.chatBytes
-                            chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                        })
-                        if (done) {
-                            val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                Notification.Builder(this@VideoDownloadService, getString(R.string.notification_downloads_channel_id))
-                            } else {
-                                @Suppress("DEPRECATION")
-                                Notification.Builder(this@VideoDownloadService)
-                            }.apply {
-                                setContentTitle(ContextCompat.getString(this@VideoDownloadService, R.string.downloaded))
-                                setContentText(offlineVideo.name)
-                                setSmallIcon(android.R.drawable.stat_sys_download_done)
-                                setGroup(GROUP_KEY)
-                                setAutoCancel(true)
-                                setContentIntent(
-                                    PendingIntent.getActivity(
-                                        this@VideoDownloadService,
-                                        -offlineVideo.id,
-                                        Intent(this@VideoDownloadService, MainActivity::class.java).apply {
-                                            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                            action = MainActivity.INTENT_OPEN_DOWNLOADED_VIDEO
-                                            putExtra(MainActivity.KEY_VIDEO, offlineVideo)
-                                        },
-                                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-                                    )
-                                )
-                            }.build()
-                            notificationManager?.notify(-offlineVideo.id, notification)
-                        }
-                        val nextOfflineVideo = offlineVideos.firstOrNull()
-                        val nextDownload = activeDownloads.firstOrNull()
-                        if (nextOfflineVideo != null && nextDownload != null) {
-                            sendNotification(nextOfflineVideo, nextDownload)
-                            notificationManager?.cancel(videoId)
-                        } else {
-                            listener?.unbind()
-                            stopSelf()
-                        }
-                    }
-                }
-            }.also { job ->
-                downloadJobs[videoId] = job
-                job.invokeOnCompletion { downloadJobs.remove(videoId, job) }
+    private suspend fun runDownload(videoId: Int) = withContext(Dispatchers.IO) {
+        val offlineVideo = xtraModule.offlineVideosRepository.getById(videoId)
+        if (offlineVideo != null) {
+            val downloadProgress = DownloadProgress(
+                id = videoId,
+                progress = offlineVideo.progress,
+                maxProgress = offlineVideo.maxProgress,
+                bytes = offlineVideo.bytes,
+                chatProgress = offlineVideo.chatProgress,
+                maxChatProgress = offlineVideo.maxChatProgress,
+                chatBytes = offlineVideo.chatBytes,
+                chatOffsetSeconds = offlineVideo.chatOffsetSeconds,
+            )
+            offlineVideos.add(offlineVideo)
+            activeDownloads.add(downloadProgress)
+            if (downloadSemaphore.availablePermits <= 0) {
+                // Keep provider and storage failures visible instead of silently requeueing them.
+                xtraModule.offlineVideosRepository.update(offlineVideo.apply {
+                    status = OfflineVideo.STATUS_QUEUED
+                })
             }
+            downloadSemaphore.withPermit {
+                xtraModule.offlineVideosRepository.update(offlineVideo.apply {
+                    status = OfflineVideo.STATUS_DOWNLOADING
+                })
+                notificationManager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+                val channelId = getString(R.string.notification_downloads_channel_id)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && notificationManager?.getNotificationChannel(channelId) == null) {
+                    notificationManager?.createNotificationChannel(
+                        NotificationChannel(
+                            channelId,
+                            ContextCompat.getString(this@VideoDownloadService, R.string.notification_downloads_channel_title),
+                            NotificationManager.IMPORTANCE_DEFAULT
+                        ).apply {
+                            setSound(null, null)
+                        }
+                    )
+                }
+                sendNotification(offlineVideo, downloadProgress)
+                var failureStatus: Int? = null
+                val isVod = offlineVideo.sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true
+                try {
+                    val sourceUrl = offlineVideo.sourceUrl!!
+                    if (offlineVideo.hasUnverifiedVodPartial()) {
+                        failureStatus = OfflineVideo.STATUS_FAILED
+                    } else if (isVod) {
+                        downloadWithVodRefresh(sourceUrl, offlineVideo.videoId, ::loadVodMaster) { url ->
+                            downloadVideo(offlineVideo, downloadProgress, url)
+                        }
+                    } else {
+                        downloadClip(offlineVideo, downloadProgress, sourceUrl)
+                    }
+                } catch (e: CancellationException) {
+                    ensureActive()
+                } catch (e: DownloadStorageException) {
+                    failureStatus = OfflineVideo.STATUS_FAILED
+                    Log.e("VideoDownloadService", "Download storage failed", e)
+                } catch (e: VodSourceFailure) {
+                    failureStatus = when (e.reason) {
+                        VodAvailability.RESTRICTED -> OfflineVideo.STATUS_VOD_RESTRICTED
+                        VodAvailability.UNAVAILABLE -> OfflineVideo.STATUS_VOD_UNAVAILABLE
+                    }
+                } catch (e: Exception) {
+                    if (isVod) {
+                        val manager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                        val network = manager.getNetworkCapabilities(manager.activeNetwork)
+                        failureStatus = if (network?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true) {
+                            OfflineVideo.STATUS_FAILED
+                        } else OfflineVideo.STATUS_VOD_OFFLINE
+                    }
+                    Log.w("VideoDownloadService", "Download interrupted: ${e.javaClass.simpleName}")
+                }
+                val done = failureStatus == null && downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
+                xtraModule.offlineVideosRepository.update(offlineVideo.apply {
+                    status = when {
+                        done -> OfflineVideo.STATUS_DOWNLOADED
+                        failureStatus != null -> failureStatus
+                        else -> {
+                            val waitForWifi = if (prefs().getBoolean(C.DOWNLOAD_WIFI_ONLY, false)) {
+                                val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                                val networkCapabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+                                networkCapabilities != null && networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+                            } else false
+                            if (waitForWifi) {
+                                OfflineVideo.STATUS_WAITING_FOR_WIFI
+                            } else {
+                                OfflineVideo.STATUS_PENDING
+                            }
+                        }
+                    }
+                    progress = downloadProgress.progress
+                    maxProgress = downloadProgress.maxProgress
+                    bytes = downloadProgress.bytes
+                    chatProgress = downloadProgress.chatProgress
+                    maxChatProgress = downloadProgress.maxChatProgress
+                    chatBytes = downloadProgress.chatBytes
+                    chatOffsetSeconds = downloadProgress.chatOffsetSeconds
+                })
+                if (done) {
+                    val notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        Notification.Builder(this@VideoDownloadService, getString(R.string.notification_downloads_channel_id))
+                    } else {
+                        @Suppress("DEPRECATION")
+                        Notification.Builder(this@VideoDownloadService)
+                    }.apply {
+                        setContentTitle(ContextCompat.getString(this@VideoDownloadService, R.string.downloaded))
+                        setContentText(offlineVideo.name)
+                        setSmallIcon(android.R.drawable.stat_sys_download_done)
+                        setGroup(GROUP_KEY)
+                        setAutoCancel(true)
+                        setContentIntent(
+                            PendingIntent.getActivity(
+                                this@VideoDownloadService,
+                                -offlineVideo.id,
+                                Intent(this@VideoDownloadService, MainActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                    action = MainActivity.INTENT_OPEN_DOWNLOADED_VIDEO
+                                    putExtra(MainActivity.KEY_VIDEO, offlineVideo)
+                                },
+                                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                            )
+                        )
+                    }.build()
+                    notificationManager?.notify(-offlineVideo.id, notification)
+                }
+            }
+        }
+    }
+
+    // Chat and media share a mutable Room entity. Do not mutate it underneath
+    // an in-flight update, or sample the two halves of different appends.
+    private val checkpointMutex = Mutex()
+
+    private suspend fun saveProgress(repository: OfflineVideosRepository, video: OfflineVideo, progress: DownloadProgress) {
+        checkpointMutex.withLock {
+            repository.update(snapshotDownload(video, progress))
+        }
+    }
+
+    private suspend fun savePause(id: Int) {
+        val video = offlineVideos.find { it.id == id }
+        val progress = activeDownloads.find { it.id == id }
+        val repository = xtraModule.offlineVideosRepository
+        if (video != null && progress != null) {
+            repository.update(pausedDownload(video, progress))
+        } else {
+            // Cancellation can precede the initial Room read.
+            repository.getById(id)?.let {
+                if (it.status != OfflineVideo.STATUS_DOWNLOADED) {
+                    it.status = OfflineVideo.STATUS_PENDING
+                    repository.update(it)
+                }
+            }
+        }
+    }
+
+    private fun finishDownload(id: Int, stop: DownloadWorkers.Stop?, idle: Boolean) {
+        val video = offlineVideos.find { it.id == id }
+        val progress = activeDownloads.find { it.id == id }
+        if (stop == DownloadWorkers.Stop.PAUSE && video != null && progress != null) {
+            sendNotification(video, progress, paused = true)
+        }
+        video?.let { offlineVideos.remove(it) }
+        progress?.let { activeDownloads.remove(it) }
+        if (stop == DownloadWorkers.Stop.PAUSE && progress != null) return
+        val next = activeDownloads.firstOrNull()
+        if (next != null) {
+            offlineVideos.find { it.id == next.id }?.let { sendNotification(it, next) }
+            notificationManager?.cancel(id)
+        } else if (idle) {
+            listener?.unbind()
+            stopSelf()
         }
     }
 
@@ -451,36 +481,19 @@ class VideoDownloadService : LifecycleService() {
                 if (isShared) openOutputStream(videoFileUri.toUri(), "wa") else FileOutputStream(videoFileUri, true)
             },
             committed = { written ->
-                downloadProgress.bytes += written
-                downloadProgress.progress += 1
+                downloadProgress.commitSegment(written)
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
                 val currentTime = System.currentTimeMillis()
                 if (currentTime - downloadProgress.lastSaved >= 5000L) {
                     downloadProgress.lastSaved = currentTime
-                    repository.update(offlineVideo.apply {
-                        progress = downloadProgress.progress
-                        maxProgress = downloadProgress.maxProgress
-                        bytes = downloadProgress.bytes
-                        chatProgress = downloadProgress.chatProgress
-                        maxChatProgress = downloadProgress.maxChatProgress
-                        chatBytes = downloadProgress.chatBytes
-                        chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                    })
+                    saveProgress(repository, offlineVideo, downloadProgress)
                 }
             },
         )
         // Always persist the final committed segment, even when a short download
         // completes before the periodic checkpoint interval elapses.
-        repository.update(offlineVideo.apply {
-            progress = downloadProgress.progress
-            maxProgress = downloadProgress.maxProgress
-            bytes = downloadProgress.bytes
-            chatProgress = downloadProgress.chatProgress
-            maxChatProgress = downloadProgress.maxChatProgress
-            chatBytes = downloadProgress.chatBytes
-            chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-        })
+        saveProgress(repository, offlineVideo, downloadProgress)
         chatJob.join()
     }
 
@@ -619,21 +632,13 @@ class VideoDownloadService : LifecycleService() {
                 }
             },
             consume = { _, _ ->
-                downloadProgress.progress += 1
+                downloadProgress.commitSegment(0)
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
                 val currentTime = System.currentTimeMillis()
                 if (currentTime - downloadProgress.lastSaved >= 5000L) {
                     downloadProgress.lastSaved = currentTime
-                    repository.update(offlineVideo.apply {
-                        progress = downloadProgress.progress
-                        maxProgress = downloadProgress.maxProgress
-                        bytes = downloadProgress.bytes
-                        chatProgress = downloadProgress.chatProgress
-                        maxChatProgress = downloadProgress.maxChatProgress
-                        chatBytes = downloadProgress.chatBytes
-                        chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                    })
+                    saveProgress(repository, offlineVideo, downloadProgress)
                 }
             },
         )
@@ -1458,15 +1463,7 @@ class VideoDownloadService : LifecycleService() {
                         val currentTime = System.currentTimeMillis()
                         if (currentTime - downloadProgress.lastSaved >= 5000L) {
                             downloadProgress.lastSaved = currentTime
-                            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                                progress = downloadProgress.progress
-                                maxProgress = downloadProgress.maxProgress
-                                bytes = downloadProgress.bytes
-                                chatProgress = downloadProgress.chatProgress
-                                maxChatProgress = downloadProgress.maxChatProgress
-                                chatBytes = downloadProgress.chatBytes
-                                chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                            })
+                            saveProgress(xtraModule.offlineVideosRepository, offlineVideo, downloadProgress)
                         }
                     } else {
                         if (isShared) {
@@ -1555,37 +1552,12 @@ class VideoDownloadService : LifecycleService() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
-        when (intent?.action) {
-            INTENT_PAUSE, INTENT_STOP, INTENT_CANCEL -> {
-                val videoId = intent.getIntExtra(KEY_VIDEO_ID, 0)
-                downloadJobs[videoId]?.cancel()
-                val offlineVideo = offlineVideos.find { it.id == videoId }
-                val downloadProgress = activeDownloads.find { it.id == videoId }
-                if (offlineVideo != null && downloadProgress != null) {
-                    offlineVideos.remove(offlineVideo)
-                    activeDownloads.remove(downloadProgress)
-                    if (intent.action != INTENT_CANCEL) {
-                        if (intent.action == INTENT_PAUSE) {
-                            sendNotification(offlineVideo, downloadProgress, paused = true)
-                        }
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            xtraModule.offlineVideosRepository.update(pausedDownload(offlineVideo, downloadProgress))
-                        }
-                    }
-                }
-                if (intent.action != INTENT_PAUSE) {
-                    val nextOfflineVideo = offlineVideos.firstOrNull()
-                    val nextDownload = activeDownloads.firstOrNull()
-                    if (nextOfflineVideo != null && nextDownload != null) {
-                        sendNotification(nextOfflineVideo, nextDownload)
-                        notificationManager?.cancel(videoId)
-                    } else {
-                        listener?.unbind()
-                        stopSelf()
-                    }
-                }
-            }
-            INTENT_START, INTENT_RESUME -> start(intent.getIntExtra(KEY_VIDEO_ID, 0))
+        val id = intent?.getIntExtra(KEY_VIDEO_ID, 0) ?: return START_STICKY
+        when (intent.action) {
+            INTENT_PAUSE -> workers.stop(id, DownloadWorkers.Stop.PAUSE)
+            INTENT_STOP -> workers.stop(id, DownloadWorkers.Stop.STOP)
+            INTENT_CANCEL -> workers.stop(id, DownloadWorkers.Stop.CANCEL)
+            INTENT_START, INTENT_RESUME -> workers.start(id)
         }
         return START_STICKY
     }

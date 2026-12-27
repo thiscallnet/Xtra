@@ -1822,7 +1822,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                             if (online && availability != null && canRefresh && viewModel.shouldRetry) {
                                                 viewModel.shouldRetry = false
                                                 clearPlayerError()
-                                                playVideo(position)
+                                                playVideo(position, ::stillFailed)
                                             } else if (availability != null || !online) {
                                                 val message = when {
                                                     !online -> R.string.connection_error
@@ -1831,7 +1831,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                                 }
                                                 showPlayerError(message) {
                                                     if (stillFailed()) {
-                                                        if (availability != null && canRefresh) playVideo(position) else controller.prepare()
+                                                        if (availability != null && canRefresh) playVideo(position, ::stillFailed) else controller.prepare()
                                                     }
                                                 }
                                             } else {

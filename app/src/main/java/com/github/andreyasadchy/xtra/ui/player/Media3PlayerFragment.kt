@@ -1850,15 +1850,22 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
                     }
                     viewLifecycleOwner.lifecycleScope.launch {
                         repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            viewModel.videoResult.collectLatest {
-                                if (it != null) {
-                                    viewModel.videoResult.value = null
-                                    val position = viewModel.playbackPosition
-                                    it.onSuccess { url -> startVideo(url, position, true) }
-                                        .onFailure {
-                                            val message = if (hasValidatedInternet()) R.string.player_error else R.string.connection_error
-                                            showPlayerError(message) { playVideo(position) }
-                                        }
+                            val requests = viewModel.vodRequests
+                            requests.result.collectLatest { response ->
+                                if (response == null || !requests.result.compareAndSet(response, null)) return@collectLatest
+                                val request = response.request
+                                if (!requests.accepts(request)) return@collectLatest
+                                val position = request.position
+                                response.result.onSuccess { (url, qualities) ->
+                                    viewModel.backupQualities = qualities
+                                    viewModel.pendingVodStartupPositionMs = position ?: 0L
+                                    viewModel.playbackPosition = position
+                                    startVideo(url, position, true)
+                                }.onFailure {
+                                    val message = if (hasValidatedInternet()) R.string.player_error else R.string.connection_error
+                                    showPlayerError(message) {
+                                        if (requests.accepts(request)) playVideo(position, requests.retryGuard(request))
+                                    }
                                 }
                             }
                         }
@@ -5344,9 +5351,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    protected fun playVideo(playbackPosition: Long?) {
-        if (videoType == VIDEO) viewModel.pendingVodStartupPositionMs = playbackPosition ?: 0L
-        viewModel.playbackPosition = playbackPosition
+    protected fun playVideo(playbackPosition: Long?, stillFailed: (() -> Boolean)? = null) {
+        val request = viewModel.vodRequests.begin(playbackPosition, stillFailed)
+        if (stillFailed == null) {
+            if (videoType == VIDEO) viewModel.pendingVodStartupPositionMs = playbackPosition ?: 0L
+            viewModel.playbackPosition = playbackPosition
+        }
         val videoId = requireArguments().getString(KEY_VIDEO_ID)
         val directVideoUrl = requireArguments().getString(KEY_URL)
         if (videoId.isNullOrBlank() && !directVideoUrl.isNullOrBlank()) {
@@ -5355,6 +5365,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
             return
         }
         viewModel.loadVideo(
+            request = request,
             networkLibrary = requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
             gqlHeaders = TwitchApiHelper.getGQLHeaders(requireContext(), requireContext().prefs().getBoolean(C.TOKEN_INCLUDE_TOKEN_VIDEO, true)),
             videoId = videoId,
@@ -5883,6 +5894,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), RadioButtonDialogFr
     }
 
     override fun onDestroyView() {
+        viewModel.vodRequests.detach()
         pipActions = null
         pipChatPreferenceListener?.let { context?.prefs()?.unregisterOnSharedPreferenceChangeListener(it) }
         pipChatPreferenceListener = null

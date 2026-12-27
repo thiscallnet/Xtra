@@ -111,9 +111,11 @@ internal suspend fun prepareVodCheckpoint(
     if (changed) persist(video)
 }
 
-internal fun pausedDownload(video: OfflineVideo, current: DownloadProgress): OfflineVideo = synchronized(current) {
+internal fun pausedDownload(video: OfflineVideo, current: DownloadProgress): OfflineVideo =
+    snapshotDownload(video, current).apply { status = OfflineVideo.STATUS_PENDING }
+
+internal fun snapshotDownload(video: OfflineVideo, current: DownloadProgress): OfflineVideo = synchronized(current) {
     video.apply {
-        status = OfflineVideo.STATUS_PENDING
         progress = current.progress
         maxProgress = current.maxProgress
         bytes = current.bytes
@@ -122,4 +124,9 @@ internal fun pausedDownload(video: OfflineVideo, current: DownloadProgress): Off
         chatBytes = current.chatBytes
         chatOffsetSeconds = current.chatOffsetSeconds
     }
+}
+
+internal fun DownloadProgress.commitSegment(written: Long) = synchronized(this) {
+    bytes += written
+    progress += 1
 }

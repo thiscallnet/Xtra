@@ -224,7 +224,7 @@ class Media3PlayerViewModel(
     var vaftAdActive = false
     var vaftPrimaryUri: String? = null
 
-    val videoResult = MutableStateFlow<Result<String>?>(null)
+    internal val vodRequests = VodPlaylistRequests()
     var backupQualities: List<String>? = null
     var playbackPosition: Long? = null
     internal val vodDecoderRecovery = VodDecoderRecovery()
@@ -706,17 +706,10 @@ class Media3PlayerViewModel(
             supportedCodecs = applicationContext.prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
         ).first
 
-    fun loadVideo(networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?) {
-        if (videoResult.value == null) {
-            viewModelScope.launch {
-                try {
-                    val result = playerRepository.loadVideoPlaylistUrl(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
-                    backupQualities = result.second
-                    videoResult.value = Result.success(result.first)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    videoResult.value = Result.failure(e)
-                }
+    internal fun loadVideo(request: VodPlaylistRequests.Request, networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?) {
+        viewModelScope.launch {
+            vodRequests.load(request) {
+                playerRepository.loadVideoPlaylistUrl(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
             }
         }
     }
