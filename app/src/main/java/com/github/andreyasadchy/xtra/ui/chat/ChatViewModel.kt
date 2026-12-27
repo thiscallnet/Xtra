@@ -716,6 +716,8 @@ class ChatViewModel(
             val messages: List<ChatMessage>,
         ) : ChatMutation
 
+        data class Invalidate(override val revision: Long) : ChatMutation
+
         data class Clear(override val revision: Long) : ChatMutation
     }
 
@@ -2262,6 +2264,8 @@ class ChatViewModel(
         _slowModeState.value = SlowModeState()
     }
 
+    fun currentChatRevision(): Long = synchronized(chatMessages) { chatRevision }
+
     fun chatSnapshot(): ChatSnapshot = synchronized(chatMessages) {
         ChatSnapshot(chatRevision, chatMessages.toList())
     }
@@ -3227,6 +3231,10 @@ class ChatViewModel(
                     message.reward = reward.toChatReward()
                     changed = true
                 }
+            }
+            if (changed) {
+                chatRevision++
+                chatMutationEvents.trySend(ChatMutation.Invalidate(chatRevision))
             }
         }
         if (changed) {
