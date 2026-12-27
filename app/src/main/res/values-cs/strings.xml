@@ -494,6 +494,7 @@
     <string name="vod_legacy_partial">Uloženou část nelze ověřit. Soubory zůstaly beze změny. Pro nové stažení otevřete původní video.</string>
     <string name="vod_offline">Bez připojení k internetu</string>
     <string name="video_subscribers_only">Toto video je dostupné pouze odběratelům.</string>
+    <string name="vod_decoder_stopped">Přehrávání se zastavilo. Zkuste to znovu nebo změňte kvalitu.</string>
     <string name="player_error">Chyba přehrávače, opakování…</string>
 
     <string name="playback_troubleshoot_title">Přehled problému s přehráváním</string>

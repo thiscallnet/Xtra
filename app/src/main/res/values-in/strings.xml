@@ -93,6 +93,7 @@
     <string name="vod_legacy_partial">Bagian yang tersimpan tidak dapat diverifikasi. File Anda tidak berubah. Buka video asli untuk memulai unduhan baru.</string>
     <string name="vod_offline">Tidak ada koneksi internet</string>
     <string name="video_subscribers_only">Video ini hanya tersedia untuk subscriber</string>
+    <string name="vod_decoder_stopped">Pemutaran berhenti. Coba lagi atau pilih kualitas lain.</string>
     <string name="player_error">Pemutar eror. Mencoba kembali</string>
     <string name="picture_in_picture">Gambar-dalam-Gambar</string>
     <string name="source_vod_start">Mulai: %s</string>

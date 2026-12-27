@@ -94,6 +94,7 @@
     <string name="vod_legacy_partial">Kaydedilen bölüm doğrulanamıyor. Dosyalarınız değişmedi. Yeni bir indirme başlatmak için asıl videoyu açın.</string>
     <string name="vod_offline">İnternet bağlantısı yok</string>
     <string name="video_subscribers_only">Bu video yalnızca aboneler tarafından izlenebilir</string>
+    <string name="vod_decoder_stopped">Oynatma durdu. Tekrar deneyin veya kaliteyi değiştirin.</string>
     <string name="player_error">Oynatıcı hatası. Tekrar deneniyor</string>
     <string name="picture_in_picture">Pencere İçinde Pencere</string>
     <string name="source_vod_start">Başlangıç: %s</string>

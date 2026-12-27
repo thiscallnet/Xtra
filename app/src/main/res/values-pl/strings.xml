@@ -471,6 +471,7 @@
     <string name="vod_legacy_partial">Nie można zweryfikować zapisanej części. Pliki pozostały bez zmian. Aby rozpocząć nowe pobieranie, otwórz oryginalny film.</string>
     <string name="vod_offline">Brak połączenia z internetem</string>
     <string name="video_subscribers_only">Ten film jest dostępny tylko dla subskrybentów.</string>
+    <string name="vod_decoder_stopped">Odtwarzanie zatrzymane. Spróbuj ponownie lub zmień jakość.</string>
     <string name="player_error">Błąd odtwarzacza, ponawiam próbę…</string>
 
     <string name="playback_troubleshoot_title">Raport problemu z odtwarzaniem</string>

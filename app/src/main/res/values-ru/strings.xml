@@ -93,6 +93,7 @@
     <string name="vod_legacy_partial">Не удалось проверить сохранённую часть. Файлы не изменены. Чтобы начать новую загрузку, откройте исходное видео.</string>
     <string name="vod_offline">Нет подключения к интернету</string>
     <string name="video_subscribers_only">Видео только для подписчиков</string>
+    <string name="vod_decoder_stopped">Воспроизведение остановлено. Повторите попытку или измените качество.</string>
     <string name="player_error">Ошибка воспроизведения. Переподключение</string>
     <string name="picture_in_picture">Картинка в картинке</string>
     <string name="source_vod_start">Начало: %s</string>

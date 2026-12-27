@@ -93,6 +93,7 @@
     <string name="vod_legacy_partial">تعذّر التحقق من الجزء المحفوظ. لم تتغير ملفاتك. لبدء تنزيل جديد، افتح الفيديو الأصلي.</string>
     <string name="vod_offline">لا يوجد اتصال بالإنترنت</string>
     <string name="video_subscribers_only">هذا الفيديو متاح فقط للمشتركين</string>
+    <string name="vod_decoder_stopped">توقف التشغيل. أعد المحاولة أو اختر جودة أخرى.</string>
     <string name="player_error">Player error. Retrying…</string>
     <string name="picture_in_picture">التشغيل في الخلفية</string>
     <string name="source_vod_start">البداية: %s</string>

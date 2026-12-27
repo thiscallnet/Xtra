@@ -93,6 +93,7 @@
     <string name="vod_legacy_partial">Não foi possível verificar a parte salva. Seus arquivos continuam intactos. Abra o vídeo original para iniciar um novo download.</string>
     <string name="vod_offline">Sem conexão com a internet</string>
     <string name="video_subscribers_only">Este vídeo só está disponível para assinantes</string>
+    <string name="vod_decoder_stopped">Reprodução interrompida. Tente novamente ou escolha outra qualidade.</string>
     <string name="player_error">Erro no player. Repetindo</string>
     <string name="picture_in_picture">Imagem na imagem (PiP)</string>
     <string name="source_vod_start">Início: %s</string>

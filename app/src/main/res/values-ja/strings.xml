@@ -93,6 +93,7 @@
     <string name="vod_legacy_partial">保存済みの部分を検証できません。ファイルは変更されていません。新たにダウンロードするには元の動画を開いてください。</string>
     <string name="vod_offline">インターネット未接続</string>
     <string name="video_subscribers_only">この動画は、サブスクライバーのみ視聴可能です</string>
+    <string name="vod_decoder_stopped">再生が停止しました。もう一度試すか画質を変更してください。</string>
     <string name="player_error">プレーヤーエラーです。再試行しています</string>
     <string name="picture_in_picture">ピクチャー イン ピクチャー</string>
     <string name="source_vod_start">開始: %s</string>

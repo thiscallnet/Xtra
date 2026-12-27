@@ -1312,7 +1312,43 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         Log.d("PlaybackResumption", "attached activity to active Media3 session type=$videoType")
                     }
                 }
+                val vodRecovery = viewModel.vodDecoderRecovery
+                fun showVodRetry(item: MediaItem) {
+                    showPlayerError(R.string.vod_decoder_stopped) {
+                        if (player === controller && controller.currentMediaItem == item) {
+                            vodRecovery.reset()
+                            // Prepare the attached VOD in place, retaining position and playWhenReady.
+                            controller.prepare()
+                        }
+                    }
+                }
                 val listener = object : Player.Listener {
+                    private var pendingVodRetry: Job? = null
+                    private var errorGeneration = 0L
+
+                    fun recoverVodDecoder(item: MediaItem, request: VodDecoderRecovery.Pending) {
+                        pendingVodRetry = viewLifecycleOwner.lifecycleScope.launch {
+                            // Let Media3 finish the transition to idle before re-preparing.
+                            delay(350.milliseconds)
+                            if (player !== controller || controller.currentMediaItem != item ||
+                                controller.playbackState != Player.STATE_IDLE
+                            ) return@launch
+                            val position = controller.currentPosition
+                            val action = vodRecovery.consume(
+                                request, position, controller.duration, controller.playWhenReady, controller.isCurrentMediaItemSeekable,
+                            ) ?: return@launch
+                            if (BuildConfig.DEBUG) Log.d("PlaybackRecovery", "vod_decoder action=$action positionMs=$position")
+                            if (action == VodDecoderRecovery.Action.MANUAL) {
+                                showVodRetry(item)
+                                return@launch
+                            }
+                            if (action == VodDecoderRecovery.Action.SKIP) {
+                                controller.seekTo(position + VodDecoderRecovery.SKIP_MS)
+                            }
+                            controller.prepare()
+                        }
+                    }
+
 
                     override fun onVolumeChanged(volume: Float) {
                         if (clipAudio.muted && volume > 0f) player?.volume = 0f
@@ -1448,6 +1484,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 requestLiveRewindStateSync(controller, "playback_ready")
                             }
                             recoveringBehindLiveWindow = false
+                            if (videoType == VIDEO) vodRecovery.cancelPending()
                             updateLiveStallWatchdog(isBuffering = false)
                             clearPlayerError()
                             restoreClipEditorIfNeeded()
@@ -1512,6 +1549,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
                     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                         if (videoType == VIDEO && reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            vodRecovery.onSeek(oldPosition.positionMs, newPosition.positionMs)
                             val pendingPosition = viewModel.pendingVodStartupPositionMs
                             if (pendingPosition != null &&
                                 !vodStartupPositionsAreClose(newPosition.positionMs, pendingPosition)
@@ -1700,6 +1738,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 )
                             }
                         }
+                        val generation = ++errorGeneration
+                        pendingVodRetry?.cancel()
+                        vodRecovery.cancelPending()
                         viewModel.pendingVideoQuality = null
                         if (onLiveRewindPlaybackError(error)) return
                         if (isLiveRewindActiveOrSwitching()) return
@@ -1753,18 +1794,29 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 }
                             }
                             VIDEO -> {
+                                val failedItem = controller.currentMediaItem
+                                if (decoderFailure && failedItem != null) {
+                                    val request = vodRecovery.begin(failedItem.mediaId, controller.currentPosition, controller.playWhenReady)
+                                    recoverVodDecoder(failedItem, request)
+                                    return
+                                }
+                                fun stillFailed(): Boolean =
+                                    player === controller && generation == errorGeneration &&
+                                        controller.currentMediaItem == failedItem && controller.playerError != null &&
+                                        (failedItem == null || (vodRecovery.pendingFor(failedItem.mediaId) == null &&
+                                            !vodRecovery.needsManualRetry(failedItem.mediaId)))
                                 player?.sendCustomCommand(
                                     SessionCommand(PlaybackService.GET_ERROR_CODE, Bundle.EMPTY),
                                     Bundle.EMPTY
                                 )?.let { result ->
                                     result.addListener({
-                                        if (!isAdded || view == null) {
+                                        if (!isAdded || view == null || !stillFailed()) {
                                             return@addListener
                                         }
                                         if (result.get().resultCode == SessionResult.RESULT_SUCCESS) {
                                             val code = result.get().extras.getInt(PlaybackService.RESULT)
                                             val availability = vodAvailability(code)
-                                            val position = player?.let(::positionForVideoSourceReplacement)
+                                            val position = positionForVideoSourceReplacement(controller)
                                             val canRefresh = !requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank()
                                             val online = hasValidatedInternet()
                                             if (online && availability != null && canRefresh && viewModel.shouldRetry) {
@@ -1777,13 +1829,18 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                                     availability == VodAvailability.RESTRICTED -> R.string.vod_access_restricted
                                                     else -> R.string.vod_unavailable
                                                 }
-                                                showPlayerError(message) { playVideo(position) }
+                                                showPlayerError(message) {
+                                                    if (stillFailed()) {
+                                                        if (availability != null && canRefresh) playVideo(position) else controller.prepare()
+                                                    }
+                                                }
                                             } else {
-                                                showPlayerError(R.string.player_error) { restartPlayer("playback_error_retry") }
-                                                viewLifecycleOwner.lifecycleScope.launch {
+                                                showPlayerError(R.string.player_error) { if (stillFailed()) controller.prepare() }
+                                                pendingVodRetry = viewLifecycleOwner.lifecycleScope.launch {
                                                     delay(1500.milliseconds)
+                                                    if (!stillFailed()) return@launch
                                                     try {
-                                                        player?.prepare()
+                                                        controller.prepare()
                                                     } catch (e: Exception) {
                                                         if (e is CancellationException) throw e
                                                     }
@@ -1873,8 +1930,16 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     }
                 }
                 tryStartPendingAudioOnly()
-                if (controller.currentMediaItem != null && controller.playbackState == Player.STATE_IDLE) {
-                    if (!chatOnly) controller.prepare()
+                val idleItem = controller.currentMediaItem
+                if (idleItem != null && controller.playbackState == Player.STATE_IDLE && !chatOnly) {
+                    val pending = if (videoType == VIDEO) vodRecovery.pendingFor(idleItem.mediaId) else null
+                    if (pending != null) {
+                        listener.recoverVodDecoder(idleItem, pending)
+                    } else if (videoType == VIDEO && vodRecovery.needsManualRetry(idleItem.mediaId)) {
+                        showVodRetry(idleItem)
+                    } else {
+                        controller.prepare()
+                    }
                 }
                 if (reconnectingStreamSession && !chatOnly) reconcileLiveResume(controller)
                 if (viewModel.restoreQuality) {
@@ -7234,7 +7299,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 scheduleStreamRecovery(trigger = "network_restored")
             }
         } else {
-            player?.prepare()
+            val controller = player ?: return
+            val item = controller.currentMediaItem
+            if (videoType == VIDEO && item != null) {
+                val recovery = viewModel.vodDecoderRecovery
+                if (recovery.pendingFor(item.mediaId) != null || recovery.needsManualRetry(item.mediaId)) return
+            }
+            controller.prepare()
         }
     }
 
