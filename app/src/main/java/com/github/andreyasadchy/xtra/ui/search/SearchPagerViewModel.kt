@@ -20,6 +20,7 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.repository.datasource.withHelixBroadcasterTypes
 import com.github.andreyasadchy.xtra.model.ui.SearchHistoryItem
 import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
@@ -143,10 +144,7 @@ class SearchPagerViewModel(
                 )
                 val page = source.load(PagingSource.LoadParams.Refresh(null, FOLLOWED_LIMIT, false))
                 if (page is PagingSource.LoadResult.Page) {
-                    _followed.value = page.data.mapNotNull {
-                        SearchHistoryItem.channel(it.id, it.login, it.name, it.profileImage)
-                            ?.let { item -> SearchHistoryItem(item.kind, item.refId, item.title, item.slug, item.imageUrl, 0, 0L) }
-                    }
+                    _followed.value = followedSearchItems(page.data)
                 } else {
                     followedLoaded = false
                 }
@@ -255,3 +253,9 @@ class SearchPagerViewModel(
         }
     }
 }
+
+internal fun followedSearchItems(users: List<User>): List<SearchHistoryItem> =
+    users.mapNotNull {
+        SearchHistoryItem.channel(it.id, it.login, it.name, it.profileImage)
+            ?.let { item -> SearchHistoryItem(item.kind, item.refId, item.title, item.slug, item.imageUrl, 0, 0L) }
+    }

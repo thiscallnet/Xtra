@@ -46,10 +46,11 @@ class FollowedChannelsDataSource(
             // which made followed channels after the first 100 disappear.
             val page = followedChannelsPage(result) ?: return result
             val list = page.data
+            val firstById by lazy(LazyThreadSafetyMode.NONE) { list.firstFollowedById() }
             list.filter { it.lastBroadcast == null || it.profileImageURL == null }.mapNotNull { it.id }.chunked(100).forEach { ids ->
                 val response = graphQLRepository.loadQueryUsersLastBroadcast(networkLibrary, gqlHeaders, ids)
                 response.data?.users?.forEach { user ->
-                    list.find { it.id == user?.id }?.let { item ->
+                    firstById[user?.id]?.let { item ->
                         if (item.profileImageURL == null) {
                             item.profileImageURL = user?.profileImageURL
                         }
@@ -63,9 +64,9 @@ class FollowedChannelsDataSource(
                 nextKey = page.nextKey
             )
         } else {
-            val list = mutableListOf<User>()
+            val channels = OrderedFollowedChannels()
             localChannelFollowsRepository.getAll().let { if (order == "asc") it.asReversed() else it }.forEach {
-                list.add(User(
+                channels.add(User(
                     id = it.userId,
                     login = it.userLogin,
                     name = it.userName,
@@ -95,17 +96,16 @@ class FollowedChannelsDataSource(
                 }
                 loadedPage
             } else null
-            if (page == null && list.isEmpty() && remoteError != null) {
+            if (page == null && channels.rows.isEmpty() && remoteError != null) {
                 return LoadResult.Error(remoteError)
             }
             page?.data?.forEach { user ->
-                val item = list.find { it.id == user.id }
+                val item = channels.removeFirst(user.id)
                 if (item == null) {
                     user.accountFollow = true
-                    list.add(user)
+                    channels.add(user)
                 } else {
-                    list.remove(item)
-                    list.add(
+                    channels.add(
                         User(
                             id = item.id,
                             login = user.login ?: item.login,
@@ -140,14 +140,13 @@ class FollowedChannelsDataSource(
                     }
                 }
             }
-            list.filter {
+            channels.rows.filter {
                 it.lastBroadcast == null || it.profileImageURL == null
             }.mapNotNull { it.id }.chunked(100).forEach { ids ->
                 val response = graphQLRepository.loadQueryUsersLastBroadcast(networkLibrary, gqlHeaders, ids)
                 response.data?.users?.forEach { user ->
-                    list.find { it.id == user?.id }?.let { item ->
-                        list.remove(item)
-                        list.add(
+                    channels.removeFirst(user?.id)?.let { item ->
+                        channels.add(
                             User(
                                 id = item.id,
                                 login = user?.login ?: item.login,
@@ -183,6 +182,7 @@ class FollowedChannelsDataSource(
                     }
                 }
             }
+            val list = channels.rows
             val sorted = if (order == "asc") {
                 when (sort) {
                     "created_at" -> list.sortedWith(compareBy(nullsLast()) { it.followedAt })
@@ -313,5 +313,51 @@ internal fun <T : Any> followedChannelsPage(
             data = it.data.toMutableList(),
             nextKey = it.nextKey,
         )
+    }
+}
+
+// Later pages enrich in place, so repeated responses always target the same first row.
+internal fun List<User>.firstFollowedById(): Map<String?, User> {
+    val first = HashMap<String?, User>()
+    for (user in this) first.getOrPut(user.id) { user }
+    return first
+}
+
+// First-page replacements move to the tail, including within a group of duplicate IDs.
+internal class OrderedFollowedChannels {
+    private val queue = ArrayDeque<User>()
+    private var index: LinkedHashMap<String?, User>? = null
+    private var hasDuplicates = false
+    val rows: Collection<User> get() = index?.values ?: queue
+
+    fun add(user: User) {
+        val indexed = index
+        if (indexed != null) {
+            if (indexed.putIfAbsent(user.id, user) == null) return
+            queue.addAll(indexed.values)
+            index = null
+            hasDuplicates = true
+        }
+        queue.addLast(user)
+    }
+
+    fun removeFirst(id: String?): User? {
+        index?.let { return it.remove(id) }
+        if (queue.isEmpty()) return null
+        // Metadata commonly arrives in request order. Keep that path allocation-free.
+        if (queue.first().id == id) return queue.removeFirst()
+        // Only pay for a map on larger, out-of-order batches. Duplicate IDs need
+        // the original first-match semantics and must never collapse into one row.
+        if (queue.size > 64 && !hasDuplicates) {
+            val byId = queue.associateByTo(LinkedHashMap(queue.size), User::id)
+            if (byId.size == queue.size) {
+                index = byId
+                queue.clear()
+                return byId.remove(id)
+            }
+            hasDuplicates = true
+        }
+        val position = queue.indexOfFirst { it.id == id }
+        return if (position == -1) null else queue.removeAt(position)
     }
 }

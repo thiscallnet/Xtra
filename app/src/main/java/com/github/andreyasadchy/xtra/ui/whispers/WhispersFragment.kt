@@ -42,6 +42,7 @@ class WhispersFragment : Fragment() {
     }
     private lateinit var threadsAdapter: WhisperThreadsAdapter
     private lateinit var searchThreadsAdapter: WhisperThreadsAdapter
+    private var threadRows = WhisperRows.Empty
     private lateinit var usersAdapter: TwitchUsersAdapter
     private lateinit var paneBackCallback: OnBackPressedCallback
     private var selectedPeerId: String? = null
@@ -197,9 +198,7 @@ class WhispersFragment : Fragment() {
     }
 
     private fun render(state: WhispersUiState) {
-        threadsAdapter.submitList(state.filteredConversations, selectedPeerId)
-        searchThreadsAdapter.submitList(state.filteredConversations, selectedPeerId)
-        usersAdapter.submitList(state.searchResults, selectedPeerId)
+        renderSelection(state)
         val searching = state.searchQuery.isNotBlank()
         binding.recyclerView.visibility = if (searching) View.GONE else View.VISIBLE
         binding.searchResults.visibility = if (searching) View.VISIBLE else View.GONE
@@ -275,10 +274,10 @@ class WhispersFragment : Fragment() {
         navSelectionRestored = false
     }
 
-    private fun renderSelection() {
-        val state = viewModel.uiState.value
-        threadsAdapter.submitList(state.filteredConversations, selectedPeerId)
-        searchThreadsAdapter.submitList(state.filteredConversations, selectedPeerId)
+    private fun renderSelection(state: WhispersUiState = viewModel.uiState.value) {
+        threadRows = threadRows.updated(state.filteredConversations, selectedPeerId)
+        threadsAdapter.submitList(threadRows)
+        searchThreadsAdapter.submitList(threadRows)
         usersAdapter.submitList(state.searchResults, selectedPeerId)
     }
 
@@ -430,6 +429,7 @@ class WhispersFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        threadRows = WhisperRows.Empty
         lastShownError = null
         binding.recyclerView.adapter = null
         binding.searchResults.adapter = null

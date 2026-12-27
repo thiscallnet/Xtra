@@ -167,17 +167,15 @@ class GameClipsDataSource(
             limit = params.loadSize,
             offset = offset,
         )
-        val users = response.data.mapNotNull { it.channelId }.let {
+        val usersById = response.data.mapNotNull { it.channelId }.let {
             helixRepository.getUsers(
                 networkLibrary = networkLibrary,
                 headers = helixHeaders,
                 ids = it,
-            ).data
+            ).data.firstHelixUsersById()
         }
         val list = response.data.map {
-            val user = it.channelId?.let { id ->
-                users.find { user -> user.id == id }
-            }
+            val user = it.channelId?.let(usersById::get)
             Clip(
                 id = it.id,
                 channelId = it.channelId,
