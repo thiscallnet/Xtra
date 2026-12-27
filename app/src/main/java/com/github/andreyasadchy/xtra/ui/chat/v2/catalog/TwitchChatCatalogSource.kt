@@ -21,7 +21,9 @@ import com.github.andreyasadchy.xtra.util.tokenPrefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -444,6 +446,55 @@ private enum class GlobalCatalogKey {
     TWITCH_BADGES,
 }
 
+private class CatalogFlights<K, V : Any> {
+    // A null result asks surviving callers to repeat lookup with their own force flag.
+    private val pending = mutableMapOf<K, CompletableDeferred<V?>>()
+
+    suspend fun get(
+        key: K,
+        cached: (loading: Boolean) -> V?,
+        load: suspend () -> V,
+        store: (V) -> Unit,
+    ): V {
+        val context = currentCoroutineContext()
+        while (true) {
+            context.ensureActive()
+            var owner = false
+            val flight = synchronized(pending) {
+                val existing = pending[key]
+                cached(existing != null)?.let { return it }
+                existing ?: CompletableDeferred<V?>().also {
+                    pending[key] = it
+                    owner = true
+                }
+            }
+            if (!owner) return flight.await() ?: continue
+
+            // Only bookkeeping holds the lock. Cleanup cannot suspend in a cancelled job.
+            val value = try {
+                val result = load()
+                synchronized(pending) {
+                    context.ensureActive()
+                    if (pending[key] === flight) {
+                        store(result)
+                        pending.remove(key)
+                    }
+                }
+                result
+            } catch (error: Throwable) {
+                synchronized(pending) {
+                    if (pending[key] === flight) pending.remove(key)
+                }
+                if (error is CancellationException) flight.complete(null)
+                else flight.completeExceptionally(error)
+                throw error
+            }
+            flight.complete(value)
+            return value
+        }
+    }
+}
+
 /** Process-scoped single-flight cache for provider data shared by every live chat session. */
 internal class ExpiringSingleFlightCache<K>(
     private val ttlMs: Long = 5 * 60 * 1000L,
@@ -454,44 +505,29 @@ internal class ExpiringSingleFlightCache<K>(
         require(maxSize > 0) { "Cache size must be positive" }
     }
 
-    private val mutex = Mutex()
     private val entries = LinkedHashMap<K, Entry>(0, 0.75f, true)
-    private val inFlight = mutableMapOf<K, CompletableDeferred<Any>>()
+    private val flights = CatalogFlights<K, Any>()
 
     @Suppress("UNCHECKED_CAST")
-    suspend fun <T : Any> get(key: K, force: Boolean = false, loader: suspend () -> T): T {
-        data class Lookup(val deferred: CompletableDeferred<Any>, val owner: Boolean)
-        val lookup = mutex.withLock {
-            val now = System.currentTimeMillis()
-            val iterator = entries.entries.iterator()
-            while (iterator.hasNext()) {
-                if (now - iterator.next().value.createdAtMs >= ttlMs) iterator.remove()
-            }
-            entries[key]?.takeIf { !force && now - it.createdAtMs < ttlMs }?.let {
-                return@withLock Lookup(CompletableDeferred(it.value), owner = false)
-            }
-            inFlight[key]?.let { return@withLock Lookup(it, owner = false) }
-            val deferred = CompletableDeferred<Any>()
-            inFlight[key] = deferred
-            Lookup(deferred, owner = true)
-        }
-        if (!lookup.owner) return lookup.deferred.await() as T
-        return try {
-            val value = loader()
-            mutex.withLock {
+    suspend fun <T : Any> get(key: K, force: Boolean = false, loader: suspend () -> T): T =
+        flights.get(
+            key,
+            cached = {
+                val now = System.currentTimeMillis()
+                val iterator = entries.entries.iterator()
+                while (iterator.hasNext()) {
+                    if (now - iterator.next().value.createdAtMs >= ttlMs) iterator.remove()
+                }
+                entries[key]?.takeUnless { force }?.value
+            },
+            load = loader,
+            store = { value ->
                 entries[key] = Entry(System.currentTimeMillis(), value)
                 while (entries.size > maxSize) {
                     entries.entries.iterator().apply { next(); remove() }
                 }
-                inFlight.remove(key)?.complete(value)
-            }
-            value
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            mutex.withLock { inFlight.remove(key)?.completeExceptionally(error) }
-            throw error
-        }
-    }
+            },
+        ) as T
 
     private data class Entry(val createdAtMs: Long, val value: Any)
 }
@@ -519,54 +555,40 @@ internal class PersistentStringSingleFlightCache<K>(
     private val fileName: (K) -> String,
 ) {
     private data class Entry(val fetchedAtMs: Long, val value: String)
-    private data class DiskEntry(val fetchedAtMs: Long, val value: String)
-
-    private val mutex = Mutex()
     private val entries = mutableMapOf<K, Entry>()
-    private val inFlight = mutableMapOf<K, CompletableDeferred<String>>()
+    private val flights = CatalogFlights<K, Entry>()
 
     suspend fun get(key: K, force: Boolean = false, loader: suspend () -> String): String {
-        data class Lookup(val deferred: CompletableDeferred<String>, val owner: Boolean)
-        val lookup = mutex.withLock {
-            inFlight[key]?.let { return@withLock Lookup(it, owner = false) }
-            if (!force) {
-                entries[key]?.takeIf { isFresh(it.fetchedAtMs) }?.let {
-                    return@withLock Lookup(CompletableDeferred(it.value), owner = false)
+        var persist = false
+        val entry = flights.get(
+            key,
+            cached = { loading ->
+                if (loading || force) null else entries[key]?.takeIf { isFresh(it.fetchedAtMs) }
+            },
+            load = {
+                val disk = if (force) null else readDisk(key)
+                disk?.takeIf { isFresh(it.fetchedAtMs) } ?: run {
+                    val value = loader()
+                    persist = true
+                    Entry(System.currentTimeMillis(), value)
                 }
-            }
-            val deferred = CompletableDeferred<String>()
-            inFlight[key] = deferred
-            Lookup(deferred, owner = true)
-        }
-        if (!lookup.owner) return lookup.deferred.await()
-
-        return try {
-            val disk = if (!force) readDisk(key) else null
-            val diskFresh = disk?.takeIf { isFresh(it.fetchedAtMs) }
-            val value = diskFresh?.value ?: loader()
-            val fetchedAtMs = diskFresh?.fetchedAtMs ?: System.currentTimeMillis()
-            mutex.withLock {
-                entries[key] = Entry(fetchedAtMs, value)
-                inFlight.remove(key)?.complete(value)
-            }
-            if (diskFresh == null) writeDisk(key, fetchedAtMs, value)
-            value
-        } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            mutex.withLock { inFlight.remove(key)?.completeExceptionally(error) }
-            throw error
-        }
+            },
+            store = { entries[key] = it },
+        )
+        // Persistence is best effort and must never settle a newer refresh.
+        if (persist) writeDisk(key, entry.fetchedAtMs, entry.value)
+        return entry.value
     }
 
     private fun isFresh(fetchedAtMs: Long): Boolean =
         fetchedAtMs > 0L && System.currentTimeMillis() - fetchedAtMs in 0 until ttlMs
 
-    private suspend fun readDisk(key: K): DiskEntry? = withContext(Dispatchers.IO) {
+    private suspend fun readDisk(key: K): Entry? = withContext(Dispatchers.IO) {
         val file = File(directory, fileName(key))
         if (!file.isFile) return@withContext null
         runCatching {
             val root = JSONObject(file.readText())
-            DiskEntry(root.optLong("fetchedAt", 0L), root.getString("payload"))
+            Entry(root.optLong("fetchedAt", 0L), root.getString("payload"))
         }.getOrNull()
     }
 
