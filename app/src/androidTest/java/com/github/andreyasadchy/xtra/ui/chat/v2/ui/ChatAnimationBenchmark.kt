@@ -38,15 +38,20 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 
-/** Optional paired run using the real chat row and the same two-frame, 10 fps GIF in every slot. */
+/** Optional paired run using the real chat row and a two-frame, 10 fps GIF. Pass -e distinctAtlases true for five clocks per row. */
 class ChatAnimationBenchmark {
     @Test
     fun compareAnimatedRows() {
         assumeTrue(Build.VERSION.SDK_INT >= 31)
         assumeTrue(InstrumentationRegistry.getArguments().getString("atlasBenchmark") == "true")
         val bytes = Base64.decode("R0lGODlhAQABAIAAAP8AAAD/ACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAAACAkQBACH5BAAKAAAALAAAAAABAAEAAAICTAEAOw==", Base64.DEFAULT)
-        val atlas = requireNotNull(runBlocking { NativeEmoteAtlas.decode(bytes) }).getConstantState()
-        val spec = ChatAssetSpec(ChatAssetKey("https://example.invalid/emote.gif"), 1, 1, 46)
+        val distinct = InstrumentationRegistry.getArguments().getString("distinctAtlases") == "true"
+        val specs = List(if (distinct) 5 else 1) {
+            ChatAssetSpec(ChatAssetKey("https://example.invalid/emote$it.gif"), 1, 1, 46)
+        }
+        val atlases = specs.associate { spec ->
+            spec.key to requireNotNull(runBlocking { NativeEmoteAtlas.decode(bytes) }).getConstantState()
+        }
         val rows = List(20) { index ->
             ChatRowUiModel(
                 id = ChatMessageId("line-$index"), channelId = "test", timestampText = null,
@@ -54,7 +59,7 @@ class ChatAnimationBenchmark {
                     add(ChatPiece.Username("Viewer $index", Color.CYAN))
                     add(ChatPiece.Text(" Nice play "))
                     repeat(5) {
-                        add(ChatPiece.Emote(spec, "Dance"))
+                        add(ChatPiece.Emote(specs[it % specs.size], "Dance"))
                         add(ChatPiece.Text(" "))
                     }
                 },
@@ -69,9 +74,9 @@ class ChatAnimationBenchmark {
             for ((index, native) in order.withIndex()) {
                 val i = index - 2
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-                val assets = ChatAssetRepository(scope, ChatAssetLoader {
+                val assets = ChatAssetRepository(scope, ChatAssetLoader { key ->
                     ChatImageHandle {
-                        if (native) atlas.newDrawable()
+                        if (native) atlases.getValue(key).newDrawable()
                         else ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
                     }
                 })
@@ -105,7 +110,7 @@ class ChatAnimationBenchmark {
                     Thread.sleep(5000)
                     val used = Process.getElapsedCpuTime() - cpu
                     val stats = ChatRenderDiagnostics.snapshotAndReset()
-                    Log.i("AtlasBench", "run=$i native=$native cpuMs=$used wallMs=${SystemClock.elapsedRealtime() - start} draws=${stats.draws} invalidations=${stats.animationInvalidations} active=${stats.activeAnimations}")
+                    Log.i("AtlasBench", "run=$i distinct=$distinct native=$native cpuMs=$used wallMs=${SystemClock.elapsedRealtime() - start} draws=${stats.draws} invalidations=${stats.animationInvalidations} active=${stats.activeAnimations}")
                 } finally {
                     scenario.onActivity { it.root.removeAllViews() }
                     scope.cancel()

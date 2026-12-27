@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.ui
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RenderNode
+import android.view.View
 import androidx.annotation.RequiresApi
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
 
@@ -16,9 +17,11 @@ internal class ChatSpriteLayer {
     private val placements = ArrayList<Placement>()
     private val node = RenderNode("ChatEmotes")
     private var count = 0
+    private var recordedBatch = 0L
 
     fun begin(width: Int, height: Int) {
         count = 0
+        recordedBatch = 0L
         node.setPosition(0, 0, width, height)
     }
 
@@ -39,9 +42,14 @@ internal class ChatSpriteLayer {
         }
     }
 
-    fun update(sprite: AtlasSprite): Boolean {
+    fun update(sprite: AtlasSprite, host: View): Boolean {
         if (!node.hasDisplayList() || placements.none { it.sprite === sprite }) return false
+        val batch = sprite.publishingBatch
+        if (batch != 0L && batch == recordedBatch) return true
         record()
+        recordedBatch = batch
+        // Schedule a traversal without discarding the row's static display list.
+        host.invalidate()
         return true
     }
 

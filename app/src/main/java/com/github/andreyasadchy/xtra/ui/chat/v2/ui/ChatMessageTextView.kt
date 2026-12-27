@@ -1786,11 +1786,7 @@ open class ChatMessageTextView private constructor(
         }
         if (android.os.Build.VERSION.SDK_INT >= 31 && drawable is AtlasSprite && drawable.layerOnly) {
             val host = parent as? View
-            if (host != null && spriteLayer?.update(drawable) == true) {
-                // Schedule a traversal without discarding the row's static display list.
-                host.invalidate()
-                return
-            }
+            if (host != null && spriteLayer?.update(drawable, host) == true) return
         }
         super.invalidateDrawable(drawable)
     }
