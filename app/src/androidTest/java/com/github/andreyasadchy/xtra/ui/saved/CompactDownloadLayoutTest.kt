@@ -32,8 +32,11 @@ class CompactDownloadLayoutTest {
                 OfflineVideo.STATUS_VOD_RESTRICTED to R.string.vod_access_restricted,
                 OfflineVideo.STATUS_VOD_UNAVAILABLE to R.string.vod_unavailable,
                 OfflineVideo.STATUS_VOD_OFFLINE to R.string.vod_offline,
+                OfflineVideo.STATUS_FAILED to R.string.vod_cannot_resume,
             )) {
-                val video = OfflineVideo(status = status, progress = 42, maxProgress = 100)
+                val video = OfflineVideo(status = status, progress = 42, maxProgress = 100,
+                    sourceUrl = "https://example.invalid/index.m3u8", fromTime = 0, toTime = 100000,
+                    vodManifestHash = if (status == OfflineVideo.STATUS_FAILED) null else "verified")
                 adapter.updateStatus(row, context, video, null)
                 assertEquals(context.getString(message), row.downloadProgress.text.toString())
                 assertEquals(View.VISIBLE, row.status.visibility)

@@ -89,6 +89,8 @@
     <string name="chat_replay_unavailable">Rekaman chat tidak tersedia</string>
     <string name="vod_access_restricted">Akses dibatasi</string>
     <string name="vod_unavailable">Video tidak tersedia</string>
+    <string name="vod_cannot_resume">Unduhan tidak dapat dilanjutkan</string>
+    <string name="vod_legacy_partial">Bagian yang tersimpan tidak dapat diverifikasi. File Anda tidak berubah. Buka video asli untuk memulai unduhan baru.</string>
     <string name="vod_offline">Tidak ada koneksi internet</string>
     <string name="video_subscribers_only">Video ini hanya tersedia untuk subscriber</string>
     <string name="player_error">Pemutar eror. Mencoba kembali</string>

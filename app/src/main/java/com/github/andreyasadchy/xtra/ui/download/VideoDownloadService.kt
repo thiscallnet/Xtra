@@ -156,6 +156,7 @@ class VideoDownloadService : LifecycleService() {
     }
 
     private var notificationManager: NotificationManager? = null
+    private val staging by lazy { VodStaging(noBackupFilesDir) }
     private lateinit var downloadSemaphore: Semaphore
     private val downloadJobs = java.util.concurrent.ConcurrentHashMap<Int, Job>()
     private val offlineVideos = mutableListOf<OfflineVideo>()
@@ -171,6 +172,13 @@ class VideoDownloadService : LifecycleService() {
         super.onCreate()
         xtraModule = (application as XtraApp).xtraModule
         downloadSemaphore = Semaphore(prefs().getInt(C.DOWNLOAD_LIMIT, 2))
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                staging.reclaim()
+            } catch (e: IOException) {
+                Log.w("VideoDownloadService", "Could not reclaim VOD staging", e)
+            }
+        }
     }
 
     private fun start(videoId: Int) {
@@ -218,7 +226,9 @@ class VideoDownloadService : LifecycleService() {
                         val isVod = offlineVideo.sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true
                         try {
                             val sourceUrl = offlineVideo.sourceUrl!!
-                            if (isVod) {
+                            if (offlineVideo.hasUnverifiedVodPartial()) {
+                                failureStatus = OfflineVideo.STATUS_FAILED
+                            } else if (isVod) {
                                 downloadWithVodRefresh(sourceUrl, offlineVideo.videoId, ::loadVodMaster) { url ->
                                     downloadVideo(offlineVideo, downloadProgress, url)
                                 }
@@ -378,17 +388,19 @@ class VideoDownloadService : LifecycleService() {
                 }
             }
         }
-        if (verifyVodManifest(offlineVideo, playlist.copy(segments = segments), startPosition, downloadDuration)) {
-            repository.update(offlineVideo)
-            downloadProgress.maxProgress = offlineVideo.maxProgress
-        }
+        prepareVodCheckpoint(
+            offlineVideo, downloadProgress, playlist.copy(segments = segments), startPosition, downloadDuration,
+            repository::update,
+        )
         val media = segments.map { it.copy(uri = it.uri.replace("-unmuted", "-muted")) }
         val urlPath = sourceUrl.substringBefore('?').substringBeforeLast('/') + "/"
-        val transfer = VodSegmentTransfer(cacheDir) { uri, output -> fetch(urlPath + uri, output) }
-        if (offlineVideo.playlistToFile) {
-            downloadPlaylistToFile(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
-        } else {
-            downloadPlaylist(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
+        staging.withBatch { directory ->
+            val transfer = VodSegmentTransfer(directory) { uri, output -> fetch(urlPath + uri, output) }
+            if (offlineVideo.playlistToFile) {
+                downloadPlaylistToFile(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
+            } else {
+                downloadPlaylist(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
+            }
         }
     }
 
@@ -580,16 +592,14 @@ class VideoDownloadService : LifecycleService() {
                 p.segments.forEach { downloadedSegments.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
             }
         }
-        val requestSemaphore = Semaphore(10)
-        val mutexMap = mutableMapOf<Int, Mutex>()
-        val count = MutableStateFlow(0)
         downloadProgress.lastSaved = System.currentTimeMillis()
         val chatJob = launch(Dispatchers.IO) {
             startChatJob(offlineVideo, downloadProgress, path)
         }
-        val jobs = segments.drop(downloadProgress.progress).mapIndexed { index, segment ->
-            requestSemaphore.acquire()
-            launch(Dispatchers.IO) {
+        DownloadIo.forEachParallelOrdered(
+            items = segments.drop(downloadProgress.progress),
+            concurrency = 10,
+            fetch = { segment ->
                 val fileUri = if (isShared) {
                     val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
                     sharedSegmentUris.getValue(fileName).toString()
@@ -607,38 +617,26 @@ class VideoDownloadService : LifecycleService() {
                         if (isShared) openOutputStream(fileUri.toUri(), "wt") else FileOutputStream(fileUri)
                     }
                 }
-                val mutex = Mutex()
-                if (count.value != index) {
-                    mutex.lock()
-                    mutexMap[index] = mutex
+            },
+            consume = { _, _ ->
+                downloadProgress.progress += 1
+                listener?.update(downloadProgress)
+                sendNotification(offlineVideo, downloadProgress)
+                val currentTime = System.currentTimeMillis()
+                if (currentTime - downloadProgress.lastSaved >= 5000L) {
+                    downloadProgress.lastSaved = currentTime
+                    repository.update(offlineVideo.apply {
+                        progress = downloadProgress.progress
+                        maxProgress = downloadProgress.maxProgress
+                        bytes = downloadProgress.bytes
+                        chatProgress = downloadProgress.chatProgress
+                        maxChatProgress = downloadProgress.maxChatProgress
+                        chatBytes = downloadProgress.chatBytes
+                        chatOffsetSeconds = downloadProgress.chatOffsetSeconds
+                    })
                 }
-                mutex.withLock {
-                    downloadProgress.progress += 1
-                    listener?.update(downloadProgress)
-                    sendNotification(offlineVideo, downloadProgress)
-                    val currentTime = System.currentTimeMillis()
-                    if (currentTime - downloadProgress.lastSaved >= 5000L) {
-                        downloadProgress.lastSaved = currentTime
-                        repository.update(offlineVideo.apply {
-                            progress = downloadProgress.progress
-                            maxProgress = downloadProgress.maxProgress
-                            bytes = downloadProgress.bytes
-                            chatProgress = downloadProgress.chatProgress
-                            maxChatProgress = downloadProgress.maxChatProgress
-                            chatBytes = downloadProgress.chatBytes
-                            chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                        })
-                    }
-                }
-                count.update { it + 1 }
-                mutexMap.remove(count.value)?.unlock()
-            }.also {
-                it.invokeOnCompletion {
-                    requestSemaphore.release()
-                }
-            }
-        }
-        jobs.joinAll()
+            },
+        )
         chatJob.join()
     }
 
@@ -1571,16 +1569,7 @@ class VideoDownloadService : LifecycleService() {
                             sendNotification(offlineVideo, downloadProgress, paused = true)
                         }
                         lifecycleScope.launch(Dispatchers.IO) {
-                            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                                status = OfflineVideo.STATUS_PENDING
-                                progress = downloadProgress.progress
-                                maxProgress = downloadProgress.maxProgress
-                                bytes = downloadProgress.bytes
-                                chatProgress = downloadProgress.chatProgress
-                                maxChatProgress = downloadProgress.maxChatProgress
-                                chatBytes = downloadProgress.chatBytes
-                                chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                            })
+                            xtraModule.offlineVideosRepository.update(pausedDownload(offlineVideo, downloadProgress))
                         }
                     }
                 }

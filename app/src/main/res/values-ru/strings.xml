@@ -89,6 +89,8 @@
     <string name="chat_replay_unavailable">Повтор чата недоступен</string>
     <string name="vod_access_restricted">Доступ ограничен</string>
     <string name="vod_unavailable">Видео недоступно</string>
+    <string name="vod_cannot_resume">Нельзя возобновить загрузку</string>
+    <string name="vod_legacy_partial">Не удалось проверить сохранённую часть. Файлы не изменены. Чтобы начать новую загрузку, откройте исходное видео.</string>
     <string name="vod_offline">Нет подключения к интернету</string>
     <string name="video_subscribers_only">Видео только для подписчиков</string>
     <string name="player_error">Ошибка воспроизведения. Переподключение</string>

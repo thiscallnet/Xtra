@@ -35,7 +35,10 @@ class VodManifestStorageTest {
     @Test fun playlistRejectsChangedManifest() = exercise(false)
     @Test fun exportRejectsChangedManifest() = exercise(true)
 
-    private fun exercise(export: Boolean) = runBlocking {
+    @Test fun newPlaylistCommitsBothSegments() = exercise(false, complete = true)
+    @Test fun newExportCommitsBothSegments() = exercise(true, complete = true)
+
+    private fun exercise(export: Boolean, complete: Boolean = false) = runBlocking {
         val bound = CompletableDeferred<VideoDownloadService>()
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, binder: IBinder) {
@@ -49,14 +52,35 @@ class VodManifestStorageTest {
         assertTrue(context.bindService(intent, connection, Context.BIND_AUTO_CREATE))
         try {
             val service = withTimeout(10000) { bound.await() }
-            val video = OfflineVideo(downloadPath = dir.path, fromTime = 0, toTime = 20000,
-                downloadDate = 1234, playlistToFile = export)
             val url = "https://example.invalid/v/720p/index.m3u8"
+            val video = OfflineVideo(downloadPath = dir.path, fromTime = 0, toTime = 20000,
+                downloadDate = 1234, playlistToFile = export, sourceUrl = url, videoId = "42", quality = "720p")
+            assertTrue(!video.hasUnverifiedVodPartial())
             val dao = database.offlineVideos()
             val repository = OfflineVideosRepository(dao, database.bookmarks(), dir)
             val id = repository.save(video).toInt()
             video.id = id
             val progress = DownloadProgress(id)
+            if (complete) {
+                withTimeout(10000) {
+                    service.storeVodManifest(video, progress, url, null, original, repository) { media, output ->
+                        output.write(media.substringAfterLast('/').toByteArray())
+                    }
+                }
+                assertEquals(2, progress.maxProgress)
+                assertEquals(2, progress.progress)
+                assertTrue(!video.hasUnverifiedVodPartial())
+                val target = File(requireNotNull(video.url))
+                if (export) {
+                    assertEquals("init.mp40.m4s1.m4s", target.readText())
+                } else {
+                    for (name in listOf("init.mp4", "0.m4s", "1.m4s")) {
+                        assertTrue(target.readText().contains(name))
+                        assertEquals(name, File(target.parentFile, name).readText())
+                    }
+                }
+                return@runBlocking
+            }
             val interrupted = runCatching {
                 service.storeVodManifest(video, progress, url, null, original, repository) { media, output ->
                     if (!media.endsWith("init.mp4")) checkVodResponse(403)

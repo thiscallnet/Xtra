@@ -10,6 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 internal const val MAX_VOD_SEGMENT_BYTES = 64L * 1024 * 1024
@@ -27,11 +28,13 @@ internal suspend fun streamVodSegment(client: Call.Factory, url: String, output:
 // Keep only file handles in the ordered queue. A failed sibling can cancel
 // consumption of already fetched segments, so cleanup belongs to the whole batch.
 internal class VodSegmentTransfer(
-    private val cache: File,
+    private val directory: File,
     private val fetch: suspend (String, OutputStream) -> Unit,
 ) {
+    private fun newPart() = Files.createFile(directory.toPath().resolve("vod-${UUID.randomUUID()}.part")).toFile()
+
     suspend fun write(uri: String, open: () -> OutputStream): Long {
-        val temp = File.createTempFile("vod-", ".part", cache)
+        val temp = newPart()
         try {
             temp.outputStream().use { fetch(uri, it) }
             return publish(temp, open)
@@ -53,7 +56,7 @@ internal class VodSegmentTransfer(
                 items = uris,
                 concurrency = 10,
                 fetch = { uri ->
-                    val file = File.createTempFile("vod-", ".part", cache)
+                    val file = newPart()
                     pending.add(file)
                     file.outputStream().use { fetch(uri, it) }
                     file

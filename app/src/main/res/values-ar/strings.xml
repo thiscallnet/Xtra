@@ -89,6 +89,8 @@
     <string name="chat_replay_unavailable">إعادة تشغيل الدردشة غير متاحة</string>
     <string name="vod_access_restricted">الوصول مقيّد</string>
     <string name="vod_unavailable">الفيديو غير متاح</string>
+    <string name="vod_cannot_resume">يتعذّر استئناف التنزيل</string>
+    <string name="vod_legacy_partial">تعذّر التحقق من الجزء المحفوظ. لم تتغير ملفاتك. لبدء تنزيل جديد، افتح الفيديو الأصلي.</string>
     <string name="vod_offline">لا يوجد اتصال بالإنترنت</string>
     <string name="video_subscribers_only">هذا الفيديو متاح فقط للمشتركين</string>
     <string name="player_error">Player error. Retrying…</string>

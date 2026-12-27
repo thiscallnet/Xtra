@@ -75,6 +75,11 @@ class OfflineVideo(
     @PrimaryKey(autoGenerate = true)
     var id = 0
 
+    fun hasUnverifiedVodPartial(): Boolean =
+        !live && clipId == null && fromTime != null && toTime != null && vodManifestHash == null &&
+            sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true &&
+            (!url.isNullOrBlank() || progress > 0 || bytes > 0)
+
     fun hasDownloadFailure(): Boolean = status == STATUS_FAILED || status == STATUS_VOD_RESTRICTED ||
         status == STATUS_VOD_UNAVAILABLE || status == STATUS_VOD_OFFLINE
 

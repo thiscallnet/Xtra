@@ -36,6 +36,7 @@ import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlin.math.min
 
 class DownloadsAdapter(
@@ -107,6 +108,8 @@ class DownloadsAdapter(
             } else {
                 item.status
             }
+            val unverified = item.hasUnverifiedVodPartial() &&
+                (itemStatus == OfflineVideo.STATUS_PENDING || item.hasDownloadFailure())
             options.setOnClickListener { it ->
                 PopupMenu(context, it).apply {
                     inflate(R.menu.offline_item)
@@ -120,7 +123,7 @@ class DownloadsAdapter(
                                 menu.findItem(R.id.stopDownload).isVisible = true
                             }
                             menu.findItem(R.id.resumeDownload).apply {
-                                isVisible = true
+                                isVisible = !unverified
                                 if (item.hasDownloadFailure()) setTitle(R.string.retry)
                             }
                         }
@@ -163,7 +166,9 @@ class DownloadsAdapter(
             if (itemStatus == OfflineVideo.STATUS_DOWNLOADED) {
                 status.visibility = View.GONE
             } else {
-                downloadProgress.text = when (itemStatus) {
+                downloadProgress.text = if (unverified) {
+                    context.getString(R.string.vod_cannot_resume)
+                } else when (itemStatus) {
                     OfflineVideo.STATUS_DOWNLOADING -> {
                         if (item.live || progress == null) {
                             context.getString(R.string.downloading)
@@ -240,7 +245,13 @@ class DownloadsAdapter(
                     val startFromBeginning = position != null && videoDuration != null && videoDuration > 0 && position >= videoDuration
                     root.setOnClickListener {
                         if (selection.click(item.id.toString(), canSelect(item))) return@setOnClickListener
-                        if (item.hasDownloadFailure()) {
+                        if (item.hasUnverifiedVodPartial() && item.status != OfflineVideo.STATUS_DOWNLOADED) {
+                            MaterialAlertDialogBuilder(context)
+                                .setTitle(R.string.vod_cannot_resume)
+                                .setMessage(R.string.vod_legacy_partial)
+                                .setPositiveButton(android.R.string.ok, null)
+                                .show()
+                        } else if (item.hasDownloadFailure()) {
                             resumeDownload(item)
                         } else {
                             (fragment.activity as MainActivity).startOfflineVideo(

@@ -89,6 +89,8 @@
     <string name="chat_replay_unavailable">La rediffusion du chat n\'est pas disponible</string>
     <string name="vod_access_restricted">Accès restreint</string>
     <string name="vod_unavailable">Vidéo indisponible</string>
+    <string name="vod_cannot_resume">Reprise impossible</string>
+    <string name="vod_legacy_partial">La partie enregistrée ne peut pas être vérifiée. Vos fichiers restent intacts. Ouvrez la vidéo d’origine pour lancer un nouveau téléchargement.</string>
     <string name="vod_offline">Pas de connexion Internet</string>
     <string name="video_subscribers_only">Cette vidéo n\'est disponible que pour les abonnés</string>
     <string name="player_error">Erreur de lecteur. Nouvelle tentative</string>

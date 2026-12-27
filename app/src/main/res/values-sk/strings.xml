@@ -490,6 +490,8 @@
     <string name="chat_replay_unavailable">Prehranie četu nie je k dispozícii</string>
     <string name="vod_access_restricted">Obmedzený prístup</string>
     <string name="vod_unavailable">Video nie je dostupné</string>
+    <string name="vod_cannot_resume">Sťahovanie sa nedá obnoviť</string>
+    <string name="vod_legacy_partial">Uloženú časť sa nedá overiť. Súbory zostali nezmenené. Ak chcete spustiť nové sťahovanie, otvorte pôvodné video.</string>
     <string name="vod_offline">Bez pripojenia na internet</string>
     <string name="video_subscribers_only">Toto video je dostupné iba pre odberateľov.</string>
     <string name="player_error">Chyba prehrávača, skúšam znova…</string>

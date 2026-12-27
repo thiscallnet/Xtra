@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.download
 
+import com.github.andreyasadchy.xtra.model.ui.DownloadProgress
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.util.VodAvailability
 import com.github.andreyasadchy.xtra.util.vodAvailability
@@ -92,4 +93,33 @@ internal fun verifyVodManifest(video: OfflineVideo, selected: MediaPlaylist, sta
     video.sourceStartPosition = start
     video.maxProgress = selected.segments.size
     return true
+}
+
+internal suspend fun prepareVodCheckpoint(
+    video: OfflineVideo,
+    progress: DownloadProgress,
+    selected: MediaPlaylist,
+    start: Long,
+    duration: Long,
+    persist: suspend (OfflineVideo) -> Unit,
+) {
+    val changed = synchronized(progress) {
+        verifyVodManifest(video, selected, start, duration).also {
+            progress.maxProgress = video.maxProgress
+        }
+    }
+    if (changed) persist(video)
+}
+
+internal fun pausedDownload(video: OfflineVideo, current: DownloadProgress): OfflineVideo = synchronized(current) {
+    video.apply {
+        status = OfflineVideo.STATUS_PENDING
+        progress = current.progress
+        maxProgress = current.maxProgress
+        bytes = current.bytes
+        chatProgress = current.chatProgress
+        maxChatProgress = current.maxChatProgress
+        chatBytes = current.chatBytes
+        chatOffsetSeconds = current.chatOffsetSeconds
+    }
 }
