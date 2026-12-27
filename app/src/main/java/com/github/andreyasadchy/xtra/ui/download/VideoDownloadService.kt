@@ -41,7 +41,6 @@ import com.github.andreyasadchy.xtra.util.NetworkUtils
 import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
 import com.github.andreyasadchy.xtra.util.NetworkUtils.readBytesLimited
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
-import com.github.andreyasadchy.xtra.util.createOrFindDirectory
 import com.github.andreyasadchy.xtra.util.createOrFindDocument
 import com.github.andreyasadchy.xtra.util.m3u8.MediaPlaylist
 import com.github.andreyasadchy.xtra.util.m3u8.PlaylistUtils
@@ -110,13 +109,13 @@ class VideoDownloadService : LifecycleService() {
                     timeout.stop()
                 }
             }
-            if (response.info.httpStatusCode !in 200..299) {
+            if (response.info.httpStatusCode != 200) {
                 throw IOException("Segment request failed with HTTP ${response.info.httpStatusCode}")
             }
             response.body
         }
         else -> okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-            if (!response.isSuccessful) {
+            if (response.code != 200) {
                 throw IOException("Segment request failed with HTTP ${response.code}")
             }
             response.body.readBytesLimited()
@@ -192,6 +191,7 @@ class VideoDownloadService : LifecycleService() {
                         }
                         sendNotification(offlineVideo, downloadProgress)
                         var failed = false
+                        var finished = false
                         try {
                             val sourceUrl = offlineVideo.sourceUrl!!
                             if (sourceUrl.endsWith(".m3u8")) {
@@ -199,6 +199,7 @@ class VideoDownloadService : LifecycleService() {
                             } else {
                                 downloadClip(offlineVideo, downloadProgress, sourceUrl)
                             }
+                            finished = true
                         } catch (e: CancellationException) {
                             ensureActive()
                         } catch (e: DownloadStorageException) {
@@ -210,7 +211,7 @@ class VideoDownloadService : LifecycleService() {
                         }
                         offlineVideos.remove(offlineVideo)
                         activeDownloads.remove(downloadProgress)
-                        val done = downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
+                        val done = finished && downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
                         xtraModule.offlineVideosRepository.update(offlineVideo.apply {
                             status = when {
                                 done -> OfflineVideo.STATUS_DOWNLOADED
@@ -339,6 +340,7 @@ class VideoDownloadService : LifecycleService() {
                 }
             }
         }
+        if (segments.isEmpty()) throw IOException("No VOD segments in requested range")
         if (offlineVideo.duration == null) {
             xtraModule.offlineVideosRepository.update(offlineVideo.apply {
                 duration = downloadDuration
@@ -480,244 +482,40 @@ class VideoDownloadService : LifecycleService() {
     }
 
     private suspend fun downloadPlaylist(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, networkLibrary: String?, urlPath: String, path: String, playlist: MediaPlaylist, segments: List<Segment>) = withContext(Dispatchers.IO) {
-        val isShared = path.toUri().scheme == ContentResolver.SCHEME_CONTENT
-        val videoDirectoryName = if (!offlineVideo.videoId.isNullOrBlank()) {
-            "${offlineVideo.videoId}${offlineVideo.quality ?: ""}"
-        } else {
-            "${offlineVideo.downloadDate}"
+        if (segments.size != downloadProgress.maxProgress || downloadProgress.progress !in 0..segments.size) {
+            throw DownloadStorageException("VOD range changed during download")
         }
-        val videoDirectoryUri = if (isShared) {
-            val documentId = DocumentsContract.getTreeDocumentId(path.toUri())
-            val directoryUri = DocumentsContract.buildDocumentUriUsingTree(path.toUri(), documentId)
-            contentResolver.createOrFindDirectory(directoryUri, videoDirectoryName).toString()
-        } else {
-            val videoDirectoryUri = "$path${File.separator}$videoDirectoryName${File.separator}"
-            File(videoDirectoryUri).mkdir()
-            videoDirectoryUri
-        }
-        val sharedSegmentUris = if (isShared) {
-            segments.associate { segment ->
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                fileName to contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/octet-stream",
-                    fileName,
-                )
-            }
-        } else emptyMap()
-        val sharedInitSegmentUri = if (isShared) {
-            playlist.initSegmentUri?.let { uri ->
-                val fileName = uri.substringAfterLast("%2F").substringAfterLast("/")
-                contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/octet-stream",
-                    fileName,
-                )
-            }
-        } else null
-        val storedSegments = if (isShared) {
-            segments.map { segment ->
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                segment.copy(uri = sharedSegmentUris.getValue(fileName).toString())
-            }
-        } else segments
-        val playlistFileUri = if (!offlineVideo.url.isNullOrBlank()) {
-            offlineVideo.url!!
-        } else {
-            val playlistFileUri = if (isShared) {
-                val fileName = "${offlineVideo.downloadDate}.m3u8"
-                val playlistDocumentUri = contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/vnd.apple.mpegurl",
-                    fileName,
-                )
-                openOutputStream(playlistDocumentUri, "wt").use {
-                    PlaylistUtils.writeMediaPlaylist(playlist.copy(
-                        initSegmentUri = sharedInitSegmentUri?.toString(),
-                        segments = storedSegments,
-                    ), it)
-                }
-                playlistDocumentUri.toString()
-            } else {
-                val playlistFileUri = "$videoDirectoryUri${offlineVideo.downloadDate}.m3u8"
-                FileOutputStream(playlistFileUri).use {
-                    PlaylistUtils.writeMediaPlaylist(playlist.copy(segments = segments), it)
-                }
-                playlistFileUri
-            }
-            if (playlist.initSegmentUri != null) {
-                val initSegmentFileUri = if (isShared) {
-                    sharedInitSegmentUri!!.toString()
-                } else {
-                    videoDirectoryUri + playlist.initSegmentUri
-                }
-                val url = urlPath + playlist.initSegmentUri
-                when {
-                    networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                        val response = suspendCancellableCoroutine { continuation ->
-                            val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                            val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                url,
-                                xtraModule.httpExecutor.value,
-                                NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                            ).build()
-                            timeout.start(request, continuation)
-                            request.start()
-                            continuation.invokeOnCancellation {
-                                request.cancel()
-                                timeout.stop()
-                            }
-                        }
-                        if (isShared) {
-                            openOutputStream(initSegmentFileUri.toUri())
-                        } else {
-                            FileOutputStream(initSegmentFileUri)
-                        }.use {
-                            it.write(response.body)
-                        }
-                    }
-                    else -> {
-                        okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                            if (isShared) {
-                                openOutputStream(initSegmentFileUri.toUri())
-                            } else {
-                                FileOutputStream(initSegmentFileUri)
-                            }.use { outputStream ->
-                                response.body.byteStream().use { inputStream ->
-                                    inputStream.copyTo(outputStream)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                url = playlistFileUri
-            })
-            playlistFileUri
-        }
-        val downloadedSegments = hashSetOf<String>()
-        if (isShared) {
-            val playlists = xtraModule.offlineVideosRepository.getPlaylists().mapNotNull { video ->
-                video.url?.takeIf {
-                    it.toUri().scheme == ContentResolver.SCHEME_CONTENT
-                            && it.substringBeforeLast("%2F") == videoDirectoryUri
-                            && it != playlistFileUri
-                }
-            }
-            playlists.forEach { uri ->
-                try {
-                    val p = contentResolver.openInputStream(uri.toUri())!!.use {
-                        PlaylistUtils.parseMediaPlaylist(it)
-                    }
-                    p.segments.forEach { downloadedSegments.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-
-                }
-            }
-        } else {
-            val playlists = File(videoDirectoryUri).listFiles { it.extension == "m3u8" && it.path != playlistFileUri }
-            playlists?.forEach { file ->
-                val p = PlaylistUtils.parseMediaPlaylist(file.inputStream())
-                p.segments.forEach { downloadedSegments.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-            }
-        }
-        val requestSemaphore = Semaphore(10)
-        val mutexMap = mutableMapOf<Int, Mutex>()
-        val count = MutableStateFlow(0)
-        downloadProgress.lastSaved = System.currentTimeMillis()
-        val chatJob = launch(Dispatchers.IO) {
+        val storage = VodPlaylistStorage(this@VideoDownloadService)
+        val chatJob = launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             startChatJob(offlineVideo, downloadProgress, path)
         }
-        val jobs = segments.drop(downloadProgress.progress).mapIndexed { index, segment ->
-            requestSemaphore.acquire()
-            launch(Dispatchers.IO) {
-                val fileUri = if (isShared) {
-                    val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                    sharedSegmentUris.getValue(fileName).toString()
-                } else {
-                    videoDirectoryUri + segment.uri
+        downloadProgress.lastSaved = System.currentTimeMillis()
+        storage.download(
+            offlineVideo, path, urlPath, playlist.copy(segments = segments), downloadProgress.progress,
+            onPrepared = { url ->
+                xtraModule.offlineVideosRepository.update(offlineVideo.apply { this.url = url })
+                chatJob.start()
+            },
+            fetch = { uri, output -> streamMedia(urlPath + uri, networkLibrary, output, segment = true) },
+            onCommitted = {
+                downloadProgress.progress += 1
+                listener?.update(downloadProgress)
+                sendNotification(offlineVideo, downloadProgress)
+                val currentTime = System.currentTimeMillis()
+                if (currentTime - downloadProgress.lastSaved >= 5000L) {
+                    downloadProgress.lastSaved = currentTime
+                    xtraModule.offlineVideosRepository.update(offlineVideo.apply {
+                        progress = downloadProgress.progress
+                        maxProgress = downloadProgress.maxProgress
+                        bytes = downloadProgress.bytes
+                        chatProgress = downloadProgress.chatProgress
+                        maxChatProgress = downloadProgress.maxChatProgress
+                        chatBytes = downloadProgress.chatBytes
+                        chatOffsetSeconds = downloadProgress.chatOffsetSeconds
+                    })
                 }
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                val exists = if (isShared) {
-                    true
-                } else {
-                    File(fileUri).exists()
-                }
-                if (!exists || !downloadedSegments.contains(fileName)) {
-                    val url = urlPath + segment.uri
-                    when {
-                        networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                            val response = suspendCancellableCoroutine { continuation ->
-                                val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                                val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                    url,
-                                    xtraModule.httpExecutor.value,
-                                    NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                ).build()
-                                timeout.start(request, continuation)
-                                request.start()
-                                continuation.invokeOnCancellation {
-                                    request.cancel()
-                                    timeout.stop()
-                                }
-                            }
-                            if (isShared) {
-                                openOutputStream(fileUri.toUri(), "wt")
-                            } else {
-                                FileOutputStream(fileUri)
-                            }.use {
-                                it.write(response.body)
-                            }
-                        }
-                        else -> {
-                            okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                if (isShared) {
-                                    openOutputStream(fileUri.toUri(), "wt")
-                                } else {
-                                    FileOutputStream(fileUri)
-                                }.use { outputStream ->
-                                    response.body.byteStream().use { inputStream ->
-                                        inputStream.copyTo(outputStream)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                val mutex = Mutex()
-                if (count.value != index) {
-                    mutex.lock()
-                    mutexMap[index] = mutex
-                }
-                mutex.withLock {
-                    downloadProgress.progress += 1
-                    listener?.update(downloadProgress)
-                    sendNotification(offlineVideo, downloadProgress)
-                    val currentTime = System.currentTimeMillis()
-                    if (currentTime - downloadProgress.lastSaved >= 5000L) {
-                        downloadProgress.lastSaved = currentTime
-                        xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                            progress = downloadProgress.progress
-                            maxProgress = downloadProgress.maxProgress
-                            bytes = downloadProgress.bytes
-                            chatProgress = downloadProgress.chatProgress
-                            maxChatProgress = downloadProgress.maxChatProgress
-                            chatBytes = downloadProgress.chatBytes
-                            chatOffsetSeconds = downloadProgress.chatOffsetSeconds
-                        })
-                    }
-                }
-                count.update { it + 1 }
-                mutexMap.remove(count.value)?.unlock()
-            }.also {
-                it.invokeOnCompletion {
-                    requestSemaphore.release()
-                }
-            }
-        }
-        jobs.joinAll()
+            },
+        )
         chatJob.join()
     }
 
@@ -733,6 +531,17 @@ class VideoDownloadService : LifecycleService() {
         } else {
             FileOutputStream(destinationUri)
         }
+        return streamMedia(sourceUrl, networkLibrary, output, segment = false)
+    }
+
+    @SuppressLint("NewApi")
+    private suspend fun streamMedia(
+        sourceUrl: String,
+        networkLibrary: String?,
+        output: OutputStream,
+        segment: Boolean,
+    ): Long {
+        val limit = if (segment) 64L * 1024 * 1024 else NetworkUtils.MAX_STREAM_BYTES
         return try {
             when {
                 networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> {
@@ -741,7 +550,7 @@ class VideoDownloadService : LifecycleService() {
                         val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
                             sourceUrl,
                             xtraModule.httpExecutor.value,
-                            NetworkUtils.OutputStreamUrlCallback(continuation, timeout, output),
+                            NetworkUtils.OutputStreamUrlCallback(continuation, timeout, output, maxBytes = limit),
                         ).build()
                         timeout.start(request, continuation)
                         request.start()
@@ -751,17 +560,20 @@ class VideoDownloadService : LifecycleService() {
                             output.close()
                         }
                     }
+                    if (segment && response.info.httpStatusCode != 200) {
+                        throw IOException("Segment request failed with HTTP ${response.info.httpStatusCode}")
+                    }
                     response.bytes
                 }
                 else -> {
                     okHttpClient.value.newCall(Request.Builder().url(sourceUrl).build()).executeAsync().use { response ->
-                        if (!response.isSuccessful) throw IOException("Request failed with HTTP ${response.code}")
+                        if (!response.isSuccessful || (segment && response.code != 200)) throw IOException("Request failed with HTTP ${response.code}")
                         val contentLength = response.body.contentLength()
-                        if (contentLength > NetworkUtils.MAX_STREAM_BYTES) {
-                            throw IOException("Response body exceeds the ${NetworkUtils.MAX_STREAM_BYTES} byte limit")
+                        if (contentLength > limit) {
+                            throw IOException("Response body exceeds the $limit byte limit")
                         }
                         response.body.byteStream().use { inputStream ->
-                            NetworkUtils.copyToLimited(inputStream, output)
+                            NetworkUtils.copyToLimited(inputStream, output, limit)
                         }
                     }
                 }

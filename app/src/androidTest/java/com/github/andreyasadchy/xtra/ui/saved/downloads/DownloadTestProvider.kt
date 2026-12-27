@@ -20,6 +20,7 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     private val root = root.canonicalFile
     val tree = DocumentsContract.buildTreeDocumentUri("test.downloads", "downloads")
 
+    var onRead: (() -> Unit)? = null
     var listingIncomplete = false
     var denyDeletion = false
     var onCreateOutput: (() -> Unit)? = null
@@ -86,8 +87,10 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
         return id(destination)
     }
 
-    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?) =
-        ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+    override fun openDocument(documentId: String, mode: String, signal: CancellationSignal?): ParcelFileDescriptor {
+        if (mode == "r") onRead?.invoke()
+        return ParcelFileDescriptor.open(file(documentId), ParcelFileDescriptor.parseMode(mode))
+    }
 
     override fun deleteDocument(documentId: String) {
         if (denyDeletion) throw SecurityException("No write access")
