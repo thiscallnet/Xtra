@@ -36,6 +36,40 @@ class VodDecoderRecoveryTest {
         assertEquals(Action.MANUAL, fail(130000))
     }
 
+    @Test fun reconnectKeepsManualStopForOnlyTheFailedRecording() {
+        assertEquals(Action.RESTART, fail())
+        assertEquals(Action.MANUAL, fail(playing = false))
+        assertEquals(true, recovery.needsManualRetry("vod"))
+        assertEquals(false, recovery.needsManualRetry("other"))
+        assertEquals(Action.MANUAL, fail(playing = true))
+        recovery.reset()
+        assertEquals(false, recovery.needsManualRetry("vod"))
+        assertEquals(Action.RESTART, fail())
+    }
+
+    @Test fun reconnectConsumesPendingFailureOnceEvenAfterTheSkip() {
+        fun reconnect(expected: Action) {
+            val request = recovery.begin("vod", 125000, true)
+            assertEquals(null, recovery.pendingFor("other"))
+            val restored = requireNotNull(recovery.pendingFor("vod"))
+            assertEquals(expected, recovery.consume(restored, 125000, 300000, true, true))
+            assertEquals(null, recovery.consume(request, 125000, 300000, true, true))
+        }
+        reconnect(Action.RESTART)
+        reconnect(Action.SKIP)
+        reconnect(Action.MANUAL)
+        assertEquals(true, recovery.needsManualRetry("vod"))
+    }
+
+    @Test fun cancelledFailureCannotSkipAfterPauseOrReplacement() {
+        fail()
+        val old = recovery.begin("vod", 125000, true)
+        recovery.cancelPending()
+        val current = recovery.begin("vod", 125000, true)
+        assertEquals(null, recovery.consume(old, 125000, 300000, true, true))
+        assertEquals(Action.MANUAL, recovery.consume(current, 125000, 300000, false, true))
+    }
+
     @Test fun manualRetryNewItemAndRewindGetFreshAttempts() {
         fail()
         recovery.reset()
