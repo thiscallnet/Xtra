@@ -225,11 +225,8 @@ class StreamHlsMediaSourceFactory(
                     preferInitialVariant = initialQuality?.takeUnless { it.isAuto }?.let { quality ->
                         { format -> format.label.equals(quality.name, ignoreCase = true) && quality.matches(format) }
                     },
-                    transform = { uri, parsed ->
-                        hiddenAudio?.observe(uri, parsed)
-                        val published = controlled?.transform(uri, parsed) ?: parsed
-                        hiddenAudio?.transform(published) ?: published
-                    },
+                    onSourcePlaylist = hiddenAudio?.let { it::observe },
+                    transform = { uri, parsed -> controlled?.transform(uri, parsed) ?: parsed },
                     diagnostics = TwitchHlsDiagnosticsSink { diagnostics, parsed ->
                         val programDateTimeShiftMs = diagnostics.programDateTimeShiftMs
                         if (state.shouldReportProgramDateTimeShift(

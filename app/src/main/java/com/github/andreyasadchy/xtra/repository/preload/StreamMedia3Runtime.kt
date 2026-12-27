@@ -731,11 +731,11 @@ class StreamMedia3Runtime(
     fun videoMayBeAbsent(): Boolean = primaryHiddenAudio?.videoMayBeAbsent == true
 
     fun hiddenAudioDiscardIndex(positionUs: Long, queue: List<MediaChunk>): Int? {
-        if (primaryHiddenAudio?.hidden != false) return null
+        val source = primaryHiddenAudio?.takeUnless { it.hidden } ?: return null
         // Native HLS discarding removes only unread upstream samples. Keep enough audio to load video.
         return queue.indexOfFirst { chunk ->
             chunk.startTimeUs >= positionUs + 3_000_000L &&
-                HiddenStreamAudioPlaylist.isAudioSegment(chunk.dataSpec.uri)
+                source.wasVideoSuppressed(chunk.dataSpec.uri)
         }.takeIf { it >= 0 }
     }
 

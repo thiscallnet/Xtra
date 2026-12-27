@@ -23,37 +23,41 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 
 /** Substitutes already downloaded, aligned audio TS segments without changing the HLS track. */
 @androidx.media3.common.util.UnstableApi
-class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
+class HiddenStreamAudioPlaylist(
+    private val network: DataSource.Factory,
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
     private data class Audio(val bytes: ByteArray, val signature: TransportStreamAudio.Signature)
-    private data class Video(val playlist: HlsMediaPlaylist, val codec: String)
-    private data class Manifest(
-        val bytes: ByteArray, val discontinuity: Int, val endTimeUs: Long,
-        val sequences: Map<Long, Long>, val capturedAtMs: Long,
-    )
-    private data class Boundary(val uri: String, val epochUs: Long, val durationUs: Long, val discontinuity: Int)
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val videos = ConcurrentHashMap<String, Video>()
-    private val formats = ConcurrentHashMap<String, Format>()
-    private val replacements = ConcurrentHashMap<String, Audio>()
-    private val replacementTimes = ConcurrentHashMap<String, Long>()
-    private val videoSegments = ConcurrentHashMap.newKeySet<String>()
-    private val verified = ConcurrentHashMap<String, TransportStreamAudio.Signature>()
-    private val failedProbeSegment = ConcurrentHashMap<String, String>()
-    private val incompatible = ConcurrentHashMap.newKeySet<String>()
-    @Volatile private var audioUri: Uri? = null
-    @Volatile private var audioCodec: String? = null
-    @Volatile private var audioManifest: Manifest? = null
-    @Volatile private var closed = false
+    private data class Time(val epochUs: Long, val durationUs: Long, val discontinuity: Int)
+    private data class Boundary(val uri: String, val time: Time, val sequence: Long)
+    private data class Route(val video: Uri, val audio: Uri, val discontinuity: Int)
+    private data class Window(val route: Route, val segments: List<Boundary>, val part: Boundary?) {
+        val targets = segments.takeLast(3) + listOfNotNull(part)
+    }
+    private data class Ready(val window: Window, val audio: Map<Boundary, Audio>)
+
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    private val changes = Channel<Unit>(Channel.CONFLATED)
+    private val formats = HashMap<String, Format>()
+    private var audioUri: Uri? = null
+    private var audioCodec: String? = null
+    private var window: Window? = null
+    private var primed: Route? = null
+    private var ready: Ready? = null
+    private val suppressed = LinkedHashSet<Uri>()
+    private var closed = false
     @Volatile var hidden = false
         private set
     // Once a gap has entered this source's video queue, video must not gate its audio clock.
@@ -66,21 +70,34 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         if (closed || value == hidden) return
         hidden = value
         worker?.cancel()
-        audioManifest = null
+        ready = null
         worker = if (value) scope.launch {
-            val cached = LinkedHashMap<String, Audio>()
-            while (isActive) {
-                try { refresh(cached) }
-                catch (error: CancellationException) { throw error }
-                catch (_: Exception) { log("audio_unavailable"); delay(4_000L) }
-                delay(1_000L)
+            val session = Session()
+            for (change in changes) {
+                val current = synchronized(this@HiddenStreamAudioPlaylist) { window?.takeIf { it.route == primed } } ?: continue
+                try {
+                    if (session.refresh(current)) {
+                        // Allow one catch-up when the newest audio EXTINF trails the video.
+                        delay(1_000L)
+                        if (isCurrent(current)) session.refresh(current)
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    log("audio_unavailable")
+                    delay(4_000L)
+                }
             }
         } else null
+        if (value) changes.trySend(Unit)
         log(if (value) "hidden" else "restore_video")
     }
 
-    fun observe(uri: Uri, playlist: HlsPlaylist) {
+    @Synchronized
+    fun observe(uri: Uri, playlist: HlsPlaylist, twitchPrefetch: Boolean = false) {
+        if (closed) return
         if (playlist is HlsMultivariantPlaylist) {
+            formats.clear()
             playlist.variants.forEach { formats[it.url.toString()] = it.format }
             val audio = playlist.variants.firstOrNull {
                 it.format.height <= 0 && Util.getCodecsOfType(it.format.codecs, C.TRACK_TYPE_VIDEO) == null &&
@@ -88,146 +105,131 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
             }
             audioUri = audio?.url
             audioCodec = audio?.format?.let { Util.getCodecsOfType(it.codecs, C.TRACK_TYPE_AUDIO) }
+            window = null
+            primed = null
+            ready = null
         } else if (playlist is HlsMediaPlaylist) {
             val format = formats[uri.toString()] ?: return
-            if (format.height <= 0 || !playlist.hasProgramDateTime) return
-            val codec = Util.getCodecsOfType(format.codecs, C.TRACK_TYPE_AUDIO) ?: return
-            videos[uri.toString()] = Video(playlist, codec)
-            if (codec == audioCodec && !TwitchVaftDetector.requiresVaft(playlist)) {
-                rememberVideoSegments(uri.toString(), playlist)
+            if (format.height <= 0) return
+            val next = videoWindow(uri, playlist, format, twitchPrefetch)
+            if (next == window) return
+            window = next
+            if (primed != next?.route) {
+                primed = null
+                ready = null
             }
+            if (hidden && next != null && primed != null) changes.trySend(Unit)
         }
     }
 
-    fun transform(playlist: HlsPlaylist): HlsPlaylist {
-        if (!hidden || playlist !is HlsMediaPlaylist || videoSegments.isEmpty()) return playlist
-        var changed = false
-        val segments = playlist.segments.map { segment ->
-            val uri = UriUtil.resolve(playlist.baseUri, segment.url)
-            if (uri in videoSegments) {
-                changed = true
-                HlsMediaPlaylist.Segment(
-                    Uri.parse(uri).buildUpon().fragment(AUDIO_FRAGMENT).build().toString(),
-                    null, segment.title, segment.durationUs, segment.relativeDiscontinuitySequence,
-                    segment.relativeStartTimeUs, null, null, null, 0, C.LENGTH_UNSET.toLong(),
-                    false, segment.parts,
-                )
-            } else segment
-        }
-        if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=playlist cached=${replacements.size} matched=${segments.count { isAudioSegment(Uri.parse(it.url)) }} total=${segments.size}")
-        if (!changed) return playlist
-        // Keep the selected rendition's live edge and parts. An audio manifest can lag behind it;
-        // dropping those parts would drain a low-latency player's buffer during the handoff.
-        return HlsMediaPlaylist(
-            playlist.playlistType, playlist.baseUri, playlist.tags, playlist.startOffsetUs,
-            playlist.preciseStart, playlist.startTimeUs, playlist.hasDiscontinuitySequence,
-            playlist.discontinuitySequence, playlist.mediaSequence, playlist.version,
-            playlist.targetDurationUs, playlist.partTargetDurationUs, playlist.hasIndependentSegments, playlist.hasEndTag,
-            playlist.hasProgramDateTime, playlist.protectionSchemes, segments, playlist.trailingParts,
-            playlist.serverControl, playlist.renditionReports, playlist.interstitials, playlist.lastSeenInitSegment,
-        )
+    private fun videoWindow(uri: Uri, playlist: HlsMediaPlaylist, format: Format, twitchPrefetch: Boolean): Window? {
+        val audio = audioUri ?: return null
+        if (!playlist.hasProgramDateTime || playlist.hasEndTag || TwitchVaftDetector.requiresVaft(playlist) ||
+            audioCodec == null || Util.getCodecsOfType(format.codecs, C.TRACK_TYPE_AUDIO) != audioCodec
+        ) return null
+        val last = playlist.segments.lastOrNull() ?: return null
+        if (!clearSegment(last)) return null
+        val disc = playlist.discontinuitySequence + last.relativeDiscontinuitySequence
+        val segments = boundaries(playlist).filter { it.time.discontinuity == disc }
+        // Only Twitch's synthetic whole-segment hint can become a completed audio EXTINF.
+        val part = playlist.trailingParts.singleOrNull()?.takeIf {
+            twitchPrefetch && clearSegment(it) && it.relativeDiscontinuitySequence == last.relativeDiscontinuitySequence
+        }?.let { boundary(playlist, it, playlist.segments.size) }
+        return Window(Route(uri, audio, disc), segments, part)
     }
 
-    private suspend fun refresh(cached: LinkedHashMap<String, Audio>) {
-        val uri = audioUri ?: return
-        val manifestBytes = read(uri, 512 * 1024)
-        val playlist = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = false).createPlaylistParser()
-            .parse(uri, ByteArrayInputStream(manifestBytes)) as? HlsMediaPlaylist ?: return
-        if (!playlist.hasProgramDateTime || playlist.hasEndTag || TwitchVaftDetector.requiresVaft(playlist)) return
-        val audioBoundaries = boundaries(playlist)
-        val available = HashMap<Boundary, Audio>()
-        // Audio is small, but keep both network work and memory bounded. Never wait on it in the player loader.
-        for (boundary in audioBoundaries.takeLast(8).asReversed()) {
-            val audio = cached[boundary.uri] ?: run {
-                val bytes = try {
-                    read(Uri.parse(boundary.uri), 256 * 1024)
-                } catch (error: IOException) {
-                    // A stale segment can expire while newer aligned audio is already available.
-                    // Stop backfilling instead of losing the entire refresh or hammering an outage.
-                    if (available.isEmpty()) throw error
-                    break
-                }
-                val signature = TransportStreamAudio.inspect(bytes) ?: continue
-                if (signature.hasVideo) continue
-                Audio(bytes, signature).also { cached[boundary.uri] = it }
-            }
-            available[boundary] = audio
+    @Synchronized
+    private fun isCurrent(current: Window) = hidden && window === current && primed == current.route
+
+    // A new route needs a muxed segment in the actual player before we can omit its video.
+    @Synchronized
+    private fun loadedVideo(uri: Uri) {
+        val current = window ?: return
+        if (primed == current.route) return
+        val url = uri.toString()
+        if (current.segments.none { it.uri == url } && current.part?.uri != url) return
+        primed = current.route
+        if (hidden) changes.trySend(Unit)
+    }
+
+    @Synchronized
+    fun wasVideoSuppressed(uri: Uri): Boolean = uri in suppressed
+
+    @Synchronized
+    private fun recordLoad(uri: Uri, omitted: Boolean) {
+        if (closed) return
+        suppressed.remove(uri)
+        if (omitted) {
+            suppressed.add(uri)
+            if (suppressed.size > 64) suppressed.remove(suppressed.first())
         }
-        while (cached.size > 16) cached.remove(cached.keys.first())
-        val next = HashMap<String, Audio>()
-        for ((route, video) in videos) {
-            if (video.codec != audioCodec || TwitchVaftDetector.requiresVaft(video.playlist)) continue
-            val matches = boundaries(video.playlist).mapNotNull { boundary ->
-                available.entries.firstOrNull { (audio, _) ->
-                    audio.epochUs == boundary.epochUs && audio.durationUs == boundary.durationUs &&
-                        audio.discontinuity == boundary.discontinuity
-                }?.let { boundary to it.value }
+    }
+
+    private inner class Session {
+        private var route: Route? = null
+        private var proof: TransportStreamAudio.Signature? = null
+        private var failed: String? = null
+        private var incompatible = false
+        private val cached = LinkedHashMap<Boundary, Audio?>()
+
+        private suspend fun audio(boundary: Boundary): Audio? {
+            if (boundary in cached) return cached[boundary]
+            val bytes = read(Uri.parse(boundary.uri), 256 * 1024)
+            val audio = TransportStreamAudio.inspect(bytes)?.takeUnless { it.hasVideo }?.let { Audio(bytes, it) }
+            cached[boundary] = audio
+            if (cached.size > 8) cached.remove(cached.keys.first())
+            return audio
+        }
+
+        suspend fun refresh(current: Window): Boolean {
+            if (current.route != route) {
+                route = current.route
+                proof = null
+                failed = null
+                incompatible = false
+                cached.clear()
             }
-            if (matches.isEmpty()) continue
-            val proofKey = "$route:${matches.last().first.discontinuity}"
-            if (proofKey in incompatible) continue
-            val proof = verified[proofKey] ?: run {
-                val (boundary, audio) = matches.last()
-                if (failedProbeSegment[proofKey] == boundary.uri) continue
-                val signature = TransportStreamAudio.inspect(read(Uri.parse(boundary.uri), 4 * 1024 * 1024))
-                if (signature == null || !signature.hasVideo || !signature.alignedWith(audio.signature)) {
-                    // A boundary around a reconnect may be incomplete or misaligned. Keep
-                    // video until a different segment proves alignment, with one retry only.
-                    if (failedProbeSegment.putIfAbsent(proofKey, boundary.uri) == null) {
-                        log("retry_audio_probe")
-                        continue
-                    }
-                    failedProbeSegment.remove(proofKey)
-                    incompatible += proofKey
-                    log("incompatible_audio")
-                    continue
+            if (incompatible || !isCurrent(current)) return false
+            val uri = current.route.audio
+            val bytes = read(uri, 512 * 1024)
+            val playlist = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = false).createPlaylistParser()
+                .parse(uri, ByteArrayInputStream(bytes)) as? HlsMediaPlaylist ?: return false
+            if (!playlist.hasProgramDateTime || playlist.hasEndTag || TwitchVaftDetector.requiresVaft(playlist)) return false
+            val available = boundaries(playlist).associateBy { it.time }
+            val matches = current.targets.mapNotNull { target ->
+                val candidate = available[target.time] ?: return@mapNotNull null
+                if (target == current.part && target.sequence != candidate.sequence) return@mapNotNull null
+                target to candidate
+            }
+            val lagging = playlist.endTimeUs < current.segments.last().time.let { it.epochUs + it.durationUs }
+            if (proof == null) {
+                val (video, candidate) = matches.lastOrNull { it.first != current.part } ?: return lagging
+                if (video.uri == failed || !isCurrent(current)) return false
+                val sample = audio(candidate) ?: return false
+                val signature = TransportStreamAudio.inspect(read(Uri.parse(video.uri), 4 * 1024 * 1024))
+                if (signature == null || !signature.hasVideo || !signature.alignedWith(sample.signature)) {
+                    incompatible = failed != null
+                    failed = video.uri
+                    log(if (incompatible) "incompatible_audio" else "retry_audio_probe")
+                    return false
                 }
-                failedProbeSegment.remove(proofKey)
-                verified[proofKey] = signature
+                proof = signature
                 log("audio_verified")
-                signature
             }
-            matches.forEach { (boundary, audio) ->
-                if (proof.pid == audio.signature.pid && proof.config == audio.signature.config) {
-                    next[boundary.uri] = audio
-                    replacementTimes[boundary.uri] = boundary.epochUs
+            val verified = checkNotNull(proof)
+            val next = mutableMapOf<Boundary, Audio>()
+            for ((target, candidate) in matches.asReversed()) {
+                if (!isCurrent(current)) return false
+                val audio = audio(candidate) ?: continue
+                if (verified.pid == audio.signature.pid && verified.config == audio.signature.config) {
+                    next[target] = audio
                 }
             }
-            available.forEach { (boundary, audio) ->
-                if (proof.pid == audio.signature.pid && proof.config == audio.signature.config) {
-                    next[boundary.uri] = audio
-                    replacementTimes[boundary.uri] = boundary.epochUs
-                }
+            currentCoroutineContext().ensureActive()
+            synchronized(this@HiddenStreamAudioPlaylist) {
+                if (isCurrent(current)) ready = Ready(current, next)
             }
-            rememberVideoSegments(route, video.playlist)
-        }
-        if (hidden && !closed) {
-            replacements.putAll(next)
-            audioManifest = if (audioBoundaries.size == playlist.segments.size && audioBoundaries.isNotEmpty() &&
-                playlist.segments.all { Uri.parse(it.url).isAbsolute } && playlist.trailingParts.isEmpty()) {
-                Manifest(manifestBytes, audioBoundaries.last().discontinuity, playlist.endTimeUs,
-                    audioBoundaries.mapIndexed { index, boundary -> boundary.epochUs to playlist.mediaSequence + index }.toMap(),
-                    SystemClock.elapsedRealtime())
-            } else null
-            // Retain bytes for already published/queued audio markers until the source is released.
-            replacementTimes.entries.sortedByDescending { it.value }.drop(64).forEach {
-                replacements.remove(it.key)
-                replacementTimes.remove(it.key)
-            }
-            val current = videos.values.flatMap { mediaSegments(it.playlist) }.mapTo(HashSet()) { it }
-            videoSegments.retainAll(current + replacements.keys)
-        }
-    }
-
-    private fun mediaSegments(playlist: HlsMediaPlaylist): List<String> =
-        (playlist.segments + playlist.segments.flatMap { it.parts } + playlist.trailingParts)
-            .filter { clearSegment(it) }.map { UriUtil.resolve(playlist.baseUri, it.url) }
-
-    private fun rememberVideoSegments(route: String, playlist: HlsMediaPlaylist) {
-        (playlist.segments + playlist.segments.flatMap { it.parts } + playlist.trailingParts).forEach { segment ->
-            if (clearSegment(segment) && verified.containsKey("$route:${playlist.discontinuitySequence + segment.relativeDiscontinuitySequence}")) {
-                videoSegments += UriUtil.resolve(playlist.baseUri, segment.url)
-            }
+            return lagging
         }
     }
 
@@ -236,14 +238,15 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
             segment.fullSegmentEncryptionKeyUri == null && !segment.hasGapTag &&
             segment.byteRangeOffset == 0L && segment.byteRangeLength == C.LENGTH_UNSET.toLong()
 
-    private fun boundaries(playlist: HlsMediaPlaylist): List<Boundary> = playlist.segments.mapNotNull { segment ->
-        if (segment.initializationSegment != null || segment.drmInitData != null ||
-            segment.fullSegmentEncryptionKeyUri != null || segment.hasGapTag ||
-            segment.byteRangeOffset != 0L || segment.byteRangeLength != C.LENGTH_UNSET.toLong()
-        ) return@mapNotNull null
-        Boundary(UriUtil.resolve(playlist.baseUri, segment.url), playlist.startTimeUs + segment.relativeStartTimeUs,
-            segment.durationUs, playlist.discontinuitySequence + segment.relativeDiscontinuitySequence)
+    private fun boundary(playlist: HlsMediaPlaylist, segment: HlsMediaPlaylist.SegmentBase, index: Int) =
+        Boundary(UriUtil.resolve(playlist.baseUri, segment.url),
+            Time(playlist.startTimeUs + segment.relativeStartTimeUs, segment.durationUs,
+                playlist.discontinuitySequence + segment.relativeDiscontinuitySequence), playlist.mediaSequence + index)
+
+    private fun boundaries(playlist: HlsMediaPlaylist) = playlist.segments.mapIndexedNotNull { index, segment ->
+        if (clearSegment(segment)) boundary(playlist, segment, index) else null
     }
+
 
     private suspend fun read(uri: Uri, limit: Int): ByteArray = runInterruptible {
         val source = network.createDataSource()
@@ -266,7 +269,7 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         private var openedUri: Uri? = null
         private var openedAudio: Audio? = null
         private var filtering = false
-        private val input = ByteArray(64 * 1024)
+        private val input by lazy(LazyThreadSafetyMode.NONE) { ByteArray(64 * 1024) }
         private var inputPosition = 0
         private var inputLength = 0
         private var skipPrefix = 0
@@ -280,27 +283,19 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
             upstream.addTransferListener(listener)
         }
         override fun open(dataSpec: DataSpec): Long {
-            val marked = isAudioSegment(dataSpec.uri)
-            val original = if (marked) dataSpec.uri.buildUpon().fragment(null).build() else dataSpec.uri
+            val original = dataSpec.uri
             val retry = dataSpec.position > 0 && original == openedUri
-            val selected = videos[original.toString()]?.playlist
-            val manifest = audioManifest?.takeIf { candidate ->
-                hidden && selected != null && !TwitchVaftDetector.requiresVaft(selected) &&
-                    verified.containsKey("$original:${candidate.discontinuity}") &&
-                    SystemClock.elapsedRealtime() - candidate.capturedAtMs < 3_000L &&
-                    // Never replace a playlist with an older live edge or a different sequence timeline.
-                    // Full audio segments must already cover even the selected rendition's live parts.
-                    candidate.endTimeUs > selected.endTimeUs &&
-                    selected.segments.withIndex().any { (index, segment) ->
-                        candidate.sequences[selected.startTimeUs + segment.relativeStartTimeUs] == selected.mediaSequence + index
-                    }
+            if (!retry) synchronized(this@HiddenStreamAudioPlaylist) {
+                val snapshot = ready
+                val current = window
+                val match = if (hidden && snapshot != null && current != null && snapshot.window.route == current.route &&
+                    dataSpec.position == 0L && dataSpec.length == C.LENGTH_UNSET.toLong()
+                ) current.targets.firstOrNull { it.uri == original.toString() } else null
+                openedAudio = match?.let { snapshot?.audio?.get(it) }
+                filtering = match != null && openedAudio == null
             }
-            // A partial retry must use the same bytes even if visibility changed meanwhile.
-            val audio = if (retry) openedAudio
-                else if (hidden) replacements[original.toString()] else null
+            val audio = openedAudio
             openedUri = original
-            openedAudio = audio
-            filtering = if (retry) filtering else audio == null && hidden && original.toString() in videoSegments
             packetPosition = 188
             packetLength = 188
             inputPosition = 0
@@ -311,11 +306,7 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
                 videoMayBeAbsent = true
                 log("filter_video")
             }
-            val source = if (manifest != null) ByteArrayDataSource(manifest.bytes).also { memory ->
-                listeners.forEach(memory::addTransferListener)
-                videoMayBeAbsent = true
-                log("route_audio_manifest", manifest.bytes.size)
-            } else if (audio != null) ByteArrayDataSource(audio.bytes).also { memory ->
+            val source = if (audio != null) ByteArrayDataSource(audio.bytes).also { memory ->
                 listeners.forEach(memory::addTransferListener)
                 videoMayBeAbsent = true
                 log("route_audio", audio.bytes.size)
@@ -326,11 +317,16 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
                 .setLength(if (dataSpec.length == C.LENGTH_UNSET.toLong()) dataSpec.length else dataSpec.length + skipPrefix)
                 .build()
             val size = source.open(request)
+            recordLoad(original, audio != null || filtering)
             return if (size == C.LENGTH_UNSET.toLong()) size else size - skipPrefix
         }
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
             val source = checkNotNull(active)
-            if (!filtering || length == 0) return source.read(buffer, offset, length)
+            if (!filtering || length == 0) {
+                val count = source.read(buffer, offset, length)
+                if (count == C.RESULT_END_OF_INPUT && source === upstream) openedUri?.let(::loadedVideo)
+                return count
+            }
             var written = 0
             while (written < length) {
                 if (packetPosition == packetLength) {
@@ -384,22 +380,14 @@ class HiddenStreamAudioPlaylist(private val network: DataSource.Factory) {
         closed = true
         hidden = false
         scope.cancel()
-        replacements.clear()
-        replacementTimes.clear()
-        videoSegments.clear()
-        audioManifest = null
-        videos.clear()
-        verified.clear()
-        failedProbeSegment.clear()
-        incompatible.clear()
+        window = null
+        ready = null
+        primed = null
+        formats.clear()
+        suppressed.clear()
     }
 
     private fun log(event: String, bytes: Int = 0) {
         if (BuildConfig.DEBUG) Log.d("HiddenStreamAudio", "event=$event bytes=$bytes elapsedMs=${SystemClock.elapsedRealtime()}")
-    }
-
-    companion object {
-        private const val AUDIO_FRAGMENT = "xtra-background-audio"
-        fun isAudioSegment(uri: Uri): Boolean = uri.fragment == AUDIO_FRAGMENT
     }
 }
