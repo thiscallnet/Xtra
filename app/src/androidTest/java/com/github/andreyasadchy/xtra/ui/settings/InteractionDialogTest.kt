@@ -45,6 +45,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class InteractionDialogTest {
     @Test
@@ -150,12 +152,17 @@ class InteractionDialogTest {
     fun failedFilterSaveKeepsTheDraftEditableAndRetryWaitsForRoomToRebind() {
         val source = SavedFilter(tags = "Action,RPG").apply { id = 25 }
         var writes = 0
+        val allowFailure = CountDownLatch(1)
         val dao = object : SavedFiltersDao {
             override fun getAll() = error("No paging in this test")
             override fun insert(item: SavedFilter) = error("Unexpected insert")
             override fun delete(item: SavedFilter) = error("Unexpected delete")
             override fun update(item: SavedFilter): Int {
-                if (++writes == 1) throw android.database.sqlite.SQLiteException("Write failed")
+                if (++writes == 1) {
+                    // Keep the first write in flight until both programmatic clicks have run.
+                    check(allowFailure.await(5, TimeUnit.SECONDS))
+                    throw android.database.sqlite.SQLiteException("Write failed")
+                }
                 return 1
             }
         }
@@ -169,9 +176,13 @@ class InteractionDialogTest {
                 holder.bind(source)
                 holder.itemView.findViewById<ChipGroup>(R.id.criteria).getChildAt(0).performClick()
                 val update = holder.itemView.findViewById<View>(R.id.updateFilter)
-                update.performClick()
-                assertFalse(update.isEnabled)
-                update.performClick()
+                try {
+                    update.performClick()
+                    assertFalse(update.isEnabled)
+                    update.performClick()
+                } finally {
+                    allowFailure.countDown()
+                }
             }
             assertFalse(result().updated)
             scenario.onActivity {
