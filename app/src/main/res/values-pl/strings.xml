@@ -466,6 +466,7 @@
     <string name="search">Wyszukaj</string>
     <string name="chat_replay_unavailable">Powtórka czatu jest niedostępna</string>
     <string name="video_subscribers_only">Ten film jest dostępny tylko dla subskrybentów.</string>
+    <string name="vod_decoder_stopped">Odtwarzanie zatrzymane. Spróbuj ponownie lub zmień jakość.</string>
     <string name="player_error">Błąd odtwarzacza, ponawiam próbę…</string>
 
     <string name="playback_troubleshoot_title">Raport problemu z odtwarzaniem</string>

@@ -89,6 +89,7 @@
     <string name="search">Ara</string>
     <string name="chat_replay_unavailable">Sohbet tekrarı mevcut değil</string>
     <string name="video_subscribers_only">Bu video yalnızca aboneler tarafından izlenebilir</string>
+    <string name="vod_decoder_stopped">Oynatma durdu. Tekrar deneyin veya kaliteyi değiştirin.</string>
     <string name="player_error">Oynatıcı hatası. Tekrar deneniyor</string>
     <string name="picture_in_picture">Pencere İçinde Pencere</string>
     <string name="source_vod_start">Başlangıç: %s</string>

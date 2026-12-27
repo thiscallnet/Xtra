@@ -88,6 +88,7 @@
     <string name="search">搜索</string>
     <string name="chat_replay_unavailable">聊天记录无法重播</string>
     <string name="video_subscribers_only">此视频仅供粉丝观看</string>
+    <string name="vod_decoder_stopped">播放已停止。请重试或切换画质。</string>
     <string name="player_error">播放器错误。正在重试</string>
     <string name="picture_in_picture">子母画面</string>
     <string name="source_vod_start">开始：%s</string>

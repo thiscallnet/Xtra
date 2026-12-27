@@ -1311,6 +1311,40 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     }
                 }
                 val listener = object : Player.Listener {
+                    private val vodRecovery = VodDecoderRecovery()
+                    private var pendingDecoderRetry: Job? = null
+
+                    private fun recoverVodDecoder() {
+                        val item = controller.currentMediaItem ?: return
+                        val position = controller.currentPosition
+                        val playing = controller.playWhenReady
+                        pendingDecoderRetry = viewLifecycleOwner.lifecycleScope.launch {
+                            // Let Media3 finish the transition to idle before re-preparing.
+                            delay(350.milliseconds)
+                            if (player !== controller || controller.currentMediaItem != item ||
+                                controller.playerError?.errorCode != PlaybackException.ERROR_CODE_DECODING_FAILED
+                            ) return@launch
+                            val retryPosition = controller.currentPosition
+                            val action = vodRecovery.failure(
+                                item.mediaId, retryPosition, controller.duration,
+                                playing && controller.playWhenReady && retryPosition == position,
+                                controller.isCurrentMediaItemSeekable,
+                            )
+                            if (BuildConfig.DEBUG) Log.d("PlaybackRecovery", "vod_decoder action=$action positionMs=$position")
+                            if (action == VodDecoderRecovery.Action.MANUAL) {
+                                showPlayerError(R.string.vod_decoder_stopped) {
+                                    vodRecovery.reset()
+                                    restartPlayer("vod_decoder_manual_retry")
+                                }
+                                return@launch
+                            }
+                            if (action == VodDecoderRecovery.Action.SKIP) {
+                                controller.seekTo(position + VodDecoderRecovery.SKIP_MS)
+                            }
+                            controller.prepare()
+                        }
+                    }
+
 
                     override fun onVolumeChanged(volume: Float) {
                         if (clipAudio.muted && volume > 0f) player?.volume = 0f
@@ -1510,6 +1544,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
                     override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                         if (videoType == VIDEO && reason == Player.DISCONTINUITY_REASON_SEEK) {
+                            vodRecovery.onSeek(oldPosition.positionMs, newPosition.positionMs)
                             val pendingPosition = viewModel.pendingVodStartupPositionMs
                             if (pendingPosition != null &&
                                 !vodStartupPositionsAreClose(newPosition.positionMs, pendingPosition)
@@ -1698,6 +1733,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 )
                             }
                         }
+                        pendingDecoderRetry?.cancel()
                         viewModel.pendingVideoQuality = null
                         if (onLiveRewindPlaybackError(error)) return
                         if (isLiveRewindActiveOrSwitching()) return
@@ -1751,6 +1787,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 }
                             }
                             VIDEO -> {
+                                if (decoderFailure && controller.currentMediaItem != null) {
+                                    recoverVodDecoder()
+                                    return
+                                }
                                 player?.sendCustomCommand(
                                     SessionCommand(PlaybackService.GET_ERROR_CODE, Bundle.EMPTY),
                                     Bundle.EMPTY
