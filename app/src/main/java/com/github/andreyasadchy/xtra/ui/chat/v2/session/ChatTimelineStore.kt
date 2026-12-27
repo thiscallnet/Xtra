@@ -285,11 +285,10 @@ class ChatTimelineStore(
                         }
                     }
                     is TimelineOperation.Delete -> {
+                        // The notice arrives separately. Keep late history eligible and the append cursor intact.
+                        if (operation.displayMode == ChatModerationDisplayMode.NOTICE) continue
                         archive.delete(operation.id, operation.displayMode)
                         when (operation.displayMode) {
-                            // NOTICE leaves no tombstone: a message which was deleted before
-                            // recent-history reconciliation must still be rendered with its
-                            // notice when it eventually arrives.
                             ChatModerationDisplayMode.NOTICE -> Unit
                             ChatModerationDisplayMode.HIDE -> {
                                 deletedMessages[operation.id] = ChatModerationDisplayMode.HIDE
