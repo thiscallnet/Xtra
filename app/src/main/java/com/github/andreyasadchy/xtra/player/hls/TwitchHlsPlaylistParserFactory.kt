@@ -300,16 +300,6 @@ class TwitchHlsPlaylistParserFactory(
                     playlistText = finalAdaptation.playlistText,
                 )
             }
-            val hints = finalAdaptation.diagnostics
-            if (lowLatencyEnabled && parsed is HlsMediaPlaylist && !parsed.hasEndTag &&
-                !hints.standardLowLatencyTagsPresent && !hints.hasExtXMap &&
-                (hints.twitchPrefetchTranslated || !hints.twitchPrefetchDetected) &&
-                !TwitchVaftDetector.requiresVaft(parsed)
-            ) {
-                parsed = partHistory.publish(
-                    parsed, previousMediaPlaylist ?: cachedPrevious?.playlist, hints.twitchPrefetchTranslated,
-                )
-            }
             val continuityAdjustment = preserveProgramDateTimeContinuity(
                 previousPlaylist = continuityPrevious,
                 updatedPlaylist = parsed as? HlsMediaPlaylist,
@@ -318,12 +308,32 @@ class TwitchHlsPlaylistParserFactory(
             )
             if (continuityAdjustment != null) parsed = continuityAdjustment.playlist
             val programDateTimeShiftMs = continuityAdjustment?.shiftMs
-            val compatible = transform(uri, TwitchMultivariantPlaylistCompatibility.apply(
+            var compatible = transform(uri, TwitchMultivariantPlaylistCompatibility.apply(
                 parsed = parsed,
                 rawPlaylist = finalAdaptation.playlistText,
                 preferInitialVariant = preferInitialVariant,
                 playlistUri = uri,
             ))
+            // The controlled feed rebuilds the segment list and can renumber the window.
+            // Promote on the exact timeline Media3 sees, after filtering and rebasing.
+            val hints = finalAdaptation.diagnostics
+            if (lowLatencyEnabled && parsed is HlsMediaPlaylist && compatible is HlsMediaPlaylist &&
+                !parsed.hasEndTag && !compatible.hasEndTag &&
+                !hints.standardLowLatencyTagsPresent && !hints.hasExtXMap &&
+                (hints.twitchPrefetchTranslated || !hints.twitchPrefetchDetected) &&
+                !TwitchVaftDetector.requiresVaft(parsed)
+            ) {
+                val incoming = parsed.trailingParts.singleOrNull()
+                val outgoing = compatible.trailingParts.singleOrNull()
+                // Never mark an alternate feed's unrelated LL-HLS part as synthetic.
+                val translated = hints.twitchPrefetchTranslated && incoming != null && outgoing != null &&
+                    (incoming === outgoing ||
+                        UriUtil.resolve(parsed.baseUri, incoming.url) == UriUtil.resolve(compatible.baseUri, outgoing.url))
+                val previous = previousMediaPlaylist ?: cachedPrevious?.takeUnless { it.transformed }?.playlist
+                val published = partHistory.publish(compatible, previous, translated)
+                if (compatible === parsed) parsed = published
+                compatible = published
+            }
             val compatibleMediaPlaylist = compatible as? HlsMediaPlaylist
             val collectExpandedDiagnostics = BuildConfig.DEBUG || BuildConfig.PERF_DIAGNOSTICS
             val finalDiagnostics = finalAdaptation.diagnostics.copy(

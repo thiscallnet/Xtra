@@ -24,15 +24,33 @@ class NativeTransportTest {
     private val format = Format.Builder().setCodecs("avc1.42C00A").build()
 
     @Test
+    fun fullNetworkBatchPreservesUnsignedRunLengthAndTail() {
+        val packets = 176
+        val data = ByteArray(188 * packets + 17) { 42 }
+        repeat(packets) { i ->
+            byteArrayOf(0x47, 1, 1, 0x10).copyInto(data, i * 188)
+            data.fill(i.toByte(), i * 188 + 4, (i + 1) * 188)
+        }
+        val runs = ByteArray(packets)
+        assertTrue(NativeTransport.available)
+        assertEquals(175, NativeTransport.compactBytes(data, packets, 257, runs))
+        assertEquals(176, runs[0].toInt() and 0xff)
+        repeat(packets) { i ->
+            assertArrayEquals(ByteArray(184) { i.toByte() }, data.copyOfRange(4 + i * 184, 4 + (i + 1) * 184))
+        }
+        assertArrayEquals(ByteArray(17) { 42 }, data.copyOfRange(packets * 188, data.size))
+    }
+
+    @Test
     fun rejectsInvalidLengthsAndSyncBeforeChangingInput() {
         assertTrue(NativeTransport.available)
         val data = fixture().also { it[it.lastIndex - 187] = 0 }
         val original = data.copyOf()
-        val runs = IntArray(128)
+        val runs = ByteArray(128)
         for (count in listOf(-1, 0, data.size / 188, data.size / 188 + 1, Int.MAX_VALUE)) {
-            assertEquals(-1, NativeTransport.compact(data, count, 481, runs))
+            assertEquals(-1, NativeTransport.compactBytes(data, count, 481, runs))
         }
-        assertEquals(-1, NativeTransport.compact(data, 10, 481, IntArray(9)))
+        assertEquals(-1, NativeTransport.compactBytes(data, 10, 481, ByteArray(9)))
         assertArrayEquals(original, data)
     }
 
@@ -76,10 +94,10 @@ class NativeTransportTest {
         }
         data[10 * 188 + 1] = 0x41
         val original = data.copyOf()
-        val runs = IntArray(12)
+        val runs = ByteArray(12)
         assertTrue(NativeTransport.available)
-        assertEquals(5, NativeTransport.compact(data, 12, 257, runs))
-        assertArrayEquals(intArrayOf(3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0), runs)
+        assertEquals(5, NativeTransport.compactBytes(data, 12, 257, runs))
+        assertArrayEquals(byteArrayOf(3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0), runs)
         for (i in listOf(3, 7, 10, 11)) {
             val range = i * 188 until (i + 1) * 188
             assertArrayEquals(original.sliceArray(range), data.sliceArray(range))
@@ -122,7 +140,7 @@ class NativeTransportTest {
         assertEquals(-1L, merged)
     }
 
-    private fun extract(factory: HlsExtractorFactory, bytes: ByteArray, limit: Int = 32768, codecs: String? = format.codecs): Pair<Output, Long> {
+    internal fun extract(factory: HlsExtractorFactory, bytes: ByteArray, limit: Int = 32768, codecs: String? = format.codecs): Pair<Output, Long> {
         val source = bytes.inputStream()
         val input = DefaultExtractorInput({ dst, at, n -> source.read(dst, at, minOf(n, limit)) }, 0, bytes.size.toLong())
         val extractor = factory.createExtractor(
@@ -153,7 +171,7 @@ class NativeTransportTest {
         return out.toByteArray()
     }
 
-    private class Output : ExtractorOutput, TrackOutput {
+    internal class Output : ExtractorOutput, TrackOutput {
         val data = ByteArrayOutputStream()
         val events = mutableListOf<Triple<Long, Int, Int>>()
         override fun track(id: Int, type: Int) = this

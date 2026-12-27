@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.player.hls
 import android.net.Uri
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import com.github.andreyasadchy.xtra.ui.player.PlaybackVideoDiagnosticsStore
 import com.github.andreyasadchy.xtra.util.m3u8.TwitchVaftDetector
 import java.io.ByteArrayInputStream
@@ -106,6 +107,68 @@ class TwitchHlsPlaylistParserFactoryTest {
         assertTrue(refresh("101.ts", "#EXT-X-DISCONTINUITY").segments.single().parts.isEmpty())
         assertTrue(refresh("101.ts", "#EXT-X-BYTERANGE:188@0").segments.single().parts.isEmpty())
         assertTrue(refresh("101.ts", "#EXT-X-GAP").segments.single().parts.isEmpty())
+    }
+
+    @Test
+    fun replacementFeedPartIsNotPromotedEvenWhenItsUrlIsCommitted() {
+        val alternate = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true).createPlaylistParser().parse(
+            streamUri,
+            playlistBytes(
+                """
+                #EXTM3U
+                #EXT-X-TARGETDURATION:2
+                #EXT-X-MEDIA-SEQUENCE:100
+                #EXT-X-PART-INF:PART-TARGET=1.0
+                #EXTINF:2.0,
+                100.ts
+                #EXT-X-PART:DURATION=1.0,URI="alternate.ts",INDEPENDENT=YES
+                """,
+            ),
+        ) as HlsMediaPlaylist
+        val factory = TwitchHlsPlaylistParserFactory(
+            lowLatencyEnabled = true,
+            transform = { _, playlist ->
+                if (playlist is HlsMediaPlaylist && playlist.trailingParts.isNotEmpty()) {
+                    assertEquals("101.ts", playlist.trailingParts.single().url)
+                    alternate
+                } else playlist
+            },
+        )
+        val published = factory.refreshSegment("100.ts", hint = "101.ts")
+        assertEquals("alternate.ts", published.trailingParts.single().url)
+        val committed = factory.refreshSegment("alternate.ts", previous = published)
+        assertTrue(committed.segments.single().parts.isEmpty())
+    }
+
+    @Test
+    fun renewedSignatureDoesNotPromoteTheOldPrefetch() {
+        val factory = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = true)
+        val published = factory.refreshSegment("100.ts", hint = "101.ts?sig=old")
+        assertEquals("101.ts?sig=old", published.trailingParts.single().url)
+        val committed = factory.refreshSegment("101.ts?sig=new", previous = published)
+        assertEquals("101.ts?sig=new", committed.segments.single().url)
+        assertTrue(committed.segments.single().parts.isEmpty())
+    }
+
+    private val streamUri = Uri.parse("https://video.example.test/live/stream.m3u8")
+
+    private fun TwitchHlsPlaylistParserFactory.refreshSegment(
+        segment: String,
+        hint: String? = null,
+        previous: HlsMediaPlaylist? = null,
+    ): HlsMediaPlaylist {
+        val master = HlsMultivariantPlaylist.createSingleVariantMultivariantPlaylist(streamUri.toString())
+        return createPlaylistParser(master, previous).parse(
+            streamUri,
+            playlistBytes(buildString {
+                appendLine("#EXTM3U")
+                appendLine("#EXT-X-TARGETDURATION:2")
+                appendLine("#EXT-X-MEDIA-SEQUENCE:${if (previous == null) 100 else 101}")
+                appendLine("#EXTINF:2.0,")
+                appendLine(segment)
+                if (hint != null) appendLine("#EXT-X-TWITCH-PREFETCH:$hint")
+            }),
+        ) as HlsMediaPlaylist
     }
 
     @Test
