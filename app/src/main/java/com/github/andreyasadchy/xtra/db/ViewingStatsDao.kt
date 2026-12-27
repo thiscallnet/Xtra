@@ -349,6 +349,8 @@ interface ViewingStatsDao {
         contentType: String? = null,
     ): List<ViewingStatsChannelRow>
 
+    // LIMIT -1 keeps every row while discouraging SQLite from flattening filtered
+    // and rescanning viewing_intervals for each category metadata lookup.
     @Query(
         """
         WITH filtered AS (
@@ -387,6 +389,7 @@ interface ViewingStatsDao {
                     END
                   ) = :categoryKey)
               AND (:contentType IS NULL OR content_type = :contentType)
+            LIMIT -1
         ), totals AS (
             SELECT
                 category_key,

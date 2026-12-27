@@ -361,6 +361,32 @@ class ViewingStatsAggregationTest {
     }
 
     @Test
+    fun categoryTotalsClipBeforeRankingAndUseLatestMetadataOnEqualEndTimes() = runBlocking {
+        val dao = database.viewingStats()
+        val session = insertSession("channel-a", 0L, 200L, 200L)
+        dao.insertInterval(interval(session, 0L, 200L, "A").copy(
+            categoryId = null, categoryName = " Game ", categoryImage = "old",
+        ))
+        dao.insertInterval(interval(session, 100L, 200L, "A").copy(
+            categoryId = "", categoryName = "GAME", categoryImage = null,
+        ))
+        dao.insertInterval(interval(session, 50L, 150L, "A").copy(
+            categoryId = "other", categoryName = "Other",
+        ))
+        dao.insertInterval(interval(session, 0L, 200L, "A").copy(categoryName = "  "))
+
+        val all = dao.getCategoryTotals(50L, 150L, Int.MAX_VALUE)
+        assertEquals(
+            listOf(
+                ViewingStatsCategoryRow("name:game", "", "GAME", null, 150L, 1L),
+                ViewingStatsCategoryRow("other", "other", "Other", null, 100L, 1L),
+            ),
+            all,
+        )
+        assertEquals(all.take(1), dao.getCategoryTotals(50L, 150L, 1))
+    }
+
+    @Test
     fun aggregatePresentationMetadataComesFromNewestInterval() = runBlocking {
         val oldStart = 1_720_000_000_000L - 2 * HOUR
         val newStart = 1_720_000_000_000L - HOUR
