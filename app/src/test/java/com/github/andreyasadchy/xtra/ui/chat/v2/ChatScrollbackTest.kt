@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.chat.v2
 
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.*
 import com.github.andreyasadchy.xtra.ui.chat.v2.session.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
@@ -20,6 +21,71 @@ class ChatScrollbackTest {
         kind = ChatMessageKind.CHAT,
         twitchType = TwitchChatMessageType.UserIntro,
     )
+
+    @Test
+    fun noticeOnlyDeleteKeepsSeparateNoticeOnAppendPath() = runTest {
+        val store = ChatTimelineStore(backgroundScope, maxSize = 600, scrollbackLimit = 1500)
+        val input = List(900, ::message)
+        store.apply(TimelineOperation.Append(input))
+        val initial = store.versionedSnapshot()
+        val notice = message(901).copy(
+            kind = ChatMessageKind.SYSTEM, user = null, badges = emptyList(), segments = emptyList(),
+            systemText = "Message deleted",
+        )
+        val event = ChatEvent.Message(notice)
+
+        store.accept(ChatEvent.Delete(input.last().id, "delete", 900))
+        store.accept(event)
+
+        val update = store.versionedSnapshotAfter(initial.version)
+        assertEquals(initial.version + 1, update.version)
+        assertEquals(initial.version, update.baseVersion)
+        assertEquals(ChatTimelineDelta.Append(listOf(notice), 1, 600), update.delta)
+        assertTrue(update.messages.isEmpty())
+        store.accept(event)
+        assertEquals(input.takeLast(599) + notice, store.snapshot())
+    }
+
+    @Test
+    fun standaloneNoticeDeletesPreserveArchiveVersionAndLateHistory() = runTest {
+        val store = ChatTimelineStore(backgroundScope, maxSize = 200, scrollbackLimit = 600)
+        val input = List(500, ::message)
+        store.apply(TimelineOperation.Append(input))
+        val initial = store.versionedSnapshot()
+        val anchor = input[100].id
+        val page = store.readWindow(anchor, 50).page!!
+        val late = message(501)
+
+        store.accept(ChatEvent.Delete(anchor, "archived", 502))
+        store.accept(ChatEvent.Delete(late.id, "late", 503))
+        assertEquals(initial, store.versionedSnapshot())
+        assertEquals(initial.version, store.versions.first())
+        assertEquals(page, store.readWindow(anchor, 50).page)
+
+        val notice = message(504).copy(kind = ChatMessageKind.NOTICE)
+        store.accept(ChatEvent.Notice(notice, "notice", 504))
+        val update = store.versionedSnapshotAfter(initial.version)
+        assertEquals(ChatTimelineDelta.Append(listOf(notice), 1, 200), update.delta)
+        store.apply(TimelineOperation.Reconcile(listOf(late)))
+        assertEquals(listOf(late, notice), store.snapshot().takeLast(2))
+    }
+
+    @Test
+    fun hideAndStrikeStillPublishFullUpdatesWithoutSeparateNotices() = runTest {
+        val store = ChatTimelineStore(backgroundScope)
+        val input = List(2, ::message)
+        store.apply(TimelineOperation.Append(input))
+        val initial = store.versionedSnapshot()
+        store.accept(ChatEvent.Delete(input[0].id, "hide", 2, ChatModerationDisplayMode.HIDE))
+        val hidden = store.versionedSnapshotAfter(initial.version)
+        assertEquals(ChatTimelineDelta.Full, hidden.delta)
+        assertEquals(listOf(input[1]), hidden.messages)
+
+        store.accept(ChatEvent.Delete(input[1].id, "strike", 3, ChatModerationDisplayMode.STRIKETHROUGH))
+        val struck = store.versionedSnapshotAfter(hidden.version)
+        assertEquals(ChatTimelineDelta.Full, struck.delta)
+        assertEquals(ChatUserClearReason.MESSAGE_DELETED, struck.messages.single().moderation?.reason)
+    }
 
     @Test
     fun boundedArchiveRoundTripsAcrossBlocksAndLiveTail() = runTest {

@@ -335,6 +335,14 @@ class PlayerSettingsDialog : BottomSheetDialogFragment() {
                     }
                 }
             }
+            val player = parentFragment as? Media3PlayerFragment
+            if (player?.momentKey() != null) {
+                menuMoments.isVisible = true
+                menuMoments.setOnClickListener {
+                    VodMomentsDialog().show(player.childFragmentManager, "closeOnPip")
+                    dismiss()
+                }
+            }
             if (type == PlaybackContract.VIDEO) {
                 if (arguments.getBoolean(VOD_GAMES)) {
                     setVodGames()

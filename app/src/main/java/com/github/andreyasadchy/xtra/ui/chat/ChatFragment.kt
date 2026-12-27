@@ -1792,14 +1792,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                     if (!useChatV2) {
                         viewLifecycleOwner.lifecycleScope.launch {
                             repeatOnLifecycle(Lifecycle.State.STARTED) {
+                                val window = ReplayMessageWindow(viewModel::chatSnapshot, ::replayMessageToV2)
+                                val mutations: Flow<ChatViewModel.ChatMutation?> = viewModel.chatMutations
                                 combine(
-                                    viewModel.chatMutations.map { Unit }.onStart { emit(Unit) },
+                                    mutations.onStart { emit(null) },
                                     viewModel.replayCatalogRevision.map { revision ->
                                         withContext(Dispatchers.Default) { replayCatalogSnapshot(revision) }
                                     },
-                                ) { _, catalog -> catalog }.collect { catalog ->
-                                    val messages = viewModel.chatSnapshot().messages.map(::replayMessageToV2)
-                                    chatV2Renderer?.replaceExternalMessages(messages, catalog)
+                                ) { mutation, catalog -> mutation to catalog }.collect { (mutation, catalog) ->
+                                    val update = window.update(mutation, catalog.revision, viewModel.currentChatRevision())
+                                    if (update != null) chatV2Renderer?.publishReplay(update, catalog)
                                 }
                             }
                         }
@@ -2524,6 +2526,11 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     fun startReplayChatLoad() {
         viewModel.startReplayChatLoad()
     }
+
+    internal fun replayPreview(row: ReplayMoments.Row, timestamp: String) =
+        row.message?.let { chatV2Renderer?.replayPreview(replayMessageToV2(it), timestamp) }
+
+    internal fun replaySnapshot() = viewModel.replaySnapshot()
 
     fun updatePosition(position: Long) {
         viewModel.updatePosition(position)

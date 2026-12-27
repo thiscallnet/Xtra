@@ -3699,6 +3699,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun getCurrentPosition() = player?.currentPosition
+    override fun momentDuration() = player?.duration?.takeIf { it > 0 } ?: super.momentDuration()
 
     override fun isPlaybackRequested(): Boolean = player?.let { currentPlayer ->
         currentPlayer.playWhenReady && currentPlayer.playbackState != Player.STATE_ENDED

@@ -1,5 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="vod_moments">Momen VOD</string>
+    <string name="vod_moments_search">Cari di obrolan tayangan ulang terbaru</string>
+    <string name="vod_moments_activity">Aktivitas obrolan tayangan ulang terbaru</string>
+    <string name="vod_moments_save">Simpan %1$s</string>
+    <string name="vod_moments_previous">Sebelumnya</string>
     <string name="settings_chat_compress_gifts">Kelompokkan hadiah langganan</string>
     <string name="settings_chat_compress_gifts_summary">Untuk hadiah 5 langganan atau lebih, tampilkan ringkasan dan sembunyikan notifikasi tiap penerima.</string>
     <string name="discover">Temukan</string>

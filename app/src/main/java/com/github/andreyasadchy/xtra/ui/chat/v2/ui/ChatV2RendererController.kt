@@ -11,6 +11,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.ChatStripes
+import com.github.andreyasadchy.xtra.ui.chat.ReplayMessageWindow
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
@@ -307,6 +308,23 @@ class ChatV2RendererController(
         historyPage = null
     }
 
+    internal fun replayPreview(message: ChatMessage, timestamp: String): ChatMessageTextView {
+        val row = compileForInteraction(message)
+        return ChatMessageTextView(recyclerView.context, assets, displayOnly = true).apply {
+            timelineLineHeightPx = renderStyle.emoteHeightPx
+            setEdgePaddingDp(0)
+            setMessageTextSizeSp(renderStyle.textSizeSp)
+            setAnimateGifs(renderStyle.animateGifs)
+            messageTextColor?.let(::setTextColor)
+            bind(row.copy(
+                timestampText = timestamp,
+                timestampColor = secondaryTextColor ?: row.timestampColor,
+                accessibilityText = "$timestamp ${row.accessibilityText}",
+                background = Color.TRANSPARENT,
+            ))
+        }
+    }
+
     /** Compiles an interaction-only row with the renderer's current style and catalog. */
     internal fun compileForInteraction(message: ChatMessage): ChatRowUiModel = presentation.resolve(
         message,
@@ -318,13 +336,14 @@ class ChatV2RendererController(
         messages: List<ChatMessage>,
         catalog: ChatCatalogSnapshot = ChatCatalogSnapshot(revision = 0L),
     ) {
-        val previousMessages = externalMessages
-        externalMessages = messages.toList()
+        publishReplay(ReplayMessageWindow.Update(messages.toList()), catalog)
+    }
+
+    internal suspend fun publishReplay(update: ReplayMessageWindow.Update, catalog: ChatCatalogSnapshot) {
+        externalTimelineDelta = update.deltaFor(externalMessages)
+        externalMessages = update.messages
         externalCatalog = catalog
         externalTimelineVersion++
-        externalTimelineDelta = previousMessages
-            ?.let { externalAppendDelta(it, messages) }
-            ?: ChatTimelineDelta.Full
         publishExternalMessagesIfVisible()
     }
 
@@ -355,28 +374,6 @@ class ChatV2RendererController(
             ),
         )
         externalTimelineDelta = ChatTimelineDelta.Full
-    }
-
-    private fun externalAppendDelta(
-        previous: List<ChatMessage>,
-        current: List<ChatMessage>,
-    ): ChatTimelineDelta.Append? {
-        val firstCurrentId = current.firstOrNull()?.id ?: return null
-        val retainedStart = previous.indexOfFirst { it.id == firstCurrentId }
-        if (retainedStart < 0) return null
-        val retainedCount = previous.size - retainedStart
-        if (current.size < retainedCount) return null
-        if (!previous.subList(retainedStart, previous.size).indices.all { index ->
-                previous[retainedStart + index].id == current[index].id
-            }
-        ) {
-            return null
-        }
-        return ChatTimelineDelta.Append(
-            messages = current.drop(retainedCount),
-            evictedCount = retainedStart,
-            resultingSize = current.size,
-        )
     }
 
     fun attach(owner: LifecycleOwner) {

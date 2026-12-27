@@ -44,7 +44,6 @@ import com.github.andreyasadchy.xtra.util.NetworkUtils
 import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
 import com.github.andreyasadchy.xtra.util.NetworkUtils.readBytesLimited
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
-import com.github.andreyasadchy.xtra.util.createOrFindDirectory
 import com.github.andreyasadchy.xtra.util.createOrFindDocument
 import com.github.andreyasadchy.xtra.util.m3u8.MediaPlaylist
 import com.github.andreyasadchy.xtra.util.m3u8.PlaylistUtils
@@ -226,6 +225,7 @@ class VideoDownloadService : LifecycleService() {
                 }
                 sendNotification(offlineVideo, downloadProgress)
                 var failureStatus: Int? = null
+                var finished = false
                 val isVod = offlineVideo.sourceUrl?.substringBefore('?')?.endsWith(".m3u8") == true
                 try {
                     val sourceUrl = offlineVideo.sourceUrl!!
@@ -238,6 +238,7 @@ class VideoDownloadService : LifecycleService() {
                     } else {
                         downloadClip(offlineVideo, downloadProgress, sourceUrl)
                     }
+                    finished = failureStatus == null
                 } catch (e: CancellationException) {
                     ensureActive()
                 } catch (e: DownloadStorageException) {
@@ -258,7 +259,7 @@ class VideoDownloadService : LifecycleService() {
                     }
                     Log.w("VideoDownloadService", "Download interrupted: ${e.javaClass.simpleName}")
                 }
-                val done = failureStatus == null && downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
+                val done = finished && downloadProgress.progress >= downloadProgress.maxProgress && (!offlineVideo.downloadChat || downloadProgress.chatProgress >= downloadProgress.maxChatProgress)
                 xtraModule.offlineVideosRepository.update(offlineVideo.apply {
                     status = when {
                         done -> OfflineVideo.STATUS_DOWNLOADED
@@ -419,13 +420,13 @@ class VideoDownloadService : LifecycleService() {
         )
         val media = segments.map { it.copy(uri = it.uri.replace("-unmuted", "-muted")) }
         val urlPath = sourceUrl.substringBefore('?').substringBeforeLast('/') + "/"
-        staging.withBatch { directory ->
-            val transfer = VodSegmentTransfer(directory) { uri, output -> fetch(urlPath + uri, output) }
-            if (offlineVideo.playlistToFile) {
+        if (offlineVideo.playlistToFile) {
+            staging.withBatch { directory ->
+                val transfer = VodSegmentTransfer(directory) { uri, output -> fetch(urlPath + uri, output) }
                 downloadPlaylistToFile(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
-            } else {
-                downloadPlaylist(offlineVideo, downloadProgress, repository, transfer, path, playlist, media)
             }
+        } else {
+            downloadPlaylist(offlineVideo, downloadProgress, repository, urlPath, fetch, path, playlist, media)
         }
     }
 
@@ -488,141 +489,23 @@ class VideoDownloadService : LifecycleService() {
         chatJob.join()
     }
 
-    private suspend fun downloadPlaylist(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, repository: OfflineVideosRepository, transfer: VodSegmentTransfer, path: String, playlist: MediaPlaylist, segments: List<Segment>) = withContext(Dispatchers.IO) {
-        val isShared = path.toUri().scheme == ContentResolver.SCHEME_CONTENT
-        val videoDirectoryName = if (!offlineVideo.videoId.isNullOrBlank()) {
-            "${offlineVideo.videoId}${offlineVideo.quality ?: ""}"
-        } else {
-            "${offlineVideo.downloadDate}"
+    private suspend fun downloadPlaylist(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, repository: OfflineVideosRepository, urlPath: String, fetch: suspend (String, OutputStream) -> Unit, path: String, playlist: MediaPlaylist, segments: List<Segment>) = withContext(Dispatchers.IO) {
+        if (segments.size != downloadProgress.maxProgress || downloadProgress.progress !in 0..segments.size) {
+            throw DownloadStorageException("VOD range changed during download")
         }
-        val videoDirectoryUri = if (isShared) {
-            val documentId = DocumentsContract.getTreeDocumentId(path.toUri())
-            val directoryUri = DocumentsContract.buildDocumentUriUsingTree(path.toUri(), documentId)
-            contentResolver.createOrFindDirectory(directoryUri, videoDirectoryName).toString()
-        } else {
-            val videoDirectoryUri = "$path${File.separator}$videoDirectoryName${File.separator}"
-            File(videoDirectoryUri).mkdir()
-            videoDirectoryUri
-        }
-        val sharedSegmentUris = if (isShared) {
-            segments.associate { segment ->
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                fileName to contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/octet-stream",
-                    fileName,
-                )
-            }
-        } else emptyMap()
-        val sharedInitSegmentUri = if (isShared) {
-            playlist.initSegmentUri?.let { uri ->
-                val fileName = uri.substringAfterLast("%2F").substringAfterLast("/")
-                contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/octet-stream",
-                    fileName,
-                )
-            }
-        } else null
-        val storedSegments = if (isShared) {
-            segments.map { segment ->
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                segment.copy(uri = sharedSegmentUris.getValue(fileName).toString())
-            }
-        } else segments
-        val playlistFileUri = if (!offlineVideo.url.isNullOrBlank()) {
-            offlineVideo.url!!
-        } else {
-            val playlistFileUri = if (isShared) {
-                val fileName = "${offlineVideo.downloadDate}.m3u8"
-                val playlistDocumentUri = contentResolver.createOrFindDocument(
-                    videoDirectoryUri.toUri(),
-                    "application/vnd.apple.mpegurl",
-                    fileName,
-                )
-                openOutputStream(playlistDocumentUri, "wt").use {
-                    PlaylistUtils.writeMediaPlaylist(playlist.copy(
-                        initSegmentUri = sharedInitSegmentUri?.toString(),
-                        segments = storedSegments,
-                    ), it)
-                }
-                playlistDocumentUri.toString()
-            } else {
-                val playlistFileUri = "$videoDirectoryUri${offlineVideo.downloadDate}.m3u8"
-                FileOutputStream(playlistFileUri).use {
-                    PlaylistUtils.writeMediaPlaylist(playlist.copy(segments = segments), it)
-                }
-                playlistFileUri
-            }
-            if (playlist.initSegmentUri != null) {
-                val initSegmentFileUri = if (isShared) {
-                    sharedInitSegmentUri!!.toString()
-                } else {
-                    videoDirectoryUri + playlist.initSegmentUri
-                }
-                transfer.write(playlist.initSegmentUri) {
-                    if (isShared) openOutputStream(initSegmentFileUri.toUri()) else FileOutputStream(initSegmentFileUri)
-                }
-            }
-            repository.update(offlineVideo.apply {
-                url = playlistFileUri
-            })
-            playlistFileUri
-        }
-        val downloadedSegments = hashSetOf<String>()
-        if (isShared) {
-            val playlists = repository.getPlaylists().mapNotNull { video ->
-                video.url?.takeIf {
-                    it.toUri().scheme == ContentResolver.SCHEME_CONTENT
-                            && it.substringBeforeLast("%2F") == videoDirectoryUri
-                            && it != playlistFileUri
-                }
-            }
-            playlists.forEach { uri ->
-                try {
-                    val p = contentResolver.openInputStream(uri.toUri())!!.use {
-                        PlaylistUtils.parseMediaPlaylist(it)
-                    }
-                    p.segments.forEach { downloadedSegments.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-
-                }
-            }
-        } else {
-            val playlists = File(videoDirectoryUri).listFiles { it.extension == "m3u8" && it.path != playlistFileUri }
-            playlists?.forEach { file ->
-                val p = PlaylistUtils.parseMediaPlaylist(file.inputStream())
-                p.segments.forEach { downloadedSegments.add(it.uri.substringAfterLast("%2F").substringAfterLast("/")) }
-            }
-        }
-        downloadProgress.lastSaved = System.currentTimeMillis()
-        val chatJob = launch(Dispatchers.IO) {
+        val storage = VodPlaylistStorage(this@VideoDownloadService)
+        val chatJob = launch(Dispatchers.IO, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             startChatJob(offlineVideo, downloadProgress, path)
         }
-        DownloadIo.forEachParallelOrdered(
-            items = segments.drop(downloadProgress.progress),
-            concurrency = 10,
-            fetch = { segment ->
-                val fileUri = if (isShared) {
-                    val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                    sharedSegmentUris.getValue(fileName).toString()
-                } else {
-                    videoDirectoryUri + segment.uri
-                }
-                val fileName = segment.uri.substringAfterLast("%2F").substringAfterLast("/")
-                val exists = if (isShared) {
-                    true
-                } else {
-                    File(fileUri).exists()
-                }
-                if (!exists || !downloadedSegments.contains(fileName)) {
-                    transfer.write(segment.uri) {
-                        if (isShared) openOutputStream(fileUri.toUri(), "wt") else FileOutputStream(fileUri)
-                    }
-                }
+        downloadProgress.lastSaved = System.currentTimeMillis()
+        storage.download(
+            offlineVideo, path, urlPath, playlist.copy(segments = segments), downloadProgress.progress,
+            onPrepared = { url ->
+                repository.update(offlineVideo.apply { this.url = url })
+                chatJob.start()
             },
-            consume = { _, _ ->
+            fetch = { uri, output -> fetch(urlPath + uri, output) },
+            onCommitted = {
                 downloadProgress.commitSegment(0)
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)

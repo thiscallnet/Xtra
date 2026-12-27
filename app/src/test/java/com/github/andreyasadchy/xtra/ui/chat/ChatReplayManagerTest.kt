@@ -283,7 +283,10 @@ class ChatReplayManagerTest {
         var position = 50_000L
         val manager = ChatReplayManagerLocal(null, { position }, { 1f }, this,
             object : ChatReplayManager.Listener {
-                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+                override suspend fun onReplayMessage(message: ChatMessage, positionMs: Long) {
+                    assertEquals(message.id!!.toLong() * 1000 - 10_000L, positionMs)
+                    received.send(message.id)
+                }
             })
         try {
             manager.startLoad()

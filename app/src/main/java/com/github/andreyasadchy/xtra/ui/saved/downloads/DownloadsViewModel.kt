@@ -39,6 +39,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.FileNotFoundException
+import com.github.andreyasadchy.xtra.ui.download.VodSegmentStore
+import com.github.andreyasadchy.xtra.ui.download.documentIdentity
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -947,8 +949,11 @@ class DownloadsViewModel(
         return (if (file.isAbsolute || directory == null) file else File(directory, value)).canonicalFile
     }
 
+    private val segmentStore by lazy { VodSegmentStore(File(applicationContext.noBackupFilesDir, "vod-segments")) }
+
     private fun deleteFile(file: File) {
         Files.deleteIfExists(file.toPath())
+        segmentStore.forget(file.path)
     }
 
     // Some providers report a generic delete failure for an already removed document.
@@ -962,6 +967,11 @@ class DownloadsViewModel(
     }
 
     private fun deleteDocument(uri: Uri) {
+        removeDocument(uri)
+        if (DocumentsContract.isDocumentUri(applicationContext, uri)) segmentStore.forget(documentIdentity(uri))
+    }
+
+    private fun removeDocument(uri: Uri) {
         try {
             if (DocumentsContract.deleteDocument(applicationContext.contentResolver, uri)) return
         } catch (_: FileNotFoundException) {
