@@ -398,6 +398,18 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
   // operation.open() calls ensure writes into the buffer are visible to reads made by the calling
   // thread.
   @Nullable private ByteBuffer readBuffer;
+  // Loader-owned. HttpEngine can write only to the pending buffer until its callback signals.
+  @VisibleForTesting
+  public boolean isReadAheadActive() {
+    return pipelined;
+  }
+
+  private boolean pipelined;
+  @Nullable private ByteBuffer spare;
+  @Nullable private ByteBuffer pending;
+  private long waitNanos;
+  private int reads;
+  private int readyReads;
 
   // Written from the HttpEngine thread only. operation.open() calls ensure writes are visible to
   // reads
@@ -650,8 +662,45 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
     transferStarted(dataSpec);
 
     skipFully(bytesToSkip, dataSpec);
+    pipelined = dataSpec.customData == NativeSegment.INSTANCE
+        && dataSpec.position == 0 && dataSpec.length == C.LENGTH_UNSET
+        && dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET;
     recordRequestObservation(responseInfo.getUrl(), nativeProxyRoute(responseInfo), null);
     return bytesRemaining;
+  }
+
+  // At most one asynchronous read overlaps consumption of the previous native buffer.
+  // Never speculate across segment boundaries or start another request.
+  private ByteBuffer readableBuffer() throws HttpDataSourceException {
+    ByteBuffer current = getOrCreateReadBuffer();
+    if (current.hasRemaining()) return current;
+    DataSpec spec = castNonNull(currentDataSpec);
+    if (pending != null) {
+      ByteBuffer next = pending;
+      pending = null;
+      awaitRead(next, spec);
+      spare = current;
+      readBuffer = current = next;
+    } else {
+      operation.close();
+      current.clear();
+      readInternal(current, spec);
+    }
+    current.flip();
+    if (finished) {
+      bytesRemaining = 0;
+      return current;
+    }
+    checkState(current.hasRemaining());
+    if (pipelined && (bytesRemaining == C.LENGTH_UNSET || bytesRemaining > current.remaining())) {
+      ByteBuffer next = spare != null ? spare : ByteBuffer.allocateDirect(READ_BUFFER_SIZE_BYTES);
+      spare = null;
+      next.clear();
+      operation.close();
+      pending = next;
+      castNonNull(currentUrlRequestWrapper).read(next);
+    }
+    return current;
   }
 
   @UnstableApi
@@ -665,23 +714,8 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
       return C.RESULT_END_OF_INPUT;
     }
 
-    ByteBuffer readBuffer = getOrCreateReadBuffer();
-    if (!readBuffer.hasRemaining()) {
-      // Fill readBuffer with more data from HttpEngine.
-      operation.close();
-      readBuffer.clear();
-
-      readInternal(readBuffer, castNonNull(currentDataSpec));
-
-      if (finished) {
-        bytesRemaining = 0;
-        return C.RESULT_END_OF_INPUT;
-      }
-
-      // The operation didn't time out, fail or finish, and therefore data must have been read.
-      readBuffer.flip();
-      checkState(readBuffer.hasRemaining());
-    }
+    ByteBuffer readBuffer = readableBuffer();
+    if (!readBuffer.hasRemaining()) return C.RESULT_END_OF_INPUT;
 
     // Ensure we read up to bytesRemaining, in case this was a Range request with finite end, but
     // the server does not support Range requests and transmitted the entire resource.
@@ -738,6 +772,18 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
     } else if (bytesRemaining == 0) {
       return C.RESULT_END_OF_INPUT;
     }
+    if (pipelined || (bytesRemaining != C.LENGTH_UNSET && bytesRemaining < buffer.remaining())) {
+      ByteBuffer current = readableBuffer();
+      if (!current.hasRemaining()) return C.RESULT_END_OF_INPUT;
+      // An origin ignoring Range may return more than the requested end.
+      if (bytesRemaining != C.LENGTH_UNSET && bytesRemaining < current.remaining()) {
+        current.limit(current.position() + (int) bytesRemaining);
+      }
+      int count = copyByteBuffer(current, buffer);
+      if (bytesRemaining != C.LENGTH_UNSET) bytesRemaining -= count;
+      bytesTransferred(count);
+      return count;
+    }
     int readLength = buffer.remaining();
 
     if (readBuffer != null) {
@@ -781,6 +827,15 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
     if (readBuffer != null) {
       readBuffer.limit(0);
     }
+    // A canceled native request may still own pending. Never recycle it into a later open.
+    pending = null;
+    if (com.github.andreyasadchy.xtra.BuildConfig.PERF_DIAGNOSTICS && reads > 0) {
+      android.util.Log.i("XtraIngest", "ahead=" + pipelined + " reads=" + reads
+          + " ready=" + readyReads + " waitUs=" + waitNanos / 1000);
+    }
+    reads = readyReads = 0;
+    waitNanos = 0;
+    pipelined = false;
     currentDataSpec = null;
     responseInfo = null;
     exception = null;
@@ -990,9 +1045,20 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
       return;
     }
     castNonNull(currentUrlRequestWrapper).read(buffer);
+    awaitRead(buffer, dataSpec);
+  }
+
+  private void awaitRead(ByteBuffer buffer, DataSpec dataSpec) throws HttpDataSourceException {
+    boolean measure = com.github.andreyasadchy.xtra.BuildConfig.PERF_DIAGNOSTICS;
+    long start = measure ? System.nanoTime() : 0;
+    if (measure && operation.isOpen()) readyReads++;
     try {
       if (!operation.block(readTimeoutMs)) {
         throw new SocketTimeoutException();
+      }
+      if (measure) {
+        reads++;
+        waitNanos += System.nanoTime() - start;
       }
     } catch (InterruptedException e) {
       // The operation is ongoing so replace buffer to avoid it being written to by this
@@ -1304,7 +1370,7 @@ public final class HttpEngineDataSource extends BaseDataSource implements HttpDa
   final class UrlRequestCallback implements UrlRequest.Callback {
     private volatile boolean isClosed = false;
 
-    public void close() {
+    public synchronized void close() {
       this.isClosed = true;
     }
 

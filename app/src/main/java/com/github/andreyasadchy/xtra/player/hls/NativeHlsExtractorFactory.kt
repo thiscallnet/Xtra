@@ -27,7 +27,8 @@ import com.github.andreyasadchy.xtra.BuildConfig
 import java.io.EOFException
 
 private const val PACKET = 188
-private const val BATCH = 128
+// One full 32 KiB HttpEngine read plus any partial packet from the last read.
+private const val BATCH = 176
 
 @Keep
 internal object NativeTransport {
@@ -35,14 +36,14 @@ internal object NativeTransport {
         try {
             System.loadLibrary("xtra_ts")
             // Resolve the JNI symbol before handing the input to our reader.
-            compact(ByteArray(0), 0, 0, IntArray(0)) == -1
+            compactBytes(ByteArray(0), 0, 0, ByteArray(0)) == -1
         } catch (_: LinkageError) {
             Log.w("XtraNative", "Transport library unavailable, using Media3")
             false
         }
     }
 
-    external fun compact(bytes: ByteArray, packets: Int, pid: Int, runs: IntArray): Int
+    external fun compactBytes(bytes: ByteArray, packets: Int, pid: Int, runs: ByteArray): Int
 }
 
 /** Use the app's normal HLS loader, playlist state, tracks, timestamps and decoder lifecycle. */
@@ -107,7 +108,7 @@ internal class NativeTsExtractor(
 ) : HlsMediaChunkExtractor {
     private val bytes = ByteArray(PACKET * BATCH)
     private val payload = ParsableByteArray(bytes)
-    private val runs = IntArray(BATCH)
+    private val runs = ByteArray(BATCH)
     private val position = PositionHolder()
     private var video: PesReader? = null
     private var videoPid = -1
@@ -187,14 +188,14 @@ internal class NativeTsExtractor(
         }
         val avc = video
         val merged = if (avc != null) {
-            NativeTransport.compact(bytes, count, videoPid, runs)
+            NativeTransport.compactBytes(bytes, count, videoPid, runs)
         } else if ((0 until count).any { bytes[it * PACKET] != 0x47.toByte() }) -1 else 0
         if (merged < 0) return handOff(input, length)
         val packet = packetInput?.takeIf { it.source === input } ?: PacketInput(input).also { packetInput = it }
         var index = 0
         while (index < count) {
             offset = index * PACKET
-            val run = runs[index]
+            val run = runs[index].toInt() and 0xff
             if (run > 1 && avc != null) {
                 payload.reset(bytes, offset + 4 + run * (PACKET - 4))
                 payload.position = offset + 4
