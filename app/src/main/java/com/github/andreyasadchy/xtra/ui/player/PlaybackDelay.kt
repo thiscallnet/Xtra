@@ -7,6 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.github.andreyasadchy.xtra.util.C
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 import kotlin.math.roundToLong
 
 internal data class PlaybackDelaySettings(val videoMs: Int, val bluetoothOnly: Boolean, val audioMs: Int = 0) {
@@ -26,15 +27,16 @@ internal data class PlaybackDelaySettings(val videoMs: Int, val bluetoothOnly: B
         (audioMs.coerceIn(0, 1000) * sampleRate.toDouble() * speed / 1000).roundToLong().toInt()
 }
 
-@UnstableApi
-internal class PlaybackDelay(private val preferences: SharedPreferences) :
+private class PlaybackDelayObserver private constructor(private val preferences: SharedPreferences) :
     SharedPreferences.OnSharedPreferenceChangeListener {
-    @Volatile private var settings = readSettings()
-    @Volatile private var output = WeakReference<AudioTrack>(null)
+    @Volatile var settings: PlaybackDelaySettings
+        private set
 
     init {
-        // SharedPreferences holds listeners weakly. The renderer owns this instance.
-        preferences.registerOnSharedPreferenceChangeListener(this)
+        synchronized(this) {
+            preferences.registerOnSharedPreferenceChangeListener(this)
+            settings = readSettings()
+        }
     }
 
     private fun readSettings() = PlaybackDelaySettings(
@@ -43,12 +45,32 @@ internal class PlaybackDelay(private val preferences: SharedPreferences) :
         preferences.getInt(C.PLAYER_AUDIO_DELAY_MS, 0),
     )
 
+    @Synchronized
     override fun onSharedPreferenceChanged(sharedPreferences: SharedPreferences, key: String?) {
         if (key == null || key == C.PLAYER_VIDEO_DELAY_MS ||
             key == C.PLAYER_AUDIO_DELAY_MS || key == C.PLAYER_VIDEO_DELAY_BLUETOOTH_ONLY) {
             settings = readSettings()
         }
     }
+
+    companion object {
+        // The proxy preference adapter retains listeners strongly. Share only the
+        // observer, and avoid keeping a store alive through the observer's back-reference.
+        private val observers = WeakHashMap<SharedPreferences, WeakReference<PlaybackDelayObserver>>()
+
+        @Synchronized
+        fun forPreferences(preferences: SharedPreferences): PlaybackDelayObserver =
+            observers[preferences]?.get() ?: PlaybackDelayObserver(preferences).also {
+                observers[preferences] = WeakReference(it)
+            }
+    }
+}
+
+@UnstableApi
+internal class PlaybackDelay(preferences: SharedPreferences) {
+    private val observer = PlaybackDelayObserver.forPreferences(preferences)
+    private val settings get() = observer.settings
+    @Volatile private var output = WeakReference<AudioTrack>(null)
 
     // Keep the sink's own output provider. Replacing it would bypass the
     // PCM-only capabilities required by live caption capture.
