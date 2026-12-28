@@ -31,14 +31,10 @@ internal class CaptionEventDelayQueue(
             // Partial text is a cumulative hypothesis. Replace its payload,
             // but keep the original deadline so continuous speech cannot keep
             // postponing the first visible update forever.
-            for (pendingEvent in pending.toList().asReversed()) {
-                when (pendingEvent.event) {
-                    is CaptionRecognitionEvent.Final -> break
-                    is CaptionRecognitionEvent.Partial -> {
-                        pendingEvent.event = event
-                        return
-                    }
-                }
+            val last = pending.lastOrNull()
+            if (last != null && last.event is CaptionRecognitionEvent.Partial) {
+                last.event = event
+                return
             }
         }
 
@@ -51,6 +47,12 @@ internal class CaptionEventDelayQueue(
                 dueAtMs = nowMs + delayMs,
             ),
         )
+    }
+
+    /** Zero means neither delayed text nor a visible caption needs a timer. */
+    fun nextDeadlineMs(visibleCaptionExpiresAtMs: Long): Long {
+        val deliveryMs = pending.firstOrNull()?.dueAtMs ?: return visibleCaptionExpiresAtMs
+        return if (visibleCaptionExpiresAtMs == 0L) deliveryMs else minOf(deliveryMs, visibleCaptionExpiresAtMs)
     }
 
     fun drain(

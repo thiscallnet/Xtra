@@ -217,10 +217,8 @@ class LiveCaptionManager(
                         return
                     }
 
-                    val copy = ByteArray(buffer.remaining())
-                    buffer.duplicate().get(copy)
                     val event = AudioEvent.Pcm(
-                        bytes = copy,
+                        bytes = buffer.copyCaptionPcm(),
                         sampleRateHz = format.sampleRateHz,
                         channelCount = format.channelCount,
                         encoding = format.encoding,
@@ -306,6 +304,9 @@ class LiveCaptionManager(
                 text = "",
                 lineShiftToken = lineShiftToken,
             )
+        } else if (worker != null) {
+            // The clear above may have removed a pending stop while the worker was asleep.
+            audioQueue.offer(AudioEvent.Stop)
         }
     }
 
@@ -392,13 +393,6 @@ class LiveCaptionManager(
             )
         }
 
-        fun drainPendingCaptionEvents() {
-            pendingCaptionEvents.drain(
-                nowMs = SystemClock.elapsedRealtime(),
-                apply = ::applyCaptionEvent,
-            )
-        }
-
         fun resetMetrics() {
             metricsEngineId = if (systemEngineSelected.get()) {
                 SYSTEM_SPEECH_ENGINE_ID
@@ -447,20 +441,29 @@ class LiveCaptionManager(
         try {
             while (!closed.get()) {
                 invalidatePendingCaptionEventsIfNeeded()
-                drainPendingCaptionEvents()
-                if (visibleCaptionExpiresAtMs != 0L &&
-                    SystemClock.elapsedRealtime() >= visibleCaptionExpiresAtMs
-                ) {
-                    clearVisibleCaption()
-                    visibleCaptionExpiresAtMs = 0L
+                val deadlineMs = pendingCaptionEvents.nextDeadlineMs(visibleCaptionExpiresAtMs)
+                val event = if (deadlineMs == 0L) {
+                    audioQueue.take()
+                } else {
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (nowMs >= deadlineMs) {
+                        // Delivery first so fresh text renews a hold expiring at the same instant.
+                        pendingCaptionEvents.drain(nowMs, ::applyCaptionEvent)
+                        if (visibleCaptionExpiresAtMs != 0L && nowMs >= visibleCaptionExpiresAtMs) {
+                            clearVisibleCaption()
+                            visibleCaptionExpiresAtMs = 0L
+                        }
+                        continue
+                    }
+                    // Recheck the settings generation before publishing on a timeout.
+                    audioQueue.poll(deadlineMs - nowMs) ?: continue
                 }
-
-                val event = audioQueue.poll(QUEUE_POLL_INTERVAL_MS) ?: continue
                 when (event) {
                     AudioEvent.Stop -> {
                         pendingCaptionEvents.clear()
                         closeEngine()
-                        audioQueue.clear()
+                        // The producer already cleared old audio. A new sink may have
+                        // queued its flush and PCM while the old engine was closing.
                         if (!enabled.get()) break
                     }
 
@@ -723,9 +726,7 @@ class LiveCaptionManager(
     }
 
     private fun publishMetrics(value: LiveCaptionMetrics) {
-        metricsMutable.value = value.copy(
-            droppedAudioBuffers = value.droppedAudioBuffers,
-        )
+        metricsMutable.value = value
     }
 
     private fun refreshRuntimeSettings() {
@@ -762,6 +763,5 @@ class LiveCaptionManager(
         const val TAG = "LiveCaptionManager"
         const val MODEL_REQUIRED_ERROR = "MODEL_REQUIRED"
         const val METRICS_LOG_INTERVAL_MS = 10_000L
-        const val QUEUE_POLL_INTERVAL_MS = 100L
     }
 }

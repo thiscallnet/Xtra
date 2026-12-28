@@ -3,6 +3,15 @@ package com.github.andreyasadchy.xtra.ui.player.captions
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+/** The worker owns the bytes. Keep the sink's cursor intact without allocating a second view. */
+internal fun ByteBuffer.copyCaptionPcm(): ByteArray {
+    val start = position()
+    val bytes = ByteArray(remaining())
+    get(bytes)
+    position(start)
+    return bytes
+}
+
 internal fun pcm16ToMono(
     bytes: ByteArray,
     channelCount: Int,
