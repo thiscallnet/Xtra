@@ -27,6 +27,7 @@ internal class HlsLoadTiming(private val startNs: Long) {
         failed = !success
     }
 
+    @androidx.annotation.OptIn(UnstableApi::class)
     fun read(beginNs: Long, endNs: Long, count: Int) {
         reads++
         maxGapNs = maxOf(maxGapNs, beginNs - lastEndNs)
