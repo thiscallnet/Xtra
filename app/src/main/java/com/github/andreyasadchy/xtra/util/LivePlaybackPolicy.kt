@@ -19,15 +19,20 @@ object LivePriorityCatchUpPolicy {
 
     // During a handoff, the clock keeps advancing even when the playlist stops refreshing.
     // A seek to a stale default would replay buffered segments. TIME_UNSET is negative.
-    fun canAdvance(player: Player): Boolean {
+    fun canAdvance(player: Player, minimumAdvanceMs: Long = 1L): Boolean {
         val timeline = player.currentTimeline
         val index = player.currentMediaItemIndex
         if (index !in 0 until timeline.windowCount) return false
         val destinationMs = timeline.getWindow(index, Timeline.Window()).defaultPositionMs
-        return canAdvance(player.currentPosition, destinationMs)
+        return canAdvance(player.currentPosition, destinationMs, minimumAdvanceMs)
     }
 
-    internal fun canAdvance(positionMs: Long, destinationMs: Long) = destinationMs > positionMs
+    internal fun canAdvance(positionMs: Long, destinationMs: Long, minimumAdvanceMs: Long = 1L) =
+        positionMs >= 0L && destinationMs > positionMs && destinationMs - positionMs >= minimumAdvanceMs
+
+    // A controller's resume seek can still be in flight when the service first sees READY.
+    internal fun settled(playingSinceMs: Long?, nowMs: Long): Boolean =
+        playingSinceMs != null && nowMs - playingSinceMs >= 1_000L
 }
 
 data class PlaybackBufferPolicy(
