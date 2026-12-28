@@ -20,6 +20,7 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoor
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
@@ -30,6 +31,22 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
+
+/** Publish before a cache hit can complete, and never let a cancelled job remove its replacement. */
+internal fun ConcurrentHashMap<String, Job>.schedulePreload(
+    key: String,
+    scope: CoroutineScope,
+    work: suspend () -> Unit,
+) {
+    val job = scope.launch(start = CoroutineStart.LAZY) { work() }
+    if (putIfAbsent(key, job) != null) {
+        job.cancel()
+        return
+    }
+    // Completion also runs when the scope was cancelled before the body could start.
+    job.invokeOnCompletion { remove(key, job) }
+    job.start()
+}
 
 /** Cancels speculative work while preserving a promoted flight for the current configuration. */
 internal fun cancelBrowsingFlights(
@@ -406,16 +423,11 @@ class StreamPreloadCoordinator(
         ranked.forEach { candidate ->
             val key = candidate.streamKey.ifBlank { candidate.channelLogin.trim().lowercase() }
             if (scheduledJobs.containsKey(key) || cache.get(candidate.channelLogin, config.fingerprint) != null) return@forEach
-            scheduledJobs[key] = scope.launch {
-                try {
-                    val dwellStart = dwellStarts[key] ?: elapsedRealtimeMs()
-                    val remaining = StreamPreloadPolicy.URL_DWELL_MS - (elapsedRealtimeMs() - dwellStart)
-                    if (remaining > 0) delay(remaining)
-                    if (!isEligible(key)) return@launch
-                    preloadUrl(candidate.channelLogin, key)
-                } finally {
-                    scheduledJobs.remove(key)
-                }
+            scheduledJobs.schedulePreload(key, scope) {
+                val dwellStart = dwellStarts[key] ?: elapsedRealtimeMs()
+                val remaining = StreamPreloadPolicy.URL_DWELL_MS - (elapsedRealtimeMs() - dwellStart)
+                if (remaining > 0) delay(remaining)
+                if (isEligible(key)) preloadUrl(candidate.channelLogin, key)
             }
         }
     }
@@ -591,8 +603,9 @@ class StreamPreloadCoordinator(
     }
 
     private fun cancelScheduledJobs() {
-        scheduledJobs.values.forEach(Job::cancel)
-        scheduledJobs.clear()
+        scheduledJobs.entries.forEach { (key, job) ->
+            if (scheduledJobs.remove(key, job)) job.cancel()
+        }
     }
 
     private fun cancelBrowsingFlights() {
