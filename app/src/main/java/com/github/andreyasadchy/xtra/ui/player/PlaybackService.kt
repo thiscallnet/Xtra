@@ -170,6 +170,7 @@ class PlaybackService : MediaSessionService() {
     private var lastSystemAudioModeAvailability: String? = null
     private var lastSystemBehindSeconds: Long? = null
     private var lastLivePriorityCatchUpRealtimeMs = Long.MIN_VALUE
+    private var playingSinceMs: Long? = null
     private var lastLivePriorityCatchUpOffsetMs: Long? = null
     private var livePriorityCatchUpSuppressed = false
     private var livePriorityCatchUpAttempt = 0
@@ -505,6 +506,7 @@ class PlaybackService : MediaSessionService() {
         player.addListener(
             object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    playingSinceMs = if (isPlaying) SystemClock.elapsedRealtime() else null
                     updateHiddenStreamAudio()
                     updateAdaptiveLiveSampleTicker(player)
                     updateVaft(player)
@@ -3442,9 +3444,14 @@ class PlaybackService : MediaSessionService() {
             }
         }
         if (liveOffsetMs <= catchUpThresholdMs || livePriorityCatchUpSuppressed) return false
-        if (!LivePriorityCatchUpPolicy.canAdvance(player)) return false
-
         val now = SystemClock.elapsedRealtime()
+        val settled = LivePriorityCatchUpPolicy.settled(playingSinceMs, now)
+        if (!settled || !LivePriorityCatchUpPolicy.canAdvance(player, LivePriorityCatchUpPolicy.MINIMUM_PROGRESS_MS)) {
+            if (BuildConfig.DEBUG) {
+                Log.d("PlaybackLiveCatchUp", "event=defer source=$source settled=$settled liveOffsetMs=$liveOffsetMs")
+            }
+            return false
+        }
         if (lastLivePriorityCatchUpRealtimeMs != Long.MIN_VALUE) {
             if (now - lastLivePriorityCatchUpRealtimeMs < LIVE_PRIORITY_CATCH_UP_COOLDOWN_MS) return false
             val previousOffsetMs = lastLivePriorityCatchUpOffsetMs
