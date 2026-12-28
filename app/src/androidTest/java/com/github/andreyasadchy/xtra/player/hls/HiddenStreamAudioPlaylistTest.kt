@@ -217,6 +217,31 @@ class HiddenStreamAudioPlaylistTest {
     }
 
     @Test
+    fun livePrefetchKeepsHeadroomAcrossPlaylistRolloverUntilMatchingAudioArrives() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        assertArrayEquals(audio(1), read("v1.ts"))
+        fun edge(last: Int) = observe(
+            "video.m3u8",
+            media("v", 0..last) + "#EXT-X-TWITCH-PREFETCH:v${last + 1}.ts\n",
+            twitchPrefetch = true,
+        )
+        edge(1)
+        assertEquals(2_000_000L, playlist.bufferedAudioLimitUs)
+        edge(2)
+        assertEquals(2_000_000L, playlist.bufferedAudioLimitUs)
+        assertTrue("a2.ts" !in requests)
+        audioPlaylist = media("a", 0..2)
+        edge(3)
+        requests.clear()
+        assertArrayEquals(audio(2), read("v2.ts"))
+        assertTrue(requests.isEmpty())
+        playlist.setHidden(false)
+        assertEquals(null, playlist.bufferedAudioLimitUs)
+    }
+
+    @Test
     fun newerVideoInterruptsLagRetryAndOnlyLocalAudioShortensTheQueue() {
         master()
         startVideo()
