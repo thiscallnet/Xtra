@@ -2,20 +2,70 @@ package com.github.andreyasadchy.xtra.ui.multiview
 
 import android.view.View
 import android.widget.TextView
+import androidx.annotation.OptIn
 import androidx.core.widget.doAfterTextChanged
+import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
+import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewPlaybackCoordinator
 import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewPlaybackSnapshot
+import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewQualityMode
 import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewSlotStatus
 import com.github.andreyasadchy.xtra.ui.multiview.ui.MultiviewSlotView
+import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(UnstableApi::class)
 class MultiviewTileUpdateTest {
+    @Test
+    fun offlineRetrySurvivesAutomaticQualityResize() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val id = "id:42"
+                val tile = MultiviewSlotView(activity)
+                activity.root.addView(tile)
+                val coordinator = MultiviewPlaybackCoordinator(
+                    activity,
+                    loadPlaylist = { _, _ -> awaitCancellation() },
+                    loadCleanPlaylist = { _, _, _, _ -> awaitCancellation() },
+                    onSnapshot = { identity, snapshot -> if (identity == id) tile.bindPlayback(snapshot) },
+                )
+                try {
+                    val streams = listOf("42", "43").map { Stream(channelId = it, channelLogin = "fixture$it") }
+                    coordinator.sync(streams, id, null, MultiviewQualityMode.AUTO, emptyMap())
+                    val player = requireNotNull(coordinator.player(id))
+                    tile.onTileSizeChanged = { width, height -> coordinator.updateTileBounds(id, width, height) }
+                    tile.layout(0, 0, 1280, 720)
+                    assertEquals(720, player.trackSelectionParameters.maxVideoHeight)
+
+                    // Inject the same offline status as a missing master playlist, without network traffic.
+                    val type = MultiviewPlaybackCoordinator::class.java
+                    val slots = type.getDeclaredField("slots").apply { isAccessible = true }.get(coordinator) as Map<*, *>
+                    val slot = requireNotNull(slots[id])
+                    type.getDeclaredMethod("publish", slot.javaClass, MultiviewSlotStatus::class.java, Boolean::class.javaPrimitiveType)
+                        .apply { isAccessible = true }.invoke(coordinator, slot, MultiviewSlotStatus.OFFLINE, true)
+                    val status = tile.findViewById<TextView>(R.id.statusMessage)
+                    assertTrue(status.isClickable)
+                    tile.layout(0, 0, 320, 180)
+                    assertEquals(360, player.trackSelectionParameters.maxVideoHeight)
+                    assertTrue(status.isClickable)
+                    assertTrue(status.isFocusable)
+                    tile.onRetry = { coordinator.retry(id) }
+                    status.performClick()
+                    assertEquals(activity.getString(R.string.multiview_loading), status.text.toString())
+                    assertFalse(status.isClickable)
+                } finally {
+                    coordinator.releaseAll()
+                }
+            }
+        }
+    }
+
     @Test
     fun playbackChangesOnlyTouchAffectedTiles() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->

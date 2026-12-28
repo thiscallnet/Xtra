@@ -171,7 +171,6 @@ class MultiviewPlaybackCoordinator(
     fun retry(identity: String) {
         slots[identity]?.let { slot ->
             slot.retryCount = 0
-            slot.manualRetry = false
             slot.retainDowngradeAtMost(1)
             slot.retryJob?.cancel()
             slot.loadJob?.cancel()
@@ -385,7 +384,6 @@ class MultiviewPlaybackCoordinator(
                         Player.STATE_READY -> {
                             slot.markReady()
                             slot.retryCount = 0
-                            slot.manualRetry = false
                             publish(slot, MultiviewSlotStatus.LIVE)
                             logSelectedFormat(slot, player.videoFormat)
                             scheduleStableQualityRecovery(slot)
@@ -645,7 +643,6 @@ class MultiviewPlaybackCoordinator(
         if (responseCode != null && responseCode >= 400 && slot.customProxy) {
             slot.customProxyDisabled = true
             slot.retryCount = 0
-            slot.manualRetry = false
             slot.reloadRequired = false
             start(slot, force = true)
             return
@@ -653,14 +650,12 @@ class MultiviewPlaybackCoordinator(
         if (responseCode != null && responseCode >= 400 && slot.httpProxyActive) {
             slot.httpProxyDisabled = true
             slot.retryCount = 0
-            slot.manualRetry = false
             slot.reloadRequired = false
             start(slot, force = true)
             return
         }
 
         if (slot.retryCount >= MAX_RETRIES) {
-            slot.manualRetry = true
             publish(slot, MultiviewSlotStatus.PLAYBACK_UNAVAILABLE, retryAvailable = true)
             return
         }
@@ -828,7 +823,7 @@ class MultiviewPlaybackCoordinator(
                 ) return@launch
                 if (slot.recoverAfterStable()) {
                     applyQuality(slot)
-                    publish(slot, slot.status)
+                    refreshSnapshot(slot)
                 }
             }
         }
@@ -1039,7 +1034,7 @@ class MultiviewPlaybackCoordinator(
         val manifest = slot.player.currentManifest as? HlsManifest
         val playlist = manifest?.multivariantPlaylist ?: run {
             slot.availableQualities = emptyList()
-            publish(slot, slot.status)
+            refreshSnapshot(slot)
             return
         }
         val formats = playlist.variants.mapNotNull { variant ->
@@ -1054,7 +1049,7 @@ class MultiviewPlaybackCoordinator(
             }
         }
         slot.availableQualities = MultiviewQualityPolicy.availableManualLabels(formats)
-        publish(slot, slot.status)
+        refreshSnapshot(slot)
     }
 
     private fun publish(
@@ -1063,7 +1058,12 @@ class MultiviewPlaybackCoordinator(
         retryAvailable: Boolean = false,
     ) {
         slot.status = status
-        onSnapshot(slot.identity, slot.snapshot(slot.target?.label ?: "AUTO", retryAvailable))
+        slot.retryAvailable = retryAvailable
+        refreshSnapshot(slot)
+    }
+
+    private fun refreshSnapshot(slot: MultiviewPlayerSlot) {
+        onSnapshot(slot.identity, slot.snapshot(slot.target?.label ?: "AUTO"))
     }
 
     private fun logSelectedFormat(slot: MultiviewPlayerSlot, format: Format?) {
@@ -1253,7 +1253,7 @@ class MultiviewPlaybackCoordinator(
         var lastResponseWasMaster: Boolean = false
         var reloadRequired: Boolean = false
         var effectiveQualityLabel: String? = null
-        var manualRetry: Boolean = false
+        var retryAvailable: Boolean = false
         var shouldPlay: Boolean = true
         var hasMediaSource: Boolean = false
         var status: MultiviewSlotStatus = MultiviewSlotStatus.LOADING
@@ -1286,7 +1286,7 @@ class MultiviewPlaybackCoordinator(
             return recoveryState != previous
         }
 
-        fun snapshot(qualityLabel: String, retryAvailable: Boolean = manualRetry) = MultiviewPlaybackSnapshot(
+        fun snapshot(qualityLabel: String) = MultiviewPlaybackSnapshot(
             status = status,
             qualityLabel = qualityLabel,
             availableQualities = availableQualities,

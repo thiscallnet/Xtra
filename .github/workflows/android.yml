@@ -148,6 +148,7 @@ jobs:
           grep -rh --include='TEST-*.xml' 'name="repeatedRefreshDropsObsoleteRowsBeforeColdAppend"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="videoWaitsForBothReasonsWhileAudioAndSurfacesFollowTheirOwnState"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="playbackChangesOnlyTouchAffectedTiles"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="offlineRetrySurvivesAutomaticQualityResize"' app/build/outputs/androidTest-results/connected
     - name: Finish APK assembly and report its output
       if: always()
       shell: bash
