@@ -16,13 +16,14 @@ internal class ChatSpriteLayer {
     private class Placement(var sprite: AtlasSprite, val destination: Rect = Rect())
     private val placements = ArrayList<Placement>()
     private val node = RenderNode("ChatEmotes")
+    private val bounds = Rect()
     private var count = 0
     private var recordedBatch = 0L
 
-    fun begin(width: Int, height: Int) {
+    fun begin() {
         count = 0
         recordedBatch = 0L
-        node.setPosition(0, 0, width, height)
+        bounds.setEmpty()
     }
 
     fun add(sprite: AtlasSprite, x: Int, y: Int) {
@@ -30,26 +31,32 @@ internal class ChatSpriteLayer {
         val slot = placements[count++]
         slot.sprite = sprite
         slot.destination.set(x, y, x + sprite.bounds.width(), y + sprite.bounds.height())
+        bounds.union(slot.destination)
     }
 
-    fun finish(canvas: Canvas) {
+    fun finish(canvas: Canvas, width: Int, height: Int) {
         while (placements.size > count) placements.removeAt(placements.lastIndex)
-        if (count == 0) {
+        if (!bounds.intersect(0, 0, width, height)) {
             node.discardDisplayList()
         } else {
+            // Keep the row clip, but limit frame damage to the area occupied by emotes.
+            node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            for (i in placements.indices) placements[i].destination.offset(-bounds.left, -bounds.top)
             record()
             canvas.drawRenderNode(node)
         }
     }
 
-    fun update(sprite: AtlasSprite, host: View): Boolean {
+    fun update(sprite: AtlasSprite, row: View): Boolean {
+        val parent = row.parent ?: return false
         if (!node.hasDisplayList() || placements.none { it.sprite === sprite }) return false
         val batch = sprite.publishingBatch
         if (batch != 0L && batch == recordedBatch) return true
         record()
         recordedBatch = batch
-        // Schedule a traversal without discarding the row's static display list.
-        host.invalidate()
+        // Only the nested node changed. Schedule traversal while retaining both
+        // the text row and the containing RecyclerView's display lists.
+        parent.onDescendantInvalidated(row, row)
         return true
     }
 

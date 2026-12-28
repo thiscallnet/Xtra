@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.drawable.Drawable
+import android.os.Debug
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -49,6 +50,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
     fun stop(): String = checkNotNull(running).also { running = null }.finish()
 
     private inner class Run(private val activity: ChatMessageTextViewTestActivity) : Runnable {
+        private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Replace only the network input. CoilChatAssetLoader still selects the decoder and
         // creates each row's drawable using the app's current settings.
@@ -86,7 +88,13 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         }
         private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = true, messageTextColor = Color.WHITE)
         private var recycled = 0
-        private val list = RecyclerView(activity).apply {
+        private var parentDraws = 0
+        private val list = object : RecyclerView(activity) {
+            override fun dispatchDraw(canvas: Canvas) {
+                parentDraws++
+                super.dispatchDraw(canvas)
+            }
+        }.apply {
             setBackgroundColor(Color.rgb(20, 20, 24))
             itemAnimator = null
             setHasFixedSize(true)
@@ -139,6 +147,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         )
 
         fun finish(): String {
+            val mainCpuMs = (Debug.threadCpuTimeNanos() - mainStartNs) / 1_000_000
             handler.removeCallbacks(this)
             val stats = ChatRenderDiagnostics.snapshotAndReset()
             val recycledDuringRun = recycled
@@ -148,6 +157,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             loader.shutdown()
             loadFailure?.let { throw it }
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
+                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +
@@ -158,9 +168,9 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         }
     }
 
-    private companion object {
-        const val HISTORY = 64
-        const val SIZE = 56
+    companion object {
+        private const val HISTORY = 64
+        private const val SIZE = 56
 
         // Wrap Android's lossless WebP frames in a looping, transparent animation. Each face
         // moves at a different cadence (40 to 95 ms) and replaces the complete previous frame.

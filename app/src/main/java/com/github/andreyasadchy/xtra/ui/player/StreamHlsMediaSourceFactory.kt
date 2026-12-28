@@ -15,6 +15,7 @@ import androidx.media3.datasource.DataSource
 import com.github.andreyasadchy.xtra.ui.download.VodPlaybackIndex
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.hls.DefaultHlsDataSourceFactory
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -38,6 +39,7 @@ import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
 import com.github.andreyasadchy.xtra.player.hls.ProbedPlaylistDataSource
 import com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylist
 import com.github.andreyasadchy.xtra.player.hls.HiddenStreamAudioPlaylist
+import com.github.andreyasadchy.xtra.player.hls.HlsLoadTrace
 import com.github.andreyasadchy.xtra.player.hls.NativeHlsExtractorFactory
 import com.github.andreyasadchy.xtra.player.lowlatency.HttpEngineDataSource
 import com.github.andreyasadchy.xtra.player.lowlatency.NativeSegment
@@ -217,10 +219,12 @@ class StreamHlsMediaSourceFactory(
         } else sourceDataSourceFactory
         val lowLatencyEnabled = configuration.lowLatency &&
             streamSource
-        val factory = if (configuration.nativeHls) {
-            HlsMediaSource.Factory(NativeSegment.factory(sourceDataSourceFactory))
-                .setExtractorFactory(NativeHlsExtractorFactory())
-        } else HlsMediaSource.Factory(sourceDataSourceFactory)
+        val hlsSources = if (configuration.nativeHls) NativeSegment.factory(sourceDataSourceFactory)
+            else DefaultHlsDataSourceFactory(sourceDataSourceFactory)
+        val factory = if (BuildConfig.PERF_DIAGNOSTICS && streamSource && Log.isLoggable("PlaybackPerf", Log.VERBOSE)) {
+            HlsMediaSource.Factory(HlsLoadTrace.factory(hlsSources, configuration.nativeHls))
+        } else HlsMediaSource.Factory(hlsSources)
+        if (configuration.nativeHls) factory.setExtractorFactory(NativeHlsExtractorFactory())
         return factory.apply {
             setPlaylistParserFactory(
                 TwitchHlsPlaylistParserFactory(

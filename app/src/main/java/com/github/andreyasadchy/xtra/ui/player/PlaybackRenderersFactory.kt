@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
@@ -60,6 +61,14 @@ open class PlaybackRenderersFactory(
 
     @androidx.annotation.VisibleForTesting
     internal var traceVideoPacing = BuildConfig.PERF_DIAGNOSTICS && Log.isLoggable("PlaybackPerf", Log.VERBOSE)
+
+    // createRenderers is synchronized. Only the stock video builder should see this override.
+    private var videoCodecFactory: MediaCodecAdapter.Factory? = null
+
+    override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+        if (BuildConfig.PERF_DIAGNOSTICS) videoCodecFactory?.let { return it }
+        return super.getCodecAdapterFactory()
+    }
 
     internal fun enableNativePlayback() {
         // Keep platform codec quirks and format checks. Prefer hardware without
@@ -151,10 +160,17 @@ open class PlaybackRenderersFactory(
     ) {
         val playbackDelay = delay
         val firstRenderer = out.size
-        super.buildVideoRenderers(
-            context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
-            eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
-        )
+        val timing = if (BuildConfig.PERF_DIAGNOSTICS && traceVideoPacing) VideoCodecTiming() else null
+        val timedFactory = timing?.wrap(codecAdapterFactory)
+        if (BuildConfig.PERF_DIAGNOSTICS) videoCodecFactory = timedFactory
+        try {
+            super.buildVideoRenderers(
+                context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                eventHandler, eventListener, allowedVideoJoiningTimeMs, out,
+            )
+        } finally {
+            if (BuildConfig.PERF_DIAGNOSTICS) videoCodecFactory = null
+        }
         if (Build.HARDWARE == "ranchu" || Build.HARDWARE == "goldfish") {
             // Keep extension renderers and their ordering from the default factory.
             val videoRendererIndex = (firstRenderer until out.size).firstOrNull {
@@ -162,7 +178,7 @@ open class PlaybackRenderersFactory(
             } ?: return
             out[videoRendererIndex] = GoldfishVideoRenderer(
                 MediaCodecVideoRenderer.Builder(context)
-                    .setCodecAdapterFactory(codecAdapterFactory)
+                    .setCodecAdapterFactory(timedFactory ?: codecAdapterFactory)
                     .setEnableDurationToProgressUs(useVideoDeadlines)
                     .setEarlySchedulingThresholdUs(videoEarlySchedulingThresholdUs)
                     .setMediaCodecSelector(mediaCodecSelector)
@@ -176,7 +192,8 @@ open class PlaybackRenderersFactory(
         for (index in firstRenderer until out.size) {
             // Observe the corrected media position, inside the delay wrapper.
             if (BuildConfig.PERF_DIAGNOSTICS && traceVideoPacing) {
-                out[index] = VideoPacingRenderer(out[index], eventHandler)
+                val renderer = out[index]
+                out[index] = VideoPacingRenderer(renderer, eventHandler, timing.takeIf { renderer is MediaCodecVideoRenderer })
             }
             out[index] = object : ForwardingRenderer(out[index]) {
                 private var speed = 1f
@@ -200,17 +217,25 @@ open class PlaybackRenderersFactory(
         }
     }
 
-    private class VideoPacingRenderer(renderer: Renderer, eventHandler: Handler) : ForwardingRenderer(renderer) {
+    private class VideoPacingRenderer(
+        renderer: Renderer,
+        eventHandler: Handler,
+        private val timing: VideoCodecTiming?,
+    ) : ForwardingRenderer(renderer) {
         private val id = System.identityHashCode(renderer)
         private val pacing = VideoPacing { window ->
-            eventHandler.post { Log.i("PlaybackPerf", "pacing renderer=$id $window") }
+            val codec = timing?.drain()
+            eventHandler.post { Log.i("PlaybackPerf", "pacing renderer=$id $window${codec.orEmpty()}") }
         }
 
         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
             if (state != Renderer.STATE_STARTED) return super.render(positionUs, elapsedRealtimeUs)
+            timing?.beginRender()
             val startUs = SystemClock.elapsedRealtimeNanos() / 1000
             super.render(positionUs, elapsedRealtimeUs)
-            pacing.record(startUs, SystemClock.elapsedRealtimeNanos() / 1000, positionUs, readingPositionUs)
+            val endUs = SystemClock.elapsedRealtimeNanos() / 1000
+            timing?.endRender(endUs - startUs)
+            pacing.record(startUs, endUs, positionUs, readingPositionUs)
         }
 
         override fun stop() {

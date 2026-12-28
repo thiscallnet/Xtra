@@ -7,12 +7,15 @@ import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.AnimatedChatWorkload
+import java.nio.ByteBuffer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -97,6 +100,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -1575,6 +1579,101 @@ class ChatMessageTextViewTest {
             val rebound = capture()
             assertFalse(initial.sameAs(rebound))
             assertTrue(containsColor(rebound, Color.RED))
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun sharedWebpKeepsMovingAfterOwnerIsRecycled() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val bytes = AnimatedChatWorkload.animatedFace(0)
+        val shared = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { shared } })
+        val spec = ChatAssetSpec(ChatAssetKey("moving"), 56, 56, 56)
+        val owner = attachView(repository)
+        val peer = attachView(repository)
+        // The red face moves vertically. Check pixels instead of relying on isRunning.
+        suspend fun awaitMovement(view: ChatMessageTextView) {
+            val positions = mutableSetOf<Int>()
+            awaitAtlasFrame(view) { pixels ->
+                val first = pixels.indexOfFirst { Color.red(it) > 200 && Color.green(it) < 100 && Color.blue(it) < 100 }
+                if (first >= 0) positions.add(first / 160)
+                positions.size >= 3
+            }
+        }
+        try {
+            runOnMain {
+                owner.view.layoutParams = FrameLayout.LayoutParams(160, 96)
+                peer.view.layoutParams = FrameLayout.LayoutParams(160, 96).apply { topMargin = 100 }
+                owner.view.bind(row(spec))
+            }
+            awaitSettled(repository, listOf(spec.key))
+            awaitPreDraw(owner.view)
+            awaitMovement(owner.view)
+            runOnMain { peer.view.bind(row(spec, id = ChatMessageId("peer"))) }
+            awaitPreDraw(peer.view)
+            awaitMovement(peer.view)
+            runOnMain {
+                assertSame(owner.view, shared.callback)
+                owner.view.recycle()
+                assertSame(peer.view, shared.callback)
+            }
+            awaitMovement(peer.view)
+        } finally {
+            owner.close()
+            peer.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun standaloneSpriteFramesReuseParentDisplayList() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val sheet = Bitmap.createBitmap(6, 3, Bitmap.Config.ARGB_8888)
+        sheet.eraseColor(Color.RED)
+        Canvas(sheet).drawRect(3f, 0f, 6f, 3f, Paint().apply { color = Color.BLUE })
+        val atlas = FrameAtlas(sheet, intArrayOf(1, 1, 2, 30_000, 30_000))
+        val spec = ChatAssetSpec(ChatAssetKey("standalone"), 1, 1, 32)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { atlas.newDrawable() } })
+        val attached = attachView(repository)
+        val view = attached.view
+        var parentDraws = 0
+        try {
+            runOnMain {
+                val root = view.parent as FrameLayout
+                val container = object : FrameLayout(view.context) {
+                    override fun dispatchDraw(canvas: Canvas) {
+                        parentDraws++
+                        super.dispatchDraw(canvas)
+                    }
+                }
+                root.removeView(view)
+                root.addView(container)
+                container.addView(view)
+                view.bind(row(spec).copy(pieces = listOf(
+                    ChatPiece.Text("  "), ChatPiece.Emote(spec, "first"),
+                    ChatPiece.Text("\n     "), ChatPiece.Emote(spec, "second"),
+                )))
+            }
+            awaitSettled(repository, listOf(spec.key))
+            awaitPreDraw(view)
+            var red = emptyList<Int>()
+            awaitAtlasFrame(view) { pixels ->
+                red = pixels.indices.filter { pixels[it] == Color.RED }
+                red.size == 2 * 32 * 32
+            }
+            runOnMain {
+                assertTrue(parentDraws > 0)
+                parentDraws = 0
+                atlas.tick(atlas.startedAt + 30_000)
+                assertFalse(view.isDirty)
+            }
+            awaitAtlasFrame(view) { pixels -> red.all { pixels[it] == Color.BLUE } }
+            runOnMain { assertEquals(0, parentDraws) }
         } finally {
             attached.close()
             scope.cancel()

@@ -891,7 +891,7 @@ open class ChatMessageTextView private constructor(
         ) return false
         val layer = spriteLayer ?: ChatSpriteLayer().also {
             spriteLayer = it
-            it.begin(width, height)
+            it.begin()
         }
         layer.add(sprite, left + totalPaddingLeft, top + extendedPaddingTop)
         return true
@@ -921,7 +921,7 @@ open class ChatMessageTextView private constructor(
             drawPass++
             drawingRow = true
             if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
-                spriteLayer?.begin(width, height)
+                spriteLayer?.begin()
             }
             super.onDraw(canvas)
             ensureClipDrawCache()
@@ -936,7 +936,7 @@ open class ChatMessageTextView private constructor(
         } finally {
             drawingRow = false
             if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
-                spriteLayer?.finish(canvas)
+                spriteLayer?.finish(canvas, width, height)
             }
             if (swiping) canvas.restore()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
@@ -1833,8 +1833,7 @@ open class ChatMessageTextView private constructor(
             ChatRenderDiagnostics.recordAnimationInvalidation((drawable as Animatable).isRunning)
         }
         if (android.os.Build.VERSION.SDK_INT >= 31 && drawable is AtlasSprite && drawable.layerOnly) {
-            val host = parent as? View
-            if (host != null && spriteLayer?.update(drawable, host) == true) return
+            if (spriteLayer?.update(drawable, this) == true) return
         }
         super.invalidateDrawable(drawable)
     }
