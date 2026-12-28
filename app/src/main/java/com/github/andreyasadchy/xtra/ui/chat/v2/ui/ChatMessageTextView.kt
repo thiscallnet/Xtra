@@ -891,6 +891,7 @@ open class ChatMessageTextView private constructor(
     private var drawPass = 0L
     private var spriteLayer: ChatSpriteLayer? = null
     internal var allowSpriteReuse = true
+    internal var groupSpriteTextures = true
 
     private fun placeSprite(sprite: AtlasSprite, left: Int, top: Int): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 31 || !drawingRow || !sprite.isRunning ||
@@ -901,7 +902,7 @@ open class ChatMessageTextView private constructor(
             spriteLayer = it
             it.begin()
         }
-        layer.add(sprite, left + totalPaddingLeft, top + extendedPaddingTop)
+        layer.add(sprite, left + totalPaddingLeft, top + extendedPaddingTop, groupSpriteTextures)
         return true
     }
 
