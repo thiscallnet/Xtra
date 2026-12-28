@@ -61,6 +61,7 @@ class MultiviewSlotView(context: Context) : FrameLayout(context) {
     var onLongPress: (() -> Unit)? = null
     var onOverflow: (() -> Unit)? = null
     var onAudioClick: (() -> Unit)? = null
+    var onTileSizeChanged: ((Int, Int) -> Unit)? = null
     var onRetry: (() -> Unit)? = null
 
     init {
@@ -95,9 +96,6 @@ class MultiviewSlotView(context: Context) : FrameLayout(context) {
         val name = displayName(stream)
         val audioActive = audioVolume > 0f
         binding.channelName.text = name
-        binding.qualityBadge.text = snapshot?.qualityLabel.orEmpty()
-        qualityLabelAvailable = !snapshot?.qualityLabel.isNullOrBlank()
-        updateResponsiveControls()
         binding.playerView.resizeMode = if (fillVideo) {
             AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         } else {
@@ -122,12 +120,19 @@ class MultiviewSlotView(context: Context) : FrameLayout(context) {
             ),
         )
         updateBorder(audioActive)
-        updateStatus(snapshot)
+        bindPlayback(snapshot)
         if (focused) {
             binding.channelName.setTypeface(binding.channelName.typeface, android.graphics.Typeface.BOLD)
         } else {
             binding.channelName.setTypeface(binding.channelName.typeface, android.graphics.Typeface.NORMAL)
         }
+    }
+
+    internal fun bindPlayback(snapshot: MultiviewPlaybackSnapshot?) {
+        binding.qualityBadge.text = snapshot?.qualityLabel.orEmpty()
+        qualityLabelAvailable = !snapshot?.qualityLabel.isNullOrBlank()
+        updateResponsiveControls()
+        updateStatus(snapshot)
     }
 
     fun setControlsVisible(visible: Boolean) {
@@ -139,6 +144,7 @@ class MultiviewSlotView(context: Context) : FrameLayout(context) {
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(width, height, oldWidth, oldHeight)
+        if (width > 0 && height > 0) onTileSizeChanged?.invoke(width, height)
         updateResponsiveControls()
     }
 
