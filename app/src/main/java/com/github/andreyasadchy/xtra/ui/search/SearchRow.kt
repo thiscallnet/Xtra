@@ -3,6 +3,7 @@ package com.github.andreyasadchy.xtra.ui.search
 import android.content.Context
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.SearchHistoryItem
+import com.github.andreyasadchy.xtra.model.ui.video
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.model.ui.ranked

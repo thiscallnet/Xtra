@@ -7,6 +7,8 @@ import androidx.navigation.fragment.findNavController
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.SearchHistoryItem
+import com.github.andreyasadchy.xtra.model.ui.toVideo
+import com.github.andreyasadchy.xtra.model.ui.video
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.model.ui.User
 import com.github.andreyasadchy.xtra.model.ui.Video

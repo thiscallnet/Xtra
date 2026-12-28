@@ -1,7 +1,7 @@
 package com.github.andreyasadchy.xtra.repository
 
 import com.github.andreyasadchy.xtra.db.ShownNotificationsDao
-import com.github.andreyasadchy.xtra.model.NotificationEvent
+import com.github.andreyasadchy.xtra.model.notificationEventFromStream
 import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import kotlin.time.Instant
@@ -37,7 +37,7 @@ internal class LiveNotificationDeduplicator(
             val startedAt = stream.startedAtMillis() ?: return@mapNotNull null
             val item = ShownNotification(channelId = channelId, streamId = streamId, startedAt = startedAt)
             val event = if (enqueue) {
-                NotificationEvent.fromStream(stream, startedAt) ?: return@mapNotNull null
+                notificationEventFromStream(stream, startedAt) ?: return@mapNotNull null
             } else null
             stream.takeIf { shownNotificationsDao.claim(item, event) }
         }

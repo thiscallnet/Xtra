@@ -61,7 +61,9 @@ import okio.Path.Companion.toOkioPath
 import org.conscrypt.Conscrypt
 import java.security.Security
 
-class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider {
+class XtraApp : Application(), SingletonImageLoader.Factory, androidx.work.Configuration.Provider, GlideClientProvider {
+    override val glideClient get() = xtraModule.okHttpClient.value
+
     override val workManagerConfiguration: androidx.work.Configuration
         get() = androidx.work.Configuration.Builder().build()
 

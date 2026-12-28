@@ -41,10 +41,11 @@ class LocalChannelFollowsRepository(
     suspend fun deleteOldImages() = withContext(Dispatchers.IO) {
         localChannelFollowsDao.getAll().forEach { item ->
             item.channelLogo?.let {
+                val userId = item.userId
                 if (it.isNotBlank()
-                    && !item.userId.isNullOrBlank()
-                    && bookmarksDao.getByUserId(item.userId).isEmpty()
-                    && offlineVideosDao.getByUserId(item.userId).isEmpty()
+                    && !userId.isNullOrBlank()
+                    && bookmarksDao.getByUserId(userId).isEmpty()
+                    && offlineVideosDao.getByUserId(userId).isEmpty()
                 ) {
                     File(it).delete()
                 }

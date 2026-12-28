@@ -8,6 +8,11 @@ import com.bumptech.glide.integration.okhttp3.OkHttpUrlLoader
 import com.bumptech.glide.load.model.GlideUrl
 import com.bumptech.glide.module.AppGlideModule
 import java.io.InputStream
+import okhttp3.OkHttpClient
+
+interface GlideClientProvider {
+    val glideClient: OkHttpClient
+}
 
 @GlideModule
 class XtraGlideModule : AppGlideModule() {
@@ -15,8 +20,8 @@ class XtraGlideModule : AppGlideModule() {
     override fun isManifestParsingEnabled(): Boolean = false
 
     override fun registerComponents(context: Context, glide: Glide, registry: Registry) {
-        val xtraModule = (context as XtraApp).xtraModule
-        registry.replace(GlideUrl::class.java, InputStream::class.java, OkHttpUrlLoader.Factory(xtraModule.okHttpClient.value))
+        val client = (context.applicationContext as GlideClientProvider).glideClient
+        registry.replace(GlideUrl::class.java, InputStream::class.java, OkHttpUrlLoader.Factory(client))
         super.registerComponents(context, glide, registry)
     }
 }

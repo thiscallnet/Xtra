@@ -42,14 +42,16 @@ class BookmarksRepository(
     }
 
     suspend fun delete(item: Bookmark) = withContext(Dispatchers.IO) {
-        if (!item.videoId.isNullOrBlank() && offlineVideosDao.getByVideoId(item.videoId).isEmpty()) {
+        val videoId = item.videoId
+        if (!videoId.isNullOrBlank() && offlineVideosDao.getByVideoId(videoId).isEmpty()) {
             item.thumbnail?.let {
                 if (it.isNotBlank()) {
                     File(it).delete()
                 }
             }
         }
-        if (!item.userId.isNullOrBlank() && getByUserId(item.userId).none { it.id != item.id } && offlineVideosDao.getByUserId(item.userId).isEmpty()) {
+        val userId = item.userId
+        if (!userId.isNullOrBlank() && getByUserId(userId).none { it.id != item.id } && offlineVideosDao.getByUserId(userId).isEmpty()) {
             item.userLogo?.let {
                 if (it.isNotBlank()) {
                     File(it).delete()

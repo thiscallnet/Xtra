@@ -261,8 +261,9 @@ class BookmarksAdapter(
                             ),
                         )
                     }
-                    if (item.createdAt != null) {
-                        val text = Instant.parseOrNull(item.createdAt)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.let {
+                    val createdAtText = item.createdAt
+                    if (createdAtText != null) {
+                        val text = Instant.parseOrNull(createdAtText)?.toEpochMilliseconds()?.takeIf { ms -> ms > 0 }?.let {
                             TwitchApiHelper.formatDate(context, it)
                         }
                         if (text != null) {
@@ -274,8 +275,8 @@ class BookmarksAdapter(
                     } else {
                         date.visibility = View.GONE
                     }
-                    if (item.type?.lowercase() == "archive" && item.createdAt != null && context.prefs().getBoolean(C.UI_BOOKMARK_TIME_LEFT, true) && !ignore) {
-                        val text = Instant.parseOrNull(item.createdAt)?.takeIf { time -> time.toEpochMilliseconds() > 0 }?.let { createdAt ->
+                    if (item.type?.lowercase() == "archive" && createdAtText != null && context.prefs().getBoolean(C.UI_BOOKMARK_TIME_LEFT, true) && !ignore) {
+                        val text = Instant.parseOrNull(createdAtText)?.takeIf { time -> time.toEpochMilliseconds() > 0 }?.let { createdAt ->
                             val userType = item.userType ?: item.userBroadcasterType
                             val days = if (userType.isNullOrBlank()) {
                                 7
@@ -366,9 +367,10 @@ class BookmarksAdapter(
                         username.visibility = View.GONE
                     }
                     bindPosition(item)
-                    if (!item.title.isNullOrBlank()) {
+                    val bookmarkTitle = item.title
+                    if (!bookmarkTitle.isNullOrBlank()) {
                         title.visibility = View.VISIBLE
-                        title.text = item.title.trim()
+                        title.text = bookmarkTitle.trim()
                     } else {
                         title.visibility = View.GONE
                     }

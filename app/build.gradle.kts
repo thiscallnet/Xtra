@@ -11,7 +11,6 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
     alias(libs.plugins.navigation.safeargs)
     alias(libs.plugins.apollo)
     id("com.google.android.gms.oss-licenses-plugin")
@@ -144,6 +143,7 @@ android {
         }
         create("perf") {
             initWith(getByName("release"))
+            matchingFallbacks += "release"
             applicationIdSuffix = ".perf"
             versionNameSuffix = "-PERF"
             signingConfig = signingConfigs.getByName("debug")
@@ -218,12 +218,6 @@ android {
     }
 }
 
-ksp {
-    arg("room.schemaLocation", "$projectDir/schemas")
-    arg("room.generateKotlin", "true")
-    arg("room.incremental", "true")
-}
-
 val printVersionName = applicationVersionName
 val printVersionCode = defaultVersionCode
 abstract class PrintVersionInfoTask : DefaultTask() {
@@ -285,6 +279,8 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 }
 
 dependencies {
+    implementation(project(":database"))
+    implementation(project(":glide"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation(libs.coroutines.test)
@@ -326,7 +322,6 @@ dependencies {
     implementation(libs.preference.ktx)
     implementation(libs.recyclerview)
     implementation(libs.room.runtime)
-    ksp(libs.room.compiler)
     implementation(libs.room.paging)
     implementation(libs.slidingpanelayout)
     implementation(libs.swiperefreshlayout)
@@ -360,7 +355,6 @@ dependencies {
     implementation(libs.coil.okhttp)
 
     implementation(libs.glide)
-    ksp(libs.glide.ksp)
     implementation(libs.glide.okhttp)
     implementation(libs.glide.webpdecoder)
 
