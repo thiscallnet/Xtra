@@ -361,7 +361,7 @@ class SettingsViewModel(
                     context = applicationContext,
                     settings = preferenceValues,
                     settingsSchemaVersion = settingsSchemaVersion,
-                    database = contents.database,
+                    temporaryDatabase = contents.database,
                     proxy = proxy,
                     ignoredLooseFiles = contents.ignoredLooseFiles,
                     streamStarts = contents.streamStarts,

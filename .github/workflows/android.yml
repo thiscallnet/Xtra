@@ -134,6 +134,11 @@ jobs:
           grep -rh --include='TEST-*.xml' 'name="optOutAndPlaybackSwitchShareOnlyTheBufferingPreference"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="narrowPickerLabelsFitAndContrastAcrossThemes"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="collapsedCountAndBindingReadOnlyRequestedBadges"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="movedDatabaseInstallsAndRollsBack"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="failedRenameCopiesAndPreservesSource"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="incompleteStagingNeverInstalls"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="lowSpaceAfterMoveDoesNotPublish"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="nonTemporarySourceIsCopied"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="repeatedBindsOnlyWriteChangedLabelsAndClearStaleTargets"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="recycledTagsKeepTheirViewsAndUseTheCurrentLabel"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="projectedMembershipMatchesFullRowsIncludingNullAndDuplicateIds"' app/build/outputs/androidTest-results/connected

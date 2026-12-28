@@ -41,19 +41,25 @@ internal object SettingsRestoreCoordinator {
         context: Context,
         settings: Map<String, *>?,
         settingsSchemaVersion: Int,
-        database: File?,
+        temporaryDatabase: File?,
         proxy: File?,
         ignoredLooseFiles: Boolean = false,
         streamStarts: File? = null,
     ) {
-        require(settings != null || database != null) { "No settings or database were selected" }
+        require(settings != null || temporaryDatabase != null) { "No settings or database were selected" }
         require(settingsSchemaVersion in 0..C.SETTINGS_SCHEMA_VERSION) { "Backup settings version is unsupported" }
         val directory = File(context.noBackupFilesDir, PENDING_DIRECTORY)
         require(!directory.exists() || directory.deleteRecursively()) { "An earlier restore could not be cleared" }
         check(directory.mkdirs()) { "Unable to create restore staging directory" }
         try {
             settings?.let { SettingsBackup.writeTypedPreferences(File(directory, SETTINGS_FILE), it, settingsSchemaVersion) }
-            database?.copyTo(File(directory, DATABASE_FILE))
+            temporaryDatabase?.let { source ->
+                // Only consume the closed, validated copy under the restore's private cache directory.
+                val destination = File(directory, DATABASE_FILE)
+                val parent = source.parentFile
+                val disposable = parent != null && parent.parentFile == context.cacheDir && parent.name.startsWith("settings-restore-")
+                if (!disposable || !source.renameTo(destination)) source.copyTo(destination)
+            }
             streamStarts?.copyTo(File(directory, STREAM_STARTS_FILE))
             proxy?.let {
                 it.copyTo(File(directory, PROXY_FILE))
@@ -67,7 +73,7 @@ internal object SettingsRestoreCoordinator {
             val manifest = JSONObject().apply {
                 put("version", 1)
                 put("settings", settings != null)
-                put("database", database != null)
+                put("database", temporaryDatabase != null)
                 put("proxy", proxy != null)
                 put("streamStarts", streamStarts != null)
                 put("ignoredLooseFiles", ignoredLooseFiles)
