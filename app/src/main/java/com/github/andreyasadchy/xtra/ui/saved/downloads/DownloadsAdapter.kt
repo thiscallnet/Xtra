@@ -310,9 +310,10 @@ class DownloadsAdapter(
                     } else {
                         date.visibility = View.GONE
                     }
-                    if (item.downloadDate != null) {
+                    val downloadedAt = item.downloadDate
+                    if (downloadedAt != null) {
                         downloadDate.visibility = View.VISIBLE
-                        downloadDate.text = context.getString(R.string.downloaded_date, TwitchApiHelper.formatDate(context, item.downloadDate))
+                        downloadDate.text = context.getString(R.string.downloaded_date, TwitchApiHelper.formatDate(context, downloadedAt))
                     } else {
                         downloadDate.visibility = View.GONE
                     }

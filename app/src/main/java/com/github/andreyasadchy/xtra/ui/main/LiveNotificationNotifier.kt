@@ -23,6 +23,7 @@ import coil3.imageLoader
 import coil3.request.ImageRequest
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.NotificationEvent
+import com.github.andreyasadchy.xtra.model.toStream
 import com.github.andreyasadchy.xtra.repository.NotificationsRepository
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper

@@ -15,7 +15,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
-import com.github.andreyasadchy.xtra.model.NotificationEvent
+import com.github.andreyasadchy.xtra.model.notificationEventFromStream
 import com.github.andreyasadchy.xtra.model.chat.Prediction
 import com.github.andreyasadchy.xtra.model.chat.PredictionBetState
 import com.github.andreyasadchy.xtra.model.ui.Stream
@@ -214,7 +214,7 @@ class DebugSettingsFragment : MaterialPreferenceFragment() {
                 message = getString(R.string.settings_debug_notifications_blocked),
             )
         }
-        val event = NotificationEvent.fromStream(stream, System.currentTimeMillis())
+        val event = notificationEventFromStream(stream, System.currentTimeMillis())
             ?: return FixtureActionResult(
                 label = label,
                 triggered = false,

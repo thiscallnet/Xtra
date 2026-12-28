@@ -32,29 +32,6 @@ class SearchHistoryItem(
     val isGame get() = kind == KIND_GAME
     val isVideo get() = kind == KIND_VIDEO
 
-    /** Rebuilds the video this entry was saved from; null for other kinds or unreadable data. */
-    fun toVideo(): Video? {
-        if (!isVideo) return null
-        val json = try { JSONObject(payload ?: return null) } catch (_: JSONException) { return null }
-        fun str(key: String) = json.optString(key, "").takeIf { it.isNotEmpty() }
-        return Video(
-            id = refId,
-            channelId = str("channelId"),
-            channelLogin = str("channelLogin"),
-            channelName = str("channelName"),
-            channelImageURL = str("channelImageURL"),
-            gameId = str("gameId"),
-            gameSlug = str("gameSlug"),
-            gameName = str("gameName"),
-            title = title,
-            thumbnailURL = str("thumbnailURL"),
-            createdAt = str("createdAt"),
-            durationSeconds = if (json.has("durationSeconds")) json.optInt("durationSeconds") else null,
-            type = str("type"),
-            animatedPreviewURL = str("animatedPreviewURL"),
-        )
-    }
-
     /** Channel name shown under a video entry. */
     fun videoChannelName(): String? = try {
         JSONObject(payload ?: "").optString("channelName", "").takeIf { it.isNotEmpty() }
@@ -69,7 +46,7 @@ class SearchHistoryItem(
     /** 0 = no match, higher = better. Prefix beats word-start beats substring. */
     fun matchRank(query: String): Int = matchNormalized(query.trim().lowercase())
 
-    internal fun matchNormalized(q: String): Int {
+    fun matchNormalized(q: String): Int {
         if (q.isEmpty()) return 0
         val titleRank = fieldRank(title.lowercase(), q)
         if (titleRank == 4 || slug == null || slug == title) return titleRank
@@ -105,26 +82,6 @@ class SearchHistoryItem(
             val ref = id?.takeIf { it.isNotBlank() } ?: login?.takeIf { it.isNotBlank() } ?: return null
             val title = name?.takeIf { it.isNotBlank() } ?: login?.takeIf { it.isNotBlank() } ?: return null
             return SearchHistoryItem(KIND_CHANNEL, ref, title, login, image, 1, System.currentTimeMillis())
-        }
-
-        fun video(video: Video): SearchHistoryItem? {
-            val id = video.id?.takeIf { it.isNotBlank() } ?: return null
-            val title = video.title?.takeIf { it.isNotBlank() } ?: return null
-            val payload = JSONObject().apply {
-                put("channelId", video.channelId)
-                put("channelLogin", video.channelLogin)
-                put("channelName", video.channelName)
-                put("channelImageURL", video.channelImageURL)
-                put("gameId", video.gameId)
-                put("gameSlug", video.gameSlug)
-                put("gameName", video.gameName)
-                put("thumbnailURL", video.thumbnailURL)
-                put("createdAt", video.createdAt)
-                video.durationSeconds?.let { put("durationSeconds", it) }
-                put("type", video.type)
-                put("animatedPreviewURL", video.animatedPreviewURL)
-            }.toString()
-            return SearchHistoryItem(KIND_VIDEO, id, title, null, video.thumbnail, 1, System.currentTimeMillis(), payload)
         }
 
         fun game(id: String?, slug: String?, name: String?, boxArt: String?): SearchHistoryItem? {
