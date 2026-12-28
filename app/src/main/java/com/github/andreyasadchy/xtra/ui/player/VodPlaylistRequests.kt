@@ -49,11 +49,27 @@ internal class VodPlaylistRequests {
         return selected
     }
 
-    fun masterStarted() {
+    fun pickerRequest(): Request? = current?.takeIf { usingPreview && !it.refresh }
+
+    private val recoveryQuality = SourceSwitchQualityState()
+
+    fun masterStarted(selected: VideoQuality?): VideoQuality? {
+        recoveryQuality.capture(selected)
         usingPreview = false
+        return recoveryQuality.peek()?.toQuality()
+    }
+
+    val recoveringQuality get() = recoveryQuality.peek() != null
+
+    fun consumeRecoveryQuality(catalog: List<VideoQuality>): VideoQuality? {
+        val identity = recoveryQuality.consume() ?: return null
+        return resolvePlaybackQuality(catalog, identity.toQuality()) ?: catalog.firstOrNull {
+            identity.name == resolveTwitchDirectRendition(it.name, it.frameRate ?: 30f)
+        }
     }
 
     fun begin(position: Long?, guard: (() -> Boolean)?): Request {
+        if (guard == null) recoveryQuality.clear()
         result.value = null
         stillFailed = guard
         return Request(position, guard != null).also { current = it }

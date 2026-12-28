@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import com.github.andreyasadchy.xtra.model.VideoQuality
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -29,8 +30,39 @@ class VodPlaylistRequestsTest {
         assertTrue(requests.previewQualities(retry, preview, "archive").isEmpty())
         assertTrue(requests.previewQualities(initial, preview, "archive").isEmpty())
         assertEquals(initial.position, retry.position)
-        requests.masterStarted()
+        requests.masterStarted(null)
         assertFalse(requests.usingPreview)
+    }
+
+    @Test fun previewPickerCanSwitchToAutoAndRejectsLateCatalogAfterRefresh() {
+        val requests = VodPlaylistRequests()
+        val startup = requests.begin(1234, null)
+        val inferred = requests.previewQualities(startup, preview, "archive")
+        requests.selectPreview(inferred, "720p60", null)
+        assertSame(startup, requests.pickerRequest())
+        val catalog = playerQualityOptions(listOf(VideoQuality("720p60", url = "real")))
+        assertEquals("auto", catalog.first().name)
+        assertFalse(catalog.any { it.name == "1080p60" })
+        requests.begin(5678) { true }
+        assertNull(requests.pickerRequest())
+    }
+
+    @Test fun recoveryPreservesExplicitSelectionWithoutReusingFailedUrl() {
+        for (name in listOf("480p30", "audio_only")) {
+            val requests = VodPlaylistRequests()
+            val inferred = requests.previewQualities(requests.begin(0, null), preview, "archive")
+            requests.selectPreview(inferred, "720p60", null)
+            val explicit = inferred.first { it.name == name }
+            val pending = requests.masterStarted(explicit)
+            assertEquals(name, pending?.name)
+            assertNull(pending?.url)
+            val fresh = VideoQuality(name.removeSuffix("30"), url = "fresh")
+            val catalog = playerQualityOptions(listOf(VideoQuality("720p60"), fresh))
+            assertEquals("fresh", requests.consumeRecoveryQuality(catalog)?.url)
+            assertFalse(requests.recoveringQuality)
+            requests.masterStarted(explicit)
+            assertNull(requests.consumeRecoveryQuality(listOf(VideoQuality("720p60"))))
+        }
     }
 
     @Test fun configuredSavedAndRestoredAutoNeedTheAdaptiveMaster() {

@@ -6533,8 +6533,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     } else {
                         viewModel.streamQualityCatalogIdentity = null
                     }
-                    val currentSelection = viewModel.quality
                     val displayQualities = playerQualityOptions(list)
+                    if (videoType == VIDEO && viewModel.vodRequests.recoveringQuality) {
+                        viewModel.quality = viewModel.vodRequests.consumeRecoveryQuality(displayQualities)
+                    }
+                    val currentSelection = viewModel.quality
                     viewModel.qualities = displayQualities
                     if (BuildConfig.DEBUG) {
                         Log.d(

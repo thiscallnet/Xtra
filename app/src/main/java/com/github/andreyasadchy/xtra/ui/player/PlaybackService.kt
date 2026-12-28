@@ -2136,20 +2136,7 @@ class PlaybackService : MediaSessionService() {
                                 val sourceUri = currentMediaItem?.localConfiguration?.uri?.toString()
                                 val manifest = qualityPlayer.currentManifest as? HlsManifest
                                 val playlist = manifest?.multivariantPlaylist
-                                val list = playlist?.variants?.mapNotNull { variant ->
-                                    val name = variant.format.label?.takeIf { it.isNotBlank() }
-                                        ?: playlist.videos.find { it.groupId == variant.videoGroupId }?.name?.takeIf { it.isNotBlank() }
-                                        ?: videoRenditionName(variant.format.height, variant.format.frameRate)
-                                    if (name != null) {
-                                        VideoQuality(
-                                            name,
-                                            variant.format.codecs,
-                                            variant.format.bitrate,
-                                            variant.url.toString(),
-                                            variant.format.frameRate.takeIf { it > 0f },
-                                        )
-                                    } else null
-                                }
+                                val list = playlist?.videoQualities()
                                 val currentCatalog = list?.takeIf { it.isNotEmpty() }?.toList()
                                 val cachedSessionMatches =
                                     primaryQualityCatalogSessionGeneration == livePlaybackSessionGeneration &&

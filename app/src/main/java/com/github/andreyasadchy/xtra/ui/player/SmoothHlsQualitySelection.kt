@@ -11,6 +11,7 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.source.chunk.MediaChunk
@@ -349,6 +350,23 @@ private class SmoothHlsTrackSelection(
         const val QUALITY_SELECTION_TAG = "SmoothHlsQuality"
     }
 }
+
+@OptIn(UnstableApi::class)
+internal fun HlsMultivariantPlaylist.videoQualities(): List<VideoQuality> =
+    variants.mapNotNull { variant ->
+        val name = variant.format.label?.takeIf { it.isNotBlank() }
+            ?: videos.find { it.groupId == variant.videoGroupId }?.name?.takeIf { it.isNotBlank() }
+            ?: videoRenditionName(variant.format.height, variant.format.frameRate)
+        if (name != null) {
+            VideoQuality(
+                name,
+                variant.format.codecs,
+                variant.format.bitrate,
+                variant.url.toString(),
+                variant.format.frameRate.takeIf { it > 0f },
+            )
+        } else null
+    }
 
 internal fun videoRenditionName(height: Int, frameRate: Float): String? {
     if (height <= 0) return null

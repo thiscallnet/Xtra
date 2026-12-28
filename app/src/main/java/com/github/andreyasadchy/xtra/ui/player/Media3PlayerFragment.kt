@@ -1859,9 +1859,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                                 val position = request.position
                                 response.result.onSuccess { (url, qualities) ->
                                     if (requests.usingPreview) {
-                                        requests.masterStarted()
+                                        viewModel.quality = requests.masterStarted(viewModel.quality)
                                         viewModel.qualities = null
-                                        viewModel.quality = null
                                         viewModel.updateQualities = true
                                     }
                                     viewModel.backupQualities = qualities
@@ -2603,9 +2602,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         } else null
     }
 
+    private var vodPickerJob: Job? = null
+
     open fun showQualityDialog() {
         if (!isAdded || childFragmentManager.isStateSaved) return
-        val qualities = getQualities().orEmpty()
+        val requests = viewModel.vodRequests
+        val preview = requests.pickerRequest()?.takeIf { videoType == VIDEO && viewModel.playlistUrl == null }
+        val qualities = if (preview != null) emptyList() else getQualities().orEmpty()
         val selectedIndex = qualityPickerSelectedIndex(qualities)
         val existing = childFragmentManager.findFragmentByTag("closeOnPip") as? RadioButtonDialogFragment
         val dialog = existing?.takeIf {
@@ -2622,6 +2625,26 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         ).also { it.show(childFragmentManager, "closeOnPip") }
         if (qualities.isEmpty()) {
             dialog.showOptionsLoading(REQUEST_CODE_QUALITY)
+            if (preview != null) {
+                if (vodPickerJob?.isActive == true) return
+                val id = requireArguments().getString(KEY_VIDEO_ID) ?: return
+                vodPickerJob = viewLifecycleOwner.lifecycleScope.launch {
+                    val catalog = try {
+                        viewModel.loadVodPickerCatalog(id)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
+                    if (requests.pickerRequest() !== preview) return@launch
+                    if (catalog != null) {
+                        viewModel.playlistUrl = catalog.first
+                        viewModel.qualities = catalog.second
+                    }
+                    // Keep the playable direct options if the master is unavailable.
+                    refreshOpenQualityDialog()
+                }
+                return
+            }
             ensureQualities {
                 // Update this sheet without reopening it if the user dismissed it
                 // while the current source's quality catalog was being fetched.

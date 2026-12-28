@@ -706,6 +706,19 @@ class Media3PlayerViewModel(
             supportedCodecs = applicationContext.prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
         ).first
 
+    suspend fun loadVodPickerCatalog(videoId: String): Pair<Uri, List<VideoQuality>>? {
+        val url = loadRewindVideoPlaylistUrl(videoId) ?: return null
+        val network = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
+        return withContext(Dispatchers.IO) {
+            val body = fetchPlaylistBytes(network, url) ?: return@withContext null
+            val uri = Uri.parse(url)
+            val parser = TwitchHlsPlaylistParserFactory(lowLatencyEnabled = false).createPlaylistParser()
+            val master = parser.parse(uri, body.inputStream()) as? HlsMultivariantPlaylist ?: return@withContext null
+            val rows = master.videoQualities().takeIf { it.isNotEmpty() } ?: return@withContext null
+            uri to playerQualityOptions(rows)
+        }
+    }
+
     internal fun loadVideo(request: VodPlaylistRequests.Request, networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?) {
         viewModelScope.launch {
             vodRequests.load(request) {
