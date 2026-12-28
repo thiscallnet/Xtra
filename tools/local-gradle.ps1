@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Opt into a bounded Kotlin heap for a local Windows build.
+    Select a shared or separate Kotlin heap for a local Windows build.
 .EXAMPLE
     .\tools\local-gradle.ps1 :app:compileDebugKotlin --max-workers=2
 .EXAMPLE
@@ -32,7 +32,7 @@ if ($ProfileName -ne 'Default') {
     # this headroom. It is a point-in-time estimate, not a reservation.
     $available = [Math]::Min([long]$os.FreePhysicalMemory, [long]$os.FreeVirtualMemory) * 1KB
     $reserve = 6GB  # native memory, test processes, emulator and desktop
-    $budget = if ($ProfileName -eq 'Separate') { 6GB } else { 4GB }
+    $budget = if ($ProfileName -eq 'Separate') { 6GB } else { 3584MB }
     if ($available -lt ($reserve + $budget)) {
         if ($ProfileName -ne 'Auto') {
             throw "Insufficient available memory for $ProfileName. Try later or explicitly select -DefaultSettings."
@@ -45,9 +45,9 @@ if ($ProfileName -ne 'Default') {
 
 switch ($ProfileName) {
     'InProcess' {
-        $flags = @('-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8',
+        $flags = @('-Dorg.gradle.jvmargs=-Xmx3584m -XX:G1PeriodicGCInterval=30000 -XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40 -XX:CICompilerCount=4 -Dfile.encoding=UTF-8',
                    '-Pkotlin.compiler.execution.strategy=in-process')
-        Write-Host 'Local Gradle profile: Kotlin in process, shared 4 GiB heap requested.'
+        Write-Host 'Local Gradle profile: Kotlin in process, shared 3.5 GiB heap requested.'
     }
     'Separate' {
         $flags = @('-Dorg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8',

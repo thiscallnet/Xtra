@@ -11,9 +11,15 @@ function Assert-Profile([string]$Name, [string[]]$Expected) {
     $actual = @(& $tool @options -PrintArguments)
     if (($actual -join '|') -ne ($Expected -join '|')) { throw "$Name returned $actual" }
 }
-$physical = $commit = 10GB / 1KB
-$shared = @('-Dorg.gradle.jvmargs=-Xmx4096m -Dfile.encoding=UTF-8',
+$physical = $commit = (6GB + 3584MB) / 1KB
+$shared = @('-Dorg.gradle.jvmargs=-Xmx3584m -XX:G1PeriodicGCInterval=30000 -XX:MinHeapFreeRatio=20 -XX:MaxHeapFreeRatio=40 -XX:CICompilerCount=4 -Dfile.encoding=UTF-8',
             '-Pkotlin.compiler.execution.strategy=in-process')
+$properties = Get-Content (Join-Path $PSScriptRoot '..\..\gradle.properties')
+foreach ($flag in $shared) {
+    if ($properties -cnotcontains $flag.Substring(2)) {
+        throw "Shared profile differs from project defaults: $flag"
+    }
+}
 Assert-Profile Auto $shared
 Assert-Profile InProcess $shared
 Assert-Profile DefaultSettings @()
