@@ -105,7 +105,7 @@ class NotificationsRepository(
     ): List<Stream> = withContext(Dispatchers.IO) {
         val list = mutableListOf<Stream>()
         var apiUsed = "none"
-        val notificationIds = notificationUsersDao.getAll().map { it.channelId }.filterNot { it in skipIds }
+        val notificationIds = notificationUsersDao.getChannelIds().filterNot { it in skipIds }
         if (liveNotificationStreamsProvider == null && isLiveNotificationBaselineAuthenticationMissing(
                 cachedChannelCount = notificationIds.size,
                 gqlHeaders = gqlHeaders,
@@ -182,7 +182,7 @@ class NotificationsRepository(
     }
 
     internal suspend fun enqueueObservedStreams(streams: List<Stream>) = withContext(Dispatchers.IO) {
-        val monitored = notificationUsersDao.getAll().mapTo(hashSetOf()) { it.channelId }
+        val monitored = notificationUsersDao.getChannelIds().toHashSet()
         liveNotificationDeduplicator.processStreams(streams.filter { it.channelId in monitored }, enqueue = true)
     }
 
@@ -192,7 +192,7 @@ class NotificationsRepository(
         helixHeaders: Map<String, String>,
         userId: String?,
     ): NotificationUserSyncResult = withContext(Dispatchers.IO) {
-        val previousIds = notificationUsersDao.getAll().map { it.channelId }
+        val previousIds = notificationUsersDao.getChannelIds()
         val hasWebSession = !gqlHeaders[C.HEADER_TOKEN].isNullOrBlank()
         val hasHelixSession = !helixHeaders[C.HEADER_TOKEN].isNullOrBlank() && !userId.isNullOrBlank()
         val followedIds: Set<String>
@@ -316,7 +316,7 @@ class NotificationsRepository(
         helixHeaders: Map<String, String>,
     ) = withContext(Dispatchers.IO) {
         if (isLiveNotificationBaselineAuthenticationMissing(
-                cachedChannelCount = notificationUsersDao.getAll().size,
+                cachedChannelCount = notificationUsersDao.count(),
                 gqlHeaders = gqlHeaders,
                 helixHeaders = helixHeaders,
             )
@@ -325,8 +325,12 @@ class NotificationsRepository(
         }
     }
 
+    suspend fun getNotificationUserCount(): Int = withContext(Dispatchers.IO) {
+        notificationUsersDao.count()
+    }
+
     suspend fun getNotificationUserIds(): List<String> = withContext(Dispatchers.IO) {
-        notificationUsersDao.getAll().map { it.channelId }
+        notificationUsersDao.getChannelIds()
     }
 
     suspend fun getPendingNotificationEvents(): List<NotificationEvent> = withContext(Dispatchers.IO) {

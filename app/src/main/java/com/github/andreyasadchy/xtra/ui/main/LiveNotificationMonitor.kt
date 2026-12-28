@@ -135,7 +135,7 @@ class LiveNotificationMonitor(
                 }
             }
             lookupFailure?.let { throw it }
-            channelCount = repository.getNotificationUserIds().size
+            channelCount = repository.getNotificationUserCount()
             prefs.edit { putInt(C.LIVE_NOTIFICATION_CACHED_CHANNEL_COUNT, channelCount) }
         }
 

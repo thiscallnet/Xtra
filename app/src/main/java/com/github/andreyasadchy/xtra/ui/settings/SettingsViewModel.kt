@@ -574,7 +574,7 @@ class SettingsViewModel(
                     preferHelix = gqlHeaders[C.HEADER_TOKEN].isNullOrBlank(),
                     onApiUsed = { apiUsed = it },
                 )
-                cachedChannelCount = notificationsRepository.getNotificationUserIds().size
+                cachedChannelCount = notificationsRepository.getNotificationUserCount()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

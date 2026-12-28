@@ -11,8 +11,11 @@ import com.github.andreyasadchy.xtra.model.NotificationUser
 @Dao
 interface NotificationUsersDao {
 
-    @Query("SELECT * FROM notifications ORDER BY channelId ASC")
-    fun getAll(): List<NotificationUser>
+    @Query("SELECT channelId FROM notifications ORDER BY channelId ASC")
+    fun getChannelIds(): List<String>
+
+    @Query("SELECT COUNT(*) FROM notifications")
+    fun count(): Int
 
     @Query("SELECT * FROM notifications WHERE channelId = :id")
     fun getById(id: String): NotificationUser?
