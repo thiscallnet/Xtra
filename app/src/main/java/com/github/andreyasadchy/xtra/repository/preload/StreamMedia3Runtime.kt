@@ -110,6 +110,25 @@ class StreamMedia3Runtime(
 ) {
     internal val selectedPlaylist = SelectedLivePlaylist()
 
+    /** A warm URL does not imply that a Media3 source was created for this card. */
+    @Synchronized
+    internal fun prepareSelectedMasterIfNeeded(
+        scope: CoroutineScope,
+        login: String,
+        url: String,
+        config: StreamPlaybackConfiguration,
+    ) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (configurationStore.current.fingerprint != config.fingerprint) return
+        // Check the actual source too. An entry can outlive its preload or
+        // still be waiting for its first completed stage.
+        if (getPreloadedMediaSource(login, url) != null) {
+            debug("selected_master_skipped_usable_source", login)
+            return
+        }
+        prepareSelectedPlaylist(scope, url, config)
+    }
+
     internal fun prepareSelectedPlaylist(scope: CoroutineScope, url: String, config: StreamPlaybackConfiguration) {
         if (config.customStreamProxyEnabled || config.httpProxyServers.isNotEmpty() ||
             !url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/")) return
@@ -394,14 +413,15 @@ class StreamMedia3Runtime(
         val login = channelLogin.trim().lowercase()
         val entry = generation.entries[login] ?: return null
         val now = elapsedRealtimeMs()
-        if (entry.achievedStage == STAGE_NOT_ACHIEVED ||
-            !StreamMediaPreloadHandoff.isUsable(
+        if (!StreamMediaPreloadHandoff.isUsable(
+                stageAchieved = entry.achievedStage != STAGE_NOT_ACHIEVED,
                 entry = MediaPreloadPlanEntry(entry.channelLogin, entry.url, entry.rank, entry.samplesLoadedAtMs, entry.addedAtMs),
                 requestedChannelLogin = login,
                 requestedUrl = url,
                 configurationMatches = generation.configuration.fingerprint == configurationStore.current.fingerprint,
                 nowMs = now,
-        )) return null
+            )
+        ) return null
         val age = now - (entry.samplesLoadedAtMs ?: entry.addedAtMs)
         val source = runCatching { generation.manager.getMediaSource(entry.mediaItem) }.getOrNull() ?: return null
         return PreloadedLiveMediaSource(source, entry.mediaItem, age, entry.achievedStage)

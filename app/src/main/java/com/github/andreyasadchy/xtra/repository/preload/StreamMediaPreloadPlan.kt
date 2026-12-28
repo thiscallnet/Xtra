@@ -50,8 +50,9 @@ object StreamMediaPreloadHandoff {
         requestedUrl: String,
         configurationMatches: Boolean,
         nowMs: Long,
+        stageAchieved: Boolean,
     ): Boolean {
-        if (!configurationMatches || entry == null) return false
+        if (!stageAchieved || !configurationMatches || entry == null) return false
         if (!entry.channelLogin.equals(requestedChannelLogin, ignoreCase = true)) return false
         if (entry.url != requestedUrl) return false
         if (entry.rank == 0) {

@@ -795,6 +795,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         qualityLabelSingleLine = null
         super.onViewCreated(view, savedInstanceState)
+        if (videoType == STREAM) viewModel.onPlayerInflated()
         // Settings open over a live player, so a changed switch has to reach the window request now.
         pipChatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             when (key) {
@@ -2177,6 +2178,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     else -> null
                 }
                 if (fragment != null) {
+                    if (BuildConfig.DEBUG && videoType == STREAM && savedInstanceState == null) {
+                        fragment.streamTapMs = arguments?.getLong(KEY_TAP_ELAPSED_MS, -1L) ?: -1L
+                    }
                     childFragmentManager.beginTransaction().replace(R.id.chatFragmentContainer, fragment).commit()
                 }
                 chatFragment = fragment
