@@ -92,6 +92,45 @@ class GameFeedCacheTest {
         )
     }
 
+    @Test
+    fun repeatedRefreshDropsObsoleteRowsBeforeColdAppend() = runBlocking {
+        val key = GameFeedKey.top(null)
+        val cache = GameFeedCache(database)
+        val dao = database.gameFeedDao()
+        val cursor = GameFeedCursor("gql", "next")
+        val all = (1..465).map { Game(id = it.toString(), name = "Game $it") }
+        val first = GameFeedPage(all.take(30), cursor)
+        val second = GameFeedPage(all.subList(30, 60), cursor)
+        cache.replaceAfterRefresh(key, GameFeedPage(all, cursor), 1L, false, true)
+        cache.replaceAfterRefresh(key, first, 2L, true, false)
+        cache.appendPage(key, second, 3L, false)
+        assertEquals(465, dao.itemsForFeed(key.value).size)
+
+        cache.replaceAfterRefresh(key, first, 4L, true, false)
+        val cold = GameFeedCache(database)
+        cold.recordFailure(key, 5L, 10L, null)
+        assertEquals(all.take(30).map { it.id }, dao.activeItems(key.value).map { it.gameId })
+        assertEquals(all.take(60).map { it.id }, dao.itemsForFeed(key.value).map { it.gameId })
+        assertEquals("next", cold.state(key)?.nextCursor)
+        cold.appendPage(key, second, 11L, false)
+        assertEquals(dao.activeItems(key.value), dao.itemsForFeed(key.value))
+        assertEquals(60, cold.itemCount(key))
+        assertEquals(null, cold.state(key)?.staleTailRetainedAt)
+    }
+
+    @Test
+    fun expiredTailIsRemovedWithoutDroppingTheLastActiveGeneration() = runBlocking {
+        val key = GameFeedKey.top(null)
+        val cache = GameFeedCache(database)
+        val cursor = GameFeedCursor("gql", "next")
+        cache.replaceAfterRefresh(key, GameFeedPage(games("a", "b"), cursor), 1L, false, true)
+        cache.replaceAfterRefresh(key, GameFeedPage(games("c"), cursor), 2L, true, false)
+        val expiredAt = 2L + GameFeedFreshnessPolicy.MAX_RETAINED_STALE_TAIL_AGE_MS
+        cache.replaceAfterRefresh(key, GameFeedPage(games("d"), cursor), expiredAt, true, false)
+        assertEquals(listOf("d", "c"), database.gameFeedDao().itemsForFeed(key.value).map { it.gameId })
+        assertEquals(expiredAt, cache.state(key)?.staleTailRetainedAt)
+    }
+
     private fun games(vararg names: String): List<Game> = names.map { name ->
         Game(id = name, slug = name, name = name)
     }
