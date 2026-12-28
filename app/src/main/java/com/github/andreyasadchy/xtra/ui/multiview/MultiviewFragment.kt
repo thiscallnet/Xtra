@@ -127,8 +127,9 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
                 }
                 launch {
                     viewModel.playback.collectLatest { playback ->
+                        val previous = latestPlayback
                         latestPlayback = playback
-                        render()
+                        updatePlaybackTiles(slotViews, previous, playback)
                     }
                 }
             }
@@ -267,6 +268,10 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
             onAudioClick = {
                 viewModel.toggleAudio(identity)
                 revealControls(this)
+            }
+            // Insets can resize a tile without a session or configuration change.
+            onTileSizeChanged = { width, height ->
+                viewModel.playbackCoordinator.updateTileBounds(identity, width, height)
             }
             onRetry = { viewModel.playbackCoordinator.retry(identity) }
         }
@@ -911,6 +916,18 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
         private const val PORTRAIT_CHAT_WEIGHT = 0.42f
 
         fun arguments(stream: Stream): Bundle = Bundle().apply { putParcelable(ARG_STREAM, stream) }
+    }
+}
+
+// Session changes and configuration changes still bind all tiles in render().
+internal fun updatePlaybackTiles(
+    slots: Map<String, MultiviewSlotView>,
+    previous: Map<String, MultiviewPlaybackSnapshot>,
+    current: Map<String, MultiviewPlaybackSnapshot>,
+) {
+    for ((identity, view) in slots) {
+        val snapshot = current[identity]
+        if (previous[identity] != snapshot) view.bindPlayback(snapshot)
     }
 }
 
