@@ -33,10 +33,16 @@ class SeenBroadcastBatchTest {
     fun knownBroadcastsSkipClaimsAndResetIsVisibleNextPoll() {
         var queries = 0
         var claims = 0
+        var resetAfterLookup = false
         val dedup = LiveNotificationDeduplicator(object : ShownNotificationsDao by dao {
             override fun seenStreamIds(ids: List<String>): List<String> {
                 queries++
-                return dao.seenStreamIds(ids)
+                val seen = dao.seenStreamIds(ids)
+                if (resetAfterLookup) {
+                    resetAfterLookup = false
+                    dao.deleteList(listOf(requireNotNull(dao.getByStreamId("1"))))
+                }
+                return seen
             }
 
             override fun claim(item: ShownNotification, event: NotificationEvent?): Boolean {
@@ -53,8 +59,12 @@ class SeenBroadcastBatchTest {
         assertEquals(62, queries)
         assertEquals(0, claims)
 
-        dao.deleteList(listOf(requireNotNull(dao.getByStreamId("1"))))
         db.notificationUsers().insert(NotificationUser("1"))
+        // A reset after the read leaves this poll's snapshot intact, but cannot suppress the next poll.
+        resetAfterLookup = true
+        assertEquals(0, dedup.processStreams(streams.take(2), true).size)
+        assertEquals(0, claims)
+        assertEquals(0, db.notificationEvents().getAll().size)
         assertEquals(listOf("1"), dedup.processStreams(streams.take(2), true).map { it.id })
         assertEquals(1, claims)
         assertEquals("1:1", db.notificationEvents().getAll().single().eventId)

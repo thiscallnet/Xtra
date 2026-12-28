@@ -143,6 +143,7 @@ jobs:
           grep -rh --include='TEST-*.xml' 'name="replacementsSkipPointReadsButAppendsStillLoadTheirPage"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="orderedIdsAndCountReflectMembershipChangesDuringPoll"' app/build/outputs/androidTest-results/connected
           grep -rh --include='TEST-*.xml' 'name="knownBroadcastsSkipClaimsAndResetIsVisibleNextPoll"' app/build/outputs/androidTest-results/connected
+          grep -rh --include='TEST-*.xml' 'name="concurrentMissesStillClaimOnceAndConvertLegacyMarkers"' app/build/outputs/androidTest-results/connected
     - name: Finish APK assembly and report its output
       if: always()
       shell: bash
