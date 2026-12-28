@@ -63,8 +63,19 @@ internal class ChatInputEmoteRenderer(
 
     init {
         (textView as? CursorAwareMultiAutoCompleteTextView)?.onAggregatedVisibilityChanged = { visible ->
-            if (visible) textView.invalidate() else stopAll()
+            if (visible) refreshDraft() else stopAll()
         }
+    }
+
+    private fun refreshDraft() {
+        // An editable can reuse its recorded text after hiding. Mark the span ranges
+        // dirty so the next visible draw reconnects their animation callbacks.
+        val text = textView.text as? Spannable ?: return
+        for (span in text.getSpans(0, text.length, ChatInputEmoteSpan::class.java)) {
+            val start = text.getSpanStart(span)
+            if (start >= 0) text.setSpan(span, start, text.getSpanEnd(span), text.getSpanFlags(span))
+        }
+        textView.invalidate()
     }
 
     private fun stopAll() {
