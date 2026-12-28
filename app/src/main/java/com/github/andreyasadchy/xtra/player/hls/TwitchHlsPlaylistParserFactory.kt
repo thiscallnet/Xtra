@@ -237,7 +237,13 @@ class TwitchHlsPlaylistParserFactory(
         previousMediaPlaylist: HlsMediaPlaylist?,
     ): ParsingLoadable.Parser<HlsPlaylist> =
         ParsingLoadable.Parser { uri, input ->
-            val raw = input.readBytes().toString(StandardCharsets.UTF_8)
+            val original = input.readBytes()
+            val raw = original.toString(StandardCharsets.UTF_8)
+            fun playlistInput(text: String): ByteArrayInputStream {
+                // Preserve UTF-8 replacement semantics for malformed responses.
+                val bytes = if (text === raw && '\uFFFD' !in raw) original else text.toByteArray(StandardCharsets.UTF_8)
+                return ByteArrayInputStream(bytes)
+            }
             VaftPlaylistCapture.record(uri.toString(), raw, "player_parse")
             val adaptation = TwitchLowLatencyPlaylistAdapter.adapt(
                 raw = raw,
@@ -249,7 +255,7 @@ class TwitchHlsPlaylistParserFactory(
                 finalAdaptation = adaptation
                 parsed = parser.parse(
                     uri,
-                    ByteArrayInputStream(adaptation.playlistText.toByteArray(StandardCharsets.UTF_8)),
+                    playlistInput(adaptation.playlistText),
                 )
             } catch (_: Exception) {
                 // Most playlists parse successfully. Build the fallback only when it is used.
@@ -260,7 +266,7 @@ class TwitchHlsPlaylistParserFactory(
                 }
                 parsed = parser.parse(
                     uri,
-                    ByteArrayInputStream(finalAdaptation.playlistText.toByteArray(StandardCharsets.UTF_8)),
+                    playlistInput(finalAdaptation.playlistText),
                 )
             }
             if (adaptation.diagnostics.twitchPrefetchTranslated &&
@@ -274,7 +280,7 @@ class TwitchHlsPlaylistParserFactory(
                 )
                 parsed = parser.parse(
                     uri,
-                    ByteArrayInputStream(finalAdaptation.playlistText.toByteArray(StandardCharsets.UTF_8)),
+                    playlistInput(finalAdaptation.playlistText),
                 )
             }
             val cacheKey = playlistCacheKey(uri)

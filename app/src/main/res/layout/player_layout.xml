@@ -357,14 +357,10 @@
         </FrameLayout>
     </com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CAST">
-        <com.github.andreyasadchy.xtra.ui.player.hud.HudCastButton
-            android:id="@+id/hudCastButton"
+        <ViewStub
+            android:id="@+id/hudCastStub"
+            android:layout="@layout/hud_cast_button"
             android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:minWidth="0dp"
-            android:minHeight="0dp"
-            android:background="@android:color/transparent"
-            android:contentDescription="@string/player_cast_to_device"
-            app:mediaRouteButtonTint="@android:color/white" />
+            android:layout_height="40dp" />
     </com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
 </com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudLayout>

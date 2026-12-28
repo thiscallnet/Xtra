@@ -131,7 +131,6 @@ class PlayerHudLayout @JvmOverloads constructor(
             // the larger stream card's insets in the compact status group.
             setPadding(0, 0, 0, 0)
         }
-        findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.hudCastButton)?.setAlwaysVisible(true)
         frames.clear()
         for (index in 0 until childCount) {
             (getChildAt(index) as? HudElementFrame)?.let { frame ->
@@ -1897,7 +1896,7 @@ class PlayerHudLayout @JvmOverloads constructor(
             R.id.follow, R.id.aspectRatio, R.id.volume, R.id.clip,
             R.id.toggleChat, R.id.fullscreen, R.id.menu, R.id.interactionLock, R.id.minimize,
             R.id.download, R.id.speed, R.id.vodGames, R.id.restart, R.id.seekLive,
-            R.id.audioOnly, R.id.audioCompressor, R.id.toggleChatInput, R.id.sleepTimer, R.id.hudCastButton,
+            R.id.audioOnly, R.id.audioCompressor, R.id.toggleChatInput, R.id.sleepTimer, R.id.hudCastButton, R.id.hudCastStub,
         ).forEach { id -> resizeView(id, buttonSize.roundToInt()) }
         resizeView(R.id.rewind, seekSize.roundToInt())
         resizeView(R.id.fastForward, seekSize.roundToInt())
@@ -1931,6 +1930,13 @@ class PlayerHudLayout @JvmOverloads constructor(
         }
         val avatarSize = (if (compact) 32 else 40) * density
         resizeView(R.id.channelAvatar, avatarSize.roundToInt())
+    }
+
+    internal fun inflateCastButton(): HudCastButton {
+        findViewById<HudCastButton>(R.id.hudCastButton)?.let { return it }
+        val button = findViewById<android.view.ViewStub>(R.id.hudCastStub).inflate() as HudCastButton
+        button.setAlwaysVisible(true)
+        return button
     }
 
     private fun resizeView(id: Int, size: Int) {

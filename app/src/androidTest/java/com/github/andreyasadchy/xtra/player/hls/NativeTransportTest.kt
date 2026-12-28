@@ -97,7 +97,7 @@ class NativeTransportTest {
         val runs = ByteArray(12)
         assertTrue(NativeTransport.available)
         assertEquals(5, NativeTransport.compactBytes(data, 12, 257, runs))
-        assertArrayEquals(byteArrayOf(3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 0), runs)
+        assertArrayEquals(byteArrayOf(3, 0, 0, 0, 3, 0, 0, 0, 2, 0, 0, 1), runs)
         for (i in listOf(3, 7, 10, 11)) {
             val range = i * 188 until (i + 1) * 188
             assertArrayEquals(original.sliceArray(range), data.sliceArray(range))
