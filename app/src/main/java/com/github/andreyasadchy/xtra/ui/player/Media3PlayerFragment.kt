@@ -344,12 +344,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
                     event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
                 ) {
-                    configureTvPlayerActionFocus()
                     if (routeTvDirectionalKey(event, preferred)) return true
                 }
                 return true
             }
-            configureTvPlayerActionFocus()
             if (routeTvDirectionalKey(event)) return true
         }
         if (binding.playerControls.root.isVisible && binding.dragView.hasFocus()) {
@@ -418,54 +416,17 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     }
 
     private fun routeTvDirectionalKey(event: android.view.KeyEvent, focusOverride: View? = null): Boolean {
-        val visible: (View) -> Boolean = { view ->
-            if (view.visibility == View.VISIBLE && view.isEnabled && binding.playerControls.root.isElementActive(view)) {
-                TvFocusHelper.install(view)
-                view.isFocusable = true
-                view.isFocusableInTouchMode = false
-                true
-            } else {
-                false
-            }
-        }
-        val liveTimeGroup = binding.playerControls.liveTimeGroup.takeIf {
-            it.isClickable && it.isFocusable && it.visibility == View.VISIBLE
-        }
-        val candidates = (listOf(
-            binding.playerControls.rewind,
-            binding.playerControls.playPause,
-            binding.playerControls.fastForward,
-            binding.playerControls.download,
-            binding.playerControls.follow,
-            binding.playerControls.sleepTimer,
-            binding.playerControls.aspectRatio,
-            binding.playerControls.speed,
-            binding.playerControls.quality,
-            binding.playerControls.menu,
-            binding.playerControls.restart,
-            binding.playerControls.seekLive,
-            binding.playerControls.clip,
-            binding.playerControls.vodGames,
-            binding.playerControls.volume,
-            binding.playerControls.audioCompressor,
-            binding.playerControls.audioOnly,
-            binding.playerControls.liveCaptions,
-            binding.playerControls.subtitles,
-            binding.playerControls.toggleChatInput,
-            binding.playerControls.toggleChat,
-            binding.playerControls.fullscreen,
-        ) + listOfNotNull(liveTimeGroup)).filter(visible)
-        if (candidates.isEmpty()) {
+        val focus = configureTvPlayerActionFocus()
+        val firstCandidate = focus.firstCandidate
+        if (firstCandidate == null) {
             if (event.action == android.view.KeyEvent.ACTION_DOWN) binding.dragView.requestFocus()
             return true
         }
-        return TvFocusHelper.routeDirectionalFocus(
+        return focus.routeDirectionalFocus(
             event,
-            binding.playerControls.root,
-            candidates,
             focusedOverride = focusOverride ?: requireActivity().currentFocus,
             fallback = lastTvFocusedControl?.let(::activeTvControl)
-                ?: candidates.firstOrNull(),
+                ?: firstCandidate,
             onMoved = { lastTvFocusedControl = it },
         )
     }
@@ -2416,7 +2377,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         }
     }
 
-    private fun configureTvPlayerActionFocus() {
+    private fun configureTvPlayerActionFocus(): TvFocusHelper.VisualFocus {
         hideTvSecondaryActions()
         val visible: (View) -> Boolean = { view ->
             if (view.visibility == View.VISIBLE && view.isEnabled && binding.playerControls.root.isElementActive(view)) {
@@ -2455,7 +2416,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             binding.playerControls.toggleChat,
             binding.playerControls.fullscreen,
         ) + listOfNotNull(liveTimeGroup)).filter(visible)
-        TvFocusHelper.linkVisualFocus(binding.playerControls.root, candidates)
+        return TvFocusHelper.VisualFocus(binding.playerControls.root, candidates)
     }
 
     private fun refreshHudLayout() {
