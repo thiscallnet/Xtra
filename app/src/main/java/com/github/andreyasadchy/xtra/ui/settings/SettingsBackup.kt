@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.github.andreyasadchy.xtra.repository.StreamStartsBackup
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.HttpProxyAddress
 import java.io.BufferedInputStream
@@ -244,11 +245,14 @@ internal object SettingsBackup {
             require(schemaVersion >= 0) { "Backup settings version is invalid" }
             require(databaseSchemaVersion > 0) { "Backup database version is invalid" }
             val settingsFile = requireNotNull(extracted[SETTINGS_ENTRY]) { "Backup settings are missing" }
+            // Release the temporary history tree and rows before retaining decoded preferences.
+            val streamStarts = extracted[STREAM_STARTS_ENTRY]
+            streamStarts?.let { StreamStartsBackup.read(it) }
             Contents(
                 preferenceValues = readTypedPreferences(settingsFile, expectedSchemaVersion = schemaVersion),
                 database = extracted[DATABASE_ENTRY],
                 proxy = extracted[PROXY_ENTRY],
-                streamStarts = extracted[STREAM_STARTS_ENTRY],
+                streamStarts = streamStarts,
                 formatVersion = version,
                 ignoredLooseFiles = ignoredLooseFiles,
                 settingsSchemaVersion = schemaVersion,

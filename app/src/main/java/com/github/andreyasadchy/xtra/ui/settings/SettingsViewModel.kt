@@ -347,7 +347,6 @@ class SettingsViewModel(
                 val contents = stageRestoreInputs(list, staging)
                 contents.database?.let { validateDatabaseBackup(it, contents.databaseSchemaVersion) }
                 contents.proxy?.let(SettingsBackup::validateProxyConfiguration)
-                contents.streamStarts?.let { StreamStartsBackup.read(it) }
 
                 val importedPreferences = contents.preferenceValues
                 val settingsSchemaVersion = contents.settingsSchemaVersion

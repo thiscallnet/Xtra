@@ -168,6 +168,34 @@ class SettingsBackupTest {
         }
     }
 
+    @Test
+    fun `archive extraction rejects malformed history even with a valid checksum`() {
+        val directory = Files.createTempDirectory("xtra-invalid-history").toFile()
+        try {
+            val archive = ByteArrayOutputStream()
+            SettingsBackup.writeArchive(
+                output = archive,
+                preferences = mapOf("columns" to 3),
+                settingsSchemaVersion = 27,
+                database = directory.resolve("source.db").apply { writeText("fixture") },
+                databaseSchemaVersion = 52,
+                streamStarts = directory.resolve("history.json").apply {
+                    writeText("""{"version":1,"starts":[["123"]]}""")
+                },
+                appVersionCode = 400,
+            )
+            val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                SettingsBackup.extractArchive(
+                    ByteArrayInputStream(archive.toByteArray()),
+                    directory.resolve("restored").apply { mkdirs() },
+                )
+            }
+            assertEquals("Stream start history has a malformed row", error.message)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `stream start history validation rejects a malformed row`() {
         val file = Files.createTempFile("xtra-stream-starts", ".json").toFile()
