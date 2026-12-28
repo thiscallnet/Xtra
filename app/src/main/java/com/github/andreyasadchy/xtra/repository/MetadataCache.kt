@@ -614,7 +614,7 @@ class MetadataCache(
             stableId = name,
             identity = { it.name },
             nowMs = nowMs,
-            mergePayload = { _, _ -> payload },
+            mergePayload = null,
         )
     }
 
@@ -682,7 +682,7 @@ class MetadataCache(
         val snapshot = MenuRecommendations(key, result.source, result.authMode, result.streams.map(Stream::toCacheStream))
         writePayload(
             kind = "menu_recommendations", keys = listOf(key), payload = snapshot, stableId = key,
-            identity = { it.key }, nowMs = now, mergePayload = { _, _ -> snapshot },
+            identity = { it.key }, nowMs = now, mergePayload = null,
         )
     }
 
@@ -781,7 +781,7 @@ class MetadataCache(
             stableId = userId,
             identity = { it.userId },
             nowMs = nowMs,
-            mergePayload = { _, _ -> payload },
+            mergePayload = null,
         )
     }
 
@@ -836,7 +836,7 @@ class MetadataCache(
             stableId = userId,
             identity = { it.userId },
             nowMs = nowMs,
-            mergePayload = { _, _ -> payload },
+            mergePayload = null,
         )
     }
 
@@ -871,7 +871,7 @@ class MetadataCache(
             stableId = userId,
             identity = { it.userId },
             nowMs = nowMs,
-            mergePayload = { _, _ -> payload },
+            mergePayload = null,
         )
     }
 
@@ -939,12 +939,13 @@ class MetadataCache(
         stableId: String?,
         noinline identity: (T) -> String?,
         nowMs: Long,
-        noinline mergePayload: (T?, Long?) -> T,
+        noinline mergePayload: ((T?, Long?) -> T)?,
     ) {
         if (keys.isEmpty()) return
         database.runInTransaction {
             val distinctKeys = keys.distinct()
-            normalizeIdentity(stableId)?.let { stableIdentity ->
+            val stableIdentity = normalizeIdentity(stableId)
+            if (stableIdentity != null) {
                 dao.entries(kind)
                     .filter { it.cacheKey !in distinctKeys }
                     .filter { entry ->
@@ -955,20 +956,24 @@ class MetadataCache(
                     }
                     .forEach { dao.delete(kind, it.cacheKey) }
             }
-            val stableIdentity = normalizeIdentity(stableId)
-            val previous = distinctKeys.asSequence()
-                .mapNotNull { key ->
-                    dao.entry(kind, key)?.let { entry ->
-                        runCatching { json.decodeFromString<T>(entry.payload) }
-                            .getOrNull()
-                            ?.takeIf { previousPayload ->
-                                stableIdentity == null || normalizeIdentity(identity(previousPayload)) == stableIdentity
-                            }
-                            ?.let { previousPayload -> ExistingPayload(previousPayload, entry.updatedAt) }
+            val output = if (mergePayload == null) {
+                payload
+            } else {
+                val previous = distinctKeys.asSequence()
+                    .mapNotNull { key ->
+                        dao.entry(kind, key)?.let { entry ->
+                            runCatching { json.decodeFromString<T>(entry.payload) }
+                                .getOrNull()
+                                ?.takeIf { previousPayload ->
+                                    stableIdentity == null || normalizeIdentity(identity(previousPayload)) == stableIdentity
+                                }
+                                ?.let { previousPayload -> ExistingPayload(previousPayload, entry.updatedAt) }
+                        }
                     }
-                }
-                .firstOrNull()
-            val payloadJson = json.encodeToString(mergePayload(previous?.payload, previous?.updatedAt))
+                    .firstOrNull()
+                mergePayload(previous?.payload, previous?.updatedAt)
+            }
+            val payloadJson = json.encodeToString(output)
             distinctKeys.forEach { key ->
                 dao.insert(
                     MetadataCacheEntry(
