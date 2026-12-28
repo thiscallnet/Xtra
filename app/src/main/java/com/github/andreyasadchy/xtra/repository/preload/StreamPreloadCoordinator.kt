@@ -246,11 +246,30 @@ class StreamPreloadCoordinator(
 
     internal val playbackConfiguration get() = configurationStore.refresh().configuration
 
+    // Both events run on Main. Keep the two-second master lifetime for the
+    // loader instead of spending it inflating the player on a cold process.
+    internal class SelectedMasterStart {
+        private var inflated = false
+        private var pending: (() -> Unit)? = null
+
+        fun whenInflated(start: () -> Unit) {
+            if (inflated) start() else pending = start
+        }
+
+        fun onInflated() {
+            inflated = true
+            val start = pending
+            pending = null
+            start?.invoke()
+        }
+    }
+
     internal class SelectedUrl(
         val login: String,
         val fingerprint: String,
         val startedMs: Long,
         val request: Deferred<Pair<String, Boolean>>,
+        val master: SelectedMasterStart = SelectedMasterStart(),
     ) {
         fun matches(channelLogin: String, configuration: String, nowMs: Long) =
             login == channelLogin && configuration == fingerprint &&
@@ -263,26 +282,30 @@ class StreamPreloadCoordinator(
         val config = playbackConfiguration
         if (config.customStreamProxyEnabled) return null
         val startedMs = elapsedRealtimeMs()
+        val master = SelectedMasterStart()
+        // A mini-player already has a running service and a shorter startup.
+        if (minimizedLogin != null) master.onInflated()
         val request = scope.async(Dispatchers.Main.immediate) {
-            playbackUrl(login, config, selected = true)
+            playbackUrl(login, config, master)
         }
-        return SelectedUrl(login, config.fingerprint, startedMs, request)
+        return SelectedUrl(login, config.fingerprint, startedMs, request, master)
     }
 
-    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration, selected: Boolean = false): Pair<String, Boolean> {
+    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration, selected: SelectedMasterStart? = null): Pair<String, Boolean> {
         refreshConfiguration(config)
-        // A mini-player can warm a URL but never runs a second media source.
-        // On selection, overlap the master request with player view creation.
-        val urlOnly = minimizedLogin != null
         val warm = resolveForPlayback(login, config)
         if (warm != null) {
-            if (selected && urlOnly) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, warm, config)
+            selected?.whenInflated {
+                if (configurationStore.current.fingerprint == config.fingerprint) {
+                    mediaPreloadRuntime?.prepareSelectedMasterIfNeeded(scope, login, warm, config)
+                }
+            }
             return warm to true
         }
         // Resume on IO so the playlist can start even during a long first layout on main.
         return withContext(Dispatchers.IO) {
             val url = requestStreamUrl(login, config)
-            if (selected) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, url, config)
+            if (selected != null) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, url, config)
             url to false
         }
     }

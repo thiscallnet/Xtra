@@ -8,6 +8,26 @@ import org.junit.Test
 
 class SelectedUrlTest {
     @Test
+    fun aWarmMasterWaitsForInflationAndDoesNotRestartOnViewRecreation() {
+        val master = StreamPreloadCoordinator.SelectedMasterStart()
+        var requests = 0
+        master.whenInflated { requests++ }
+        assertEquals(0, requests)
+        master.onInflated()
+        master.onInflated()
+        assertEquals(1, requests)
+    }
+
+    @Test
+    fun aLateUrlCanStartImmediatelyAfterInflation() {
+        val master = StreamPreloadCoordinator.SelectedMasterStart()
+        var requests = 0
+        master.onInflated()
+        master.whenInflated { requests++ }
+        assertEquals(1, requests)
+    }
+
+    @Test
     fun miniPlayerOnlyResolvesOneOtherClearlyVisibleStream() {
         val current = StreamPreloadCandidate("1", "Alice", 1f, 1f)
         val next = StreamPreloadCandidate("2", "bob", 1f, 0.9f)

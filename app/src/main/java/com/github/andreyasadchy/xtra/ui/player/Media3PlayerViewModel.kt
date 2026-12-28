@@ -426,6 +426,10 @@ class Media3PlayerViewModel(
         selectedUrl = early ?: streamPreloadCoordinator.prepareSelectedUrl(login)
     }
 
+    internal fun onPlayerInflated() {
+        selectedUrl?.master?.onInflated()
+    }
+
     override fun onCleared() {
         selectedUrl?.request?.cancel()
         super.onCleared()

@@ -110,6 +110,22 @@ class StreamMedia3Runtime(
 ) {
     internal val selectedPlaylist = SelectedLivePlaylist()
 
+    /** A warm URL does not imply that a Media3 source was created for this card. */
+    @Synchronized
+    internal fun prepareSelectedMasterIfNeeded(
+        scope: CoroutineScope,
+        login: String,
+        url: String,
+        config: StreamPlaybackConfiguration,
+    ) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val generation = currentGeneration
+        if (generation != null && generation.configuration.fingerprint == config.fingerprint &&
+            generation.entries[login.trim().lowercase()]?.url == url
+        ) return
+        prepareSelectedPlaylist(scope, url, config)
+    }
+
     internal fun prepareSelectedPlaylist(scope: CoroutineScope, url: String, config: StreamPlaybackConfiguration) {
         if (config.customStreamProxyEnabled || config.httpProxyServers.isNotEmpty() ||
             !url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/")) return
