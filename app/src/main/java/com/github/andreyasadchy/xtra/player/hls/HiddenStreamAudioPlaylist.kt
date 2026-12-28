@@ -71,10 +71,15 @@ class HiddenStreamAudioPlaylist(
     // Keep the muxed fallback's network cushion. While serving verified local bytes,
     // a shorter queue lets the original video track return without draining 8?10 s of audio.
     @Volatile private var servingCachedAudio = false
+    // A loader at the live edge can consistently beat the audio worker. Give it
+    // room to catch up once we have verified audio for the last completed segment.
+    @Synchronized
+    private fun edgeAudioReady(): Boolean = window?.segments?.lastOrNull() in ready
+
     val bufferedAudioLimitUs: Long?
         get() = when {
             !hidden || !videoMayBeAbsent -> null
-            servingCachedAudio -> 3_000_000L
+            servingCachedAudio || edgeAudioReady() -> 3_000_000L
             else -> 8_000_000L
         }
     private var worker: Job? = null

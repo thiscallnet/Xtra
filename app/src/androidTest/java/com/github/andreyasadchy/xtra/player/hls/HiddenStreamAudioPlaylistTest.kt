@@ -203,6 +203,20 @@ class HiddenStreamAudioPlaylistTest {
     }
 
     @Test
+    fun verifiedEdgeShortensQueueEvenWhenLoaderWonTheRace() {
+        master()
+        startVideo()
+        audioPlaylist = media("a", 0..0)
+        playlist.setHidden(true)
+        read("v1.ts")
+        assertEquals(8_000_000L, playlist.bufferedAudioLimitUs)
+        audioPlaylist = media("a", 0..2)
+        observe("video.m3u8", media("v", 0..2))
+        assertEquals(3_000_000L, playlist.bufferedAudioLimitUs)
+        assertArrayEquals(audio(2), read("v2.ts"))
+    }
+
+    @Test
     fun newerVideoInterruptsLagRetryAndOnlyLocalAudioShortensTheQueue() {
         master()
         startVideo()

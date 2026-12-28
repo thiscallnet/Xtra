@@ -6120,6 +6120,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         releaseController()
     }
 
+    fun setPipStashed(stashed: Boolean) {
+        player?.sendCustomCommand(
+            SessionCommand(PlaybackService.SET_PIP_STASHED, Bundle.EMPTY),
+            Bundle().apply { putBoolean(PlaybackService.SET_PIP_STASHED, stashed) },
+        )
+    }
+
     override fun startBackgroundPlayback() {
         if (isClipEditorVisible()) {
             player?.pause()

@@ -896,8 +896,15 @@ class MainActivity : AppCompatActivity() {
         if (::appBackgroundController.isInitialized) appBackgroundController.start()
     }
 
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
+    override fun onPictureInPictureUiStateChanged(state: android.app.PictureInPictureUiState) {
+        super.onPictureInPictureUiStateChanged(state)
+        (playerFragment as? Media3Fragment)?.setPipStashed(state.isStashed)
+    }
+
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        if (!isInPictureInPictureMode) (playerFragment as? Media3Fragment)?.setPipStashed(false)
         val wasInPictureInPicture = wasInPictureInPictureMode
         wasInPictureInPictureMode = isInPictureInPictureMode
         super.onPictureInPictureModeChanged(isInPictureInPictureMode)
