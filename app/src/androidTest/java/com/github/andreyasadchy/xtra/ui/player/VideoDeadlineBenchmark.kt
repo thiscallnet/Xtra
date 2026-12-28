@@ -52,6 +52,7 @@ class VideoDeadlineBenchmark {
         val chat: Boolean = false,
         val thresholdUs: Long? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
+        val composition: String = "default",
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -124,7 +125,8 @@ class VideoDeadlineBenchmark {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("videoBenchmark") == "true")
         val adaptive = args.getString("adaptiveHandoff") == "true"
-        val handoff = adaptive || args.getString("handoffBenchmark") == "true"
+        val composition = args.getString("compositionBenchmark") == "true"
+        val handoff = composition || adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
         require(!live || (handoff && !args.getString("videoChannel").isNullOrBlank()))
         val pacing = handoff || args.getString("pacingBenchmark") == "true"
@@ -153,8 +155,14 @@ class VideoDeadlineBenchmark {
                     } else display.widthPixels
                     it.root.addView(surface, width, width * 9 / 16)
                 }
-                val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
+                val warmups = if (composition) 1 else if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    composition -> {
+                        val cases = listOf("baseline", "reuse", "layer", "fixed")
+                        (listOf("warmup") + cases + cases.reversed()).map {
+                            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.CONTROL, composition = it)
+                        }
+                    }
                     live -> handoffRuns(adaptive).take(4)
                     handoff -> handoffRuns(adaptive)
                     else -> runs(compareQueues, pacing)
@@ -175,6 +183,12 @@ class VideoDeadlineBenchmark {
                     val start = SystemClock.elapsedRealtime()
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
+                        if (composition) {
+                            if (setting.composition == "fixed") {
+                                val height = (args.getString("videoHeight") ?: "1080").toInt()
+                                surface.holder.setFixedSize(height * 16 / 9, height)
+                            } else surface.holder.setSizeFromLayout()
+                        }
                         val factory = object : PlaybackRenderersFactory(activity) {
                             override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
                                 val factory = super.getCodecAdapterFactory()
@@ -243,7 +257,7 @@ class VideoDeadlineBenchmark {
                             }
                         })
                         player.setMediaSource(source)
-                        chat?.start(activity)
+                        chat?.start(activity, !composition || setting.composition == "reuse", setting.composition == "layer")
                         player.prepare()
                         player.play()
                     }
@@ -274,7 +288,7 @@ class VideoDeadlineBenchmark {
                             player.release()
                         }
                         // Live playback can still be releasing output until the playback thread stops.
-                        Log.i("VideoBench", result + probe?.report().orEmpty())
+                        Log.i("VideoBench", result + probe?.report().orEmpty() + " composition=${setting.composition}")
                     }
                 }
             }

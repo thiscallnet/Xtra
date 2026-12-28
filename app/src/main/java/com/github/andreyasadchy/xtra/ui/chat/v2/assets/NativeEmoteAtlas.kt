@@ -239,8 +239,11 @@ internal class AtlasSprite(private val atlas: FrameAtlas) : Drawable(), Animatab
     override fun draw(canvas: Canvas) = drawAt(canvas, bounds)
     fun drawAt(canvas: Canvas, destination: Rect) =
         canvas.drawBitmap(atlas.sheet, if (running) atlas.source else firstFrame, destination, paint)
-    override fun setAlpha(alpha: Int) { paint.alpha = alpha }
-    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
+    internal var paintRevision = 0L
+        private set
+    internal val sourceFrame get() = if (running) atlas.source else firstFrame
+    override fun setAlpha(alpha: Int) { paint.alpha = alpha; paintRevision++ }
+    override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; paintRevision++ }
     @Deprecated("Drawable opacity")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
     override fun isRunning() = running

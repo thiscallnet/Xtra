@@ -70,6 +70,22 @@ class NativeEmoteAtlasTest {
                 val root = RenderNode("test").apply { setPosition(0, 0, 20, 10) }
                 layer.finish(root.beginRecording(), 20, 10)
                 root.endRecording()
+                fun redraw(x: Int = 0, width: Int = 20): Boolean {
+                    layer.begin()
+                    sprites.forEachIndexed { index, sprite -> layer.add(sprite, x + index * 10, 0) }
+                    return try {
+                        layer.finish(root.beginRecording(), width, 10)
+                    } finally {
+                        root.endRecording()
+                    }
+                }
+                assertTrue(redraw())
+                assertFalse(redraw(x = 1))
+                assertFalse(redraw(width = 15))
+                assertFalse(redraw())
+                first.alpha = 128
+                assertFalse(redraw())
+                assertTrue(redraw())
                 host.changes = 0
                 val changed = mutableListOf<AtlasSprite>()
                 for (sprite in sprites) {
