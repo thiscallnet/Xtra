@@ -33,6 +33,43 @@ class NativeEmoteAtlasTest {
         ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     @Test
+    fun reuseRequiresTheSameClipGeometryPaintAndFrame() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        val sprite = requireNotNull(NativeEmoteAtlas.decode(gif))
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val layer = ChatSpriteLayer()
+            val root = RenderNode("test").apply { setPosition(0, 0, 40, 20) }
+            fun render(x: Int = 16, width: Int = 40): Int {
+                layer.begin()
+                layer.add(sprite, 2, 1)
+                layer.add(sprite, x, 1)
+                return try {
+                    layer.finish(root.beginRecording(), width, 20)
+                } finally {
+                    root.endRecording()
+                }
+            }
+            sprite.setBounds(0, 0, 10, 10)
+            sprite.start()
+            try {
+                assertEquals(0, render())
+                assertEquals(1, render())
+                sprite.alpha = 128
+                assertEquals(0, render())
+                assertEquals(0, render(width = 20))
+                assertEquals(1, render(width = 20))
+                assertEquals(0, render(x = 14, width = 20))
+                assertEquals(0, render())
+                sprite.getConstantState().apply { tick(startedAt + 40) }
+                assertEquals(0, render())
+                assertEquals(1, render())
+            } finally {
+                sprite.stop()
+            }
+        }
+    }
+
+    @Test
     fun twoAtlasesPublishOneRowAfterBothFramesAdvance() = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= 31)
         val first = requireNotNull(NativeEmoteAtlas.decode(gif))

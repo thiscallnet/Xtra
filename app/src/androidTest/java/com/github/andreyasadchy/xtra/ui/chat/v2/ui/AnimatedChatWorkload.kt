@@ -41,8 +41,10 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
     private val handler = Handler(Looper.getMainLooper())
     private var running: Run? = null
 
-    fun start(activity: ChatMessageTextViewTestActivity) {
+    private var allowReuse = true
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true) {
         check(running == null)
+        allowReuse = reuse
         ChatRenderDiagnostics.snapshotAndReset()
         running = Run(activity)
     }
@@ -90,6 +92,11 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private var recycled = 0
         private var parentDraws = 0
         private val list = object : RecyclerView(activity) {
+            override fun onChildAttachedToWindow(child: android.view.View) {
+                super.onChildAttachedToWindow(child)
+                (child as ChatMessageTextView).allowSpriteReuse = allowReuse
+            }
+
             override fun dispatchDraw(canvas: Canvas) {
                 parentDraws++
                 super.dispatchDraw(canvas)
