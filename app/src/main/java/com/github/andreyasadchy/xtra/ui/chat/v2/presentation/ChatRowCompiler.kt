@@ -211,15 +211,13 @@ class ChatRowCompiler(
             moderationSuffix?.let { suffix ->
                 add(ChatPiece.Text(" $suffix", color = colors.brightTextColor(rowReadabilityBackground)))
             }
-            translation(message)?.takeIf { it.isNotBlank() }?.let {
-                add(ChatPiece.Text("\n$it", color = translationTextColor ?: mutedColor, italic = translationItalic))
-            }
         }
         return ChatRowUiModel(
             id = message.id,
             channelId = message.channelId,
             timestampText = timestampText(message.timestampMs),
             timestampColor = colors.timestampTextColor(rowReadabilityBackground),
+            translationColor = translationTextColor ?: mutedColor,
             pieces = pieces,
             background = if (isPersonalHighlight) highlightSettings.color else baseBackground,
             backgroundStyle = when {
@@ -257,7 +255,7 @@ class ChatRowCompiler(
                 }
                 moderationSuffix?.let { append(" ").append(it) }
             },
-        )
+        ).withTranslation(translation(message), translationItalic)
     }
 
     private fun emoteTargetHeight(message: ChatMessage): Int =
@@ -369,9 +367,6 @@ class ChatRowCompiler(
                 moderationEnd = size
             }
             message.moderation?.let { add(ChatPiece.Text(" ${labels.moderationSuffix(it)}", color = colors.brightTextColor(eventBackground))) }
-            translation(message)?.takeIf { it.isNotBlank() }?.let {
-                add(ChatPiece.Text("\n$it", color = translationTextColor ?: mutedColor, italic = translationItalic))
-            }
         }
         val accessibility = buildString {
             append(event.accessibilityText)
@@ -382,6 +377,7 @@ class ChatRowCompiler(
             channelId = message.channelId,
             timestampText = timestampText(message.timestampMs),
             timestampColor = colors.timestampTextColor(eventBackground),
+            translationColor = translationTextColor ?: mutedColor,
             pieces = pieces,
             background = baseBackground,
             backgroundStyle = ChatRowBackground.EVENT,
@@ -397,7 +393,7 @@ class ChatRowCompiler(
             isAction = message.kind == ChatMessageKind.ACTION,
             twitchType = message.twitchType,
             clipPreviews = extractClipPreviews(message),
-        )
+        ).withTranslation(translation(message), translationItalic)
     }
 
     private fun buildEventPresentation(

@@ -32,7 +32,22 @@ data class ChatRowUiModel(
     val isAction: Boolean,
     val twitchType: TwitchChatMessageType = TwitchChatMessageType.Text,
     val clipPreviews: List<ChatClipPreviewLink> = emptyList(),
-)
+    internal val translationColor: Int = 0,
+    internal val translatedText: String? = null,
+) {
+    // The translation is always a single trailing piece, outside moderation ranges.
+    // Keep the compiled body (including frozen emote and badge choices) intact.
+    internal fun withTranslation(text: String?, italic: Boolean): ChatRowUiModel {
+        val next = text?.takeIf { it.isNotBlank() }
+        if (next == translatedText) return this
+        val bodySize = if (translatedText == null) pieces.size else pieces.size - 1
+        val updated = buildList<ChatPiece>(bodySize + 1) {
+            for (index in 0 until bodySize) add(pieces[index])
+            if (next != null) add(ChatPiece.Text("\n$next", color = translationColor, italic = italic))
+        }
+        return copy(pieces = updated, translatedText = next)
+    }
+}
 
 enum class ChatRowBackground {
     NORMAL,

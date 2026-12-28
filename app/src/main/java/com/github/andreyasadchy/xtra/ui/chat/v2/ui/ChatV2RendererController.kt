@@ -16,6 +16,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatRewardCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatEmoteInteraction
@@ -129,6 +130,9 @@ class ChatV2RendererController(
     private val swipeReplyAction: ((ChatMessage) -> (() -> Unit)?)? = null,
     private val onThreadWindowChanged: (appendedCount: Int) -> Unit = {},
     private val onPublicationChanged: (List<ChatMessage>, List<ChatRowUiModel>, Int?, Int?) -> Unit = { _, _, _, _ -> },
+    // Message cards follow the visible window, even while the live tail keeps advancing.
+    private val onDisplayedRowsChanged: (List<ChatMessage>, List<ChatRowUiModel>) -> Unit = { _, _ -> },
+    private val onTranslationSession: (ChatSessionKey) -> Unit = {},
 ) {
     private var effectiveRowBackgroundColor = rowBackgroundColor
     private var translationAppearance = resolveChatTranslationAppearance(recyclerView.context)
@@ -176,7 +180,7 @@ class ChatV2RendererController(
     private var collectionJob: Job? = null
     private var styleRefreshJob: Job? = null
     private var lifecycleOwner: LifecycleOwner? = null
-    private var currentKey: com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey? = null
+    private var currentKey: ChatSessionKey? = null
     private val previousIds = HashSet<ChatMessageId>()
     private var hasPreviousIds = false
     private var previousTailId: ChatMessageId? = null
@@ -189,6 +193,16 @@ class ChatV2RendererController(
     private val rendererVisible = MutableStateFlow(true)
     private var translateAllMessages = translateAllMessages
     private val requestedTranslationIds = HashSet<ChatMessageId>()
+    private val pendingTranslations = linkedSetOf<String>()
+    private var targetChanged = false
+    private var updatingRows = 0
+    private var translationPosted = false
+    private val translationUpdate = Runnable {
+        translationPosted = false
+        if (updatingRows == 0 && rendererVisible.value && lifecycleOwner != null) {
+            if (recyclerView.isComputingLayout) scheduleTranslations() else applyTranslations()
+        }
+    }
     private var externalMessages: List<ChatMessage>? = null
     private var externalCatalog = ChatCatalogSnapshot(revision = 0L)
     private var externalTimelineVersion = 0L
@@ -274,27 +288,28 @@ class ChatV2RendererController(
         val store = publication.store ?: return
         val anchor = restore ?: viewport.captureAnchor(adapter) ?: viewport.state.anchor ?: return
         historyJob?.cancel()
-        historyJob = lifecycleOwner?.lifecycleScope?.launch {
+        historyJob = lifecycleOwner?.launchRowUpdate {
             val (resolvedAnchor, page) = store.readWindow(anchor.messageId, before, historyPage)
             val compiler = presentation.snapshot()
             val rows = page?.let {
                 withContext(Dispatchers.Default) {
-                    it.messages.map { message -> compiler.resolve(message, publication.catalog) }
+                    it.messages.map { message -> compiler.resolve(message, publication.catalog).translated(message) }
                 }
             }
             if (committedPublication?.store !== store || !presentation.isCurrent(compiler) ||
                 viewport.state.followMode != FollowMode.USER_SCROLLED_UP
-            ) return@launch
-            if (page == null && historyPage == null) return@launch
+            ) return@launchRowUpdate
+            if (page == null && historyPage == null) return@launchRowUpdate
             val current = restore ?: viewport.captureAnchor(adapter) ?: anchor
             val next = rows ?: latestRows
             if (next.none { it.id == current.messageId } && current.messageId != anchor.messageId) {
                 recyclerView.post { maybePage(before >= store.windowSize / 2) }
-                return@launch
+                return@launchRowUpdate
             }
             val target = if (current.messageId == anchor.messageId) current.copy(messageId = resolvedAnchor) else current
             historyPage = page
             adapter.replaceAll(next)
+            onDisplayedRowsChanged(displayedMessages(), adapter.currentList)
             // Archive moderation can replace only this page, with no change to the live tail.
             onThreadWindowChanged(0)
             viewport.onSnapshotCommitted(target, next, 0)
@@ -329,7 +344,7 @@ class ChatV2RendererController(
     internal fun compileForInteraction(message: ChatMessage): ChatRowUiModel = presentation.resolve(
         message,
         latestPublication?.catalog ?: externalCatalog,
-    )
+    ).translated(message)
 
     /** Publishes a non-session timeline, such as recorded VOD chat, through the v2 renderer. */
     internal suspend fun replaceExternalMessages(
@@ -355,7 +370,7 @@ class ChatV2RendererController(
         val timelineVersion = externalTimelineVersion
         publish(
             PresentationPublication(
-                key = com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey(
+                key = ChatSessionKey(
                     expectedChannelId,
                     EXTERNAL_SESSION_GENERATION,
                 ),
@@ -414,6 +429,7 @@ class ChatV2RendererController(
         rendererVisible.value = visible
         updateRenderingActive(visible && lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.STARTED) == true)
         if (visible) {
+            scheduleTranslations()
             lifecycleOwner?.lifecycleScope?.launch {
                 publishExternalMessagesIfVisible()
             }
@@ -452,6 +468,10 @@ class ChatV2RendererController(
         reuseIndex.clear()
         presentationSnapshot.clear()
         requestedTranslationIds.clear()
+        recyclerView.removeCallbacks(translationUpdate)
+        translationPosted = false
+        pendingTranslations.clear()
+        targetChanged = false
         externalMessages = null
         externalTimelineDelta = ChatTimelineDelta.Full
     }
@@ -506,6 +526,89 @@ class ChatV2RendererController(
         if (enabled) requestTranslations(latestMessages)
     }
 
+    internal fun invalidateTranslation(id: String) {
+        pendingTranslations.add(id)
+        scheduleTranslations()
+    }
+
+    internal fun resetTranslations() {
+        requestedTranslationIds.clear()
+        targetChanged = true
+        scheduleTranslations()
+    }
+
+    // Keep resolver entries independent of mutable translations. A late result
+    // only replaces the suffix of each matching row, including duplicate IDs.
+    private fun ChatRowUiModel.translated(message: ChatMessage) =
+        withTranslation(translation(message), translationAppearance.italic)
+
+    private fun scheduleTranslations() {
+        if (updatingRows != 0 || translationPosted || !rendererVisible.value || lifecycleOwner == null) return
+        if (!targetChanged && pendingTranslations.isEmpty()) return
+        translationPosted = recyclerView.post(translationUpdate)
+    }
+
+    private fun applyTranslations() {
+        val reset = targetChanged
+        targetChanged = false
+        if (reset) requestTranslations(latestMessages)
+        val anchor = viewport.captureAnchor(adapter)
+        var liveChanged = false
+        var displayedChanged = false
+        fun update(index: Int) {
+            val message = latestMessages[index]
+            val old = latestRows[index]
+            val row = old.translated(message)
+            if (old === row) return
+            latestRows[index] = row
+            reuseIndex.updateRow(message, row)
+            liveChanged = true
+            if (historyPage == null) {
+                adapter.replaceRow(index, row)
+                displayedChanged = true
+            }
+        }
+        if (reset) latestMessages.indices.forEach(::update)
+        else reuseIndex.forEachPosition(pendingTranslations, ::update)
+        historyPage?.messages?.forEachIndexed { index, message ->
+            if (reset || message.id.value in pendingTranslations) {
+                val old = adapter.currentList[index]
+                val row = old.translated(message)
+                if (old !== row) {
+                    adapter.replaceRow(index, row)
+                    displayedChanged = true
+                }
+            }
+        }
+        pendingTranslations.clear()
+        if (displayedChanged) onDisplayedRowsChanged(displayedMessages(), adapter.currentList)
+        if (liveChanged || displayedChanged) onThreadWindowChanged(0)
+        if (displayedChanged) {
+            viewport.onSnapshotCommitted(anchor, adapter.currentList, 0, positionsUnchanged = true)
+            onStateChanged(viewport.state)
+        }
+    }
+
+    // Background compiles read the reuse index. Defer patches until those rows
+    // have committed, so neither an append nor a history read can undo a result.
+    private suspend inline fun updatingSnapshot(block: () -> Unit) {
+        updatingRows++
+        try {
+            block()
+        } finally {
+            updatingRows--
+            // A continuous stream of appends may always be compiling when a posted
+            // callback runs. Drain between publications instead of waiting for idle.
+            if (updatingRows == 0 && (targetChanged || pendingTranslations.isNotEmpty())) {
+                if (translationPosted) recyclerView.removeCallbacks(translationUpdate)
+                translationUpdate.run()
+            }
+        }
+    }
+
+    private fun LifecycleOwner.launchRowUpdate(block: suspend () -> Unit) =
+        lifecycleScope.launch { updatingSnapshot { block() } }
+
     /** Recompiles the current snapshot after an external presentation-only update. */
     fun invalidatePresentation() {
         val publication = latestPublication ?: return
@@ -517,7 +620,7 @@ class ChatV2RendererController(
         }
         val currentMessages = latestMessages.toList()
         styleRefreshJob?.cancel()
-        styleRefreshJob = owner.lifecycleScope.launch {
+        styleRefreshJob = owner.launchRowUpdate {
             val compiled = compileCurrent(publication, fullMessages = currentMessages)
             val rows = compiled.result.rows
             withContext(Dispatchers.Main.immediate) {
@@ -542,6 +645,7 @@ class ChatV2RendererController(
                     onPublicationChanged(currentMessages, rows, null, null)
                     onThreadWindowChanged(0)
                     if (historyPage != null) return@withContext
+                    onDisplayedRowsChanged(currentMessages, rows)
                     val anchor = viewport.captureAnchor(adapter)
                     adapter.replaceAll(rows)
                     viewport.onSnapshotCommitted(anchor, rows, 0)
@@ -560,14 +664,24 @@ class ChatV2RendererController(
         resetHistory()
         if (wasBrowsing) {
             adapter.replaceAll(latestRows)
+            onDisplayedRowsChanged(latestMessages, latestRows)
             onThreadWindowChanged(0)
         }
         viewport.jumpToNewest(latestRows)
         onStateChanged(viewport.state)
     }
 
-    private suspend fun publish(publication: PresentationPublication) {
+    private suspend fun publish(publication: PresentationPublication) =
+        updatingSnapshot { publishSnapshot(publication) }
+
+    private suspend fun publishSnapshot(publication: PresentationPublication) {
         if (!rendererVisible.value) return
+        if (currentKey != publication.key) {
+            requestedTranslationIds.clear()
+            pendingTranslations.clear()
+            targetChanged = false
+            onTranslationSession(publication.key)
+        }
         val committed = committedPublication
         if (styleRefreshJob?.isActive != true && committed != null && committed.key == publication.key &&
             committed.timelineVersion == publication.timelineVersion &&
@@ -622,7 +736,9 @@ class ChatV2RendererController(
             if (!rendererVisible.value) return@withContext
             if (latestPublication !== publication) return@withContext
             latestPublication = preparedPublication
-            if (currentKey != preparedPublication.key) {
+            val sessionChanged = currentKey != preparedPublication.key
+            val leavingHistory = sessionChanged && historyPage != null
+            if (sessionChanged) {
                 resetHistory()
                 if (currentKey != null) viewport.resetForNewSession()
                 currentKey = preparedPublication.key
@@ -684,7 +800,8 @@ class ChatV2RendererController(
                 latestRows.addAll(rows)
                 uiChanged = delta.evictedCount > 0 || rows.isNotEmpty()
             } else {
-                uiChanged = !sameRows(previousRows, rows)
+                // The adapter still shows the old archive page even if both live tails match.
+                uiChanged = leavingHistory || !sameRows(previousRows, rows)
                 latestRows.clear()
                 latestRows.addAll(rows)
             }
@@ -725,6 +842,7 @@ class ChatV2RendererController(
                         val retained = page.messages.subList(expired, page.messages.size)
                         historyPage = ScrollbackPage(retained, false, page.firstPosition + expired)
                         adapter.appendDelta(emptyList(), expired, retained.size)
+                        onDisplayedRowsChanged(retained, adapter.currentList)
                         if (store != null && retained.size < store.windowSize / 2 && historyJob?.isActive != true) {
                             loadHistory(store.windowSize / 2)
                         }
@@ -745,6 +863,7 @@ class ChatV2RendererController(
                     if (keys.isNotEmpty()) assets.prefetch(keys)
                 }
                 onPublicationChanged(latestMessages, latestRows, delta?.evictedCount, delta?.messages?.size)
+                onDisplayedRowsChanged(latestMessages, latestRows)
                 onThreadWindowChanged(appendedCount)
                 // Apply incoming rows during drags and flings too. The viewport owns
                 // auto-follow; range notifications preserve the user's visible rows.
@@ -897,7 +1016,7 @@ class ChatV2RendererController(
                             messages = delta.messages,
                             startIndex = startIndex,
                             retainedRows = previousRows.size - delta.evictedCount,
-                            resolve = { message, index -> compiler.resolve(message, appendCatalogs[index - startIndex]) },
+                            resolve = { message, index -> compiler.resolve(message, appendCatalogs[index - startIndex]).translated(message) },
                         )
                     } else {
                         val messages = requireNotNull(fullMessages)
@@ -914,7 +1033,7 @@ class ChatV2RendererController(
                         compileChatRows(
                             messages = messages,
                             reuseIndex = reuseIndex.takeIf { reusablePublication != null },
-                            resolve = { message, index -> compiler.resolve(message, catalogs[index]) },
+                            resolve = { message, index -> compiler.resolve(message, catalogs[index]).translated(message) },
                         )
                     }
                 } finally {
@@ -975,8 +1094,6 @@ class ChatV2RendererController(
             showNamePaints = showNamePaints,
             showThirdPartyBadges = showThirdPartyBadges,
             showPersonalEmotes = showPersonalEmotes,
-            translation = translation,
-            translationItalic = translationAppearance.italic,
             translationTextColor = translationAppearance.textColor,
             timestampText = if (style.showTimestamps) {
                 { timestamp -> com.github.andreyasadchy.xtra.util.TwitchApiHelper.getTimestamp(timestamp, style.timestampFormat) }
@@ -1036,7 +1153,7 @@ class ChatV2RendererController(
     }
 
     private data class PresentationPublication(
-        val key: com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey,
+        val key: ChatSessionKey,
         val messages: List<com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage>,
         val fullSnapshot: suspend () -> VersionedTimelineSnapshot,
         val store: ChatTimelineStore? = null,

@@ -10,6 +10,17 @@ internal class ChatPresentationReuseIndex {
     private val messagesById = HashMap<ChatMessageId, ChatMessage>()
     private val rowsById = HashMap<ChatMessageId, ChatRowUiModel>()
     private val orderedIds = ArrayDeque<ChatMessageId>()
+    private var positions: ChatTranslationPositions? = null
+
+    // Most viewers never translate. Build the position table on the first result.
+    fun forEachPosition(ids: Set<String>, visit: (Int) -> Unit) {
+        val index = positions ?: ChatTranslationPositions(orderedIds).also { positions = it }
+        index.forEachPosition(ids, visit)
+    }
+
+    fun updateRow(message: ChatMessage, row: ChatRowUiModel) {
+        if (messagesById[message.id] == message) rowsById[message.id] = row
+    }
 
     val size: Int
         get() = orderedIds.size
@@ -19,6 +30,7 @@ internal class ChatPresentationReuseIndex {
 
     /** Updates stable tables without allocating a new associateBy map on every publication. */
     fun replace(messages: List<ChatMessage>, rows: List<ChatRowUiModel>) {
+        positions = null
         messagesById.clear()
         rowsById.clear()
         orderedIds.clear()
@@ -39,6 +51,7 @@ internal class ChatPresentationReuseIndex {
         evictedCount: Int,
     ): Boolean {
         if (orderedIds.size != messages.size - appendedCount + evictedCount) return false
+        positions = null
         repeat(evictedCount.coerceAtMost(orderedIds.size)) {
             val evicted = orderedIds.removeFirst()
             messagesById.remove(evicted)
@@ -74,11 +87,13 @@ internal class ChatPresentationReuseIndex {
         if (orderedIds.size - evictedCount + appendedMessages.size != expectedSize) return false
         repeat(evictedCount) {
             val evicted = orderedIds.removeFirst()
+            positions?.evict(evicted)
             messagesById.remove(evicted)
             rowsById.remove(evicted)
         }
         appendedMessages.forEachIndexed { index, message ->
             val row = appendedRows[index]
+            positions?.add(row.id)
             messagesById[message.id] = message
             rowsById[row.id] = row
             orderedIds += row.id
@@ -87,9 +102,45 @@ internal class ChatPresentationReuseIndex {
     }
 
     fun clear() {
+        positions = null
         messagesById.clear()
         rowsById.clear()
         orderedIds.clear()
+    }
+}
+
+// Absolute positions let head eviction advance a cursor without reindexing retained rows.
+internal class ChatTranslationPositions(ids: List<ChatMessageId>) {
+    private val last = HashMap<String, Long>(ids.size)
+    private val earlier = HashMap<String, ArrayDeque<Long>>()
+    private var head = 0L
+    private var tail = 0L
+
+    init {
+        ids.forEach(::add)
+    }
+
+    fun add(id: ChatMessageId) {
+        val previous = last.put(id.value, tail++) ?: return
+        earlier.getOrPut(id.value) { ArrayDeque() }.addLast(previous)
+    }
+
+    fun evict(id: ChatMessageId) {
+        head++
+        val duplicates = earlier[id.value]
+        if (duplicates == null) {
+            last.remove(id.value)
+        } else {
+            duplicates.removeFirst()
+            if (duplicates.isEmpty()) earlier.remove(id.value)
+        }
+    }
+
+    fun forEachPosition(ids: Set<String>, visit: (Int) -> Unit) {
+        ids.forEach { id ->
+            earlier[id]?.forEach { visit((it - head).toInt()) }
+            last[id]?.let { visit((it - head).toInt()) }
+        }
     }
 }
 

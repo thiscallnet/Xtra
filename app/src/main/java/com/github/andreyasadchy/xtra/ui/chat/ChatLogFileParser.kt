@@ -35,6 +35,7 @@ internal class ChatLogFileParser(private val applicationContext: Context) {
     fun parse(url: String): Result {
         val nameDisplay = applicationContext.prefs().getString(C.UI_NAME_DISPLAY, "0")
         val liveMessages = mutableListOf<ChatMessage>()
+        val deletionTargets = ChatLogDeletionTargets(liveMessages)
         val messages = mutableListOf<VideoChatMessage>()
         var startTimeMs = 0L
         val twitchEmotes = mutableListOf<TwitchEmote>()
@@ -83,9 +84,7 @@ internal class ChatLogFileParser(private val applicationContext: Context) {
                                                         }
                                                         "CLEARMSG" -> {
                                                             val chatMessage = ChatUtils.parseClearMessage(ircMessage)
-                                                            val deletedMessage = chatMessage.targetMsgId?.let { targetId ->
-                                                                liveMessages.find { it.id == targetId }
-                                                            }
+                                                            val deletedMessage = deletionTargets.find(chatMessage.targetMsgId)
                                                             liveMessages.add(buildClearMessage(applicationContext, chatMessage, deletedMessage, nameDisplay))
                                                         }
                                                         "CLEARCHAT" -> liveMessages.add(ChatUtils.parseClearChat(applicationContext, ircMessage))
@@ -463,5 +462,28 @@ internal class ChatLogFileParser(private val applicationContext: Context) {
             else -> reader.skipValue()
         }
         return length
+    }
+}
+
+/** The parser only appends rows. Catch up on demand so a miss can match a later insertion. */
+internal class ChatLogDeletionTargets(private val rows: List<ChatMessage>) {
+    private var scanned = 0L
+    private var indexed = 0
+    private var firstById: HashMap<String, ChatMessage>? = null
+
+    fun find(targetId: String?): ChatMessage? {
+        if (targetId == null) return null
+        // Avoid allocating a map for short logs, sparse clears or frequent hits near the start.
+        if (firstById == null && scanned < maxOf(4096L, 12L * rows.size)) {
+            val index = rows.indexOfFirst { it.id == targetId }
+            scanned += if (index < 0) rows.size else index + 1
+            return rows.getOrNull(index)
+        }
+        val targets = firstById ?: HashMap<String, ChatMessage>().also { firstById = it }
+        while (indexed < rows.size) {
+            val row = rows[indexed++]
+            row.id?.let { targets.putIfAbsent(it, row) }
+        }
+        return targets[targetId]
     }
 }

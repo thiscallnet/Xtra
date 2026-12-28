@@ -82,6 +82,12 @@ class ChatTimelineAdapter(
         holder.bind(rows[position])
     }
 
+    internal fun replaceRow(position: Int, row: ChatRowUiModel) {
+        check(rows[position].id == row.id)
+        rows[position] = row
+        notifyItemChanged(position)
+    }
+
     /** Replaces the complete snapshot for reconciliation and presentation-wide updates. */
     fun replaceAll(newRows: List<ChatRowUiModel>, commitCallback: (() -> Unit)? = null) {
         val nextRows = newRows.toList()
