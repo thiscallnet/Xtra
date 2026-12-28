@@ -6,6 +6,7 @@ import androidx.annotation.OptIn
 import androidx.core.widget.doAfterTextChanged
 import androidx.media3.common.util.UnstableApi
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
@@ -14,16 +15,22 @@ import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewPlaybackSnap
 import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewQualityMode
 import com.github.andreyasadchy.xtra.ui.multiview.playback.MultiviewSlotStatus
 import com.github.andreyasadchy.xtra.ui.multiview.ui.MultiviewSlotView
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.awaitCancellation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeFalse
 import org.junit.Test
 
 @OptIn(UnstableApi::class)
 class MultiviewTileUpdateTest {
     @Test
     fun offlineRetrySurvivesAutomaticQualityResize() {
+        // A custom proxy bypasses the suspended playlist loaders. Leave device settings untouched.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        assumeFalse("Custom stream proxy enabled", context.prefs().getBoolean(C.PLAYER_STREAM_PROXY, false))
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val id = "id:42"
