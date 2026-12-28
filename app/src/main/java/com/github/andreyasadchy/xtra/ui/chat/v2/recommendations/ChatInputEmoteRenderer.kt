@@ -8,6 +8,10 @@ import android.text.Spannable
 import android.text.Spanned
 import android.text.style.ReplacementSpan
 import android.widget.TextView
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.DraftAnimationCallback
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.connectAnimation
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.disconnectAnimation
+import com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatImageHandle
@@ -53,6 +57,19 @@ internal class ChatInputEmoteRenderer(
     private var emotesByName = emptyMap<String, ChatCatalogEmote>()
     private val observers = LinkedHashMap<ChatAssetKey, () -> Unit>()
 
+    // Edits can delete an exclusive span before render() gets the new Editable.
+    private val playing = mutableSetOf<ChatInputEmoteSpan>()
+
+    init {
+        (textView as? CursorAwareMultiAutoCompleteTextView)?.onAggregatedVisibilityChanged = { visible ->
+            if (visible) textView.invalidate() else stopAll()
+        }
+    }
+
+    private fun stopAll() {
+        playing.toList().forEach { it.dispose() }
+    }
+
     fun setCatalog(catalog: EmoteRecommendationCatalog?) {
         val next = catalog?.emotesByName.orEmpty()
         if (next === emotesByName) return
@@ -62,6 +79,9 @@ internal class ChatInputEmoteRenderer(
 
     fun render() {
         val spannable = textView.text as? Spannable ?: return
+        if (playing.isNotEmpty()) {
+            playing.filter { spannable.getSpanStart(it) < 0 }.forEach { it.dispose() }
+        }
         val existingSpans = spannable
             .getSpans(0, spannable.length, ChatInputEmoteSpan::class.java)
             .associateBy { span ->
@@ -82,6 +102,7 @@ internal class ChatInputEmoteRenderer(
                 spannable.setSpan(
                     ChatInputEmoteSpan(
                         textView = textView,
+                        playing = playing,
                         assets = assets,
                         spec = spec,
                         fallback = match.item.value,
@@ -106,6 +127,7 @@ internal class ChatInputEmoteRenderer(
                 spannable.setSpan(
                     ChatInputEmoteSpan(
                         textView = textView,
+                        playing = playing,
                         assets = assets,
                         spec = emote.asset,
                         fallback = token.text,
@@ -131,6 +153,8 @@ internal class ChatInputEmoteRenderer(
     }
 
     fun dispose() {
+        (textView as? CursorAwareMultiAutoCompleteTextView)?.onAggregatedVisibilityChanged = null
+        stopAll()
         detachObservers()
         val spannable = textView.text as? Spannable ?: return
         spannable.getSpans(0, spannable.length, ChatInputEmoteSpan::class.java).forEach { span ->
@@ -168,9 +192,11 @@ private class ChatInputEmoteSpan(
     private val textView: TextView,
     private val assets: ChatAssetRepository,
     private val spec: ChatAssetSpec,
+    private val playing: MutableSet<ChatInputEmoteSpan>,
     private val fallback: String,
     private val animateGifs: Boolean,
 ) : ReplacementSpan() {
+    private var owner: DraftAnimationCallback? = null
     private var resolvedHandle: ChatImageHandle? = null
     private var drawable: Drawable? = null
     private var width = 1
@@ -225,6 +251,12 @@ private class ChatInputEmoteSpan(
             return
         }
 
+        if (animateGifs && image is Animatable && textView.isShown && textView.windowVisibility == TextView.VISIBLE) {
+            val callback = owner ?: DraftAnimationCallback(textView).also { owner = it }
+            image.connectAnimation(callback)
+            playing.add(this)
+            if (!image.isRunning) image.start()
+        }
         image.setBounds(0, 0, width, height)
         val centerY = (top + bottom) / 2f
         val saveCount = canvas.save()
@@ -234,12 +266,8 @@ private class ChatInputEmoteSpan(
     }
 
     fun dispose() {
-        drawable?.let { image ->
-            image.callback = null
-            (image as? Animatable)?.let { animatable ->
-                if (animatable.isRunning) animatable.stop()
-            }
-        }
+        owner?.let { drawable?.disconnectAnimation(it) }
+        playing.remove(this)
         drawable = null
         resolvedHandle = null
     }
@@ -252,20 +280,12 @@ private class ChatInputEmoteSpan(
     }
 
     private fun drawable(): Drawable? {
-        val handle = (assets.peek(spec.key) as? ChatAssetState.Ready)?.image ?: return null
+        val handle = (assets.peek(spec.key) as? ChatAssetState.Ready)?.image
         if (handle === resolvedHandle) return drawable
-
-        drawable?.let { image ->
-            image.callback = null
-            (image as? Animatable)?.let { animatable ->
-                if (animatable.isRunning) animatable.stop()
-            }
-        }
+        dispose()
+        if (handle == null) return null
         resolvedHandle = handle
-        drawable = handle.newDrawable()?.also { image ->
-            image.callback = textView
-            if (animateGifs) (image as? Animatable)?.start()
-        }
+        drawable = handle.newDrawable()
         if (drawable == null) {
             resolvedHandle = null
             assets.retryIfDrawableUnavailable(spec.key)

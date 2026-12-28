@@ -72,6 +72,10 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewState
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreview
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.ChatClipPreviewLink
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
+import com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.ChatInputEmoteRenderer
+import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatNamePaint
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.chatEdgePaddingDp
@@ -1769,6 +1773,93 @@ class ChatMessageTextViewTest {
             // No forced invalidate here. A node-only update would leave the composite red.
             runOnMain { atlas.tick(atlas.startedAt + 30_000) }
             awaitFrame(Color.BLUE)
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun draftMeasurementDoesNotAnimateAndHiddenDraftReleasesSharedImage() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val shared = RecordingAnimatedDrawable()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { shared } })
+        val spec = ChatAssetSpec(ChatAssetKey("draft"), 20, 20, 28)
+        val attached = attachView(repository)
+        val parent = attached.view.parent as FrameLayout
+        lateinit var input: CursorAwareMultiAutoCompleteTextView
+        lateinit var renderer: ChatInputEmoteRenderer
+        try {
+            runOnMain {
+                input = CursorAwareMultiAutoCompleteTextView(parent.context)
+                input.setText("Kappa")
+                input.setSelection(2)
+                renderer = ChatInputEmoteRenderer(input, repository, true)
+                val emote = ChatCatalogEmote(
+                    "Kappa", spec, ChatAssetProvider.SEVEN_TV, animated = true,
+                )
+                renderer.setCatalog(EmoteRecommendationCatalog(listOf(emote)))
+                val span = input.text.getSpans(0, 5, ReplacementSpan::class.java).single()
+                span.getSize(input.paint, input.text, 0, 5, null)
+                assertEquals(0, shared.startCount)
+                parent.addView(input, FrameLayout.LayoutParams(400, 160))
+            }
+            awaitPreDraw(input)
+            runOnMain {
+                assertTrue(shared.isRunning)
+                attached.view.bind(row(spec))
+            }
+            awaitPreDraw(attached.view)
+            runOnMain {
+                input.visibility = View.GONE
+                assertSame(attached.view, shared.callback)
+                assertTrue(shared.isRunning)
+                attached.view.setRenderingActive(false)
+                assertTrue(!shared.isRunning)
+                input.visibility = View.VISIBLE
+            }
+            awaitPreDraw(input)
+            runOnMain {
+                assertTrue(shared.isRunning)
+                assertEquals("Kappa", input.text.toString())
+                assertEquals(2, input.selectionStart)
+                input.text.clear()
+                renderer.render()
+                assertTrue(!shared.isRunning)
+            }
+        } finally {
+            runOnMain {
+                renderer.dispose()
+                parent.removeView(input)
+            }
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun evictedAnimationStaysStoppedWhileReloadIsPending() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val animated = RecordingAnimatedDrawable()
+        var loads = 0
+        val repository = ChatAssetRepository(scope, ChatAssetLoader {
+            if (++loads > 1) kotlinx.coroutines.awaitCancellation()
+            object : ChatImageHandle {
+                override fun newDrawable() = animated
+                override fun evictWhenUnobserved() = true
+            }
+        })
+        val attached = attachView(repository)
+        try {
+            runOnMain { attached.view.bind(row(ChatAssetSpec(ChatAssetKey("eviction"), 20, 20, 28))) }
+            awaitPreDraw(attached.view)
+            runOnMain {
+                assertTrue(animated.isRunning)
+                attached.view.setRenderingActive(false)
+                attached.view.setRenderingActive(true)
+                assertTrue(!animated.isRunning)
+                assertEquals(null, animated.callback)
+            }
         } finally {
             attached.close()
             scope.cancel()

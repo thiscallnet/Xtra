@@ -10,6 +10,7 @@ class CursorAwareMultiAutoCompleteTextView @JvmOverloads constructor(
     defStyleAttr: Int = android.R.attr.autoCompleteTextViewStyle,
 ) : MultiAutoCompleteTextView(context, attrs, defStyleAttr) {
     var onSelectionChangedListener: ((selectionStart: Int, selectionEnd: Int) -> Unit)? = null
+    internal var onAggregatedVisibilityChanged: ((Boolean) -> Unit)? = null
     var onPrepareDropDown: (() -> Unit)? = null
     var suppressAutocomplete = false
 
@@ -25,5 +26,15 @@ class CursorAwareMultiAutoCompleteTextView @JvmOverloads constructor(
     override fun onSelectionChanged(selStart: Int, selEnd: Int) {
         super.onSelectionChanged(selStart, selEnd)
         onSelectionChangedListener?.invoke(selStart, selEnd)
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        onAggregatedVisibilityChanged?.invoke(isVisible)
+    }
+
+    override fun onDetachedFromWindow() {
+        onAggregatedVisibilityChanged?.invoke(false)
+        super.onDetachedFromWindow()
     }
 }
