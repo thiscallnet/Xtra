@@ -19,21 +19,38 @@ internal class ChatSpriteLayer {
         var count = 0
         private var vertices = FloatArray(0)
         private var uv = FloatArray(0)
+        private val recordedFrame = Rect()
+        private var recordedPaint = -1L
+        private var recordedCount = 0
+        private var moved = false
+        private var originX = 0
+        private var originY = 0
 
         fun add(x: Int, y: Int) {
-            if (count == 0) bounds.setEmpty()
+            if (count == 0) {
+                bounds.setEmpty()
+                moved = false
+            }
             if (count == destinations.size) destinations.add(Rect())
             val rect = destinations[count++]
+            // Destinations from the previous pass are local to the clipped node.
+            if (rect.left + originX != x || rect.top + originY != y ||
+                rect.width() != sprite.bounds.width() || rect.height() != sprite.bounds.height()
+            ) moved = true
             rect.set(x, y, x + sprite.bounds.width(), y + sprite.bounds.height())
             bounds.union(rect)
         }
 
-        fun finish(canvas: Canvas, width: Int, height: Int) {
+        fun finish(canvas: Canvas, width: Int, height: Int, allowReuse: Boolean): Boolean {
             if (!bounds.intersect(0, 0, width, height)) {
                 node.discardDisplayList()
-                return
+                return false
             }
-            node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            originX = bounds.left
+            originY = bounds.top
+            val resized = node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
+            val reuse = allowReuse && !moved && !resized && recordedCount == count && recordedPaint == sprite.paintRevision &&
+                recordedFrame == sprite.frameRect && node.hasDisplayList()
             if (count > 1 && vertices.size < count * 12) {
                 vertices = FloatArray(count * 12)
                 uv = FloatArray(vertices.size)
@@ -41,10 +58,11 @@ internal class ChatSpriteLayer {
             for (i in 0 until count) {
                 val rect = destinations[i]
                 rect.offset(-bounds.left, -bounds.top)
-                if (count > 1) quad(vertices, i * 12, rect)
+                if (!reuse && count > 1) quad(vertices, i * 12, rect)
             }
-            record()
+            if (!reuse) record()
             canvas.drawRenderNode(node)
+            return reuse
         }
 
         private fun quad(data: FloatArray, offset: Int, rect: Rect) {
@@ -81,6 +99,9 @@ internal class ChatSpriteLayer {
                 if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
                 node.endRecording()
             }
+            recordedCount = count
+            recordedPaint = sprite.paintRevision
+            recordedFrame.set(sprite.frameRect)
         }
     }
 
@@ -102,9 +123,12 @@ internal class ChatSpriteLayer {
         runs[size - 1].add(x, y)
     }
 
-    fun finish(canvas: Canvas, width: Int, height: Int) {
+    /** Returns the number of sprite groups whose display lists were retained. */
+    fun finish(canvas: Canvas, width: Int, height: Int, allowReuse: Boolean = true): Int {
         while (runs.size > size) runs.removeAt(runs.lastIndex)
-        for (i in runs.indices) runs[i].finish(canvas, width, height)
+        var reused = 0
+        for (i in runs.indices) if (runs[i].finish(canvas, width, height, allowReuse)) reused++
+        return reused
     }
 
     fun update(sprite: AtlasSprite, row: View): Boolean {

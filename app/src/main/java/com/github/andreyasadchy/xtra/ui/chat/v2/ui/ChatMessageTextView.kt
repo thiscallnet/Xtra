@@ -883,6 +883,7 @@ open class ChatMessageTextView private constructor(
     private var drawingRow = false
     private var drawPass = 0L
     private var spriteLayer: ChatSpriteLayer? = null
+    internal var allowSpriteReuse = true
 
     private fun placeSprite(sprite: AtlasSprite, left: Int, top: Int): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 31 || !drawingRow || !sprite.isRunning ||
@@ -936,7 +937,7 @@ open class ChatMessageTextView private constructor(
         } finally {
             drawingRow = false
             if (android.os.Build.VERSION.SDK_INT >= 31 && canvas.isHardwareAccelerated) {
-                spriteLayer?.finish(canvas, width, height)
+                spriteLayer?.finish(canvas, width, height, allowSpriteReuse)
             }
             if (swiping) canvas.restore()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
