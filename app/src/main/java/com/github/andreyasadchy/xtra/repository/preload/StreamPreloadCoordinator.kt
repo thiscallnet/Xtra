@@ -283,21 +283,32 @@ class StreamPreloadCoordinator(
         if (config.customStreamProxyEnabled) return null
         val startedMs = elapsedRealtimeMs()
         val master = SelectedMasterStart()
-        // A mini-player already has a running service and a shorter startup.
-        if (minimizedLogin != null) master.onInflated()
+        val miniPlayer = minimizedLogin != null
         val request = scope.async(Dispatchers.Main.immediate) {
-            playbackUrl(login, config, master)
+            playbackUrl(login, config, master, miniPlayer)
         }
         return SelectedUrl(login, config.fingerprint, startedMs, request, master)
     }
 
-    internal suspend fun playbackUrl(login: String, config: StreamPlaybackConfiguration, selected: SelectedMasterStart? = null): Pair<String, Boolean> {
+    internal suspend fun playbackUrl(
+        login: String,
+        config: StreamPlaybackConfiguration,
+        selected: SelectedMasterStart? = null,
+        miniPlayer: Boolean = false,
+    ): Pair<String, Boolean> {
         refreshConfiguration(config)
         val warm = resolveForPlayback(login, config)
         if (warm != null) {
-            selected?.whenInflated {
-                if (configurationStore.current.fingerprint == config.fingerprint) {
-                    mediaPreloadRuntime?.prepareSelectedMasterIfNeeded(scope, login, warm, config)
+            if (selected != null && miniPlayer) {
+                mediaPreloadRuntime?.prepareSelectedPlaylist(scope, warm, config)
+            } else if (selected != null && BuildConfig.DEBUG) {
+                // Compare both paths in one APK without changing release startup.
+                val overlap = Log.isLoggable("XtraWarmMaster", Log.VERBOSE)
+                debug("selected_master_overlap=$overlap", login)
+                if (overlap) selected.whenInflated {
+                    if (configurationStore.current.fingerprint == config.fingerprint) {
+                        mediaPreloadRuntime?.prepareSelectedMasterIfNeeded(scope, login, warm, config)
+                    }
                 }
             }
             return warm to true
