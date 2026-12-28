@@ -12,7 +12,6 @@ plugins {
     alias(libs.plugins.kotlin.parcelize)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.navigation.safeargs)
-    alias(libs.plugins.apollo)
     id("com.google.android.gms.oss-licenses-plugin")
 }
 
@@ -332,7 +331,7 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.conscrypt)
     implementation(libs.serialization.json)
-    implementation(libs.apollo.api)
+    implementation(project(":graphql"))
     implementation("org.apache.commons:commons-compress:1.27.1")
 
     implementation(libs.media3.exoplayer)
@@ -360,12 +359,4 @@ dependencies {
 
     implementation(libs.coroutines)
     implementation("com.google.android.gms:play-services-oss-licenses:17.3.0")
-}
-
-apollo {
-    @Suppress("ApolloEndpointNotConfigured")
-    service("service") {
-        packageName.set("com.github.andreyasadchy.xtra.graphql")
-        mapScalarToKotlinString("Cursor")
-    }
 }

@@ -200,7 +200,7 @@ class SearchPagerViewModel(
                         .data?.userResultByID ?: error("Missing user lookup result")
                     when {
                         data.onUser != null -> UserLookupState.Success(request, null, null)
-                        data.onUserDoesNotExist != null -> UserLookupState.Success(request, data.__typename, data.onUserDoesNotExist.reason)
+                        data.onUserDoesNotExist != null -> UserLookupState.Success(request, data.__typename, data.onUserDoesNotExist?.reason)
                         data.onUserError != null -> UserLookupState.Success(request, data.__typename, null)
                         else -> UserLookupState.Failed(request)
                     }
@@ -209,7 +209,7 @@ class SearchPagerViewModel(
                         .data?.userResultByLogin ?: error("Missing user lookup result")
                     when {
                         data.onUser != null -> UserLookupState.Success(request, null, null)
-                        data.onUserDoesNotExist != null -> UserLookupState.Success(request, data.__typename, data.onUserDoesNotExist.reason)
+                        data.onUserDoesNotExist != null -> UserLookupState.Success(request, data.__typename, data.onUserDoesNotExist?.reason)
                         data.onUserError != null -> UserLookupState.Success(request, data.__typename, null)
                         else -> UserLookupState.Failed(request)
                     }

@@ -87,6 +87,8 @@ class GameClipsDataSource(
         val items = data.edges!!
         val list = items.mapNotNull { item ->
             item?.node?.let {
+                val offsetSeconds = it.videoOffsetSeconds
+                val durationSeconds = it.durationSeconds
                 Clip(
                     id = it.slug,
                     channelId = it.broadcaster?.id,
@@ -100,12 +102,12 @@ class GameClipsDataSource(
                     thumbnailURL = it.thumbnailURL,
                     createdAt = it.createdAt?.toString(),
                     viewCount = it.viewCount,
-                    durationSeconds = it.durationSeconds,
+                    durationSeconds = durationSeconds,
                     videoId = it.video?.id,
-                    videoOffsetSeconds = if (it.videoOffsetSeconds != null && it.durationSeconds != null) {
-                        max(it.videoOffsetSeconds - it.durationSeconds, 0)
+                    videoOffsetSeconds = if (offsetSeconds != null && durationSeconds != null) {
+                        max(offsetSeconds - durationSeconds, 0)
                     } else {
-                        it.videoOffsetSeconds
+                        offsetSeconds
                     },
                     videoCreatedAt = it.video?.createdAt?.toString(),
                     videoAnimatedPreviewURL = it.video?.animatedPreviewURL,
