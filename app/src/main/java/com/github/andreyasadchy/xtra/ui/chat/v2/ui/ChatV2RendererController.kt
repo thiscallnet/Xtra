@@ -116,6 +116,7 @@ class ChatV2RendererController(
     private val readableUsernameColors: Boolean = true,
     private val backgroundColor: Int = 0xFF101010.toInt(),
     private val rowBackgroundColor: Int = backgroundColor,
+    timelineSurface: Int? = null,
     private val messageTextColor: Int? = null,
     private val secondaryTextColor: Int? = null,
     private val presentationLabels: ChatPresentationLabels = ChatPresentationLabels(),
@@ -155,6 +156,7 @@ class ChatV2RendererController(
         assets,
         renderStyle.textSizeSp,
         renderStyle.animateGifs,
+        timelineSurface = timelineSurface,
         onMessageLongClick = { id ->
             displayedMessages().firstOrNull { it.id == id }?.let(onMessageLongClick)
         },

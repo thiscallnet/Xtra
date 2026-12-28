@@ -27,6 +27,7 @@ class ChatTimelineAdapter(
     private val swipeReplyAction: ((ChatMessageId) -> (() -> Unit)?)? = null,
     private var edgePaddingDp: Int? = null,
     private var lineHeightPx: Int = 0,
+    private val timelineSurface: Int? = null,
 ) : RecyclerView.Adapter<ChatTimelineAdapter.Holder>() {
     private val rows = ArrayDeque<ChatRowUiModel>()
     internal var stripes: ChatStripes? = null
@@ -50,6 +51,7 @@ class ChatTimelineAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(
         ChatMessageTextView(parent.context, assets).also {
+            it.timelineSurface = timelineSurface
             it.useGesturePreferences = useGesturePreferences
             it.swipeReplyAction = swipeReplyAction
             edgePaddingDp?.let(it::setEdgePaddingDp)

@@ -32,6 +32,7 @@ class PlaybackRootLayoutTest {
             lateinit var player: View
             scenario.onActivity { activity ->
                 root = PlaybackRootLayout(activity)
+                root.setBackgroundColor(Color.YELLOW)
                 feed = View(activity).apply { id = R.id.navHostFragment }
                 host = FrameLayout(activity).apply { id = R.id.playerContainer }
                 player = View(activity).apply { id = R.id.playerBackground }
@@ -83,6 +84,7 @@ class PlaybackRootLayoutTest {
                 host.addView(player, -1, -1)
             }
             frame("hidden update", Color.BLUE) { feed.setBackgroundColor(Color.GREEN) }
+            scenario.onActivity { assertEquals(0, root.background.alpha) }
             frame("property fade", Color.rgb(0, 128, 128)) { player.alpha = 0.5f }
             frame("opaque again", Color.BLUE) { player.alpha = 1f }
             frame("drag", Color.GREEN) { player.translationY = 80f }
@@ -102,6 +104,7 @@ class PlaybackRootLayoutTest {
                 parent.addView(root, 160, 160)
             }
             frame("close", Color.GREEN) { host.removeAllViews() }
+            frame("window fill", Color.YELLOW) { feed.visibility = View.GONE }
         }
     }
 
