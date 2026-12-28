@@ -10,7 +10,9 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Bundle
 import android.os.Environment
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
@@ -35,7 +37,6 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.CommonRecyclerViewLayoutBinding
-import com.github.andreyasadchy.xtra.databinding.FragmentDownloadsListItemBinding
 import com.github.andreyasadchy.xtra.databinding.StorageSelectionBinding
 import com.github.andreyasadchy.xtra.model.ui.DownloadProgress
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
@@ -53,7 +54,6 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.snackbar.Snackbar
-import com.google.android.material.card.MaterialCardView
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import java.io.File
@@ -372,16 +372,16 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
 
     fun bindVideoDownloadService(started: Boolean = false) {
         if (videoDownloadServiceConnection == null) {
+            val main = Handler(Looper.getMainLooper())
             val listener = object : VideoDownloadService.Listener {
                 override fun update(downloadProgress: DownloadProgress) {
-                    val list = pagingAdapter.snapshot()
-                    val item = list.find { it?.id == downloadProgress.id }
-                    if (item != null) {
-                        val index = list.indexOf(item)
-                        (binding.recyclerView.layoutManager?.findViewByPosition(index) as? MaterialCardView)?.let {
-                            val binding = FragmentDownloadsListItemBinding.bind(it)
-                            (pagingAdapter as? DownloadsAdapter)?.updateStatus(binding, requireContext(), item, downloadProgress)
-                        } ?: pagingAdapter.notifyItemChanged(index)
+                    // Segment and chat workers can report concurrently. Only cross threads
+                    // with the stable ID and read the current progress when the row binds.
+                    val id = downloadProgress.id
+                    main.post {
+                        if (videoDownloadService?.listener === this) {
+                            (pagingAdapter as? DownloadsAdapter)?.notifyProgressChanged(id)
+                        }
                     }
                 }
 
@@ -395,7 +395,7 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
             }
             val connection = object : ServiceConnection {
                 override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
-                    if (view != null) {
+                    if (videoDownloadServiceConnection === this && view != null) {
                         val binder = service as VideoDownloadService.ServiceBinder
                         videoDownloadService = binder.getService()
                         if (started || !videoDownloadService?.activeDownloads.isNullOrEmpty()) {
@@ -414,6 +414,7 @@ class DownloadsFragment : PagedListFragment(), Scrollable, SavedSelectablePage {
                 }
 
                 override fun onServiceDisconnected(name: ComponentName?) {
+                    if (videoDownloadServiceConnection !== this) return
                     videoDownloadService = null
                     (pagingAdapter as? DownloadsAdapter)?.activeVideoDownloads = null
                 }
