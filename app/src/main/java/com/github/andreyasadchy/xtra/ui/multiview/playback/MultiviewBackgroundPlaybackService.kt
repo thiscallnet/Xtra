@@ -10,8 +10,8 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
+import androidx.annotation.MainThread
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 
@@ -52,14 +52,15 @@ class MultiviewBackgroundPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
+        // onCreate has now fulfilled the foreground-service start contract.
+        if (pendingStart.onStartCommand() || intent?.action == ACTION_STOP) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
             } else {
                 @Suppress("DEPRECATION")
                 stopForeground(true)
             }
-            stopSelf()
+            stopSelf(startId)
         }
         return START_NOT_STICKY
     }
@@ -73,19 +74,25 @@ class MultiviewBackgroundPlaybackService : Service() {
         private const val ACTION_STOP = "com.github.andreyasadchy.xtra.action.STOP_MULTIVIEW_BACKGROUND"
         private const val TAG = "MultiviewBackground"
 
-        fun start(context: Context): Boolean {
-            return runCatching {
-                ContextCompat.startForegroundService(
-                    context,
-                    Intent(context, MultiviewBackgroundPlaybackService::class.java),
-                )
-                true
+        private val pendingStart = PendingMultiviewStart()
+
+        @MainThread
+        fun start(context: Context): Boolean = pendingStart.start {
+            runCatching {
+                val intent = Intent(context, MultiviewBackgroundPlaybackService::class.java)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent) != null
+                } else {
+                    context.startService(intent) != null
+                }
             }.onFailure { error ->
                 Log.e(TAG, "Unable to start multiview background playback", error)
             }.getOrDefault(false)
         }
 
+        @MainThread
         fun stop(context: Context) {
+            if (pendingStart.deferStop()) return
             context.stopService(Intent(context, MultiviewBackgroundPlaybackService::class.java))
         }
 
@@ -104,5 +111,29 @@ class MultiviewBackgroundPlaybackService : Service() {
                 },
             )
         }
+    }
+}
+
+/** Main-thread lifecycle requests may arrive before Android delivers the first service command. */
+internal class PendingMultiviewStart {
+    private var pending = false
+    private var stopRequested = false
+
+    fun start(request: () -> Boolean): Boolean {
+        if (!pending) pending = request()
+        stopRequested = false
+        return pending
+    }
+
+    fun deferStop(): Boolean {
+        stopRequested = pending
+        return pending
+    }
+
+    fun onStartCommand(): Boolean {
+        pending = false
+        val shouldStop = stopRequested
+        stopRequested = false
+        return shouldStop
     }
 }

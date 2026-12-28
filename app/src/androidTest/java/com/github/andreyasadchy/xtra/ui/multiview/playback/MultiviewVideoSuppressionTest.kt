@@ -29,10 +29,11 @@ class MultiviewVideoSuppressionTest {
                     val id = "id:42"
                     val view = PlayerView(activity)
                     activity.root.addView(view)
-                    coordinator.sync(
-                        listOf(Stream(channelId = "42", channelLogin = "fixture")),
-                        id, id, MultiviewQualityMode.AUTO, emptyMap(), mapOf(id to 0.6f),
-                    )
+                    val streams = listOf(Stream(channelId = "42", channelLogin = "fixture"))
+                    fun sync(mode: MultiviewQualityMode) {
+                        coordinator.sync(streams, id, id, mode, emptyMap(), mapOf(id to 0.6f))
+                    }
+                    sync(MultiviewQualityMode.AUTO)
                     coordinator.attach(id, view)
                     val player = requireNotNull(coordinator.player(id))
                     // Inject playlist transitions without contacting a provider or playing a stream.
@@ -52,6 +53,9 @@ class MultiviewVideoSuppressionTest {
                     hideForVaft(true)
                     coordinator.onStop(allowBackground = false)
                     assertNull(view.player)
+                    sync(MultiviewQualityMode.QUALITY_360P)
+                    assertEquals(360, player.trackSelectionParameters.maxVideoHeight)
+                    checkTracks(true, 0f)
                     coordinator.onStart()
                     assertSame(player, view.player)
                     checkTracks(true, 0f)
