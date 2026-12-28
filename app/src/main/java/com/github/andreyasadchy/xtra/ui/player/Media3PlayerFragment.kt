@@ -1081,16 +1081,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     if (velocityTracker == null) {
                         velocityTracker = VelocityTracker.obtain()
                     }
-                    velocityTracker?.addMovement(
-                        MotionEvent.obtain(
-                            event.downTime,
-                            event.eventTime,
-                            event.action,
-                            slidingLayout.translationX,
-                            slidingLayout.translationY,
-                            event.metaState
-                        )
-                    )
+                    velocityTracker?.addTranslatedMovement(event, slidingLayout.translationX, slidingLayout.translationY)
                     startTranslationX = slidingLayout.translationX
                     startTranslationY = slidingLayout.translationY
                 }
@@ -1237,10 +1228,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 liveTapSeekDoubleTapState.clearCandidate()
                 isTap = false
                 controlTouchActive = false
-                val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-                playerControls.root.dispatchTouchEvent(cancel)
-                controllerTapDetector.onTouchEvent(cancel)
-                cancel.recycle()
+                event.withCancelCopy { cancel ->
+                    playerControls.root.dispatchTouchEvent(cancel)
+                    controllerTapDetector.onTouchEvent(cancel)
+                }
             }
 
             fun handleSwipeTouch(event: MotionEvent): Boolean {
@@ -1394,16 +1385,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                                         }
                                         lastX = x - translationX
                                         lastY = y - translationY
-                                        velocityTracker?.addMovement(
-                                            MotionEvent.obtain(
-                                                event.downTime,
-                                                event.eventTime,
-                                                event.action,
-                                                slidingLayout.translationX,
-                                                slidingLayout.translationY,
-                                                event.metaState
-                                            )
-                                        )
+                                        velocityTracker?.addTranslatedMovement(event, slidingLayout.translationX, slidingLayout.translationY)
                                         if (isTap && ((startTranslationX - slidingLayout.translationX) !in touchSlopRange || (startTranslationY - slidingLayout.translationY) !in touchSlopRange)) {
                                             isTap = false
                                         }
@@ -1456,11 +1438,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     }
                     MotionEvent.ACTION_MOVE -> {
                         if (chatStatusBarSwipe) {
-                            chatLinearLayout.dispatchTouchEvent(
-                                MotionEvent.obtain(event).apply {
-                                    action = MotionEvent.ACTION_CANCEL
-                                }
-                            )
+                            event.withCancelCopy { chatLinearLayout.dispatchTouchEvent(it) }
                         } else {
                             chatLinearLayout.dispatchTouchEvent(event)
                         }
