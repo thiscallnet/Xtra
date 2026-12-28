@@ -32,6 +32,18 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 
+/** Main-thread viewport and playback updates always reconcile, even with unchanged eligibility.
+ * Capability callbacks can repeat for unrelated changes such as bandwidth. */
+internal class StreamPreloadPolicyGate {
+    private var lastEligibility: Boolean? = null
+
+    fun shouldReconcile(eligible: Boolean, policyChangeOnly: Boolean): Boolean {
+        if (policyChangeOnly && eligible == lastEligibility) return false
+        lastEligibility = eligible
+        return true
+    }
+}
+
 /** Publish before a cache hit can complete, and never let a cancelled job remove its replacement. */
 internal fun ConcurrentHashMap<String, Job>.schedulePreload(
     key: String,
@@ -237,7 +249,7 @@ class StreamPreloadCoordinator(
         clearMediaPreloads(selected)
     }
 
-    fun onPlayerVisibilityChanged(minimizedChannel: String?) {
+    fun onPlayerVisibilityChanged(minimizedChannel: String?, playerStillOpen: Boolean) {
         val wasMinimized = minimizedLogin != null
         minimizedLogin = minimizedChannel?.trim()?.takeIf { it.isNotEmpty() }
         if (minimizedLogin == null) {
@@ -245,7 +257,8 @@ class StreamPreloadCoordinator(
                 cancelScheduledJobs()
                 cancelBrowsingFlights()
             }
-            return
+            // Closing the player can leave the same cards visible without another scroll.
+            if (playerStillOpen) return
         }
         if (viewports.isEmpty() || !allowsSpeculativeStreamPreload(previewMode(), preloadMode())) return
         dwellStarts.clear()
@@ -390,12 +403,26 @@ class StreamPreloadCoordinator(
         return url
     }
 
-    private fun reconcilePreloads(config: StreamPlaybackConfiguration) {
+    private val preloadPolicy = StreamPreloadPolicyGate()
+
+    internal fun onNetworkOrPowerChanged() {
+        if (viewports.isEmpty() || viewports.values.any { it.scrolling }) return
+        if (streamFeedRefreshCoordinator.isPlayerFullscreen ||
+            (streamFeedRefreshCoordinator.isPlayerActive && minimizedLogin == null)
+        ) return
+        if (!allowsSpeculativeStreamPreload(previewMode(), preloadMode())) return
+        reconcilePreloads(configuration ?: return, policyChangeOnly = true)
+    }
+
+    private fun reconcilePreloads(config: StreamPlaybackConfiguration, policyChangeOnly: Boolean = false) {
         if (previewMode() == StreamPreviewMode.OFF) {
             stopSpeculativePreloads()
             return
         }
-        val ranked = if (canPreload() && canResolveStream() && viewports.values.none { it.scrolling }) {
+        val eligible = canPreload() && canResolveStream() && viewports.values.none { it.scrolling }
+        if (!preloadPolicy.shouldReconcile(eligible, policyChangeOnly)) return
+        if (policyChangeOnly) debug("policy_preload_eligible=$eligible", null)
+        val ranked = if (eligible) {
             StreamPreloadPolicy.urlCandidates(currentCandidates(), minimizedLogin)
         } else {
             emptyList()

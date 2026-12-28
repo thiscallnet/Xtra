@@ -335,6 +335,8 @@ class StreamPreviewCoordinator(
 
     private fun requestPolicyRecheck() {
         scope.launch {
+            // URL preloads have their own network mode and may run alongside a minimized player.
+            urlCoordinator.onNetworkOrPowerChanged()
             if (
                 streamFeedRefreshCoordinator.isPlayerFullscreen ||
                 streamFeedRefreshCoordinator.isPlayerActive

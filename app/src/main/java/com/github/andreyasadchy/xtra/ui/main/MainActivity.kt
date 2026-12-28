@@ -1711,12 +1711,12 @@ class MainActivity : AppCompatActivity() {
         val module = (application as XtraApp).xtraModule
         module.streamPreviewCoordinator.onPlaybackReturned(playerStillOpen)
         module.streamFeedRefreshCoordinator.playbackReturned(playerStillOpen)
-        module.streamPreloadCoordinator.onPlayerVisibilityChanged(minimizedChannel)
+        module.streamPreloadCoordinator.onPlayerVisibilityChanged(minimizedChannel, playerStillOpen)
     }
 
     fun onPlayerEnteredPlayback(isLive: Boolean = true, channelLogin: String? = null) {
         viewModel.isPlayerOpened = true
-        (application as XtraApp).xtraModule.streamPreloadCoordinator.onPlayerVisibilityChanged(null)
+        (application as XtraApp).xtraModule.streamPreloadCoordinator.onPlayerVisibilityChanged(null, playerStillOpen = true)
         (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.playbackEntered(isLive)
         (application as XtraApp).xtraModule.streamPreviewCoordinator.onFullscreenPlaybackStarted(channelLogin)
     }

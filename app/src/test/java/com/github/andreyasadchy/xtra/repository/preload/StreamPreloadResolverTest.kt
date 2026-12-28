@@ -18,6 +18,31 @@ import org.junit.Test
 class StreamPreloadResolverTest {
 
     @Test
+    fun losingPreloadEligibilityKeepsAnIndependentlyAllowedPreview() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val resolver = resolver(scope, activeStreams = setOf("stream", "other"))
+            val release = CompletableDeferred<String>()
+            val shared = scope.async { resolver.preload("creator", "stream", "config") { release.await() } }
+            val preview = scope.async { resolver.join("creator", "config", forPreview = true) }
+            val speculative = scope.async { resolver.preload("other", "other", "config") { release.await() } }
+            assertTrue(resolver.hasFlight("other", "config"))
+
+            resolver.cancelObsolete("config", activeLogins = emptySet())
+            assertTrue(speculative.isCancelled)
+            assertTrue(resolver.hasFlight("creator", "config"))
+            release.complete("url")
+            assertEquals("url", shared.await())
+            assertEquals("url", preview.await())
+
+            // The same visible candidate can resolve again without a new viewport.
+            assertEquals("new", resolver.preload("other", "other", "config") { "new" })
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun playbackJoinsAnInFlightResolveWithoutStartingAnotherRequest() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val started = CompletableDeferred<Unit>()
