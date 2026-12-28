@@ -66,9 +66,10 @@ class NativeEmoteAtlasTest {
                     sprite.setBounds(0, 0, 10, 10)
                     sprite.start()
                     layer.add(sprite, index * 10, 0)
+                    if (index == 0) layer.add(sprite, 0, 10)
                 }
-                val root = RenderNode("test").apply { setPosition(0, 0, 20, 10) }
-                layer.finish(root.beginRecording(), 20, 10)
+                val root = RenderNode("test").apply { setPosition(0, 0, 20, 20) }
+                layer.finish(root.beginRecording(), 20, 20)
                 root.endRecording()
                 host.changes = 0
                 val changed = mutableListOf<AtlasSprite>()
@@ -84,6 +85,15 @@ class NativeEmoteAtlasTest {
                 assertEquals(2, host.changes)
                 first.invalidateSelf()
                 assertEquals(3, host.changes)
+                layer.begin()
+                layer.add(second, 0, 0)
+                layer.finish(root.beginRecording(), 20, 20)
+                root.endRecording()
+                assertFalse(layer.update(first, row))
+                assertTrue(layer.update(second, row))
+                first.stop()
+                assertEquals(Long.MAX_VALUE, first.getConstantState().deadline)
+                assertTrue(second.getConstantState().deadline != Long.MAX_VALUE)
             } finally {
                 sprites.forEach { it.stop() }
             }
