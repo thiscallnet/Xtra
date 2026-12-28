@@ -409,28 +409,13 @@ internal class PlayerSwipeGestureController(
     }
 
     private fun showFeedback(value: Float) {
-        val title: String
-        val valueText: String
-        val fraction: Float
-        when (candidateAction) {
-            SwipeControlAction.BRIGHTNESS -> {
-                title = context.getString(R.string.settings_player_swipe_brightness)
-                valueText = "${(value * 100f).roundToInt()}%"
-                fraction = value
-            }
-            SwipeControlAction.VOLUME -> {
-                title = context.getString(R.string.settings_player_swipe_volume)
-                valueText = "${(value * 100f).roundToInt()}%"
-                fraction = value
-            }
-            SwipeControlAction.SPEED -> {
-                title = context.getString(R.string.settings_player_swipe_speed)
-                valueText = String.format(Locale.ROOT, "%.2fx", value)
-                fraction = ((value - 0.25f) / 7.75f).coerceIn(0f, 1f)
-            }
+        val title = when (candidateAction) {
+            SwipeControlAction.BRIGHTNESS -> R.string.settings_player_swipe_brightness
+            SwipeControlAction.VOLUME -> R.string.settings_player_swipe_volume
+            SwipeControlAction.SPEED -> R.string.settings_player_swipe_speed
             SwipeControlAction.OFF -> return
         }
-        feedback.setContent(title, valueText, fraction)
+        feedback.setContent(candidateAction, context.getString(title), value)
         feedback.visibility = View.VISIBLE
         handler.removeCallbacks(hideFeedback)
         handler.postDelayed(hideFeedback, FEEDBACK_HIDE_DELAY_MS)
@@ -472,6 +457,29 @@ internal class PlayerSwipeGestureController(
     }
 }
 
+internal class SwipeFeedbackContent {
+    private var action = SwipeControlAction.OFF
+    private var rawValue = Float.NaN
+    var title = ""
+        private set
+    var valueText = ""
+        private set
+    var fraction = 0f
+        private set
+
+    fun update(action: SwipeControlAction, title: String, value: Float): Boolean {
+        // Equal rounded labels can still have different progress bar positions.
+        if (action == SwipeControlAction.OFF || (this.action == action && this.title == title && rawValue == value)) return false
+        val speed = action == SwipeControlAction.SPEED
+        valueText = if (speed) String.format(Locale.ROOT, "%.2fx", value) else "${(value * 100f).roundToInt()}%"
+        fraction = (if (speed) (value - 0.25f) / 7.75f else value).coerceIn(0f, 1f)
+        this.action = action
+        this.title = title
+        rawValue = value
+        return true
+    }
+}
+
 private class SwipeControlFeedbackView(context: Context) : View(context) {
     private val density = resources.displayMetrics.density
     private val scaledDensity = resources.displayMetrics.scaledDensity
@@ -487,9 +495,7 @@ private class SwipeControlFeedbackView(context: Context) : View(context) {
         typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.NORMAL)
     }
     private val bounds = RectF()
-    private var title = ""
-    private var value = ""
-    private var fraction = 0f
+    private val content = SwipeFeedbackContent()
 
     init {
         isClickable = false
@@ -497,11 +503,8 @@ private class SwipeControlFeedbackView(context: Context) : View(context) {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
 
-    fun setContent(title: String, value: String, fraction: Float) {
-        this.title = title
-        this.value = value
-        this.fraction = fraction.coerceIn(0f, 1f)
-        invalidate()
+    fun setContent(action: SwipeControlAction, title: String, value: Float) {
+        if (content.update(action, title, value)) invalidate()
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -516,8 +519,8 @@ private class SwipeControlFeedbackView(context: Context) : View(context) {
         titlePaint.textSize = 13f * scaledDensity
         valuePaint.color = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface, Color.WHITE)
         valuePaint.textSize = 20f * scaledDensity
-        canvas.drawText(title, centerX, dp(24f) - titlePaint.ascent() / 2f, titlePaint)
-        canvas.drawText(value, centerX, dp(51f) - valuePaint.ascent() / 2f, valuePaint)
+        canvas.drawText(content.title, centerX, dp(24f) - titlePaint.ascent() / 2f, titlePaint)
+        canvas.drawText(content.valueText, centerX, dp(51f) - valuePaint.ascent() / 2f, valuePaint)
 
         val barWidth = width - dp(48f)
         val barLeft = (width - barWidth) / 2f
@@ -526,7 +529,7 @@ private class SwipeControlFeedbackView(context: Context) : View(context) {
         trackPaint.alpha = 70
         canvas.drawRoundRect(barLeft, barTop, barLeft + barWidth, barTop + dp(4f), dp(2f), dp(2f), trackPaint)
         progressPaint.color = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimaryContainer, Color.WHITE)
-        canvas.drawRoundRect(barLeft, barTop, barLeft + barWidth * fraction, barTop + dp(4f), dp(2f), dp(2f), progressPaint)
+        canvas.drawRoundRect(barLeft, barTop, barLeft + barWidth * content.fraction, barTop + dp(4f), dp(2f), dp(2f), progressPaint)
     }
 
     private fun dp(value: Float): Float = value * density
