@@ -21,6 +21,9 @@ interface ShownNotificationsDao {
     @Query("SELECT * FROM shown_notifications WHERE streamId = :streamId LIMIT 1")
     fun getByStreamId(streamId: String): ShownNotification?
 
+    @Query("SELECT streamId FROM shown_notifications WHERE streamId IN (:ids)")
+    fun seenStreamIds(ids: List<String>): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     fun insert(item: ShownNotification): Long
 
