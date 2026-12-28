@@ -16,11 +16,11 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-/** Freeze complete contiguous AVC segments in RAM. No expiring URLs in logs or network during timing. */
-internal class LiveVideoReplay(channel: String, height: Int) {
-    val uri: Uri = Uri.parse("memory:///stream.m3u8")
+/** Freeze contiguous AVC segments in RAM unless explicitly testing network playback. Never log URLs. */
+internal class LiveVideoReplay(channel: String, height: Int, live: Boolean = false) {
+    val uri: Uri
     private val files = mutableMapOf<String, ByteArray>()
-    val factory = DataSource.Factory { ByteArrayDataSource { files.getValue(checkNotNull(it.lastPathSegment)) } }
+    val factory = if (live) null else DataSource.Factory { ByteArrayDataSource { files.getValue(checkNotNull(it.lastPathSegment)) } }
 
     init {
         val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
@@ -42,7 +42,17 @@ internal class LiveVideoReplay(channel: String, height: Int) {
         val variant = master.variants.filter {
             it.format.height == height && it.format.codecs?.contains("avc1") == true
         }.maxByOrNull { it.format.frameRate } ?: error("Available heights: ${master.variants.map { it.format.height }}")
-        val playlist = parser.parse(variant.url, fetch(variant.url.toString()).inputStream()) as HlsMediaPlaylist
+        uri = if (live) variant.url else Uri.parse("memory:///stream.m3u8")
+        if (live) {
+            Log.i("VideoBench", "channel=$channel height=$height fps=${variant.format.frameRate} live=true")
+        } else {
+            val playlist = parser.parse(variant.url, fetch(variant.url.toString()).inputStream()) as HlsMediaPlaylist
+            val durationUs = freeze(playlist, ::fetch)
+            Log.i("VideoBench", "channel=$channel height=$height fps=${variant.format.frameRate} durationUs=$durationUs")
+        }
+    }
+
+    private fun freeze(playlist: HlsMediaPlaylist, fetch: (String) -> ByteArray): Long {
         val segments = playlist.segments.takeLast(4)
         check(segments.isNotEmpty() && segments.all {
             !it.hasGapTag && it.fullSegmentEncryptionKeyUri == null && it.initializationSegment == null &&
@@ -62,6 +72,6 @@ internal class LiveVideoReplay(channel: String, height: Int) {
             appendLine("#EXT-X-ENDLIST")
         }
         files["stream.m3u8"] = manifest.toByteArray()
-        Log.i("VideoBench", "channel=$channel height=$height fps=${variant.format.frameRate} durationUs=${segments.sumOf { it.durationUs }}")
+        return segments.sumOf { it.durationUs }
     }
 }

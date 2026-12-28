@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.test.core.app.ActivityScenario
@@ -38,6 +39,8 @@ import org.junit.Test
  * Alternatively specify videoChannel and videoHeight to capture Twitch segments in memory.
  * pacingBenchmark compares video alone and animated chat at three scheduling thresholds.
  * Combine pacingBenchmark and codecQueueBenchmark to hold chat on and vary queueing instead.
+ * handoffBenchmark compares video wakeups and release lead with animated chat and unchanged audio.
+ * Add handoffLive true with videoChannel for one network smoke test per case, not a paired replay.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -47,7 +50,19 @@ class VideoDeadlineBenchmark {
         val deadlines: Boolean = false,
         val chat: Boolean = false,
         val thresholdUs: Long? = null,
+        val handoff: SurfaceHandoffProbe.Mode? = null,
     )
+
+    private fun handoffRuns(): List<Run> {
+        val cases = listOf(
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.CONTROL),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.COALESCE),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.POLL),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.POLL, thresholdUs = 33_333L),
+        )
+        // Warm each case, then balance order and preceding case across four blocks.
+        return cases + listOf(0, 1, 3, 2, 1, 2, 0, 3, 2, 3, 1, 0, 3, 0, 2, 1).map { cases[it] }
+    }
 
     private fun runs(compareQueues: Boolean, pacing: Boolean): List<Run> {
         if (compareQueues) {
@@ -102,12 +117,16 @@ class VideoDeadlineBenchmark {
     fun replayIdenticalTransport() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("videoBenchmark") == "true")
-        val pacing = args.getString("pacingBenchmark") == "true"
+        val handoff = args.getString("handoffBenchmark") == "true"
+        val live = args.getString("handoffLive") == "true"
+        require(!live || (handoff && !args.getString("videoChannel").isNullOrBlank()))
+        val pacing = handoff || args.getString("pacingBenchmark") == "true"
         val compareQueues = args.getString("codecQueueBenchmark") == "true"
+        require(!handoff || !compareQueues)
         assumeTrue(!pacing || Build.VERSION.SDK_INT >= 31)
         val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true") else null
         val replay = args.getString("videoChannel")?.let {
-            LiveVideoReplay(it, (args.getString("videoHeight") ?: "1080").toInt())
+            LiveVideoReplay(it, (args.getString("videoHeight") ?: "1080").toInt(), live)
         }
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         if (replay == null) check(File(dir, "video-benchmark.ts").isFile)
@@ -127,12 +146,17 @@ class VideoDeadlineBenchmark {
                     } else display.widthPixels
                     it.root.addView(surface, width, width * 9 / 16)
                 }
-                val warmups = if (compareQueues) 3 else 2
-                for ((index, setting) in runs(compareQueues, pacing).withIndex()) {
+                val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
+                val settings = if (live) handoffRuns().take(4) else if (handoff) handoffRuns() else runs(compareQueues, pacing)
+                for ((index, setting) in settings.withIndex()) {
                     val (queueMode, deadlines, withChat, threshold) = setting
+                    val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
+                    val firstFrame = CountDownLatch(1)
+                    var firstFrameNs = 0L
+                    var rebuffers = 0
                     var failure: PlaybackException? = null
                     val calls = AtomicInteger()
                     lateinit var player: ExoPlayer
@@ -141,6 +165,11 @@ class VideoDeadlineBenchmark {
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
                         val factory = object : PlaybackRenderersFactory(activity) {
+                            override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
+                                val factory = super.getCodecAdapterFactory()
+                                return probe?.wrap(factory) ?: factory
+                            }
+
                             override fun buildVideoRenderers(
                                 context: Context,
                                 extensionRendererMode: Int,
@@ -160,6 +189,7 @@ class VideoDeadlineBenchmark {
                                     out[i] = object : ForwardingRenderer(out[i]) {
                                         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
                                             calls.incrementAndGet()
+                                            probe?.beforeRender()
                                             super.render(positionUs, elapsedRealtimeUs)
                                         }
                                     }
@@ -169,7 +199,7 @@ class VideoDeadlineBenchmark {
                         factory.enableNativePlayback()
                         factory.useVideoDeadlines = deadlines
                         if (pacing) {
-                            factory.traceVideoPacing = true
+                            factory.traceVideoPacing = !handoff
                             if (threshold != null) factory.videoEarlySchedulingThresholdUs = threshold
                         }
                         when (queueMode) {
@@ -184,11 +214,20 @@ class VideoDeadlineBenchmark {
                         player.addAnalyticsListener(metrics)
                         player.setVideoSurfaceView(surface)
                         player.addListener(object : Player.Listener {
+                            override fun onRenderedFirstFrame() {
+                                if (firstFrameNs == 0L) {
+                                    firstFrameNs = System.nanoTime()
+                                    firstFrame.countDown()
+                                }
+                            }
+
                             override fun onPlayerError(error: PlaybackException) {
                                 failure = error
+                                firstFrame.countDown()
                                 done.countDown()
                             }
                             override fun onPlaybackStateChanged(playbackState: Int) {
+                                if (firstFrameNs != 0L && playbackState == Player.STATE_BUFFERING) rebuffers++
                                 if (playbackState == Player.STATE_ENDED) done.countDown()
                             }
                         })
@@ -197,32 +236,34 @@ class VideoDeadlineBenchmark {
                         player.prepare()
                         player.play()
                     }
-                    val ended = done.await(30, TimeUnit.SECONDS)
+                    val completed = if (live) {
+                        firstFrame.await(20, TimeUnit.SECONDS) && !done.await(15, TimeUnit.SECONDS)
+                    } else done.await(30, TimeUnit.SECONDS)
                     val endNs = System.nanoTime()
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
                     scenario.onActivity {
-                        try {
+                        val result = try {
                             val chatReport = chat?.stop().orEmpty()
                             failure?.let { throw it }
-                            check(ended)
+                            check(completed)
                             val counters = checkNotNull(player.videoDecoderCounters)
                             counters.ensureUpdated()
                             check(counters.renderedOutputBufferCount > 0)
                             val details = " queue=$queueMode video=${metrics.video} audio=${metrics.audio}" +
                                     " underruns=${metrics.underruns} inputDrops=${counters.droppedInputBufferCount}" +
                                     " maxConsecutive=${counters.maxConsecutiveDroppedBufferCount}" +
-                                    " earlyUs=${threshold ?: "default"} chat=${chat != null} $chatReport"
-                            Log.i(
-                                "VideoBench",
-                                "run=${index - warmups} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
-                                    "rendered=${counters.renderedOutputBufferCount} drops=${counters.droppedBufferCount} " +
-                                    "width=${player.videoSize.width} height=${player.videoSize.height} " +
-                                    "startNs=$startNs endNs=$endNs$details",
-                            )
+                                    " earlyUs=${threshold ?: "default"} chat=${chat != null} $chatReport" +
+                                    " live=$live firstFrameNs=$firstFrameNs rebuffers=$rebuffers"
+                            "run=${index - warmups} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
+                                "rendered=${counters.renderedOutputBufferCount} drops=${counters.droppedBufferCount} " +
+                                "width=${player.videoSize.width} height=${player.videoSize.height} " +
+                                "startNs=$startNs endNs=$endNs$details"
                         } finally {
                             player.release()
                         }
+                        // Live playback can still be releasing output until the playback thread stops.
+                        Log.i("VideoBench", result + probe?.report().orEmpty())
                     }
                 }
             }
