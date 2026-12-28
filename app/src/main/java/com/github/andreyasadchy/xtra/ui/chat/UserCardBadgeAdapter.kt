@@ -20,9 +20,6 @@ class UserCardBadgeAdapter : RecyclerView.Adapter<UserCardBadgeAdapter.ViewHolde
     var expanded: Boolean = false
         private set
 
-    private val visibleBadges: List<UserCardBadge>
-        get() = if (expanded) allBadges else allBadges.take(COLLAPSED_COUNT)
-
     fun submitBadges(items: List<UserCardBadge>) {
         allBadges = items
         if (expanded && items.size <= COLLAPSED_COUNT) expanded = false
@@ -34,7 +31,7 @@ class UserCardBadgeAdapter : RecyclerView.Adapter<UserCardBadgeAdapter.ViewHolde
         notifyDataSetChanged()
     }
 
-    override fun getItemCount(): Int = visibleBadges.size
+    override fun getItemCount(): Int = if (expanded) allBadges.size else minOf(allBadges.size, COLLAPSED_COUNT)
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         val view = LayoutInflater.from(parent.context)
@@ -43,7 +40,7 @@ class UserCardBadgeAdapter : RecyclerView.Adapter<UserCardBadgeAdapter.ViewHolde
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(visibleBadges[position])
+        holder.bind(allBadges[position])
     }
 
     class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
