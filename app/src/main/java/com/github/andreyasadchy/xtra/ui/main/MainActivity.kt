@@ -516,7 +516,7 @@ class MainActivity : AppCompatActivity() {
                             if (isNetworkAvailable) {
                                 binding.root.post {
                                     if (isFinishing || isDestroyed || !startupTasksReady) return@post
-                                    handleNetworkAvailable()
+                                    runStartupNetworkTasks(restorationPosted = true)
                                 }
                             }
                         }
@@ -981,11 +981,7 @@ class MainActivity : AppCompatActivity() {
             }
             LiveNotificationScheduler.disable(this)
         }
-        if (hasValidatedNetwork()) {
-            handleNetworkAvailable()
-        } else {
-            checkUpdatesIfDue()
-        }
+        runStartupNetworkTasks(restorationPosted = false)
     }
 
     private fun maybePromptForUpdateNotifications() {
@@ -1014,17 +1010,16 @@ class MainActivity : AppCompatActivity() {
             capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
-    private fun handleNetworkAvailable() {
-        (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.onNetworkRestored()
-        validateSessionIfDue()
-        checkUpdatesIfDue()
-    }
-
-    private fun validateSessionIfDue() {
-        if (!startupTasksReady || !hasValidatedNetwork()) return
-        lifecycleScope.launch {
-            authSessionMaintainer.validateIfDue()
-        }
+    private fun runStartupNetworkTasks(restorationPosted: Boolean) {
+        dispatchStartupNetworkTasks(
+            restorationPosted = restorationPosted,
+            hasValidatedNetwork = ::hasValidatedNetwork,
+            onNetworkRestored = { (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.onNetworkRestored() },
+            validateSession = {
+                if (startupTasksReady) lifecycleScope.launch { authSessionMaintainer.validateIfDue() }
+            },
+            checkUpdates = ::checkUpdatesOnValidatedNetwork,
+        )
     }
 
     private fun handleAuthMaintenanceState(state: AuthSessionMaintenanceState) {
@@ -1088,14 +1083,7 @@ class MainActivity : AppCompatActivity() {
         UpdateDetailsBottomSheet().show(supportFragmentManager, UpdateDetailsBottomSheet.TAG)
     }
 
-    private fun checkUpdatesIfDue() {
-        val connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-        val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
-        if (capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) != true ||
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true
-        ) {
-            return
-        }
+    private fun checkUpdatesOnValidatedNetwork() {
         updateRepository.checkIfDue(prefs.getString(C.NETWORK_LIBRARY, C.OKHTTP), C.DEFAULT_UPDATE_URL)
     }
 
@@ -1199,7 +1187,7 @@ class MainActivity : AppCompatActivity() {
         updateRepository.resumePendingInstall()
         if (startupTasksReady) {
             showPersistedUpdateIfNeeded()
-            checkUpdatesIfDue()
+            if (hasValidatedNetwork()) checkUpdatesOnValidatedNetwork()
         }
         updateSettingsIndicator()
         restorePlayerFragment()
