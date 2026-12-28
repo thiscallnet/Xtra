@@ -23,6 +23,8 @@ import com.github.andreyasadchy.xtra.model.twitchinbox.WhisperThread
 import com.github.andreyasadchy.xtra.model.twitchinbox.WhisperThreadPage
 import com.github.andreyasadchy.xtra.model.twitchinbox.TwitchNotificationPage
 import java.time.Instant
+import java.util.concurrent.Executor
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.After
@@ -46,6 +48,49 @@ class MetadataCacheTest {
     @After
     fun closeDatabase() {
         database.close()
+    }
+
+    @Test
+    fun replacementsSkipPointReadsButAppendsStillLoadTheirPage() = runBlocking {
+        val reads = AtomicInteger()
+        val db = Room.inMemoryDatabaseBuilder(
+            InstrumentationRegistry.getInstrumentation().targetContext,
+            AppDatabase::class.java,
+        ).setQueryCallback({ sql, _ ->
+            if (sql.startsWith("SELECT * FROM metadata_cache WHERE kind = ? AND cacheKey = ?")) {
+                reads.incrementAndGet()
+            }
+        }, Executor { it.run() }).build()
+        try {
+            val store = MetadataCache(db, Json { ignoreUnknownKeys = true })
+            val notifications = TwitchNotificationPage(emptyList(), null, false, 0)
+            val whispers = WhisperThreadPage(emptyList(), null, false, 0)
+            val menu = RecommendationResult(
+                listOf(Stream(channelId = "42")), RecommendationSource.FALLBACK, RecommendationAuthMode.ANONYMOUS,
+            )
+            suspend fun replaceAll(index: Int) {
+                store.writeTeam("team", TeamMetadataCacheSnapshot("Team", null, null, null, index, null, null))
+                store.writeMenuRecommendations("menu", menu)
+                store.writeNotifications("account", notifications)
+                store.writeWhisperThreads("account", whispers)
+                store.writeDrops("account", DropsCacheSnapshot())
+            }
+            replaceAll(0)
+            reads.set(0)
+            repeat(24) { replaceAll(it + 1) }
+            assertEquals(0, reads.get())
+            assertEquals(24, store.readTeam("team")?.snapshot?.memberCount)
+            assertEquals("42", store.readMenuRecommendations("menu")?.streams?.single()?.channelId)
+            assertEquals(DropsCacheSnapshot(), store.readDrops("account"))
+            assertEquals(3, reads.get())
+
+            reads.set(0)
+            store.writeNotifications("account", notifications, replace = false)
+            store.writeWhisperThreads("account", whispers, replace = false)
+            assertEquals(2, reads.get())
+        } finally {
+            db.close()
+        }
     }
 
     @Test
