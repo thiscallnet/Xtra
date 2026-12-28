@@ -46,6 +46,7 @@ import androidx.navigation.fragment.findNavController
 import androidx.navigation.NavOptions
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.core.view.doOnPreDraw
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import coil3.imageLoader
 import coil3.request.CachePolicy
@@ -553,8 +554,27 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
+    internal var streamTapMs = -1L
+
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        if (com.github.andreyasadchy.xtra.BuildConfig.DEBUG && streamTapMs > 0) {
+            val tap = streamTapMs
+            streamTapMs = -1L
+            binding.recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewDetachedFromWindow(view: View) = Unit
+                override fun onChildViewAttachedToWindow(view: View) {
+                    if (view !is ChatMessageTextView) return
+                    val list = view.parent as? RecyclerView ?: return
+                    list.removeOnChildAttachStateChangeListener(this)
+                    list.doOnPreDraw {
+                        if (list.isShown && list.childCount > 0) {
+                            Log.d("StreamStartup", "tapToChatPreDrawMs=${android.os.SystemClock.elapsedRealtime() - tap}")
+                        }
+                    }
+                }
+            })
+        }
         updateTranslationTarget()
         chatPaused = false
         showBelowCount = requireContext().prefs().getBoolean(C.CHAT_BELOW_COUNT, true)

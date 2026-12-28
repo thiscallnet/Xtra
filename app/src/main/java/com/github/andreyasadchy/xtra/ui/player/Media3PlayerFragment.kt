@@ -2177,6 +2177,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     else -> null
                 }
                 if (fragment != null) {
+                    if (BuildConfig.DEBUG && videoType == STREAM && savedInstanceState == null) {
+                        fragment.streamTapMs = arguments?.getLong(KEY_TAP_ELAPSED_MS, -1L) ?: -1L
+                    }
                     childFragmentManager.beginTransaction().replace(R.id.chatFragmentContainer, fragment).commit()
                 }
                 chatFragment = fragment
