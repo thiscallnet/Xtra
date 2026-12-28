@@ -17,23 +17,6 @@ object TvFocusHelper {
         val views: List<View>,
     )
 
-    /** Links controls using their final screen positions after custom placement is applied. */
-    fun linkVisualFocus(root: ViewGroup, candidates: List<View>) {
-        val rows = focusRows(root, candidates)
-        rows.forEach { row ->
-            row.views.forEachIndexed { index, view ->
-                view.nextFocusLeftId = row.views.getOrNull(index - 1)?.id ?: View.NO_ID
-                view.nextFocusRightId = row.views.getOrNull(index + 1)?.id ?: View.NO_ID
-            }
-        }
-        rows.forEachIndexed { rowIndex, row ->
-            row.views.forEach { view ->
-                view.nextFocusUpId = nearestInRow(view, rows.getOrNull(rowIndex - 1))?.id ?: View.NO_ID
-                view.nextFocusDownId = nearestInRow(view, rows.getOrNull(rowIndex + 1))?.id ?: View.NO_ID
-            }
-        }
-    }
-
     fun disableDescendantFocus(root: ViewGroup) {
         for (index in 0 until root.childCount) {
             val child = root.getChildAt(index)
@@ -43,52 +26,15 @@ object TvFocusHelper {
         }
     }
 
-    fun routeDirectionalFocus(
-        event: KeyEvent,
-        root: ViewGroup,
-        candidates: List<View>,
-        focusedOverride: View? = null,
-        fallback: View? = null,
-        onMoved: (View) -> Unit = {},
-    ): Boolean {
-        if (event.keyCode !in setOf(
-                KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_DPAD_RIGHT,
-                KeyEvent.KEYCODE_DPAD_UP,
-                KeyEvent.KEYCODE_DPAD_DOWN,
-            )
-        ) return false
-
-        val rows = focusRows(root, candidates)
-        val candidate = focusedOverride ?: root.findFocus()
-        val focused = candidate?.takeIf { view -> rows.any { view in it.views } }
-            ?: fallback
-            ?: return false
-        val rowIndex = rows.indexOfFirst { focused in it.views }
-        if (rowIndex < 0) return false
-        val row = rows[rowIndex].views
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-
-        val index = row.indexOf(focused)
-        val target = when (event.keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> row.getOrNull(index - 1) ?: focused
-            KeyEvent.KEYCODE_DPAD_RIGHT -> row.getOrNull(index + 1) ?: focused
-            KeyEvent.KEYCODE_DPAD_UP -> nearestInRow(focused, rows.getOrNull(rowIndex - 1)) ?: focused
-            KeyEvent.KEYCODE_DPAD_DOWN -> nearestInRow(focused, rows.getOrNull(rowIndex + 1)) ?: focused
-            else -> focused
-        }
-        if (target.requestFocus()) onMoved(target) else focused.requestFocus()
-        return true
-    }
-
-    private fun focusRows(root: ViewGroup, candidates: List<View>): List<FocusRow> {
-        val visible = candidates.filter { view ->
+    /** Built after hiding secondary actions. Only share positions within this synchronous dispatch. */
+    internal class VisualFocus(private val root: ViewGroup, candidates: List<View>) {
+        val firstCandidate = candidates.firstOrNull()
+        private val visible = candidates.filter { view ->
             view.isShown && view.visibility == View.VISIBLE && view.isEnabled && view.isFocusable &&
                 view.width > 0 && view.height > 0
         }
-        if (visible.isEmpty()) return emptyList()
 
-        val locations = visible.associateWith { view ->
+        private val locations = visible.associateWith { view ->
             val location = IntArray(2)
             view.getLocationOnScreen(location)
             floatArrayOf(
@@ -96,41 +42,92 @@ object TvFocusHelper {
                 location[1] + view.height / 2f,
             )
         }
-        val rowTolerance = root.resources.displayMetrics.density * 28f
-        val rows = mutableListOf<MutableList<View>>()
-        val rowCenters = mutableListOf<Float>()
+        private val rows = focusRows()
 
-        visible.sortedBy { locations.getValue(it)[1] }.forEach { view ->
-            val centerY = locations.getValue(view)[1]
-            val rowIndex = rowCenters.indexOfFirst { kotlin.math.abs(it - centerY) <= rowTolerance }
-            if (rowIndex >= 0) {
-                val row = rows[rowIndex]
-                row += view
-                rowCenters[rowIndex] = row.map { locations.getValue(it)[1] }.average().toFloat()
-            } else {
-                rows += mutableListOf(view)
-                rowCenters += centerY
+        init {
+            rows.forEach { row ->
+                row.views.forEachIndexed { index, view ->
+                    view.nextFocusLeftId = row.views.getOrNull(index - 1)?.id ?: View.NO_ID
+                    view.nextFocusRightId = row.views.getOrNull(index + 1)?.id ?: View.NO_ID
+                }
+            }
+            rows.forEachIndexed { rowIndex, row ->
+                row.views.forEach { view ->
+                    view.nextFocusUpId = nearestInRow(view, rows.getOrNull(rowIndex - 1))?.id ?: View.NO_ID
+                    view.nextFocusDownId = nearestInRow(view, rows.getOrNull(rowIndex + 1))?.id ?: View.NO_ID
+                }
             }
         }
 
-        return rows.indices
-            .sortedBy { rowCenters[it] }
-            .map { index ->
-                FocusRow(
-                    views = rows[index].sortedBy { locations.getValue(it)[0] },
+        fun routeDirectionalFocus(
+            event: KeyEvent,
+            focusedOverride: View? = null,
+            fallback: View? = null,
+            onMoved: (View) -> Unit = {},
+        ): Boolean {
+            if (event.keyCode !in setOf(
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    KeyEvent.KEYCODE_DPAD_RIGHT,
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    KeyEvent.KEYCODE_DPAD_DOWN,
                 )
-            }
-    }
+            ) return false
 
-    private fun nearestInRow(view: View, row: FocusRow?): View? {
-        if (row == null) return null
-        val viewLocation = IntArray(2)
-        view.getLocationOnScreen(viewLocation)
-        val viewCenterX = viewLocation[0] + view.width / 2f
-        return row.views.minByOrNull { candidate ->
-            val location = IntArray(2)
-            candidate.getLocationOnScreen(location)
-            kotlin.math.abs(viewCenterX - (location[0] + candidate.width / 2f))
+            val candidate = focusedOverride ?: root.findFocus()
+            val focused = candidate?.takeIf { view -> rows.any { view in it.views } }
+                ?: fallback
+                ?: return false
+            val rowIndex = rows.indexOfFirst { focused in it.views }
+            if (rowIndex < 0) return false
+            val row = rows[rowIndex].views
+            if (event.action != KeyEvent.ACTION_DOWN) return true
+
+            val index = row.indexOf(focused)
+            val target = when (event.keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> row.getOrNull(index - 1) ?: focused
+                KeyEvent.KEYCODE_DPAD_RIGHT -> row.getOrNull(index + 1) ?: focused
+                KeyEvent.KEYCODE_DPAD_UP -> nearestInRow(focused, rows.getOrNull(rowIndex - 1)) ?: focused
+                KeyEvent.KEYCODE_DPAD_DOWN -> nearestInRow(focused, rows.getOrNull(rowIndex + 1)) ?: focused
+                else -> focused
+            }
+            if (target.requestFocus()) onMoved(target) else focused.requestFocus()
+            return true
+        }
+
+        private fun focusRows(): List<FocusRow> {
+            if (visible.isEmpty()) return emptyList()
+            val rowTolerance = root.resources.displayMetrics.density * 28f
+            val rows = mutableListOf<MutableList<View>>()
+            val rowCenters = mutableListOf<Float>()
+
+            visible.sortedBy { locations.getValue(it)[1] }.forEach { view ->
+                val centerY = locations.getValue(view)[1]
+                val rowIndex = rowCenters.indexOfFirst { kotlin.math.abs(it - centerY) <= rowTolerance }
+                if (rowIndex >= 0) {
+                    val row = rows[rowIndex]
+                    row += view
+                    rowCenters[rowIndex] = row.map { locations.getValue(it)[1] }.average().toFloat()
+                } else {
+                    rows += mutableListOf(view)
+                    rowCenters += centerY
+                }
+            }
+
+            return rows.indices
+                .sortedBy { rowCenters[it] }
+                .map { index ->
+                    FocusRow(
+                        views = rows[index].sortedBy { locations.getValue(it)[0] },
+                    )
+                }
+        }
+
+        private fun nearestInRow(view: View, row: FocusRow?): View? {
+            if (row == null) return null
+            val viewCenterX = locations.getValue(view)[0]
+            return row.views.minByOrNull { candidate ->
+                kotlin.math.abs(viewCenterX - locations.getValue(candidate)[0])
+            }
         }
     }
 
