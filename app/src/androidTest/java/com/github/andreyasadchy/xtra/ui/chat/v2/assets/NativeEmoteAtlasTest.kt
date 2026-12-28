@@ -45,20 +45,22 @@ class NativeEmoteAtlasTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         instrumentation.runOnMainSync {
             val layer = ChatSpriteLayer()
-            val host = object : View(instrumentation.targetContext) {
+            val host = object : android.widget.FrameLayout(instrumentation.targetContext) {
                 var changes = 0
-                override fun invalidate() { changes++ }
+                override fun onDescendantInvalidated(child: View, target: View) { changes++ }
             }
+            val row = View(host.context)
+            host.addView(row)
             val callback = object : Drawable.Callback {
                 override fun invalidateDrawable(who: Drawable) {
-                    check(layer.update(who as AtlasSprite, host))
+                    check(layer.update(who as AtlasSprite, row))
                 }
                 override fun scheduleDrawable(who: Drawable, what: Runnable, `when`: Long) = Unit
                 override fun unscheduleDrawable(who: Drawable, what: Runnable) = Unit
             }
             val sprites = listOf(first, second)
             try {
-                layer.begin(20, 10)
+                layer.begin()
                 sprites.forEachIndexed { index, sprite ->
                     sprite.callback = callback
                     sprite.setBounds(0, 0, 10, 10)
@@ -66,7 +68,7 @@ class NativeEmoteAtlasTest {
                     layer.add(sprite, index * 10, 0)
                 }
                 val root = RenderNode("test").apply { setPosition(0, 0, 20, 10) }
-                layer.finish(root.beginRecording())
+                layer.finish(root.beginRecording(), 20, 10)
                 root.endRecording()
                 host.changes = 0
                 val changed = mutableListOf<AtlasSprite>()
