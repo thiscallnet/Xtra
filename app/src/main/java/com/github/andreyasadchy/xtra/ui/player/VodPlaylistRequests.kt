@@ -22,6 +22,10 @@ internal class VodPlaylistRequests {
     // straight to the regular master, even if its previous request failed.
     fun previewQualities(request: Request, preview: String?, type: String?): List<VideoQuality> {
         if (request !== current || request.refresh) return emptyList()
+        return storyboardQualities(preview, type)
+    }
+
+    private fun storyboardQualities(preview: String?, type: String?): List<VideoQuality> {
         val url = preview?.toHttpUrlOrNull() ?: return emptyList()
         if (!url.isHttps || url.pathSegments.getOrNull(url.pathSize - 2) != "storyboards" ||
             url.pathSegments.last().isBlank()
@@ -47,6 +51,26 @@ internal class VodPlaylistRequests {
         val selected = qualities.firstOrNull { it.name.equals(rendition, ignoreCase = true) }
         if (selected != null) usingPreview = true
         return selected
+    }
+
+    // A replacement UI has no request history. Only adopt a direct rendition
+    // belonging to this VOD, never a saved selection from another source.
+    fun attachPreview(
+        preview: String?,
+        type: String?,
+        source: String,
+        saved: List<VideoQuality>?,
+    ): Pair<List<VideoQuality>, VideoQuality>? {
+        if (current != null) return null
+        val inferred = storyboardQualities(preview, type)
+        val direct = inferred.firstOrNull { it.url == source }
+        val options = if (direct != null) inferred else saved.orEmpty().filter {
+            it.name != PlaybackContract.AUTO_QUALITY && !it.url.isNullOrBlank()
+        }
+        val selected = direct ?: options.firstOrNull { it.url == source } ?: return null
+        begin(null, null)
+        usingPreview = true
+        return options to selected
     }
 
     fun pickerRequest(): Request? = current?.takeIf { usingPreview && !it.refresh }

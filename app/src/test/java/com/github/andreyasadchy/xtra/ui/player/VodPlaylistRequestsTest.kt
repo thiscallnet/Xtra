@@ -15,6 +15,20 @@ import org.junit.Test
 class VodPlaylistRequestsTest {
     private val preview = "https://cdn.example/video/storyboards/123-preview.webm"
 
+    @Test fun attachmentRequiresCurrentSourceAndRestoresPickerAndRecovery() {
+        val requests = VodPlaylistRequests()
+        val source = "https://cdn.example/video/720p60/index-dvr.m3u8"
+        assertNull(requests.attachPreview(preview, "archive", "other", null))
+        assertNull(requests.pickerRequest())
+        val attached = requireNotNull(requests.attachPreview(preview, "archive", source, null))
+        assertEquals("720p60", attached.second.name)
+        assertTrue(requests.usingPreview)
+        val picker = requireNotNull(requests.pickerRequest())
+        requests.begin(1234) { true }
+        assertFalse(requests.accepts(picker))
+        assertNull(requests.attachPreview(preview, "archive", source, null))
+    }
+
     @Test fun startupUsesStoryboardButFailureAndManualRetryUseMaster() = runBlocking {
         val requests = VodPlaylistRequests()
         val initial = requests.begin(1234, null)

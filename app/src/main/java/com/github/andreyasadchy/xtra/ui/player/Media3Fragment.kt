@@ -6264,6 +6264,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    override fun vodPickerController(): MediaController? = player
+
     override fun ensureQualities(onReady: () -> Unit) {
         if (getQualities().isNullOrEmpty()) {
             qualityRetryAttempts = 0

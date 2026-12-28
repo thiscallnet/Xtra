@@ -2603,6 +2603,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     }
 
     private var vodPickerJob: Job? = null
+    protected open fun vodPickerController(): MediaController? = null
 
     open fun showQualityDialog() {
         if (!isAdded || childFragmentManager.isStateSaved) return
@@ -2628,6 +2629,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             if (preview != null) {
                 if (vodPickerJob?.isActive == true) return
                 val id = requireArguments().getString(KEY_VIDEO_ID) ?: return
+                val controller = vodPickerController()
+                val item = controller?.currentMediaItem
                 vodPickerJob = viewLifecycleOwner.lifecycleScope.launch {
                     val catalog = try {
                         viewModel.loadVodPickerCatalog(id)
@@ -2636,6 +2639,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         null
                     }
                     if (requests.pickerRequest() !== preview) return@launch
+                    if (controller !== vodPickerController() || item != controller?.currentMediaItem) {
+                        refreshOpenQualityDialog()
+                        return@launch
+                    }
                     if (catalog != null) {
                         viewModel.playlistUrl = catalog.first
                         viewModel.qualities = catalog.second
@@ -5343,6 +5350,18 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         preserveCurrentQuality = true,
                         audioOnly = isAudioOnly,
                     )
+                } else if (!videoId.isNullOrBlank() && viewModel.qualities.isNullOrEmpty()) {
+                    val source = controller.currentMediaItem?.localConfiguration?.uri?.toString() ?: return
+                    val attached = viewModel.vodRequests.attachPreview(
+                        requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW),
+                        requireArguments().getString(KEY_VIDEO_TYPE),
+                        source,
+                        decodePlaybackQualities(xtraModule.json, requireArguments().getString(KEY_RESTORED_QUALITIES)),
+                    ) ?: return
+                    viewModel.qualities = attached.first
+                    viewModel.quality = attached.second
+                    viewModel.updateQualities = false
+                    viewModel.restoredQualityBootstrapConsumed = true
                 }
             }
             CLIP -> {
