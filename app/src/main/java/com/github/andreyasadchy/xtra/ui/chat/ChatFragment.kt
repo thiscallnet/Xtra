@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
 import android.text.format.DateUtils
@@ -20,6 +21,7 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.view.inputmethod.EditorInfo
@@ -33,7 +35,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnPreDraw
 import androidx.core.view.isGone
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
@@ -555,25 +556,63 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     internal var streamTapMs = -1L
+    private var stopStartupDraw: (() -> Unit)? = null
+
+    private fun traceFirstChatRow(list: RecyclerView, tap: Long) {
+        val tapWallMs = System.currentTimeMillis() - (SystemClock.elapsedRealtime() - tap)
+        val bounds = Rect()
+        var hidden = false
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            if (!list.isShown || list.windowVisibility != View.VISIBLE || list.alpha == 0f) {
+                hidden = true
+                return@OnPreDrawListener true
+            }
+            for (index in 0 until list.childCount) {
+                val row = list.getChildAt(index)
+                if (row !is ChatMessageTextView || !row.isShown || row.alpha == 0f || !row.getGlobalVisibleRect(bounds)) continue
+                val position = list.getChildAdapterPosition(row)
+                if (position == RecyclerView.NO_POSITION) continue
+                val elapsed = SystemClock.elapsedRealtime() - tap
+                val renderer = chatV2Renderer
+                val message = renderer?.currentMessages()?.getOrNull(position)
+                // Server timestamps indicate age, not transport provenance.
+                val kind = when {
+                    renderer == null || message == null || message.id != renderer.currentRows().getOrNull(position)?.id -> "unknown"
+                    message.kind == ChatMessageKind.SYSTEM -> "system"
+                    message.timestampMs <= 0 -> "undated"
+                    message.timestampMs < tapWallMs -> "pre_tap"
+                    else -> "post_tap"
+                }
+                Log.d("StreamStartup", "tapToChatPreDrawMs=$elapsed row=$kind wasHidden=$hidden")
+                stopStartupDraw?.invoke()
+                break
+            }
+            true
+        }
+        val attach = object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) {
+                view.viewTreeObserver.addOnPreDrawListener(listener)
+            }
+
+            override fun onViewDetachedFromWindow(view: View) {
+                view.viewTreeObserver.removeOnPreDrawListener(listener)
+            }
+        }
+        list.addOnAttachStateChangeListener(attach)
+        if (list.isAttachedToWindow) attach.onViewAttachedToWindow(list)
+        stopStartupDraw = {
+            list.removeOnAttachStateChangeListener(attach)
+            if (list.isAttachedToWindow) attach.onViewDetachedFromWindow(list)
+            stopStartupDraw = null
+        }
+    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         if (com.github.andreyasadchy.xtra.BuildConfig.DEBUG && streamTapMs > 0) {
             val tap = streamTapMs
             streamTapMs = -1L
-            binding.recyclerView.addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
-                override fun onChildViewDetachedFromWindow(view: View) = Unit
-                override fun onChildViewAttachedToWindow(view: View) {
-                    if (view !is ChatMessageTextView) return
-                    val list = view.parent as? RecyclerView ?: return
-                    list.removeOnChildAttachStateChangeListener(this)
-                    list.doOnPreDraw {
-                        if (list.isShown && list.childCount > 0) {
-                            Log.d("StreamStartup", "tapToChatPreDrawMs=${android.os.SystemClock.elapsedRealtime() - tap}")
-                        }
-                    }
-                }
-            })
+            traceFirstChatRow(binding.recyclerView, tap)
         }
         updateTranslationTarget()
         chatPaused = false
@@ -4571,6 +4610,10 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onDestroyView() {
+        if (stopStartupDraw != null) {
+            Log.d("StreamStartup", "tapToChatPreDrawMs=missing shown=${binding.recyclerView.isShown}")
+            stopStartupDraw?.invoke()
+        }
         closeTranslationRequests()
         threadDockController?.close()
         threadDockController = null

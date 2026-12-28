@@ -119,10 +119,13 @@ class StreamMedia3Runtime(
         config: StreamPlaybackConfiguration,
     ) {
         check(Looper.myLooper() == Looper.getMainLooper())
-        val generation = currentGeneration
-        if (generation != null && generation.configuration.fingerprint == config.fingerprint &&
-            generation.entries[login.trim().lowercase()]?.url == url
-        ) return
+        if (configurationStore.current.fingerprint != config.fingerprint) return
+        // Check the actual source too. An entry can outlive its preload or
+        // still be waiting for its first completed stage.
+        if (getPreloadedMediaSource(login, url) != null) {
+            debug("selected_master_skipped_usable_source", login)
+            return
+        }
         prepareSelectedPlaylist(scope, url, config)
     }
 
@@ -410,14 +413,15 @@ class StreamMedia3Runtime(
         val login = channelLogin.trim().lowercase()
         val entry = generation.entries[login] ?: return null
         val now = elapsedRealtimeMs()
-        if (entry.achievedStage == STAGE_NOT_ACHIEVED ||
-            !StreamMediaPreloadHandoff.isUsable(
+        if (!StreamMediaPreloadHandoff.isUsable(
+                stageAchieved = entry.achievedStage != STAGE_NOT_ACHIEVED,
                 entry = MediaPreloadPlanEntry(entry.channelLogin, entry.url, entry.rank, entry.samplesLoadedAtMs, entry.addedAtMs),
                 requestedChannelLogin = login,
                 requestedUrl = url,
                 configurationMatches = generation.configuration.fingerprint == configurationStore.current.fingerprint,
                 nowMs = now,
-        )) return null
+            )
+        ) return null
         val age = now - (entry.samplesLoadedAtMs ?: entry.addedAtMs)
         val source = runCatching { generation.manager.getMediaSource(entry.mediaItem) }.getOrNull() ?: return null
         return PreloadedLiveMediaSource(source, entry.mediaItem, age, entry.achievedStage)

@@ -8,6 +8,18 @@ import org.junit.Test
 
 class SelectedUrlTest {
     @Test
+    fun matchingUrlCannotSuppressMasterForUnreadyOrExpiredPreload() {
+        val entry = MediaPreloadPlanEntry("alice", "url", rank = 0, samplesLoadedAtMs = 100L)
+        fun usable(age: Long, achieved: Boolean) = StreamMediaPreloadHandoff.isUsable(
+            entry, "alice", "url", configurationMatches = true, nowMs = 100L + age, stageAchieved = achieved,
+        )
+        val limit = StreamMediaPreloadHandoff.MAX_PRELOADED_HANDOFF_AGE_MS
+        assertFalse(usable(0, false))
+        assertTrue(usable(limit, true))
+        assertFalse(usable(limit + 1, true))
+    }
+
+    @Test
     fun aWarmMasterWaitsForInflationAndDoesNotRestartOnViewRecreation() {
         val master = StreamPreloadCoordinator.SelectedMasterStart()
         var requests = 0
