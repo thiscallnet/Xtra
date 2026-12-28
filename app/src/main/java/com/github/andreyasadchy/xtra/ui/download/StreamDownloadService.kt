@@ -950,8 +950,8 @@ class StreamDownloadService : LifecycleService() {
         val globalBadgeList = mutableListOf<TwitchBadge>()
         val channelBadgeList = mutableListOf<TwitchBadge>()
         val cheerEmoteList = mutableListOf<CheerEmote>()
-        val emoteList = mutableListOf<Emote>()
-        if (downloadEmotes) {
+        val emotesByName = if (downloadEmotes) {
+            val emoteList = mutableListOf<Emote>()
             val jobs = mutableListOf<Job>().apply {
                 add(launch(Dispatchers.IO) {
                     try {
@@ -1055,8 +1055,8 @@ class StreamDownloadService : LifecycleService() {
                 }
             }
             jobs.joinAll()
-            emoteList.sortBy { it.source }
-        }
+            indexDownloadEmotes(emoteList)
+        } else emptyMap()
         var position = downloadProgress.chatBytes
         val savedTwitchEmotes = hashSetOf<String>()
         val savedBadges = hashSetOf<Pair<String, String>>()
@@ -1225,25 +1225,25 @@ class StreamDownloadService : LifecycleService() {
             trustManager = xtraModule.trustManager,
             listener = object : ChatReadWebSocket.Listener {
                 override suspend fun onChatMessage(message: ChatUtils.IRCMessage, userNotice: Boolean) {
-                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emoteList)
+                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emotesByName)
                 }
 
                 override suspend fun onClearMessage(message: ChatUtils.IRCMessage) {
-                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emoteList)
+                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emotesByName)
                 }
 
                 override suspend fun onClearChat(message: ChatUtils.IRCMessage) {
-                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emoteList)
+                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emotesByName)
                 }
 
                 override suspend fun onNotice(message: ChatUtils.IRCMessage) {
-                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emoteList)
+                    saveMessage(offlineVideo, downloadProgress, message, isShared, fileUri, downloadEmotes, networkLibrary, emoteQuality, savedTwitchEmotes, savedBadges, savedEmotes, globalBadgeList, channelBadgeList, cheerEmoteList, emotesByName)
                 }
             }
         ).connect(this@withContext).join()
     }
 
-    private suspend fun saveMessage(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, message: ChatUtils.IRCMessage, isShared: Boolean, fileUri: String, downloadEmotes: Boolean, networkLibrary: String?, emoteQuality: String, savedTwitchEmotes: MutableSet<String>, savedBadges: MutableSet<Pair<String, String>>, savedEmotes: MutableSet<String>, globalBadgeList: List<TwitchBadge>, channelBadgeList: List<TwitchBadge>, cheerEmoteList: List<CheerEmote>, emoteList: List<Emote>) = withContext(Dispatchers.IO) {
+    private suspend fun saveMessage(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, message: ChatUtils.IRCMessage, isShared: Boolean, fileUri: String, downloadEmotes: Boolean, networkLibrary: String?, emoteQuality: String, savedTwitchEmotes: MutableSet<String>, savedBadges: MutableSet<Pair<String, String>>, savedEmotes: MutableSet<String>, globalBadgeList: List<TwitchBadge>, channelBadgeList: List<TwitchBadge>, cheerEmoteList: List<CheerEmote>, emotesByName: Map<String, Emote>) = withContext(Dispatchers.IO) {
         var position = downloadProgress.chatBytes
         var liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
         if (isShared) {
@@ -1289,28 +1289,10 @@ class StreamDownloadService : LifecycleService() {
                         }
                     }
                 }
-                chatMessage.message?.split(" ")?.forEach { word ->
-                    if (!savedEmotes.contains(word)) {
-                        val cheerEmote = if (chatMessage.bits != null) {
-                            val bitsCount = word.takeLastWhile { it.isDigit() }
-                            val parsedBits = bitsCount.toIntOrNull()
-                            val bitsName = word.substringBeforeLast(bitsCount)
-                            if (parsedBits != null) {
-                                cheerEmoteList.findLast { it.name.equals(bitsName, true) && it.minBits <= parsedBits }
-                            } else null
-                        } else null
-                        if (cheerEmote != null) {
-                            savedEmotes.add(word)
-                            cheerEmotes.add(cheerEmote)
-                        } else {
-                            val emote = emoteList.find { it.name == word }
-                            if (emote != null) {
-                                savedEmotes.add(word)
-                                emotes.add(emote)
-                            }
-                        }
-                    }
-                }
+                collectRecordingEmotes(
+                    chatMessage.message, chatMessage.bits != null, savedEmotes,
+                    cheerEmoteList, emotesByName, cheerEmotes, emotes,
+                )
                 if (twitchEmotes.isNotEmpty() || twitchBadges.isNotEmpty() || cheerEmotes.isNotEmpty() || emotes.isNotEmpty()) {
                     if (isShared) {
                         openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
