@@ -528,6 +528,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     private var lastLiveBufferHealthDiagnosticMs = 0L
     private var hasEstablishedLiveBufferHealth = false
+    private var liveProgressDeferred = false
     private var renderedLiveBufferHealthReading: LiveBufferHealthTrend.Reading? = null
     private val liveBufferHealthWindow = Timeline.Window()
     private val updateProgressAction = Runnable { if (view != null) updateProgress() }
@@ -1030,11 +1031,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         binding.liveCaptionView.onLineMeasurerChanged = { fits ->
             xtraModule.liveCaptionManager.setCaptionLineFits(fits)
         }
-        viewLifecycleOwner.lifecycleScope.launch {
-            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                while (!requireContext().prefs().getBoolean(C.PLAYER_VAFT_AD_NOTICE_SEEN, false)) {
-                    checkForAlternateStreamsNotice()
-                    delay(1_000L)
+        if (videoType == STREAM) {
+            viewLifecycleOwner.lifecycleScope.launch {
+                viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    pollAlternateStreamsNotice(requireContext().prefs(), ::checkForAlternateStreamsNotice)
                 }
             }
         }
@@ -4443,7 +4443,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             return
         }
         with(binding.playerControls) {
-            if (!root.isVisible || progressBar.isPressed) return
+            if (!root.isVisible || progressBar.isPressed || liveProgressDeferred) return
             // Live playback has no finite timeline. Keep sampling buffer health
             // above, but leave the hidden labels and seek bar to the rewind renderer.
             if (videoType != STREAM) {
@@ -4495,6 +4495,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             null
         }
 
+        // Continue sampling for trend and stall recovery while the controls are hidden.
+        liveProgressDeferred = videoType == STREAM && !isPlaybackHudVisible()
+        if (liveProgressDeferred) return
         val healthView = binding.playerControls.bufferHealthGroup
         val wasVisible = healthView.isVisible
         if (reading == null) {
@@ -6748,6 +6751,14 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     override fun onHudVisibilityChanged(visible: Boolean) {
         super.onHudVisibilityChanged(visible)
+        if (videoType == STREAM && view != null) {
+            if (!visible) {
+                liveProgressDeferred = true
+                binding.playerControls.root.removeCallbacks(updateProgressAction)
+            } else if (liveProgressDeferred) {
+                updateProgress()
+            }
+        }
         if (visible && clipStatusQueued && !clipStatusRequestInFlight) refreshClipAvailability()
     }
 
@@ -7393,6 +7404,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         resetProgressRenderState()
         renderedPlaybackChrome = null
         renderedLiveBufferHealthReading = null
+        liveProgressDeferred = false
         binding.playerControls.root.removeCallbacks(updateProgressAction)
         binding.liveCaptionView.clearCaption()
         logVideoSurfaceBinding("on_destroy_view", player, view?.let { videoOutputView })

@@ -3912,6 +3912,12 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         }
     }
 
+    // The root stays VISIBLE until the fade-out animation ends.
+    protected fun isPlaybackHudVisible(): Boolean =
+        _binding?.playerControls?.root?.isVisible == true &&
+            (hudVisibility.state == PlayerHudVisibilityController.State.VISIBLE ||
+                hudVisibility.state == PlayerHudVisibilityController.State.PINNED)
+
     protected open fun onHudVisibilityChanged(visible: Boolean) {
         if (!visible) {
             stopLiveRewindTicker()
@@ -4344,7 +4350,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     @SuppressLint("RepeatOnLifecycleWrongUsage")
     private fun startLiveRewindTicker() {
         if (videoType != PlaybackContract.STREAM || !isLiveRewindEnabled() || liveRewindVod == null ||
-            _binding?.playerControls?.root?.isVisible != true
+            !isPlaybackHudVisible()
         ) {
             stopLiveRewindTicker()
             return
@@ -4546,6 +4552,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             playbackRequested = playbackRequested,
             existingPositionMs = pausedLivePositionMs,
         )
+        // Session reconciliation and pause/resume above also run with the HUD hidden.
+        // The visibility callback restarts the ticker with an immediate render.
+        if (!isPlaybackHudVisible()) return
         val previewPositionMs = liveRewindScrubPositionMs ?: liveRewindTransitionPositionMs
         val displayedPositionMs = liveRewindTimelinePositionMs(
             mode = livePlaybackMode,
