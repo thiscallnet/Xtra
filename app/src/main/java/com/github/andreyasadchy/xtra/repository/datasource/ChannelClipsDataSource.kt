@@ -70,9 +70,12 @@ class ChannelClipsDataSource(
     private suspend fun gqlQueryLoad(params: LoadParams<Int>): LoadResult<Int, Clip> {
         val response = graphQLRepository.loadQueryUserClips(networkLibrary, gqlHeaders, channelId, channelLogin.takeIf { channelId.isNullOrBlank() }, gqlQueryPeriod, params.loadSize, offset)
         val data = response.data!!.user!!
-        val items = data.clips!!.edges!!
+        val clips = data.clips!!
+        val items = clips.edges!!
         val list = items.mapNotNull { item ->
             item?.node?.let {
+                val offsetSeconds = it.videoOffsetSeconds
+                val durationSeconds = it.durationSeconds
                 Clip(
                     id = it.slug,
                     channelId = channelId,
@@ -86,12 +89,12 @@ class ChannelClipsDataSource(
                     thumbnailURL = it.thumbnailURL,
                     createdAt = it.createdAt?.toString(),
                     viewCount = it.viewCount,
-                    durationSeconds = it.durationSeconds,
+                    durationSeconds = durationSeconds,
                     videoId = it.video?.id,
-                    videoOffsetSeconds = if (it.videoOffsetSeconds != null && it.durationSeconds != null) {
-                        max(it.videoOffsetSeconds - it.durationSeconds, 0) // api is returning wrong offset
+                    videoOffsetSeconds = if (offsetSeconds != null && durationSeconds != null) {
+                        max(offsetSeconds - durationSeconds, 0) // api is returning wrong offset
                     } else {
-                        it.videoOffsetSeconds
+                        offsetSeconds
                     },
                     videoCreatedAt = it.video?.createdAt?.toString(),
                     videoAnimatedPreviewURL = it.video?.animatedPreviewURL,
@@ -99,7 +102,7 @@ class ChannelClipsDataSource(
             }
         }
         offset = items.lastOrNull()?.cursor
-        val nextPage = data.clips.pageInfo?.hasNextPage != false
+        val nextPage = clips.pageInfo?.hasNextPage != false
         return LoadResult.Page(
             data = list,
             prevKey = null,

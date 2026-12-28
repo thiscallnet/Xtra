@@ -1014,7 +1014,8 @@ class PlayerRepository(
             val accessToken = response.data?.clip?.playbackAccessToken
             response.data?.clip?.assets?.let { assets ->
                 (assets.find { it?.portraitMetadata?.portraitClipLayout.isNullOrBlank() } ?: assets.firstOrNull())?.videoQualities?.mapIndexedNotNull { index, quality ->
-                    if (!quality?.sourceURL.isNullOrBlank()) {
+                    val sourceUrl = quality?.sourceURL
+                    if (!sourceUrl.isNullOrBlank()) {
                         val name = if (!quality.quality.isNullOrBlank()) {
                             val frameRate = quality.frameRate?.roundToInt() ?: 0
                             if (frameRate < 60) {
@@ -1025,7 +1026,7 @@ class PlayerRepository(
                         } else {
                             index.toString()
                         }
-                        val url = quality.sourceURL.toUri().buildUpon().apply {
+                        val url = sourceUrl.toUri().buildUpon().apply {
                             appendQueryParameter("sig", accessToken?.signature)
                             appendQueryParameter("token", accessToken?.value)
                         }.build().toString()
@@ -2005,21 +2006,23 @@ class PlayerRepository(
                     group.nodes?.mapNotNull { emote ->
                         emote.tiers?.mapNotNull { tier ->
                             config.colors?.find { it.bits == tier?.bits }?.let { item ->
+                                val prefix = emote.prefix!!
+                                val bits = item.bits!!
                                 val url = group.templateURL!!
-                                    .replaceFirst("PREFIX", emote.prefix!!.lowercase())
-                                    .replaceFirst("TIER", item.bits!!.toString())
+                                    .replaceFirst("PREFIX", prefix.lowercase())
+                                    .replaceFirst("TIER", bits.toString())
                                     .replaceFirst("BACKGROUND", background)
                                     .replaceFirst("ANIMATION", format?.animation ?: "")
                                     .replaceFirst("EXTENSION", format?.extension ?: "")
                                 CheerEmote(
-                                    name = emote.prefix,
+                                    name = prefix,
                                     url1x = url.replaceFirst("SCALE", scale1x),
                                     url2x = url.replaceFirst("SCALE", scale2x),
                                     url3x = url.replaceFirst("SCALE", scale3x),
                                     url4x = url.replaceFirst("SCALE", scale4x),
                                     format = if (format?.animation == "animated") "gif" else null,
                                     isAnimated = format?.animation == "animated",
-                                    minBits = item.bits,
+                                    minBits = bits,
                                     color = item.color
                                 )
                             }
@@ -2030,21 +2033,23 @@ class PlayerRepository(
                     group.nodes?.mapNotNull { emote ->
                         emote.tiers?.mapNotNull { tier ->
                             config.colors?.find { it.bits == tier?.bits }?.let { item ->
+                                val prefix = emote.prefix!!
+                                val bits = item.bits!!
                                 val url = group.templateURL!!
-                                    .replaceFirst("PREFIX", emote.prefix!!.lowercase())
-                                    .replaceFirst("TIER", item.bits!!.toString())
+                                    .replaceFirst("PREFIX", prefix.lowercase())
+                                    .replaceFirst("TIER", bits.toString())
                                     .replaceFirst("BACKGROUND", background)
                                     .replaceFirst("ANIMATION", format?.animation ?: "")
                                     .replaceFirst("EXTENSION", format?.extension ?: "")
                                 CheerEmote(
-                                    name = emote.prefix,
+                                    name = prefix,
                                     url1x = url.replaceFirst("SCALE", scale1x),
                                     url2x = url.replaceFirst("SCALE", scale2x),
                                     url3x = url.replaceFirst("SCALE", scale3x),
                                     url4x = url.replaceFirst("SCALE", scale4x),
                                     format = if (format?.animation == "animated") "gif" else null,
                                     isAnimated = format?.animation == "animated",
-                                    minBits = item.bits,
+                                    minBits = bits,
                                     color = item.color
                                 )
                             }
@@ -2205,17 +2210,19 @@ class PlayerRepository(
                 val sets = checkNotNull(response.data?.user?.emoteSets) { "Twitch user emotes data is missing" }
                 sets.mapNotNull { set ->
                     set.emotes?.mapNotNull { emote ->
-                        if (emote?.token != null && (!emote.type?.toString().equals("follower", true) || (emote.owner?.id == null || emote.owner.id == channelId))) {
+                        val token = emote?.token
+                        val ownerId = emote?.owner?.id
+                        if (token != null && (!emote.type?.toString().equals("follower", true) || ownerId == null || ownerId == channelId)) {
                             TwitchEmote(
                                 id = emote.id,
                                 name = if (emote.type == EmoteType.SMILIES) {
-                                    emote.token.replace("\\", "").replace("?", "")
+                                    token.replace("\\", "").replace("?", "")
                                         .replace("&lt;", "<").replace("&gt;", ">")
                                         .replace(Regex("\\((.)\\|.\\)")) { it.groups[1]?.value ?: "" }
                                         .replace(Regex("\\[(.).*?]")) { it.groups[1]?.value ?: "" }
-                                } else emote.token,
+                                } else token,
                                 setId = emote.setID,
-                                ownerId = emote.owner?.id,
+                                ownerId = ownerId,
                                 restrictionType = emote.type?.rawValue,
                             )
                         } else null

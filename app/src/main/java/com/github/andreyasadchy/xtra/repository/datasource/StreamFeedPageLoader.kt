@@ -560,7 +560,7 @@ class FollowedStreamsPageLoader(
             response.data!!.users!!
         }.flatMap { it }
         return items.mapNotNull { item ->
-            item?.takeIf { it.stream?.id != null && it.stream.viewersCount != null }?.let {
+            item?.takeIf { it.stream?.id != null && it.stream?.viewersCount != null }?.let {
                 Stream(
                     id = it.stream?.id,
                     channelId = it.id,

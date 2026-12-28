@@ -296,6 +296,8 @@ class MainViewModel(
                 val result = try {
                     val response = graphQLRepository.loadQueryClip(networkLibrary, gqlHeaders, clipId!!)
                     response.data!!.clip?.let {
+                        val offsetSeconds = it.videoOffsetSeconds
+                        val durationSeconds = it.durationSeconds
                         Clip(
                             id = clipId,
                             channelId = it.broadcaster?.id,
@@ -308,12 +310,12 @@ class MainViewModel(
                             title = it.title,
                             thumbnailURL = it.thumbnailURL,
                             createdAt = it.createdAt?.toString(),
-                            durationSeconds = it.durationSeconds,
+                            durationSeconds = durationSeconds,
                             videoId = it.video?.id,
-                            videoOffsetSeconds = if (it.videoOffsetSeconds != null && it.durationSeconds != null) {
-                                max(it.videoOffsetSeconds - it.durationSeconds, 0)
+                            videoOffsetSeconds = if (offsetSeconds != null && durationSeconds != null) {
+                                max(offsetSeconds - durationSeconds, 0)
                             } else {
-                                it.videoOffsetSeconds
+                                offsetSeconds
                             },
                             videoCreatedAt = it.video?.createdAt?.toString(),
                             videoAnimatedPreviewURL = it.video?.animatedPreviewURL,
