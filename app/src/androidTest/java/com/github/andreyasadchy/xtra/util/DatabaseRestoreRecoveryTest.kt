@@ -3,9 +3,13 @@ package com.github.andreyasadchy.xtra.util
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
+import android.database.sqlite.SQLiteDatabase
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.ui.settings.SettingsBackup
+import com.github.andreyasadchy.xtra.ui.settings.SettingsRestoreCoordinator
 import java.io.File
+import java.io.IOException
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -114,6 +118,106 @@ class DatabaseRestoreRecoveryTest {
         assertFalse(DatabaseRestoreRecovery.hasPendingRestore(context))
     }
 
+    @Test
+    fun movedDatabaseInstallsAndRollsBack() {
+        val context = isolatedContext()
+        val live = databaseFile(context).apply { writeText("original") }
+        val source = temporaryDatabase(context)
+        SQLiteDatabase.openOrCreateDatabase(source, null).use { it.version = 17 }
+        val expected = source.readBytes()
+        stage(context, source)
+        assertFalse(source.exists())
+        assertTrue(SettingsRestoreCoordinator.hasPending(context))
+        assertEquals("original", live.readText())
+        assertTrue(SettingsRestoreCoordinator.installPendingDatabase(context))
+        assertTrue(expected.contentEquals(live.readBytes()))
+        SQLiteDatabase.openDatabase(live.path, null, SQLiteDatabase.OPEN_READONLY).use {
+            assertEquals(17, it.version)
+        }
+        DatabaseRestoreRecovery.rollback(context)
+        assertEquals("original", live.readText())
+        assertFalse(DatabaseRestoreRecovery.hasPendingRestore(context))
+    }
+
+    @Test
+    fun failedRenameCopiesAndPreservesSource() {
+        val context = isolatedContext()
+        val source = object : File(temporaryDatabase(context).path) {
+            var attempted = false
+            override fun renameTo(dest: File): Boolean {
+                attempted = true
+                return false
+            }
+        }
+        source.writeText("candidate")
+        stage(context, source)
+        assertTrue(source.attempted)
+        assertEquals("candidate", source.readText())
+        assertTrue(SettingsRestoreCoordinator.installPendingDatabase(context))
+        assertEquals("candidate", databaseFile(context).readText())
+    }
+
+    @Test
+    fun nonTemporarySourceIsCopied() {
+        val context = isolatedContext()
+        val source = File(context.cacheDir, "keep.db").apply { writeText("keep") }
+        stage(context, source)
+        assertEquals("keep", source.readText())
+        assertTrue(SettingsRestoreCoordinator.installPendingDatabase(context))
+        assertEquals("keep", databaseFile(context).readText())
+    }
+
+    @Test
+    fun incompleteStagingNeverInstalls() {
+        val context = isolatedContext()
+        val live = databaseFile(context).apply { writeText("original") }
+        val source = temporaryDatabase(context).apply { writeText("candidate") }
+        stage(context, source)
+        // Recreate the state immediately before the final manifest rename.
+        val pending = File(context.noBackupFilesDir, "settings-restore-pending")
+        assertTrue(File(pending, "pending.json").renameTo(File(pending, "pending.json.tmp")))
+        assertFalse(SettingsRestoreCoordinator.hasPending(context))
+        assertFalse(SettingsRestoreCoordinator.installPendingDatabase(context))
+        assertFalse(pending.exists())
+        assertEquals("original", live.readText())
+    }
+
+    @Test
+    fun lowSpaceAfterMoveDoesNotPublish() {
+        val context = isolatedContext()
+        val live = databaseFile(context).apply { writeText("original") }
+        val source = temporaryDatabase(context).apply { writeText("candidate") }
+        val history = object : File(context.cacheDir, "history.json") {
+            override fun exists(): Boolean = throw IOException("ENOSPC")
+        }
+        try {
+            stage(context, source, history)
+            throw AssertionError("Expected simulated storage failure")
+        } catch (error: IOException) {
+            assertEquals("ENOSPC", error.message)
+        }
+        assertFalse(source.exists())
+        assertFalse(SettingsRestoreCoordinator.hasPending(context))
+        assertFalse(File(context.noBackupFilesDir, "settings-restore-pending").exists())
+        assertEquals("original", live.readText())
+    }
+
+    private fun temporaryDatabase(context: Context): File {
+        val directory = File(context.cacheDir, "settings-restore-test").apply { mkdirs() }
+        return File(directory, SettingsBackup.DATABASE_ENTRY)
+    }
+
+    private fun stage(context: Context, source: File, history: File? = null) {
+        SettingsRestoreCoordinator.stage(
+            context = context,
+            settings = null,
+            settingsSchemaVersion = 0,
+            temporaryDatabase = source,
+            proxy = null,
+            streamStarts = history,
+        )
+    }
+
     private fun prepareSwap(context: Context, databaseText: String, preferencesText: String) {
         val database = databaseFile(context)
         val preferences = preferencesFile(context)
@@ -144,6 +248,10 @@ class DatabaseRestoreRecoveryTest {
     ).apply { parentFile?.mkdirs() }
 
     private class IsolatedContext(base: Context, private val root: File) : ContextWrapper(base) {
+        override fun getCacheDir(): File = File(root, "cache").apply { mkdirs() }
+
+        override fun getNoBackupFilesDir(): File = File(root, "no_backup").apply { mkdirs() }
+
         override fun getDatabasePath(name: String): File = File(root, "databases/$name").apply {
             parentFile?.mkdirs()
         }
