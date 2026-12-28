@@ -345,22 +345,11 @@ class SettingsViewModel(
             try {
                 check(staging.mkdirs()) { "Unable to create restore staging directory" }
                 val contents = stageRestoreInputs(list, staging)
-                contents.preferences?.let(SettingsBackup::validatePreferences)
-                contents.settings?.let {
-                    SettingsBackup.validateTypedPreferences(
-                        it,
-                        requireNotNull(contents.settingsSchemaVersion),
-                    )
-                }
                 contents.database?.let { validateDatabaseBackup(it, contents.databaseSchemaVersion) }
                 contents.proxy?.let(SettingsBackup::validateProxyConfiguration)
                 contents.streamStarts?.let { StreamStartsBackup.read(it) }
 
-                val importedPreferences = when {
-                    contents.settings != null -> SettingsBackup.readTypedPreferences(contents.settings)
-                    contents.preferences != null -> SettingsBackup.readLegacyPreferences(contents.preferences)
-                    else -> null
-                }
+                val importedPreferences = contents.preferenceValues
                 val settingsSchemaVersion = contents.settingsSchemaVersion
                     ?: importedPreferences?.let(SettingsBackup::legacySettingsSchemaVersion)
                     ?: 0
@@ -419,11 +408,15 @@ class SettingsViewModel(
         val archives = files.filter { it.second == SettingsBackup.FileType.ARCHIVE }
         require(archives.size <= 1) { "Select only one backup archive" }
         if (archives.isNotEmpty()) {
-            val archive = SettingsBackup.extractArchive(archives.single().first.inputStream(), staging)
+            val archive = SettingsBackup.extractArchive(
+                archives.single().first.inputStream(),
+                staging,
+                ignoredLooseFiles = files.size > 1,
+            )
             require(files.none { it.second == SettingsBackup.FileType.UNKNOWN }) {
                 "A selected file is not part of an Xtra backup"
             }
-            return archive.copy(ignoredLooseFiles = files.size > 1)
+            return archive
         }
 
         var preferences: File? = null
@@ -444,8 +437,7 @@ class SettingsViewModel(
         }
         require(preferences != null || database != null) { "No Xtra backup files were selected" }
         return SettingsBackup.Contents(
-            preferences = preferences,
-            settings = null,
+            preferenceValues = preferences?.let(SettingsBackup::readLegacyPreferences),
             database = database,
             formatVersion = 0,
         )
