@@ -71,12 +71,29 @@ class HiddenStreamAudioPlaylist(
     // Keep the muxed fallback's network cushion. While serving verified local bytes,
     // a shorter queue lets the original video track return without draining 8?10 s of audio.
     @Volatile private var servingCachedAudio = false
+
     val bufferedAudioLimitUs: Long?
-        get() = when {
-            !hidden || !videoMayBeAbsent -> null
-            servingCachedAudio -> 3_000_000L
-            else -> 8_000_000L
+        @Synchronized get() {
+            if (!hidden || !videoMayBeAbsent) return null
+            val current = window ?: return 8_000_000L
+            val edge = current.segments.last()
+            val previous = current.segments.getOrNull(current.segments.lastIndex - 1)
+            // Twitch advertises the next video before its audio EXTINF exists. A playlist
+            // refresh can also move the edge one segment ahead of the audio worker.
+            // Defer loading only while we have a recent match and two seconds in reserve.
+            // Never wait on the loader thread or use unconfirmed audio.
+            if (current.part != null && (edge in ready || previous in ready)) {
+                val next = when (lastMediaUri) {
+                    current.part.uri -> null
+                    edge.uri -> current.part
+                    previous?.uri -> edge
+                    else -> return 3_000_000L
+                }
+                return if (next in ready) 3_000_000L else 2_000_000L
+            }
+            return if (servingCachedAudio || edge in ready) 3_000_000L else 8_000_000L
         }
+
     private var worker: Job? = null
 
     @Synchronized

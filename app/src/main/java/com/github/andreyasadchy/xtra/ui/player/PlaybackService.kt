@@ -188,6 +188,7 @@ class PlaybackService : MediaSessionService() {
     private var vodClipPreparation: Deferred<ClipPreparationRepository.PreparedLiveClip>? = null
     private val diagnostics = PlaybackVideoDiagnosticsStore()
     private var dynamicsProcessing: DynamicsProcessing? = null
+    private var pipStashed = false
     private var backgroundPlayback = false
     private var liveReadyReachedForCurrentItem = false
     private var liveRebufferStartedAtMs: Long? = null
@@ -1479,6 +1480,7 @@ class PlaybackService : MediaSessionService() {
                             add(SessionCommand(CLEAR_VOD_CLIP_SOURCE, Bundle.EMPTY))
                             add(SessionCommand(TOGGLE_DYNAMICS_PROCESSING, Bundle.EMPTY))
                             add(SessionCommand(TOGGLE_PROXY, Bundle.EMPTY))
+                            add(SessionCommand(SET_PIP_STASHED, Bundle.EMPTY))
                             add(SessionCommand(SET_BACKGROUND_PLAYBACK, Bundle.EMPTY))
                             add(SessionCommand(SET_SLEEP_TIMER, Bundle.EMPTY))
                             add(SessionCommand(GET_SLEEP_TIMER, Bundle.EMPTY))
@@ -2018,7 +2020,14 @@ class PlaybackService : MediaSessionService() {
                                 }
                                 Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                             }
+                            SET_PIP_STASHED -> {
+                                pipStashed = args.getBoolean(SET_PIP_STASHED)
+                                updateHiddenStreamAudio()
+                                Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                            }
                             SET_BACKGROUND_PLAYBACK -> {
+                                // A PiP activity may finish before it can report unstashing.
+                                pipStashed = false
                                 backgroundPlayback = customCommand.customExtras.getBoolean(BACKGROUND_PLAYBACK)
                                 updateHiddenStreamAudio()
                                 if (!backgroundPlayback) {
@@ -7507,7 +7516,7 @@ class PlaybackService : MediaSessionService() {
         val player = playbackPlayer
         val screenOff = !(getSystemService(POWER_SERVICE) as PowerManager).isInteractive
         updatePausedDecoder(screenOff)
-        val hidden = backgroundPlayback || screenOff
+        val hidden = backgroundPlayback || screenOff || pipStashed
         val source = player?.takeIf {
             isLocalLive() && !liveRewindActive && !liveRewindTransitioning &&
                 it.playWhenReady && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED &&
@@ -7898,6 +7907,7 @@ class PlaybackService : MediaSessionService() {
         const val CLEAR_VOD_CLIP_SOURCE = "clearVodClipSource"
         const val TOGGLE_DYNAMICS_PROCESSING = "toggleDynamicsProcessing"
         const val TOGGLE_PROXY = "toggleProxy"
+        const val SET_PIP_STASHED = "setPipStashed"
         const val SET_BACKGROUND_PLAYBACK = "setBackgroundPlayback"
         const val SUPPRESS_VIDEO_IN_BACKGROUND = "suppressVideoInBackground"
         private const val BACKGROUND_VIDEO_SUPPRESSED = "backgroundVideoSuppressed"
