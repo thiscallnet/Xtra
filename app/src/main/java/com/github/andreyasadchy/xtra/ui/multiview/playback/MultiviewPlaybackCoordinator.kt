@@ -910,25 +910,13 @@ class MultiviewPlaybackCoordinator(
 
     @androidx.media3.common.util.UnstableApi
     private fun suppressVaftPlayback(slot: MultiviewPlayerSlot) {
-        if (!slot.hiddenForVaft) {
-            slot.hiddenForVaft = true
-            slot.player.trackSelectionParameters = slot.player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
-                .build()
-        }
+        updateVideoSuppression(slot, hiddenForVaft = true)
         updateAudio()
     }
 
     @androidx.media3.common.util.UnstableApi
     private fun restoreVaftPlayback(slot: MultiviewPlayerSlot) {
-        if (slot.hiddenForVaft) {
-            slot.hiddenForVaft = false
-            slot.player.trackSelectionParameters = slot.player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false)
-                .build()
-        }
+        updateVideoSuppression(slot, hiddenForVaft = false)
         updateAudio()
     }
 
@@ -1013,15 +1001,27 @@ class MultiviewPlaybackCoordinator(
         )
     }
 
-    @androidx.media3.common.util.UnstableApi
-    private fun suppressBackgroundVideo(slot: MultiviewPlayerSlot) {
-        if (!slot.videoDisabledForBackground) {
-            slot.videoDisabledForBackground = true
+    private fun updateVideoSuppression(
+        slot: MultiviewPlayerSlot,
+        background: Boolean = slot.videoDisabledForBackground,
+        hiddenForVaft: Boolean = slot.hiddenForVaft,
+    ) {
+        val wasDisabled = slot.videoDisabledForBackground || slot.hiddenForVaft
+        slot.videoDisabledForBackground = background
+        slot.hiddenForVaft = hiddenForVaft
+        // Either reason can clear first. Audio still follows the VAFT flag independently.
+        val disabled = background || hiddenForVaft
+        if (disabled != wasDisabled) {
             slot.player.trackSelectionParameters = slot.player.trackSelectionParameters
                 .buildUpon()
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, true)
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, disabled)
                 .build()
         }
+    }
+
+    @androidx.media3.common.util.UnstableApi
+    private fun suppressBackgroundVideo(slot: MultiviewPlayerSlot) {
+        updateVideoSuppression(slot, background = true)
         slot.attachedView?.let { view ->
             if (view.player === slot.player) {
                 logVideoSurfaceBinding("multiview_detach", slot.player, view, view.player)
@@ -1032,13 +1032,7 @@ class MultiviewPlaybackCoordinator(
 
     @androidx.media3.common.util.UnstableApi
     private fun restoreBackgroundVideo(slot: MultiviewPlayerSlot) {
-        if (slot.videoDisabledForBackground) {
-            slot.videoDisabledForBackground = false
-            slot.player.trackSelectionParameters = slot.player.trackSelectionParameters
-                .buildUpon()
-                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_VIDEO, false)
-                .build()
-        }
+        updateVideoSuppression(slot, background = false)
     }
 
     private fun updateFormats(slot: MultiviewPlayerSlot) {
