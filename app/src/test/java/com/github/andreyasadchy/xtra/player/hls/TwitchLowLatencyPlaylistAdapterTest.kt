@@ -8,6 +8,41 @@ import org.junit.Test
 class TwitchLowLatencyPlaylistAdapterTest {
 
     @Test
+    fun lastSixValidDurationsKeepTheirOriginalSummationOrder() {
+        val raw = playlist(
+            "#EXT-X-TARGETDURATION:10",
+            "#EXTINF:9,", "old.ts",
+            "#EXTINF:1.001,", "a.ts",
+            "#EXTINF:2.002,title", "b.ts",
+            "#EXTINF:3.003,", "c.ts",
+            "#EXT-X-DISCONTINUITY",
+            "#EXTINF:1.001,", "d.ts",
+            "#EXTINF:0,", "#EXTINF:invalid,", "#EXTINF:-1,",
+            "#EXTINF:2.002,", "e.ts",
+            "#EXTINF:0.003,", "f.ts",
+            "#EXTINF:" + "9".repeat(400) + ",",
+        )
+        // Reversing the sum truncates to 1501 ms instead of 1502 ms.
+        val result = TwitchLowLatencyPlaylistAdapter.adapt(raw, enabled = false)
+        assertEquals(1_502L, result.diagnostics.averageSegmentDurationMs)
+        assertEquals(raw, result.playlistText)
+    }
+
+    @Test
+    fun longVodKeepsAllSegmentsButOnlyAveragesTheTail() {
+        val raw = buildString {
+            appendLine("#EXTM3U")
+            appendLine("#EXT-X-PLAYLIST-TYPE:VOD")
+            repeat(2154) { appendLine("#EXTINF:10,").appendLine("$it.ts") }
+            repeat(6) { appendLine("#EXTINF:2,").appendLine("tail-$it.ts") }
+            appendLine("#EXT-X-ENDLIST")
+        }
+        val result = TwitchLowLatencyPlaylistAdapter.adapt(raw, enabled = true)
+        assertEquals(2_000L, result.diagnostics.averageSegmentDurationMs)
+        assertEquals(raw, result.playlistText)
+    }
+
+    @Test
     fun lowLatencyKeepsPrefetchOutsideCommittedSegmentSequence() {
         val result = TwitchLowLatencyPlaylistAdapter.adapt(
             playlist(

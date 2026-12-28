@@ -50,6 +50,7 @@ object TwitchLowLatencyPlaylistAdapter {
 
     private const val EMPTY_ASSET_URI_PLACEHOLDER = "xtra-empty-asset"
     private const val PREFETCH_TAG = "#EXT-X-TWITCH-PREFETCH:"
+    private const val DURATION_WINDOW = 6
     private const val EXTINF_PREFIX = "#EXTINF:"
     private const val DISCONTINUITY_TAG = "#EXT-X-DISCONTINUITY"
     private const val ENDLIST_TAG = "#EXT-X-ENDLIST"
@@ -80,13 +81,17 @@ object TwitchLowLatencyPlaylistAdapter {
                 targetDurationPattern.matchEntire(line)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L)
             } else null
         }
-        val durations = lines.mapNotNull { line ->
-            if (line.startsWith(EXTINF_PREFIX)) {
-                extInfPattern.matchEntire(line)?.groupValues?.get(1)?.toDoubleOrNull()
-                ?.takeIf { it.isFinite() && it > 0.0 }
-            } else null
+        val recentDurations = ArrayList<Double>(DURATION_WINDOW)
+        for (index in lines.indices.reversed()) {
+            val line = lines[index]
+            if (!line.startsWith(EXTINF_PREFIX)) continue
+            val duration = extInfPattern.matchEntire(line)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            if (!duration.isFinite() || duration <= 0.0) continue
+            recentDurations.add(duration)
+            if (recentDurations.size == DURATION_WINDOW) break
         }
-        val recentDurations = durations.takeLast(6)
+        // Keep the original summation order for millisecond rounding.
+        recentDurations.reverse()
         val averageDurationMs = recentDurations.averageOrNull()?.times(1000.0)?.toLong()
         val prefetchLines = lines.filter { it.startsWith(PREFETCH_TAG) }
         val prefetchUris = prefetchLines.map { it.substring(PREFETCH_TAG.length).trim() }
@@ -151,7 +156,7 @@ object TwitchLowLatencyPlaylistAdapter {
     internal fun estimateUpcomingDuration(extInfDurations: List<Double>): Double {
         val recent = extInfDurations
             .filter { it.isFinite() && it > 0.0 }
-            .takeLast(6)
+            .takeLast(DURATION_WINDOW)
 
         return recent.averageOrNull()?.coerceIn(0.25, 10.0) ?: 2.0
     }
@@ -162,7 +167,7 @@ object TwitchLowLatencyPlaylistAdapter {
     ): Int {
         val observed = committedDurations
             .filter { it.isFinite() && it > 0.0 }
-            .takeLast(6)
+            .takeLast(DURATION_WINDOW)
         if (observed.isEmpty()) {
             return minOf(declaredSeconds ?: 2, 2)
         }
