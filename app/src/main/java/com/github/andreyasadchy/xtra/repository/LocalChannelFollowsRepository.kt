@@ -33,6 +33,10 @@ class LocalChannelFollowsRepository(
         onChanged()
     }
 
+    suspend fun updateChannelIdentity(id: String, login: String, name: String) = withContext(Dispatchers.IO) {
+        if (localChannelFollowsDao.updateChannelIdentity(id, login, name) > 0) onChanged()
+    }
+
     suspend fun update(item: LocalChannelFollow) = withContext(Dispatchers.IO) {
         localChannelFollowsDao.update(item)
         onChanged()

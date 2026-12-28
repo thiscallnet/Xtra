@@ -22,6 +22,9 @@ interface LocalChannelFollowsDao {
     @Delete
     fun delete(item: LocalChannelFollow)
 
+    @Query("UPDATE local_follows SET userLogin = :login, userName = :name WHERE id = (SELECT id FROM local_follows WHERE userId = :id LIMIT 1)")
+    fun updateChannelIdentity(id: String, login: String, name: String): Int
+
     @Update
     fun update(item: LocalChannelFollow)
 }

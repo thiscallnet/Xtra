@@ -103,9 +103,9 @@ private fun GameFeedDao.refreshCachedGamesPreservingTail(
         .drop(GameFeedFreshnessPolicy.MAX_RETAINED_STALE_GENERATIONS).firstOrNull()
     // Replacing retained rows by key alone leaves older rows visible to the next append.
     if (newestExcluded != null) deleteItemsThroughGeneration(feedKey, newestExcluded)
-    val staleTail = existing.filter { newestExcluded == null || it.generation > newestExcluded }
-        .filterNot { it.itemKey in refreshedKeys }
-        .sortedBy { it.position }
+    // itemsForFeed already orders by position and item key.
+    val staleTail = existing.asSequence()
+        .filter { (newestExcluded == null || it.generation > newestExcluded) && it.itemKey !in refreshedKeys }
         .mapIndexed { index, item -> item.copy(position = refreshed.size + index) }
     return refreshed + staleTail
 }

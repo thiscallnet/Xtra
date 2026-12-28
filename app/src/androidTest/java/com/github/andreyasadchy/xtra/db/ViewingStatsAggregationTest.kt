@@ -491,6 +491,68 @@ class ViewingStatsAggregationTest {
         assertEquals(60, snapshot.activeDays)
     }
 
+    @Test
+    fun rankedOverviewKeepsOffscreenExclusionsAndTracksWatchHistory() = runBlocking {
+        val key = StreamFeedKey.followed("test", StreamsSortDialog.MOST_WATCHED)
+        val cache = StreamFeedCache(database)
+        val streams = List(25) { Stream(channelId = it.toString(), viewerCount = 100 - it) }
+        cache.replaceAfterRefresh(key, StreamFeedPage(streams, null), 1L)
+        val other = StreamFeedKey.followed("other", StreamsSortDialog.MOST_WATCHED)
+        cache.replaceAfterRefresh(other, StreamFeedPage(listOf(Stream(channelId = "other")), null), 1L)
+        val dao = database.streamFeedDao()
+        dao.insertItems(listOf(dao.activeItems(key.value).first().copy(itemKey = "old", generation = 0, channelId = "old")))
+        val expected = streams.mapNotNull { it.channelId }.toSet()
+        assertEquals(expected, cache.activeChannelIds(key))
+        val updates = cache.rankedOverview(key, 12).produceIn(this)
+        try {
+            withTimeout(10_000) {
+                val (live, ids) = updates.receive()
+                assertEquals(expected, ids)
+                assertEquals(streams.take(12).map { it.channelId }, live.map { it.channelId })
+                val session = insertSession("24", 0L, 500L, 500L)
+                database.viewingStats().insertInterval(interval(session, 0L, 500L, "24").copy(channelId = "24"))
+                assertEquals("24", updates.receive().first.first().channelId)
+                cache.replaceAfterRefresh(key, StreamFeedPage(emptyList(), null), 2L)
+                val empty = updates.receive()
+                assertTrue(empty.first.isEmpty() && empty.second.isEmpty())
+            }
+        } finally {
+            updates.cancel()
+        }
+    }
+
+    @Test
+    fun compareRankedOverviewReads() = runBlocking {
+        val key = StreamFeedKey.followed("benchmark", StreamsSortDialog.MOST_WATCHED)
+        val cache = StreamFeedCache(database)
+        for (size in listOf(25, 100, 500)) {
+            val streams = List(size) { Stream(channelId = it.toString(), viewerCount = size - it) }
+            cache.replaceAfterRefresh(key, StreamFeedPage(streams, null), size.toLong())
+            suspend fun read(projected: Boolean): Pair<List<String?>, Set<String>> {
+                val (live, ids) = if (projected) cache.rankedOverview(key, 12).first() else {
+                    val all = cache.allActiveItemsFlow(key).first()
+                    all.take(12) to all.mapNotNull { it.channelId }.toSet()
+                }
+                repeat(2) {
+                    val excluded = if (projected) cache.activeChannelIds(key)
+                    else cache.allActiveItemsFlow(key).first().mapNotNullTo(hashSetOf()) { it.channelId }
+                    assertEquals(ids, excluded)
+                }
+                return live.map { it.channelId } to ids
+            }
+            val expected = read(false)
+            repeat(24) { round ->
+                for (projected in listOf(round % 2 == 0, round % 2 != 0)) {
+                    val start = System.nanoTime()
+                    val result = read(projected)
+                    val elapsed = System.nanoTime() - start
+                    assertEquals(expected, result)
+                    if (round >= 4) android.util.Log.i("FeedTiming", "size=$size projected=$projected ns=$elapsed")
+                }
+            }
+        }
+    }
+
     private suspend fun insertSession(
         channelId: String,
         startedAt: Long,

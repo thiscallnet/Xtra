@@ -61,6 +61,10 @@ class BookmarksRepository(
         bookmarksDao.delete(item)
     }
 
+    suspend fun updateChannelIdentity(id: String, login: String, name: String) = withContext(Dispatchers.IO) {
+        bookmarksDao.updateChannelIdentity(id, login, name)
+    }
+
     suspend fun update(item: Bookmark) = withContext(Dispatchers.IO) {
         bookmarksDao.update(item)
     }

@@ -34,6 +34,9 @@ interface BookmarksDao {
     @Delete
     fun delete(item: Bookmark)
 
+    @Query("UPDATE bookmarks SET userLogin = :login, userName = :name WHERE userId = :id")
+    fun updateChannelIdentity(id: String, login: String, name: String): Int
+
     @Update
     fun update(item: Bookmark)
 }

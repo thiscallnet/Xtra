@@ -161,6 +161,27 @@ class StreamFeedCacheTest {
         assertEquals(listOf("a"), cache.activeItemsFlow(feedKey, Int.MAX_VALUE).first().mapNotNull(Stream::channelId))
     }
 
+    @Test
+    fun renamePreservesProgressAndUpdatesOnlyOneLocalDuplicate() = runBlocking(kotlinx.coroutines.Dispatchers.IO) {
+        val follows = database.localChannelFollows()
+        val videos = database.offlineVideos()
+        val bookmarks = database.bookmarks()
+        repeat(2) {
+            follows.insert(com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow(userId = "a"))
+            videos.insert(com.github.andreyasadchy.xtra.model.ui.OfflineVideo(channelId = "a", progress = 42))
+            bookmarks.insert(com.github.andreyasadchy.xtra.model.ui.Bookmark(userId = "a", title = "saved"))
+        }
+        videos.insert(com.github.andreyasadchy.xtra.model.ui.OfflineVideo(channelId = "b"))
+        val selected = follows.getById("a")!!.id
+        assertEquals(1, follows.updateChannelIdentity("a", "new", "New"))
+        assertEquals(selected, follows.getAll().single { it.userName == "New" }.id)
+        assertEquals(2, videos.updateChannelIdentity("a", "new", "New"))
+        assertEquals(2, bookmarks.updateChannelIdentity("a", "new", "New"))
+        assertTrue(videos.getByUserId("a").all { it.progress == 42 && it.channelLogin == "new" })
+        assertTrue(bookmarks.getByUserId("a").all { it.title == "saved" && it.userName == "New" })
+        assertEquals(null, videos.getByUserId("b").single().channelLogin)
+    }
+
     private fun String.toCursor() = com.github.andreyasadchy.xtra.repository.datasource.StreamFeedCursor("gql", this)
 
     private fun streams(vararg ids: String): List<Stream> = ids.map { Stream(channelId = it) }

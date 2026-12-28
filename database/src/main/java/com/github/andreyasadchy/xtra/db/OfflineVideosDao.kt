@@ -44,6 +44,9 @@ interface OfflineVideosDao {
     @Delete
     fun delete(video: OfflineVideo)
 
+    @Query("UPDATE videos SET channel_login = :login, channel_name = :name WHERE channel_id = :id")
+    fun updateChannelIdentity(id: String, login: String, name: String): Int
+
     @Update
     fun update(video: OfflineVideo)
 
