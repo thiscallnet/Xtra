@@ -127,6 +127,8 @@ class PlaybackVideoDiagnosticsStore {
         )
     }
 
+    internal fun hasLoadError(): Boolean = lastLoadError.get() != null
+
     fun clearLoadError(
         completedRequestType: String,
         taskId: Long,

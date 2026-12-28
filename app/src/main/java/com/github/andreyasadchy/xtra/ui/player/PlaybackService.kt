@@ -1017,6 +1017,19 @@ class PlaybackService : MediaSessionService() {
                 )
             }
 
+            private fun diagnosticLoadType(dataType: Int): String? = when (dataType) {
+                Media3C.DATA_TYPE_MANIFEST, Media3C.DATA_TYPE_MEDIA_INITIALIZATION ->
+                    if (xtraModule.diagnosticsLogger.isEnabled) playbackLoadRequestType(dataType) else null
+                else -> null
+            }
+
+            private fun currentLoadMediaId(eventTime: AnalyticsListener.EventTime): String? {
+                val id = runCatching {
+                    eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem.mediaId
+                }.getOrNull()
+                return id?.takeIf { it == player.currentMediaItem?.mediaId }
+            }
+
             @Suppress("OVERRIDE_DEPRECATION")
             override fun onLoadStarted(
                 eventTime: AnalyticsListener.EventTime,
@@ -1024,19 +1037,10 @@ class PlaybackService : MediaSessionService() {
                 mediaLoadData: MediaLoadData,
             ) {
                 traceLive("start", loadEventInfo, mediaLoadData)
-                if (viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE ||
-                    !xtraModule.diagnosticsLogger.isEnabled
-                ) return
-                val loadedMediaItem = runCatching {
-                    eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
-                }.getOrNull()
-                if (loadedMediaItem == null || loadedMediaItem.mediaId != player.currentMediaItem?.mediaId) return
-                val dataType = when (mediaLoadData.dataType) {
-                    Media3C.DATA_TYPE_MANIFEST -> "manifest"
-                    Media3C.DATA_TYPE_MEDIA_INITIALIZATION -> "media_initialization"
-                    else -> return
-                }
-                if (!reportedPlaybackDiagnosticLoads.add("${loadedMediaItem.mediaId}:started:$dataType")) return
+                if (viewingContentType != ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) return
+                val dataType = diagnosticLoadType(mediaLoadData.dataType) ?: return
+                val mediaId = currentLoadMediaId(eventTime) ?: return
+                if (!reportedPlaybackDiagnosticLoads.add("$mediaId:started:$dataType")) return
                 xtraModule.diagnosticsLogger.event(
                     category = DiagnosticsCategory.PLAYBACK,
                     severity = DiagnosticsSeverity.DEBUG,
@@ -1266,10 +1270,11 @@ class PlaybackService : MediaSessionService() {
                 traceLive("end", loadEventInfo, mediaLoadData)
                 diagnostics.recordLoad(mediaLoadData.dataType, loadEventInfo.bytesLoaded)
                 if (viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE) {
-                    val loadedMediaItem = runCatching {
-                        eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
-                    }.getOrNull()
-                    if (loadedMediaItem != null && loadedMediaItem.mediaId == player.currentMediaItem?.mediaId) {
+                    val dataType = diagnosticLoadType(mediaLoadData.dataType)
+                    val recovering = diagnostics.hasLoadError()
+                    // Healthy segment loads need neither a timeline lookup nor an atomic error update.
+                    val mediaId = if (recovering || dataType != null) currentLoadMediaId(eventTime) else null
+                    if (recovering && mediaId != null) {
                         diagnostics.clearLoadError(
                             completedRequestType = playbackLoadRequestType(mediaLoadData.dataType),
                             taskId = loadEventInfo.loadTaskId,
@@ -1277,20 +1282,8 @@ class PlaybackService : MediaSessionService() {
                             durationMs = loadEventInfo.loadDurationMs,
                         )
                     }
-                }
-                if (viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE &&
-                    xtraModule.diagnosticsLogger.isEnabled
-                ) {
-                    val loadedMediaItem = runCatching {
-                        eventTime.timeline.getWindow(eventTime.windowIndex, Timeline.Window()).mediaItem
-                    }.getOrNull()
-                    val dataType = when (mediaLoadData.dataType) {
-                        Media3C.DATA_TYPE_MANIFEST -> "manifest"
-                        Media3C.DATA_TYPE_MEDIA_INITIALIZATION -> "media_initialization"
-                        else -> null
-                    }
-                    if (loadedMediaItem != null && loadedMediaItem.mediaId == player.currentMediaItem?.mediaId && dataType != null &&
-                        reportedPlaybackDiagnosticLoads.add("${loadedMediaItem.mediaId}:completed:$dataType")
+                    if (mediaId != null && dataType != null &&
+                        reportedPlaybackDiagnosticLoads.add("$mediaId:completed:$dataType")
                     ) {
                         val uri = loadEventInfo.dataSpec.uri
                         xtraModule.diagnosticsLogger.event(
@@ -4316,7 +4309,6 @@ class PlaybackService : MediaSessionService() {
                     val tracked = trackedVaftBoundary ?: break
                     if (tracked.observation.markerKey != markerKey) break
                     val playlist = (player.currentManifest as? HlsManifest)?.mediaPlaylist ?: break
-                    val publisherEdgeRequiresVaft = TwitchVaftDetector.requiresVaft(playlist)
                     val phase = vaftPlaybackBoundaryPhase(player, playlist, tracked)
                     if (phase == VaftPlaybackBoundaryPhase.AFTER) {
                         updateVaft(player)
@@ -7525,12 +7517,12 @@ class PlaybackService : MediaSessionService() {
         updatePausedDecoder(screenOff)
         val hidden = backgroundPlayback || screenOff || pipStashed
         val source = player?.takeIf {
-            isLocalLive() && !liveRewindActive && !liveRewindTransitioning &&
+            hidden && isLocalLive() && !liveRewindActive && !liveRewindTransitioning &&
                 it.playWhenReady && it.playbackState != Player.STATE_IDLE && it.playbackState != Player.STATE_ENDED &&
                 !isLogicalAudioOnly() && Media3C.TRACK_TYPE_VIDEO !in it.trackSelectionParameters.disabledTrackTypes &&
                 PlaybackAudioSettings.current(this).backgroundPlaybackEnabled
         }?.let { xtraModule.streamMedia3Runtime.hiddenAudioFor(it.currentMediaItem?.mediaId) }
-        if (!hidden || source == null) {
+        if (source == null) {
             hiddenAudioJob?.cancel()
             hiddenAudioJob = null
             hiddenAudioSource?.setHidden(false)
