@@ -1811,6 +1811,22 @@ class ChatMessageTextViewTest {
             }
             awaitPreDraw(attached.view)
             runOnMain {
+                val text = attached.view.text as Spanned
+                val rowSpan = text.getSpans(0, text.length, ReplacementSpan::class.java).single()
+                val draftSpan = input.text.getSpans(0, 5, ReplacementSpan::class.java).single()
+                val metrics = Paint.FontMetricsInt()
+                // Force different bounds regardless of the device's default input font.
+                draftSpan.getSize(Paint().apply { textSize = 64f }, input.text, 0, 5, null)
+                val before = attached.view.invalidations
+                val bounds = shared.boundsChangeCount
+                repeat(5) {
+                    draw(rowSpan, text, metrics)
+                    draw(draftSpan, input.text, metrics)
+                }
+                assertTrue(shared.boundsChangeCount >= bounds + 9)
+                assertEquals(before, attached.view.invalidations)
+                shared.invalidateSelf()
+                assertTrue(attached.view.invalidations > before)
                 input.visibility = View.GONE
                 assertSame(attached.view, shared.callback)
                 assertTrue(shared.isRunning)

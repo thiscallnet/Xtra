@@ -1829,13 +1829,13 @@ private fun chatRowBackgroundColor(color: Int, row: ChatRowUiModel): Int =
 
 private fun Int?.orZero(): Int = this ?: 0
 
-private fun Drawable.setChatBounds(width: Int, height: Int) {
+internal fun Drawable.setChatBounds(width: Int, height: Int) {
     val old = bounds
     if (old.left == 0 && old.top == 0 && old.right == width && old.bottom == height) return
     // setBounds invalidates the previous rectangle synchronously. Two rows using
     // different sizes would continually invalidate each other while drawing.
     val owner = callback
-    if (owner !is ChatMessageTextView || old.isEmpty) {
+    if (old.isEmpty || (owner !is ChatMessageTextView && owner !is DraftAnimationCallback)) {
         setBounds(0, 0, width, height)
         return
     }

@@ -11,6 +11,7 @@ import android.widget.TextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.DraftAnimationCallback
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.connectAnimation
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.disconnectAnimation
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.setChatBounds
 import com.github.andreyasadchy.xtra.ui.view.CursorAwareMultiAutoCompleteTextView
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetState
@@ -257,7 +258,7 @@ private class ChatInputEmoteSpan(
             playing.add(this)
             if (!image.isRunning) image.start()
         }
-        image.setBounds(0, 0, width, height)
+        image.setChatBounds(width, height)
         val centerY = (top + bottom) / 2f
         val saveCount = canvas.save()
         canvas.translate(x, centerY - height / 2f)

@@ -12,7 +12,9 @@ internal class DraftAnimationCallback(private val view: View) : Drawable.Callbac
     var peers: AnimationPeers? = null
 
     override fun invalidateDrawable(who: Drawable) {
-        peers?.get(who)?.forEach { it.invalidateDrawable(who) }
+        peers?.get(who)?.forEach {
+            if (it is ChatMessageTextView) it.invalidate() else it.invalidateDrawable(who)
+        }
         view.invalidate()
     }
 
