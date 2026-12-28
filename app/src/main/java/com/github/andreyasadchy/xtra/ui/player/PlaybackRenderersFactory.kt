@@ -43,12 +43,11 @@ open class PlaybackRenderersFactory(
     private lateinit var delay: PlaybackDelay
 
     // Keep the replacement Goldfish renderer in sync with the regular renderer in A/B tests.
-    @androidx.annotation.VisibleForTesting
-    internal var useVideoDeadlines = false
+    internal var videoDeadlines = VideoDeadlinePolicy.DEFAULT
         @OptIn(ExperimentalApi::class)
         set(value) {
             field = value
-            setEnableMediaCodecVideoRendererDurationToProgressUs(value)
+            setEnableMediaCodecVideoRendererDurationToProgressUs(value != VideoDeadlinePolicy.DEFAULT)
         }
 
     @androidx.annotation.VisibleForTesting
@@ -71,6 +70,9 @@ open class PlaybackRenderersFactory(
     }
 
     internal fun enableNativePlayback() {
+        if (BuildConfig.DEBUG && Log.isLoggable("XtraVideoDeadlines", Log.VERBOSE)) {
+            videoDeadlines = VideoDeadlinePolicy.BOUNDED
+        }
         // Keep platform codec quirks and format checks. Prefer hardware without
         // removing software candidates when a device rejects initialization.
         setMediaCodecSelector { mime, secure, tunneling ->
@@ -179,7 +181,7 @@ open class PlaybackRenderersFactory(
             out[videoRendererIndex] = GoldfishVideoRenderer(
                 MediaCodecVideoRenderer.Builder(context)
                     .setCodecAdapterFactory(timedFactory ?: codecAdapterFactory)
-                    .setEnableDurationToProgressUs(useVideoDeadlines)
+                    .setEnableDurationToProgressUs(videoDeadlines != VideoDeadlinePolicy.DEFAULT)
                     .setEarlySchedulingThresholdUs(videoEarlySchedulingThresholdUs)
                     .setMediaCodecSelector(mediaCodecSelector)
                     .setEnableDecoderFallback(enableDecoderFallback)
@@ -195,6 +197,7 @@ open class PlaybackRenderersFactory(
                 val renderer = out[index]
                 out[index] = VideoPacingRenderer(renderer, eventHandler, timing.takeIf { renderer is MediaCodecVideoRenderer })
             }
+            val policy = videoDeadlines
             out[index] = object : ForwardingRenderer(out[index]) {
                 private var speed = 1f
                 private var offsetUs = 0L
@@ -209,8 +212,11 @@ open class PlaybackRenderersFactory(
                     super.render(positionUs - offsetUs, elapsedRealtimeUs)
                 }
 
-                override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long =
-                    super.getDurationToProgressUs(positionUs - offsetUs, elapsedRealtimeUs)
+                override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long {
+                    val requested = super.getDurationToProgressUs(positionUs - offsetUs, elapsedRealtimeUs)
+                    if (policy != VideoDeadlinePolicy.BOUNDED) return requested
+                    return policy.intervalUs(requested, state == Renderer.STATE_STARTED)
+                }
 
                 override fun isReady(): Boolean = super.isReady() || videoMayBeAbsent()
             }
