@@ -41,6 +41,7 @@ import org.junit.Test
  * Combine pacingBenchmark and codecQueueBenchmark to hold chat on and vary queueing instead.
  * handoffBenchmark compares video wakeups and release lead with animated chat and unchanged audio.
  * Add handoffLive true with videoChannel for one network smoke test per case, not a paired replay.
+ * adaptiveHandoff true selects incremental wakeup, backpressure and frame feedback experiments.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -53,8 +54,13 @@ class VideoDeadlineBenchmark {
         val handoff: SurfaceHandoffProbe.Mode? = null,
     )
 
-    private fun handoffRuns(): List<Run> {
-        val cases = listOf(
+    private fun handoffRuns(adaptive: Boolean): List<Run> {
+        val cases = if (adaptive) listOf(
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.CONTROL),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.ADAPTIVE),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.PRESSURE),
+            Run(chat = true, handoff = SurfaceHandoffProbe.Mode.FEEDBACK),
+        ) else listOf(
             Run(chat = true, handoff = SurfaceHandoffProbe.Mode.CONTROL),
             Run(chat = true, handoff = SurfaceHandoffProbe.Mode.COALESCE),
             Run(chat = true, handoff = SurfaceHandoffProbe.Mode.POLL),
@@ -117,7 +123,8 @@ class VideoDeadlineBenchmark {
     fun replayIdenticalTransport() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("videoBenchmark") == "true")
-        val handoff = args.getString("handoffBenchmark") == "true"
+        val adaptive = args.getString("adaptiveHandoff") == "true"
+        val handoff = adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
         require(!live || (handoff && !args.getString("videoChannel").isNullOrBlank()))
         val pacing = handoff || args.getString("pacingBenchmark") == "true"
@@ -147,7 +154,11 @@ class VideoDeadlineBenchmark {
                     it.root.addView(surface, width, width * 9 / 16)
                 }
                 val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
-                val settings = if (live) handoffRuns().take(4) else if (handoff) handoffRuns() else runs(compareQueues, pacing)
+                val settings = when {
+                    live -> handoffRuns(adaptive).take(4)
+                    handoff -> handoffRuns(adaptive)
+                    else -> runs(compareQueues, pacing)
+                }
                 for ((index, setting) in settings.withIndex()) {
                     val (queueMode, deadlines, withChat, threshold) = setting
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
