@@ -1819,7 +1819,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                             val position = positionForVideoSourceReplacement(controller)
                                             val canRefresh = !requireArguments().getString(KEY_VIDEO_ID).isNullOrBlank()
                                             val online = hasValidatedInternet()
-                                            if (online && availability != null && canRefresh && viewModel.shouldRetry) {
+                                            val canReplace = canRefresh && (viewModel.vodRequests.usingPreview || availability != null)
+                                            if (online && canReplace && viewModel.shouldRetry) {
                                                 viewModel.shouldRetry = false
                                                 clearPlayerError()
                                                 playVideo(position, ::stillFailed)
@@ -1831,7 +1832,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                                 }
                                                 showPlayerError(message) {
                                                     if (stillFailed()) {
-                                                        if (availability != null && canRefresh) playVideo(position, ::stillFailed) else controller.prepare()
+                                                        if (canReplace) playVideo(position, ::stillFailed) else controller.prepare()
                                                     }
                                                 }
                                             } else {
@@ -3528,7 +3529,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val videoId = requireArguments().getString(KEY_VIDEO_ID)
         if (BuildConfig.DEBUG && videoType == PlaybackContract.VIDEO && !videoId.isNullOrBlank()) {
             vodStartSequence++
-            val reason = if (multivariantPlaylist) "playlist_result" else "preview_retry"
+            val reason = if (multivariantPlaylist) "playlist_result" else "preview_first"
             val qualityName = restoredStartupQualityName ?: viewModel.quality?.name ?: "unresolved"
             Log.d(
                 "PlaybackResumption",
@@ -6263,6 +6264,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
+    override fun vodPickerController(): MediaController? = player
+
     override fun ensureQualities(onReady: () -> Unit) {
         if (getQualities().isNullOrEmpty()) {
             qualityRetryAttempts = 0
@@ -6532,8 +6535,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     } else {
                         viewModel.streamQualityCatalogIdentity = null
                     }
-                    val currentSelection = viewModel.quality
                     val displayQualities = playerQualityOptions(list)
+                    if (videoType == VIDEO && viewModel.vodRequests.recoveringQuality) {
+                        viewModel.quality = viewModel.vodRequests.consumeRecoveryQuality(displayQualities)
+                    }
+                    val currentSelection = viewModel.quality
                     viewModel.qualities = displayQualities
                     if (BuildConfig.DEBUG) {
                         Log.d(

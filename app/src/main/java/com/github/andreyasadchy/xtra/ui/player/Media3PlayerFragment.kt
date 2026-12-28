@@ -1858,6 +1858,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                                 if (!requests.accepts(request)) return@collectLatest
                                 val position = request.position
                                 response.result.onSuccess { (url, qualities) ->
+                                    if (requests.usingPreview) {
+                                        viewModel.quality = requests.masterStarted(viewModel.quality)
+                                        viewModel.qualities = null
+                                        viewModel.updateQualities = true
+                                    }
                                     viewModel.backupQualities = qualities
                                     viewModel.pendingVodStartupPositionMs = position ?: 0L
                                     viewModel.playbackPosition = position
@@ -2597,9 +2602,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         } else null
     }
 
+    private var vodPickerJob: Job? = null
+    protected open fun vodPickerController(): MediaController? = null
+
     open fun showQualityDialog() {
         if (!isAdded || childFragmentManager.isStateSaved) return
-        val qualities = getQualities().orEmpty()
+        val requests = viewModel.vodRequests
+        val preview = requests.pickerRequest()?.takeIf { videoType == VIDEO && viewModel.playlistUrl == null }
+        val qualities = if (preview != null) emptyList() else getQualities().orEmpty()
         val selectedIndex = qualityPickerSelectedIndex(qualities)
         val existing = childFragmentManager.findFragmentByTag("closeOnPip") as? RadioButtonDialogFragment
         val dialog = existing?.takeIf {
@@ -2616,6 +2626,32 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         ).also { it.show(childFragmentManager, "closeOnPip") }
         if (qualities.isEmpty()) {
             dialog.showOptionsLoading(REQUEST_CODE_QUALITY)
+            if (preview != null) {
+                if (vodPickerJob?.isActive == true) return
+                val id = requireArguments().getString(KEY_VIDEO_ID) ?: return
+                val controller = vodPickerController()
+                val item = controller?.currentMediaItem
+                vodPickerJob = viewLifecycleOwner.lifecycleScope.launch {
+                    val catalog = try {
+                        viewModel.loadVodPickerCatalog(id)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        null
+                    }
+                    if (requests.pickerRequest() !== preview) return@launch
+                    if (controller !== vodPickerController() || item != controller?.currentMediaItem) {
+                        refreshOpenQualityDialog()
+                        return@launch
+                    }
+                    if (catalog != null) {
+                        viewModel.playlistUrl = catalog.first
+                        viewModel.qualities = catalog.second
+                    }
+                    // Keep the playable direct options if the master is unavailable.
+                    refreshOpenQualityDialog()
+                }
+                return
+            }
             ensureQualities {
                 // Update this sheet without reopening it if the user dismissed it
                 // while the current source's quality catalog was being fetched.
@@ -3697,10 +3733,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     protected fun startupQualityName(): String {
         val connectivityManager = requireContext().getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val profile = PlayerQualityNetworkProfile.from(connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork))
-        val configured = profile.qualityPreference(requireContext().prefs())?.substringBefore(" ")
-        return if (configured == "saved") {
-            requireContext().prefs().getString(C.PLAYER_QUALITY, "720p60")?.substringBefore(" ") ?: AUTO_QUALITY
-        } else configured ?: AUTO_QUALITY
+        val prefs = requireContext().prefs()
+        return preferredStartupQuality(profile.qualityPreference(prefs), prefs.getString(C.PLAYER_QUALITY, "720p60"))
     }
 
     private fun resolveDefaultQualityForNetwork(profile: PlayerQualityNetworkProfile): VideoQuality? {
@@ -5316,6 +5350,18 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         preserveCurrentQuality = true,
                         audioOnly = isAudioOnly,
                     )
+                } else if (!videoId.isNullOrBlank() && viewModel.qualities.isNullOrEmpty()) {
+                    val source = controller.currentMediaItem?.localConfiguration?.uri?.toString() ?: return
+                    val attached = viewModel.vodRequests.attachPreview(
+                        requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW),
+                        requireArguments().getString(KEY_VIDEO_TYPE),
+                        source,
+                        decodePlaybackQualities(xtraModule.json, requireArguments().getString(KEY_RESTORED_QUALITIES)),
+                    ) ?: return
+                    viewModel.qualities = attached.first
+                    viewModel.quality = attached.second
+                    viewModel.updateQualities = false
+                    viewModel.restoredQualityBootstrapConsumed = true
                 }
             }
             CLIP -> {
@@ -5381,6 +5427,33 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             val url = configureDirectVideoQualities(directVideoUrl)
             startVideo(url ?: directVideoUrl, playbackPosition, multivariantPlaylist = true)
             return
+        }
+        if (!videoId.isNullOrBlank()) {
+            val qualities = viewModel.vodRequests.previewQualities(
+                request,
+                requireArguments().getString(KEY_VIDEO_ANIMATED_PREVIEW),
+                requireArguments().getString(KEY_VIDEO_TYPE),
+            )
+            if (qualities.isNotEmpty()) {
+                val restored = when {
+                    viewModel.restoredQualityBootstrapConsumed -> viewModel.quality?.name
+                    requireArguments().getBoolean(KEY_RESTORED_PLAYBACK) ->
+                        decodePlaybackQuality(xtraModule.json, requireArguments().getString(KEY_RESTORED_QUALITY))?.name ?: AUTO_QUALITY
+                    else -> null
+                }
+                val selected = viewModel.vodRequests.selectPreview(qualities, startupQualityName(), restored)
+                if (selected != null) {
+                    viewModel.shouldRetry = true
+                    viewModel.playlistUrl = null
+                    viewModel.qualities = qualities
+                    viewModel.updateQualities = false
+                    restorePlaybackQuality(qualities)
+                    viewModel.quality = selected
+                    viewModel.restoredQualityBootstrapConsumed = true
+                    startVideo(selected.url, playbackPosition, multivariantPlaylist = false)
+                    return
+                }
+            }
         }
         viewModel.loadVideo(
             request = request,

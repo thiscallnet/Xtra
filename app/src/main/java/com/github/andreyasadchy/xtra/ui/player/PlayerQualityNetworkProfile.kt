@@ -7,6 +7,11 @@ import com.github.andreyasadchy.xtra.ui.player.PlaybackContract.AUDIO_ONLY_QUALI
 import com.github.andreyasadchy.xtra.ui.player.PlaybackContract.CHAT_ONLY_QUALITY
 import com.github.andreyasadchy.xtra.util.C
 
+internal fun preferredStartupQuality(configured: String?, saved: String?): String {
+    val preference = configured?.substringBefore(" ")
+    return (if (preference == "saved") saved?.substringBefore(" ") else preference) ?: PlaybackContract.AUTO_QUALITY
+}
+
 // Track rows and direct rewind URLs can both come from an incomplete playlist.
 internal class NetworkQualityRequest {
     private var pending: PlayerQualityNetworkProfile? = null
