@@ -41,15 +41,15 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
     private val handler = Handler(Looper.getMainLooper())
     private var running: Run? = null
 
-    fun start(activity: ChatMessageTextViewTestActivity) {
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, hardware: Boolean = false) {
         check(running == null)
         ChatRenderDiagnostics.snapshotAndReset()
-        running = Run(activity)
+        running = Run(activity, reuse, hardware)
     }
 
     fun stop(): String = checkNotNull(running).also { running = null }.finish()
 
-    private inner class Run(private val activity: ChatMessageTextViewTestActivity) : Runnable {
+    private inner class Run(private val activity: ChatMessageTextViewTestActivity, reuse: Boolean, hardware: Boolean) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Replace only the network input. CoilChatAssetLoader still selects the decoder and
@@ -89,6 +89,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = true, messageTextColor = Color.WHITE)
         private var recycled = 0
         private var parentDraws = 0
+        private val measuredRows = mutableSetOf<ChatMessageTextView>()
         private val list = object : RecyclerView(activity) {
             override fun dispatchDraw(canvas: Canvas) {
                 parentDraws++
@@ -96,6 +97,16 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             }
         }.apply {
             setBackgroundColor(Color.rgb(20, 20, 24))
+            if (hardware) setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null)
+            addOnChildAttachStateChangeListener(object : RecyclerView.OnChildAttachStateChangeListener {
+                override fun onChildViewAttachedToWindow(view: android.view.View) {
+                    if (view is ChatMessageTextView) {
+                        view.reuseSpriteCommands = reuse
+                        measuredRows.add(view)
+                    }
+                }
+                override fun onChildViewDetachedFromWindow(view: android.view.View) = Unit
+            })
             itemAnimator = null
             setHasFixedSize(true)
             layoutManager = LinearLayoutManager(activity).apply { stackFromEnd = true }
@@ -157,7 +168,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             loader.shutdown()
             loadFailure?.let { throw it }
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
-                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws " +
+                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws reused=${measuredRows.sumOf { it.reusedSpriteDraws }} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +
