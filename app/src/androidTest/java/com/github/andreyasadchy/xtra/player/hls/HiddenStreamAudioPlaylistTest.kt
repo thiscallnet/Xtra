@@ -1,11 +1,20 @@
 package com.github.andreyasadchy.xtra.player.hls
 
 import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
 import androidx.media3.datasource.ByteArrayDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSourceUtil
 import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.PlayerId
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
+import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
+import androidx.media3.exoplayer.source.SinglePeriodTimeline
+import com.github.andreyasadchy.xtra.util.AdaptiveLiveLoadControl
+import com.github.andreyasadchy.xtra.util.AdaptiveLivePlaybackController
+import com.github.andreyasadchy.xtra.util.LivePlaybackPolicies
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
@@ -239,6 +248,48 @@ class HiddenStreamAudioPlaylistTest {
         assertTrue(requests.isEmpty())
         playlist.setHidden(false)
         assertEquals(null, playlist.bufferedAudioLimitUs)
+    }
+
+    @Test
+    fun hiddenPrefetchAllowsMuxedRecoveryUntilPlayoutThresholdIsMet() {
+        master()
+        startVideo()
+        playlist.setHidden(true)
+        assertArrayEquals(audio(1), read("v1.ts"))
+        observe("video.m3u8", media("v", 0..1) + "#EXT-X-TWITCH-PREFETCH:v2.ts\n", twitchPrefetch = true)
+        assertEquals(2_000_000L, playlist.bufferedAudioLimitUs)
+
+        val policy = LivePlaybackPolicies.LOW_LATENCY.copy(
+            targetOffsetMs = 10_000L,
+            buffers = LivePlaybackPolicies.NORMAL.buffers.copy(bufferForPlaybackAfterRebufferMs = 3_000),
+        )
+        val control = AdaptiveLiveLoadControl(
+            controller = AdaptiveLivePlaybackController(policy, adaptiveEnabled = false),
+            initialPolicy = policy,
+            hiddenAudioBufferLimitUs = { playlist.bufferedAudioLimitUs },
+        )
+        val id = PlayerId("hidden")
+        val timeline = SinglePeriodTimeline(60_000_000L, true, true, true, null, MediaItem.fromUri(root))
+        fun params(bufferUs: Long, speed: Float = 1f, rebuffering: Boolean = true) = LoadControl.Parameters(
+            id, timeline, MediaPeriodId(timeline.getUidOfPeriod(0)), 0L, bufferUs, speed,
+            true, rebuffering, 10_000_000L, C.TIME_UNSET,
+        )
+        control.onPrepared(id)
+        try {
+            val stalled = params(2_100_000L)
+            assertFalse(control.shouldStartPlayback(stalled))
+            assertTrue(control.shouldContinueLoading(stalled))
+            assertTrue(control.shouldStartPlayback(params(3_000_000L)))
+            assertFalse(control.shouldContinueLoading(params(3_000_000L)))
+            assertTrue(control.shouldContinueLoading(params(3_100_000L, speed = 1.5f)))
+            assertTrue(control.shouldContinueLoading(params(2_100_000L, speed = 1.5f, rebuffering = false)))
+            assertFalse(control.shouldContinueLoading(params(2_100_000L, rebuffering = false)))
+            requests.clear()
+            read("v2.ts")
+            assertEquals(listOf("v2.ts"), requests)
+        } finally {
+            control.onReleased(id)
+        }
     }
 
     @Test

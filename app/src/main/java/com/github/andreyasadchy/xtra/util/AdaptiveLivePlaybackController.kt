@@ -183,11 +183,14 @@ class AdaptiveLiveLoadControl(
         }
         val isLive = parameters.targetLiveOffsetUs != C.TIME_UNSET
         if (handleRebuffer(parameters)) policyChangedListener()
-        val buffers = if (isLive) controller.currentPolicy().buffers else nonLivePolicy.buffers
+        val policy = if (isLive) controller.currentPolicy() else nonLivePolicy
+        val buffers = policy.buffers
         val hiddenLimit = if (isLive) hiddenAudioBufferLimitUs() else null
         if (hiddenLimit != null) {
-            // Preserve queued audio, but avoid a long audio-only tail when fixed-quality video returns.
-            val shouldLoad = parameters.bufferedDurationUs < hiddenLimit && delegate.shouldContinueLoading(parameters)
+            // A stalled player cannot drain the queue. Allow the muxed fallback until
+            // the same speed-adjusted playout threshold used for startup is met.
+            val shouldLoad = (parameters.bufferedDurationUs < hiddenLimit || !hasStartupBuffer(parameters, policy)) &&
+                delegate.shouldContinueLoading(parameters)
             loadingByPlayer[parameters.playerId] = shouldLoad
             return shouldLoad
         }
@@ -222,11 +225,12 @@ class AdaptiveLiveLoadControl(
             return delegate.shouldStartPlayback(parameters)
         }
         if (handleRebuffer(parameters)) policyChangedListener()
-        val buffers = if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
-            controller.currentPolicy().buffers
-        } else {
-            nonLivePolicy.buffers
-        }
+        val policy = if (parameters.targetLiveOffsetUs != C.TIME_UNSET) controller.currentPolicy() else nonLivePolicy
+        return hasStartupBuffer(parameters, policy)
+    }
+
+    private fun hasStartupBuffer(parameters: LoadControl.Parameters, policy: LivePlaybackPolicy): Boolean {
+        val buffers = policy.buffers
         val requiredUs = if (parameters.rebuffering) {
             buffers.bufferForPlaybackAfterRebufferMs * 1_000L
         } else buffers.bufferForPlaybackMs * 1_000L
@@ -235,7 +239,7 @@ class AdaptiveLiveLoadControl(
             parameters.playbackSpeed,
         )
         val startupThresholdUs = if (parameters.targetLiveOffsetUs != C.TIME_UNSET) {
-            liveStartupThresholdUs(requiredUs, controller.currentPolicy().targetOffsetMs)
+            liveStartupThresholdUs(requiredUs, policy.targetOffsetMs)
         } else {
             requiredUs
         }
