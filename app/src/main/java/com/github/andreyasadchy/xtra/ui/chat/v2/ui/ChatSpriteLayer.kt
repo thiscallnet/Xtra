@@ -3,72 +3,124 @@ package com.github.andreyasadchy.xtra.ui.chat.v2.ui
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.graphics.RenderNode
+import android.os.Trace
 import android.view.View
 import androidx.annotation.RequiresApi
+import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
 
-/**
- * One independently recordable node per animated row. The parent display list
- * keeps the text, badges and hit targets. Frame changes only replace the quads.
- */
+/** Preserve painter order. Only consecutive copies of the same drawable share a mesh. */
 @RequiresApi(31)
 internal class ChatSpriteLayer {
-    private class Placement(var sprite: AtlasSprite, val destination: Rect = Rect())
-    private val placements = ArrayList<Placement>()
-    private val node = RenderNode("ChatEmotes")
-    private val bounds = Rect()
-    private var count = 0
-    private var recordedBatch = 0L
+    private class Run(val sprite: AtlasSprite) {
+        val node = RenderNode("ChatEmotes")
+        val bounds = Rect()
+        val destinations = ArrayList<Rect>()
+        var count = 0
+        private var vertices = FloatArray(0)
+        private var uv = FloatArray(0)
 
-    fun begin() {
-        count = 0
-        recordedBatch = 0L
-        bounds.setEmpty()
-    }
+        fun add(x: Int, y: Int) {
+            if (count == 0) bounds.setEmpty()
+            if (count == destinations.size) destinations.add(Rect())
+            val rect = destinations[count++]
+            rect.set(x, y, x + sprite.bounds.width(), y + sprite.bounds.height())
+            bounds.union(rect)
+        }
 
-    fun add(sprite: AtlasSprite, x: Int, y: Int) {
-        if (count == placements.size) placements += Placement(sprite)
-        val slot = placements[count++]
-        slot.sprite = sprite
-        slot.destination.set(x, y, x + sprite.bounds.width(), y + sprite.bounds.height())
-        bounds.union(slot.destination)
-    }
-
-    fun finish(canvas: Canvas, width: Int, height: Int) {
-        while (placements.size > count) placements.removeAt(placements.lastIndex)
-        if (!bounds.intersect(0, 0, width, height)) {
-            node.discardDisplayList()
-        } else {
-            // Keep the row clip, but limit frame damage to the area occupied by emotes.
+        fun finish(canvas: Canvas, width: Int, height: Int) {
+            if (!bounds.intersect(0, 0, width, height)) {
+                node.discardDisplayList()
+                return
+            }
             node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
-            for (i in placements.indices) placements[i].destination.offset(-bounds.left, -bounds.top)
+            if (count > 1 && vertices.size < count * 12) {
+                vertices = FloatArray(count * 12)
+                uv = FloatArray(vertices.size)
+            }
+            for (i in 0 until count) {
+                val rect = destinations[i]
+                rect.offset(-bounds.left, -bounds.top)
+                if (count > 1) quad(vertices, i * 12, rect)
+            }
             record()
             canvas.drawRenderNode(node)
         }
+
+        private fun quad(data: FloatArray, offset: Int, rect: Rect) {
+            val l = rect.left.toFloat()
+            val r = rect.right.toFloat()
+            val t = rect.top.toFloat()
+            val b = rect.bottom.toFloat()
+            data[offset] = l
+            data[offset + 1] = t
+            data[offset + 2] = r
+            data[offset + 3] = t
+            data[offset + 4] = l
+            data[offset + 5] = b
+            data[offset + 6] = l
+            data[offset + 7] = b
+            data[offset + 8] = r
+            data[offset + 9] = t
+            data[offset + 10] = r
+            data[offset + 11] = b
+        }
+
+        fun record() {
+            val canvas = node.beginRecording()
+            if (BuildConfig.PERF_DIAGNOSTICS) Trace.beginSection(if (count > 1) "ChatAtlas.batch" else "ChatAtlas.single")
+            try {
+                if (count == 1) {
+                    sprite.drawAt(canvas, destinations[0])
+                } else {
+                    val source = sprite.frameRect
+                    for (i in 0 until count) quad(uv, i * 12, source)
+                    sprite.drawBatch(canvas, vertices, uv, count * 12)
+                }
+            } finally {
+                if (BuildConfig.PERF_DIAGNOSTICS) Trace.endSection()
+                node.endRecording()
+            }
+        }
+    }
+
+    private val runs = ArrayList<Run>()
+    private var size = 0
+    private var notifiedBatch = 0L
+
+    fun begin() {
+        size = 0
+        notifiedBatch = 0L
+    }
+
+    fun add(sprite: AtlasSprite, x: Int, y: Int) {
+        if (size == 0 || runs[size - 1].sprite !== sprite) {
+            if (size == runs.size) runs.add(Run(sprite))
+            else if (runs[size].sprite !== sprite) runs[size] = Run(sprite)
+            runs[size++].count = 0
+        }
+        runs[size - 1].add(x, y)
+    }
+
+    fun finish(canvas: Canvas, width: Int, height: Int) {
+        while (runs.size > size) runs.removeAt(runs.lastIndex)
+        for (i in runs.indices) runs[i].finish(canvas, width, height)
     }
 
     fun update(sprite: AtlasSprite, row: View): Boolean {
         val parent = row.parent ?: return false
-        if (!node.hasDisplayList() || placements.none { it.sprite === sprite }) return false
-        val batch = sprite.publishingBatch
-        if (batch != 0L && batch == recordedBatch) return true
-        record()
-        recordedBatch = batch
-        // Only the nested node changed. Schedule traversal while retaining both
-        // the text row and the containing RecyclerView's display lists.
-        parent.onDescendantInvalidated(row, row)
-        return true
-    }
-
-    private fun record() {
-        val canvas = node.beginRecording()
-        try {
-            for (i in placements.indices) {
-                val item = placements[i]
-                item.sprite.drawAt(canvas, item.destination)
-            }
-        } finally {
-            node.endRecording()
+        var found = false
+        for (i in 0 until size) {
+            val run = runs[i]
+            if (run.sprite !== sprite) continue
+            if (run.node.hasDisplayList()) run.record()
+            found = true
         }
+        if (!found) return false
+        // Every changed run records independently, but traversal is shared by the row.
+        val batch = sprite.publishingBatch
+        if (batch == 0L || batch != notifiedBatch) parent.onDescendantInvalidated(row, row)
+        notifiedBatch = batch
+        return true
     }
 }

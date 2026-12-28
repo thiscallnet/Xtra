@@ -1,11 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.chat.v2.assets
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.graphics.Shader
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -21,6 +23,7 @@ import coil3.decode.Decoder
 import com.github.andreyasadchy.xtra.BuildConfig
 import java.lang.ref.WeakReference
 import java.security.MessageDigest
+import java.util.PriorityQueue
 import java.util.WeakHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -111,6 +114,7 @@ internal class FrameAtlas(val sheet: Bitmap, meta: IntArray) : Drawable.Constant
     private val columns = meta[2]
     private val ends = LongArray(meta.size - 3)
     private var frame = 0
+    internal var deadline = Long.MAX_VALUE
     internal var startedAt = 0L
         private set
     val source = Rect(1, 1, 1 + width, 1 + height)
@@ -165,19 +169,24 @@ internal class FrameAtlas(val sheet: Bitmap, meta: IntArray) : Drawable.Constant
  */
 private object AtlasClock : Choreographer.FrameCallback {
     private val choreographer = Choreographer.getInstance()
-    private val deadlines = mutableMapOf<FrameAtlas, Long>()
+    // One entry per active sheet. Only inspect the sheets due this vsync.
+    private val deadlines = PriorityQueue<FrameAtlas>(compareBy { it.deadline })
     private var pending = Long.MAX_VALUE
     private val changed = ArrayList<AtlasSprite>()
     private var batch = 0L
 
     fun schedule(atlas: FrameAtlas, due: Long) {
-        deadlines[atlas] = due
+        if (atlas.deadline != Long.MAX_VALUE) deadlines.remove(atlas)
+        atlas.deadline = due
+        deadlines.add(atlas)
         if (due < pending) post(due)
     }
 
     fun remove(atlas: FrameAtlas) {
-        deadlines.remove(atlas)
-        if (deadlines.isEmpty()) post(Long.MAX_VALUE)
+        if (!deadlines.remove(atlas)) return
+        atlas.deadline = Long.MAX_VALUE
+        val next = deadlines.peek()?.deadline ?: Long.MAX_VALUE
+        if (pending != next) post(next)
     }
 
     private fun post(due: Long) {
@@ -191,17 +200,14 @@ private object AtlasClock : Choreographer.FrameCallback {
     override fun doFrame(frameTimeNanos: Long) {
         pending = Long.MAX_VALUE
         val now = SystemClock.uptimeMillis()
-        var nearest = Long.MAX_VALUE
-        val iterator = deadlines.entries.iterator()
-        while (iterator.hasNext()) {
-            val entry = iterator.next()
-            val due = if (entry.value > now) entry.value else entry.key.tick(now, changed)
-            if (due == Long.MAX_VALUE) iterator.remove() else {
-                if (due != entry.value) entry.setValue(due)
-                nearest = minOf(nearest, due)
-            }
+        while (true) {
+            val atlas = deadlines.peek() ?: break
+            if (atlas.deadline > now) break
+            deadlines.poll()
+            atlas.deadline = atlas.tick(now, changed)
+            if (atlas.deadline != Long.MAX_VALUE) deadlines.add(atlas)
         }
-        post(nearest)
+        post(deadlines.peek()?.deadline ?: Long.MAX_VALUE)
         // Select every due source rectangle before any row records its display list.
         // Drawable callbacks may also stop animations and mutate the deadline map.
         if (changed.isEmpty()) return
@@ -236,9 +242,21 @@ internal class AtlasSprite(private val atlas: FrameAtlas) : Drawable(), Animatab
     override fun getIntrinsicWidth() = atlas.width
     override fun getIntrinsicHeight() = atlas.height
     private val firstFrame = Rect(1, 1, atlas.width + 1, atlas.height + 1)
+    internal val frameRect get() = if (running) atlas.source else firstFrame
+    private var texture: BitmapShader? = null
+
+    internal fun drawBatch(canvas: Canvas, vertices: FloatArray, uv: FloatArray, size: Int) {
+        paint.shader = texture ?: BitmapShader(atlas.sheet, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+            .also { texture = it }
+        try {
+            canvas.drawVertices(Canvas.VertexMode.TRIANGLES, size, vertices, 0, uv, 0, null, 0, null, 0, 0, paint)
+        } finally {
+            paint.shader = null
+        }
+    }
     override fun draw(canvas: Canvas) = drawAt(canvas, bounds)
     fun drawAt(canvas: Canvas, destination: Rect) =
-        canvas.drawBitmap(atlas.sheet, if (running) atlas.source else firstFrame, destination, paint)
+        canvas.drawBitmap(atlas.sheet, frameRect, destination, paint)
     override fun setAlpha(alpha: Int) { paint.alpha = alpha }
     override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter }
     @Deprecated("Drawable opacity")
