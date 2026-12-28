@@ -91,17 +91,19 @@ private fun refreshCachedGames(feedKey: String, games: List<Game>, generation: L
         requireNotNull(game.toCachedGameFeedItem(feedKey, position, generation))
     }
 
-private fun refreshCachedGamesPreservingTail(
+private fun GameFeedDao.refreshCachedGamesPreservingTail(
     feedKey: String,
-    existing: List<CachedGameFeedItem>,
     games: List<Game>,
     generation: Long,
 ): List<CachedGameFeedItem> {
     val refreshed = refreshCachedGames(feedKey, games, generation)
     val refreshedKeys = refreshed.map { it.itemKey }.toSet()
-    val retainedGenerations = existing.asSequence().map { it.generation }.distinct().sortedDescending()
-        .take(GameFeedFreshnessPolicy.MAX_RETAINED_STALE_GENERATIONS).toSet()
-    val staleTail = existing.filter { it.generation in retainedGenerations }
+    val existing = itemsForFeed(feedKey)
+    val newestExcluded = existing.asSequence().map { it.generation }.distinct().sortedDescending()
+        .drop(GameFeedFreshnessPolicy.MAX_RETAINED_STALE_GENERATIONS).firstOrNull()
+    // Replacing retained rows by key alone leaves older rows visible to the next append.
+    if (newestExcluded != null) deleteItemsThroughGeneration(feedKey, newestExcluded)
+    val staleTail = existing.filter { newestExcluded == null || it.generation > newestExcluded }
         .filterNot { it.itemKey in refreshedKeys }
         .sortedBy { it.position }
         .mapIndexed { index, item -> item.copy(position = refreshed.size + index) }
@@ -167,7 +169,7 @@ class GameFeedCache(
             val expired = staleTailExpired(current, nowMs)
             if (expired && current != null) dao.deleteItemsExceptGeneration(feedKey.value, current.activeGeneration)
             val items = if (preserveTail) {
-                refreshCachedGamesPreservingTail(feedKey.value, dao.itemsForFeed(feedKey.value), page.items, generation)
+                dao.refreshCachedGamesPreservingTail(feedKey.value, page.items, generation)
             } else {
                 refreshCachedGames(feedKey.value, page.items, generation)
             }

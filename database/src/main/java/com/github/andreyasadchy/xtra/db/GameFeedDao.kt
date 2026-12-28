@@ -79,6 +79,9 @@ interface GameFeedDao {
     @Query("DELETE FROM game_feed_items WHERE feedKey = :feedKey AND generation != :generation")
     fun deleteItemsExceptGeneration(feedKey: String, generation: Long)
 
+    @Query("DELETE FROM game_feed_items WHERE feedKey = :feedKey AND generation <= :generation")
+    fun deleteItemsThroughGeneration(feedKey: String, generation: Long)
+
     @Query("DELETE FROM game_feed_states WHERE feedKey = :feedKey")
     fun deleteState(feedKey: String)
 }
