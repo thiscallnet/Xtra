@@ -388,11 +388,20 @@ class PhoneChatOverlayGestureController(
         val height = requestedHeight.coerceIn(minHeight, maxHeight)
         val bounds = phoneChatBounds(parent, width, height)
         val params = chat.layoutParams as? FrameLayout.LayoutParams ?: return
+        val clampedLeft = left.coerceIn(bounds[0], bounds[2])
+        val clampedTop = top.coerceIn(bounds[1], bounds[3])
+        val gravity = Gravity.TOP or Gravity.START
+        // Relative margins may still need direction resolution when the params are assigned.
+        if (!params.isMarginRelative && params.width == width && params.height == height &&
+            params.gravity == gravity && params.leftMargin == clampedLeft && params.topMargin == clampedTop &&
+            params.rightMargin == 0 && params.bottomMargin == 0
+        ) return
+
         params.width = width
         params.height = height
-        params.gravity = Gravity.TOP or Gravity.START
-        params.leftMargin = left.coerceIn(bounds[0], bounds[2])
-        params.topMargin = top.coerceIn(bounds[1], bounds[3])
+        params.gravity = gravity
+        params.leftMargin = clampedLeft
+        params.topMargin = clampedTop
         params.rightMargin = 0
         params.bottomMargin = 0
         chat.layoutParams = params
