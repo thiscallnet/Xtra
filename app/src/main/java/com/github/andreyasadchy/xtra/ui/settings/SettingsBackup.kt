@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import org.json.JSONArray
 import org.json.JSONObject
+import com.github.andreyasadchy.xtra.repository.StreamStartsBackup
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.HttpProxyAddress
 import java.io.BufferedInputStream
@@ -47,9 +48,9 @@ internal object SettingsBackup {
 
     enum class FileType { ARCHIVE, PREFERENCES, DATABASE, UNKNOWN }
 
-    data class Contents(
-        val preferences: File?,
-        val settings: File?,
+    // Legacy values may include local credentials. Avoid a generated toString containing them.
+    class Contents(
+        val preferenceValues: Map<String, Any>?,
         val database: File?,
         val proxy: File? = null,
         val streamStarts: File? = null,
@@ -154,7 +155,11 @@ internal object SettingsBackup {
         }
     }
 
-    fun extractArchive(input: InputStream, stagingDirectory: File): Contents {
+    fun extractArchive(
+        input: InputStream,
+        stagingDirectory: File,
+        ignoredLooseFiles: Boolean = false,
+    ): Contents {
         val extracted = mutableMapOf<String, File>()
         var extractedBytes = 0L
         val stagingRoot = stagingDirectory.canonicalFile
@@ -228,11 +233,11 @@ internal object SettingsBackup {
         }
         return if (version == 1) {
             Contents(
-                preferences = extracted[PREFERENCES_ENTRY],
-                settings = null,
+                preferenceValues = readLegacyPreferences(requireNotNull(extracted[PREFERENCES_ENTRY])),
                 database = extracted[DATABASE_ENTRY],
                 proxy = extracted[PROXY_ENTRY],
                 formatVersion = version,
+                ignoredLooseFiles = ignoredLooseFiles,
             )
         } else {
             val schemaVersion = manifest.getInt("settingsSchemaVersion")
@@ -240,15 +245,17 @@ internal object SettingsBackup {
             require(schemaVersion >= 0) { "Backup settings version is invalid" }
             require(databaseSchemaVersion > 0) { "Backup database version is invalid" }
             val settingsFile = requireNotNull(extracted[SETTINGS_ENTRY]) { "Backup settings are missing" }
-            validateTypedPreferences(settingsFile, schemaVersion)
+            // Release the temporary history tree and rows before retaining decoded preferences.
+            val streamStarts = extracted[STREAM_STARTS_ENTRY]
+            streamStarts?.let { StreamStartsBackup.read(it) }
             Contents(
-                preferences = null,
-                settings = settingsFile,
+                preferenceValues = readTypedPreferences(settingsFile, expectedSchemaVersion = schemaVersion),
                 database = extracted[DATABASE_ENTRY],
                 proxy = extracted[PROXY_ENTRY],
-                streamStarts = extracted[STREAM_STARTS_ENTRY],
+                streamStarts = streamStarts,
                 formatVersion = version,
-                settingsSchemaVersion = manifest.getInt("settingsSchemaVersion"),
+                ignoredLooseFiles = ignoredLooseFiles,
+                settingsSchemaVersion = schemaVersion,
                 databaseSchemaVersion = databaseSchemaVersion,
             )
         }
@@ -268,7 +275,7 @@ internal object SettingsBackup {
         }
     }
 
-    fun validatePreferences(file: File) {
+    fun readLegacyPreferences(file: File): Map<String, Any> {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isExpandEntityReferences = false
             setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
@@ -279,17 +286,6 @@ internal object SettingsBackup {
         require(document.documentElement?.tagName == "map") {
             "The preferences backup is not an Android preferences file"
         }
-    }
-
-    fun readLegacyPreferences(file: File): Map<String, Any> {
-        validatePreferences(file)
-        val factory = DocumentBuilderFactory.newInstance().apply {
-            isExpandEntityReferences = false
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-        }
-        val document = file.inputStream().use { factory.newDocumentBuilder().parse(it) }
         val values = linkedMapOf<String, Any>()
         val children = document.documentElement.childNodes
         for (index in 0 until children.length) {
@@ -317,10 +313,21 @@ internal object SettingsBackup {
         return values
     }
 
-    fun readTypedPreferences(file: File, includeExcluded: Boolean = false): Map<String, Any> {
+    fun readTypedPreferences(
+        file: File,
+        includeExcluded: Boolean = false,
+        expectedSchemaVersion: Int? = null,
+    ): Map<String, Any> {
         val json = JSONObject(file.readText())
-        require(json.getInt("schemaVersion") >= 0) { "Backup settings version is invalid" }
+        val schemaVersion = json.getInt("schemaVersion")
+        require(schemaVersion >= 0) { "Backup settings version is invalid" }
         val values = json.getJSONObject("values")
+        if (expectedSchemaVersion != null) {
+            require(schemaVersion == expectedSchemaVersion) { "Backup settings version does not match its manifest" }
+            require(!values.has("settings_version")) {
+                "Backup settings schema is duplicated inside the settings payload"
+            }
+        }
         val result = linkedMapOf<String, Any>()
         values.keys().forEach { key ->
             if (!includeExcluded && key in excludedPreferenceKeys) return@forEach
@@ -341,15 +348,6 @@ internal object SettingsBackup {
             result[key] = value
         }
         return result
-    }
-
-    fun validateTypedPreferences(file: File, expectedSchemaVersion: Int) {
-        val json = JSONObject(file.readText())
-        require(json.getInt("schemaVersion") == expectedSchemaVersion) { "Backup settings version does not match its manifest" }
-        require(!json.getJSONObject("values").has("settings_version")) {
-            "Backup settings schema is duplicated inside the settings payload"
-        }
-        readTypedPreferences(file)
     }
 
     fun writeTypedPreferences(file: File, values: Map<String, *>, schemaVersion: Int, includeExcluded: Boolean = false) {

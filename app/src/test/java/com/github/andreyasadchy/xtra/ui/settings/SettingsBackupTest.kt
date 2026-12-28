@@ -35,13 +35,12 @@ class SettingsBackupTest {
             val restoredDirectory = directory.resolve("restored").apply { mkdirs() }
             val restored = SettingsBackup.extractArchive(ByteArrayInputStream(archive.toByteArray()), restoredDirectory)
 
-            assertEquals(null, restored.preferences)
             assertEquals(2, restored.formatVersion)
             assertEquals(27, restored.settingsSchemaVersion)
             assertEquals(52, restored.databaseSchemaVersion)
             assertEquals(
                 mapOf("enabled" to true, "columns" to 4, "pages" to setOf("home", "saved")),
-                SettingsBackup.readTypedPreferences(restored.settings!!),
+                restored.preferenceValues,
             )
             assertEquals(
                 mapOf("token" to "must-remain-local"),
@@ -103,7 +102,7 @@ class SettingsBackupTest {
         val file = Files.createTempFile("xtra-duplicate-schema", ".json").toFile()
         try {
             file.writeText("""{"schemaVersion":27,"values":{"settings_version":{"type":"int","value":26}}}""")
-            SettingsBackup.validateTypedPreferences(file, 27)
+            SettingsBackup.readTypedPreferences(file, expectedSchemaVersion = 27)
         } finally {
             file.delete()
         }
@@ -125,8 +124,8 @@ class SettingsBackupTest {
                 directory.resolve("restored").apply { mkdirs() },
             )
             assertEquals(1, restored.formatVersion)
-            assertArrayEquals(preferences.readBytes(), restored.preferences!!.readBytes())
-            val legacyValues = SettingsBackup.readLegacyPreferences(restored.preferences)
+            assertArrayEquals(preferences.readBytes(), directory.resolve("restored").resolve(SettingsBackup.PREFERENCES_ENTRY).readBytes())
+            val legacyValues = requireNotNull(restored.preferenceValues)
             assertEquals(mapOf("enabled" to true, "settings_version" to 10), legacyValues)
             assertEquals(10, SettingsBackup.legacySettingsSchemaVersion(legacyValues))
         } finally {
@@ -169,6 +168,34 @@ class SettingsBackupTest {
         }
     }
 
+    @Test
+    fun `archive extraction rejects malformed history even with a valid checksum`() {
+        val directory = Files.createTempDirectory("xtra-invalid-history").toFile()
+        try {
+            val archive = ByteArrayOutputStream()
+            SettingsBackup.writeArchive(
+                output = archive,
+                preferences = mapOf("columns" to 3),
+                settingsSchemaVersion = 27,
+                database = directory.resolve("source.db").apply { writeText("fixture") },
+                databaseSchemaVersion = 52,
+                streamStarts = directory.resolve("history.json").apply {
+                    writeText("""{"version":1,"starts":[["123"]]}""")
+                },
+                appVersionCode = 400,
+            )
+            val error = org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                SettingsBackup.extractArchive(
+                    ByteArrayInputStream(archive.toByteArray()),
+                    directory.resolve("restored").apply { mkdirs() },
+                )
+            }
+            assertEquals("Stream start history has a malformed row", error.message)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `stream start history validation rejects a malformed row`() {
         val file = Files.createTempFile("xtra-stream-starts", ".json").toFile()
@@ -185,9 +212,73 @@ class SettingsBackupTest {
         val file = Files.createTempFile("xtra-invalid", ".xml").toFile()
         try {
             file.writeText("<html/>")
-            SettingsBackup.validatePreferences(file)
+            SettingsBackup.readLegacyPreferences(file)
         } finally {
             file.delete()
+        }
+    }
+
+    @Test
+    fun `manifest schema and malformed values are rejected during decoding`() {
+        val file = Files.createTempFile("xtra-invalid-settings", ".json").toFile()
+        try {
+            for (json in listOf(
+                """{"schemaVersion":26,"values":{}}""",
+                """{"schemaVersion":27,"values":{"bad":{"type":"unknown","value":1}}}""",
+                """{"schemaVersion":27,"values":{"bad":{"type":"float","value":1e60}}}""",
+            )) {
+                file.writeText(json)
+                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    SettingsBackup.readTypedPreferences(file, expectedSchemaVersion = 27)
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `legacy decoding rejects duplicate keys and invalid sets`() {
+        val file = Files.createTempFile("xtra-invalid-settings", ".xml").toFile()
+        try {
+            for (xml in listOf(
+                "<map><string name='x'>one</string><string name='x'>two</string></map>",
+                "<map><set name='x'><int value='1'/></set></map>",
+            )) {
+                file.writeText(xml)
+                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    SettingsBackup.readLegacyPreferences(file)
+                }
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `large archive returns decoded preferences and preserves loose file warning`() {
+        val directory = Files.createTempDirectory("xtra-large-backup").toFile()
+        try {
+            val database = directory.resolve("source.db").apply { writeText("fixture") }
+            val values = (0 until 5000).associate { "key$it" to "value$it" }
+            val archive = ByteArrayOutputStream()
+            SettingsBackup.writeArchive(
+                output = archive,
+                preferences = values,
+                settingsSchemaVersion = 27,
+                database = database,
+                databaseSchemaVersion = 52,
+                appVersionCode = 400,
+            )
+            val restored = SettingsBackup.extractArchive(
+                ByteArrayInputStream(archive.toByteArray()),
+                directory.resolve("restored").apply { mkdirs() },
+                ignoredLooseFiles = true,
+            )
+            assertEquals(true, restored.ignoredLooseFiles)
+            assertEquals(values, restored.preferenceValues)
+        } finally {
+            directory.deleteRecursively()
         }
     }
 }
