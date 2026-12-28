@@ -165,6 +165,7 @@ class VideoDownloadService : LifecycleService() {
     }
     private val offlineVideos = java.util.concurrent.CopyOnWriteArrayList<OfflineVideo>()
     val activeDownloads = java.util.concurrent.CopyOnWriteArrayList<DownloadProgress>()
+    @Volatile
     var listener: Listener? = null
 
     interface Listener {

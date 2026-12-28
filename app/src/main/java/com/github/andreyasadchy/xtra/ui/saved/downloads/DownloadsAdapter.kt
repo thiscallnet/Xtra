@@ -76,26 +76,41 @@ class DownloadsAdapter(
     }
 
     override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
-        if (payloads.isNotEmpty() && payloads.all { it === SavedItemSelection.PAYLOAD }) holder.bindSelection(peek(position))
-        else super.onBindViewHolder(holder, position, payloads)
+        if (payloads.isEmpty() || payloads.any { it !== SavedItemSelection.PAYLOAD && it !== ProgressPayload }) {
+            super.onBindViewHolder(holder, position, payloads)
+            return
+        }
+        val item = peek(position) ?: return
+        if (payloads.any { it === ProgressPayload }) holder.bindStatus(item)
+        if (payloads.any { it === SavedItemSelection.PAYLOAD }) holder.bindSelection(item)
+    }
+
+    private object ProgressPayload
+
+    internal fun notifyProgressChanged(id: Int) {
+        val position = loadedPositions[id] ?: return
+        // A page can move or drop before the position index refreshes.
+        if (position in 0 until itemCount && peek(position)?.id == id) {
+            notifyItemChanged(position, ProgressPayload)
+        }
     }
 
     fun canSelect(item: OfflineVideo): Boolean = DownloadsViewModel.canSelectForDeletion(item) &&
         activeVideoDownloads.orEmpty().none { it.id == item.id } && activeStreamDownloads.orEmpty().none { it.id == item.id }
 
-    private var selectionPositions: Map<Int, Int> = emptyMap()
+    private var loadedPositions: Map<Int, Int> = emptyMap()
 
     init {
         addOnPagesUpdatedListener {
             val current = snapshot()
-            selectionPositions = current.items.mapIndexed { index, item -> item.id to index + current.placeholdersBefore }.toMap()
+            loadedPositions = current.items.mapIndexed { index, item -> item.id to index + current.placeholdersBefore }.toMap()
             selection.refreshLoadedItems()
         }
     }
 
     fun notifySelectionChanged(id: String?) {
         if (id == null) notifyItemRangeChanged(0, itemCount, SavedItemSelection.PAYLOAD)
-        else id.toIntOrNull()?.let(selectionPositions::get)?.let { notifyItemChanged(it, SavedItemSelection.PAYLOAD) }
+        else id.toIntOrNull()?.let(loadedPositions::get)?.let { notifyItemChanged(it, SavedItemSelection.PAYLOAD) }
     }
 
     var activeVideoDownloads: List<DownloadProgress>? = null
@@ -212,6 +227,11 @@ class DownloadsAdapter(
         private val fragment: Fragment,
     ) : RecyclerView.ViewHolder(binding.root) {
         private val selectionCard = SavedSelectionCard(binding.root).also { binding.root.setTag(R.id.saved_selection_card, it) }
+
+        fun bindStatus(item: OfflineVideo) {
+            val downloads = if (item.live) activeStreamDownloads else activeVideoDownloads
+            updateStatus(binding, binding.root.context, item, downloads?.find { it.id == item.id })
+        }
 
         fun bindSelection(item: OfflineVideo?) {
             if (item != null) selectionCard.bind(selection, item.id.toString(), canSelect(item))
@@ -382,12 +402,7 @@ class DownloadsAdapter(
                         sourceEnd.visibility = View.GONE
                         progressBar.visibility = View.GONE
                     }
-                    val progress = if (item.live) {
-                        activeStreamDownloads?.find { it.id == item.id }
-                    } else {
-                        activeVideoDownloads?.find { it.id == item.id }
-                    }
-                    updateStatus(binding, context, item, progress)
+                    bindStatus(item)
                 }
             }
         }
