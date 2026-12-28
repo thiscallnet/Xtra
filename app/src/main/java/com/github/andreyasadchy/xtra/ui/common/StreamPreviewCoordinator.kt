@@ -626,14 +626,19 @@ class StreamPreviewCoordinator(
         }
     }
 
-    private fun ensureSharedPreviewPlayer(): ExoPlayer =
-        sharedPreviewPlayer ?: mediaRuntime.buildPreviewPlayer(
+    internal fun ensureSharedPreviewPlayer(): ExoPlayer {
+        sharedPreviewPlayer?.let { player ->
+            if (mediaRuntime.isCurrentPreviewPlayer(player)) return player
+            releaseSharedPreviewPlayer()
+        }
+        return mediaRuntime.buildPreviewPlayer(
             context,
             previewTrackSelectionParameters(),
         ).also { player ->
             player.addListener(sharedPreviewPlayerListener)
             sharedPreviewPlayer = player
         }
+    }
 
     private fun ensureSharedPreviewView(): PlayerView =
         sharedPreviewView ?: createPreviewView().also { sharedPreviewView = it }
@@ -841,7 +846,9 @@ class StreamPreviewCoordinator(
             runCatching { active.player.stop() }
             runCatching { active.player.clearMediaItems() }
             mediaId?.let(mediaRuntime::releaseTransientMediaItem)
-            if (active.player !== sharedPreviewPlayer) {
+            if (active.player === sharedPreviewPlayer) {
+                if (!mediaRuntime.isCurrentPreviewPlayer(active.player)) releaseSharedPreviewPlayer()
+            } else {
                 runCatching { active.player.release() }
                 // Reuse only detached, player-free chrome. Never retain a second decoder.
                 if (active.playerView.parent == null && active.playerView.player == null) {
