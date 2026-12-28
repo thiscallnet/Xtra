@@ -3976,10 +3976,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             }
         )
         binding.playerBackground.isClickable = true
+        // Landscape already has a black backdrop behind the SurfaceView and its letterbox.
+        if (isPortrait) binding.playerLayout.setBackgroundColor(Color.BLACK)
+        else binding.playerLayout.background = null
     }
 
     private fun disableBackground() {
         backgroundVisible = false
+        binding.playerLayout.setBackgroundColor(Color.BLACK)
         binding.playerBackground.setBackgroundColor(Color.TRANSPARENT)
         binding.playerBackground.isClickable = false
     }
