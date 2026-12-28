@@ -1043,6 +1043,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             readableUsernameColors = requireContext().prefs().getBoolean(C.CHAT_THEME_ADAPTED_USERNAME_COLOR, true),
                             backgroundColor = chatSurface,
                             rowBackgroundColor = chatAppearance.rowBackgroundColor,
+                            timelineSurface = chatSurface,
                             messageTextColor = chatAppearance.messageTextColor,
                             secondaryTextColor = chatAppearance.metadataTextColor,
                             presentationLabels = ChatPresentationLabels(

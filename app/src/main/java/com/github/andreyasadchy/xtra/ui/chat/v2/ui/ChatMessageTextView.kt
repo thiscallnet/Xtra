@@ -193,13 +193,20 @@ open class ChatMessageTextView private constructor(
     private var onClipPreviewClick: ((String) -> Unit)? = null
     internal val canStripe: Boolean
         get() = boundRow?.backgroundStyle == ChatRowBackground.NORMAL && boundRow?.eventPresentation == null
+    // The full timeline paints its surface once underneath the list. Other
+    // consumers (cards, previews and independent rows) still need their own fill.
+    internal var timelineSurface: Int? = null
+
+    private fun normalRowColor(color: Int): Int =
+        if (alternatingRows || (Color.alpha(color) == 255 && color == timelineSurface)) Color.TRANSPARENT else color
+
     internal var alternatingRows = false
         set(value) {
             if (field == value) return
             field = value
             if (canStripe) {
                 restoreInteractionBackground()
-                setBackgroundColor(if (value) Color.TRANSPARENT else boundRow!!.background)
+                setBackgroundColor(normalRowColor(boundRow!!.background))
                 if (interactionSelected) applyInteractionSelectionBackground()
             }
         }
@@ -459,7 +466,7 @@ open class ChatMessageTextView private constructor(
             }
         } else {
             when (row.backgroundStyle) {
-                ChatRowBackground.NORMAL -> setBackgroundColor(if (alternatingRows) Color.TRANSPARENT else row.background)
+                ChatRowBackground.NORMAL -> setBackgroundColor(normalRowColor(row.background))
                 ChatRowBackground.PERSONAL_HIGHLIGHT,
                 ChatRowBackground.EVENT,
                 -> setBackgroundColor(row.background)

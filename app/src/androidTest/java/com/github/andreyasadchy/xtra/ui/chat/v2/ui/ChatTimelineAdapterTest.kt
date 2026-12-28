@@ -40,6 +40,35 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 @RunWith(AndroidJUnit4::class)
 class ChatTimelineAdapterTest {
     @Test
+    fun onlyMatchingOpaqueNormalRowsInheritTheTimelineFill() = withAdapter { adapter ->
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val view = adapter.onCreateViewHolder(RecyclerView(context), 0).view
+        fun color() = (view.background as android.graphics.drawable.ColorDrawable).color
+        val normal = row("normal").copy(background = Color.BLUE)
+        view.bind(normal)
+        assertEquals(Color.BLUE, color())
+        view.timelineSurface = Color.BLUE
+        view.bind(normal.copy(id = ChatMessageId("timeline")))
+        assertEquals(Color.TRANSPARENT, color())
+        view.interactionSelectionColor = Color.GREEN
+        view.setInteractionSelected(true)
+        assertEquals(Color.GREEN, color())
+        view.setInteractionSelected(false)
+        assertEquals(Color.TRANSPARENT, color())
+        view.alternatingRows = true
+        view.alternatingRows = false
+        assertEquals(Color.TRANSPARENT, color())
+        view.bind(row("highlight").copy(background = Color.BLUE, backgroundStyle = ChatRowBackground.PERSONAL_HIGHLIGHT))
+        assertEquals(Color.BLUE, color())
+        view.bind(row("different").copy(background = Color.RED))
+        assertEquals(Color.RED, color())
+        val translucent = 0x660000FF
+        view.timelineSurface = translucent
+        view.bind(row("overlay").copy(background = translucent))
+        assertEquals(translucent, color())
+    }
+
+    @Test
     fun styleChangesNotifyOnceAndIgnoreRepeats() = withAdapter { adapter ->
         adapter.replaceAll(List(100) { row(it.toString()) })
         val ranges = mutableListOf<Pair<Int, Int>>()

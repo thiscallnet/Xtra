@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.main
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.drawable.ColorDrawable
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -14,10 +15,26 @@ import com.github.andreyasadchy.xtra.R
  * from the window display list. A SurfaceView alone is never proof of coverage. */
 class PlaybackRootLayout(context: Context, attrs: AttributeSet? = null) : ConstraintLayout(context, attrs) {
     private var covered = false
+    private var suppressedFill: ColorDrawable? = null
+
+    private fun updateWindowFill(hide: Boolean) {
+        if (hide) {
+            val fill = background as? ColorDrawable ?: return
+            if (fill.alpha != 255 || fill.isStateful) return
+            fill.mutate()
+            suppressedFill = fill
+            fill.alpha = 0
+        } else {
+            suppressedFill?.alpha = 255
+            suppressedFill = null
+        }
+    }
+
     private val preDraw = ViewTreeObserver.OnPreDrawListener {
         val next = playerCoversWindow()
         if (next != covered) {
             covered = next
+            updateWindowFill(next)
             // Child opacity and transforms can change without re-recording this parent.
             invalidate()
             if (BuildConfig.PERF_DIAGNOSTICS) android.util.Log.d("PlaybackDraw", "covered=$next")
@@ -33,6 +50,7 @@ class PlaybackRootLayout(context: Context, attrs: AttributeSet? = null) : Constr
     override fun onDetachedFromWindow() {
         viewTreeObserver.removeOnPreDrawListener(preDraw)
         covered = false
+        updateWindowFill(false)
         super.onDetachedFromWindow()
     }
 
