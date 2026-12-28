@@ -213,6 +213,22 @@ class NativeIngestionTest {
         val (format, sample) = runBlocking { capture(requireNotNull(channel)) }
         withSources { sources ->
             val reference = NativeTransportTest().extract(DefaultHlsExtractorFactory(), sample, codecs = format.codecs).first
+            // Same bytes, same output sink, no socket or server. Alternate who goes first.
+            val replay = NativeTransportTest()
+            val expected = reference.data.toByteArray()
+            repeat(12) { round ->
+                repeat(2) { position ->
+                    val native = (round + position) % 2 == 0
+                    val factory = if (native) NativeHlsExtractorFactory() else DefaultHlsExtractorFactory()
+                    val start = android.os.Debug.threadCpuTimeNanos()
+                    val (output, merged) = replay.extract(factory, sample, codecs = format.codecs)
+                    val cpuUs = (android.os.Debug.threadCpuTimeNanos() - start) / 1000
+                    assertEquals(native, merged > 0)
+                    assertEquals(reference.events, output.events)
+                    assertArrayEquals(expected, output.data.toByteArray())
+                    if (round >= 4) Log.i("IngestTest", "round=$round native=$native extractionCpuUs=$cpuUs")
+                }
+            }
             val order = listOf(0, 1, 2, 2, 1, 0, 1, 0, 2, 2, 0, 1, 0, 2, 1, 1, 2, 0)
             for ((pass, index) in (listOf(0, 1, 2) + order).withIndex()) {
                 val source = sources[index]
@@ -248,6 +264,76 @@ class NativeIngestionTest {
                 check(serverCpu.get() >= 0)
                 Log.i("IngestTest", "pass=$pass mode=$index processMs=$processMs serverCpuUs=${serverCpu.get()}")
             }
+        }
+    }
+
+    /** Isolate the compressed sample -> codec boundary. No presentation or audio clock. */
+    @Test
+    fun decodeLiveAccessUnitsDirectly() {
+        val channel = InstrumentationRegistry.getArguments().getString("directCodecChannel")
+        assumeTrue(!channel.isNullOrBlank())
+        val (variant, segment) = runBlocking { capture(requireNotNull(channel)) }
+        val source = segment.inputStream()
+        val input = DefaultExtractorInput({ dst, at, n -> source.read(dst, at, minOf(n, 32768)) }, 0, segment.size.toLong())
+        val extractor = NativeHlsExtractorFactory().createExtractor(
+            Uri.parse("https://example.invalid/capture.ts"), variant, null,
+            TimestampAdjuster(0), emptyMap(), input, PlayerId.UNSET,
+        ) as NativeTsExtractor
+        val video = NativeTransportTest.Output()
+        val other = NativeTransportTest.Output()
+        var avc: Format? = null
+        val track = object : androidx.media3.extractor.TrackOutput by video {
+            override fun format(format: Format) {
+                check(format.sampleMimeType == "video/avc")
+                avc = format
+            }
+        }
+        extractor.init(object : androidx.media3.extractor.ExtractorOutput by other {
+            override fun track(id: Int, type: Int) =
+                if (type == androidx.media3.common.C.TRACK_TYPE_VIDEO) track else other
+        })
+        while (extractor.read(input)) Unit
+        check(extractor.mergedPackets > 0 && video.events.isNotEmpty())
+        val format = requireNotNull(avc)
+        val media = android.media.MediaFormat.createVideoFormat("video/avc", format.width, format.height)
+        format.initializationData.forEachIndexed { index, bytes ->
+            media.setByteBuffer("csd-$index", ByteBuffer.wrap(bytes))
+        }
+        val bytes = video.data.toByteArray()
+        val codec = android.media.MediaCodec.createDecoderByType("video/avc")
+        try {
+            codec.configure(media, null, null, 0)
+            codec.start()
+            val info = android.media.MediaCodec.BufferInfo()
+            var queued = 0
+            val decoded = mutableListOf<Long>()
+            val start = SystemClock.elapsedRealtime()
+            val cpu = android.os.Debug.threadCpuTimeNanos()
+            while (true) {
+                check(SystemClock.elapsedRealtime() - start < 15000) { "Decoder stalled" }
+                val slot = if (queued <= video.events.size) codec.dequeueInputBuffer(1000) else -1
+                if (slot >= 0) {
+                    if (queued == video.events.size) {
+                        codec.queueInputBuffer(slot, 0, 0, 0, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    } else {
+                        val (pts, size, end) = video.events[queued]
+                        requireNotNull(codec.getInputBuffer(slot)).put(bytes, end - size, size)
+                        codec.queueInputBuffer(slot, 0, size, pts, 0)
+                    }
+                    queued++
+                }
+                val out = codec.dequeueOutputBuffer(info, 1000)
+                if (out >= 0) {
+                    if (info.size > 0) decoded.add(info.presentationTimeUs)
+                    codec.releaseOutputBuffer(out, false)
+                    if (info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                }
+            }
+            val cpuUs = (android.os.Debug.threadCpuTimeNanos() - cpu) / 1000
+            Log.i("IngestTest", "direct=${codec.name} input=${video.events.size} output=${decoded.size} wallMs=${SystemClock.elapsedRealtime() - start} feederCpuUs=$cpuUs")
+            assertEquals(video.events.map { it.first }.sorted(), decoded.sorted())
+        } finally {
+            codec.release()
         }
     }
 

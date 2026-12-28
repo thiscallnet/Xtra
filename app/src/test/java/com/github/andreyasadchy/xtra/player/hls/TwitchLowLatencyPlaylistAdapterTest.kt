@@ -8,6 +8,19 @@ import org.junit.Test
 class TwitchLowLatencyPlaylistAdapterTest {
 
     @Test
+    fun unchangedCrLfPlaylistKeepsOriginalTextAndLastSixValidDurations() {
+        val raw = buildString {
+            append("#EXTM3U\r\n#EXT-X-TARGETDURATION:9\r\n")
+            for (seconds in listOf(9, 1, 2, 3, 0, 4, 5, 6)) {
+                append(" #EXTINF:$seconds,live \r\n$seconds.ts\r\n")
+            }
+        }
+        val result = TwitchLowLatencyPlaylistAdapter.adapt(raw, enabled = false)
+        org.junit.Assert.assertSame(raw, result.playlistText)
+        assertEquals(3_500L, result.diagnostics.averageSegmentDurationMs)
+    }
+
+    @Test
     fun lowLatencyKeepsPrefetchOutsideCommittedSegmentSequence() {
         val result = TwitchLowLatencyPlaylistAdapter.adapt(
             playlist(

@@ -40,8 +40,8 @@ class VaftAdPreviewView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
 ) : FrameLayout(context, attrs, defStyleAttr) {
-    private val playerView: PlayerView
-    private val label: TextView
+    private lateinit var playerView: PlayerView
+    private lateinit var label: TextView
     private val marginPx = (MARGIN_DP * resources.displayMetrics.density).toInt()
     private val touchSlop = TOUCH_SLOP_DP * resources.displayMetrics.density
     private var runtime: StreamMedia3Runtime? = null
@@ -67,9 +67,6 @@ class VaftAdPreviewView @JvmOverloads constructor(
     }
 
     init {
-        inflate(context, R.layout.view_vaft_ad_preview, this)
-        playerView = findViewById(R.id.vaftAdPreviewPlayer)
-        label = findViewById(R.id.vaftAdPreviewLabel)
         setBackgroundResource(R.drawable.vaft_ad_preview_background)
         val radius = 6 * resources.displayMetrics.density
         outlineProvider = object : ViewOutlineProvider() {
@@ -87,6 +84,11 @@ class VaftAdPreviewView @JvmOverloads constructor(
         removeCallbacks(delayedRelease)
         if (player != null && sourceUri == uri) return
         release()
+        if (!::playerView.isInitialized) {
+            inflate(context, R.layout.view_vaft_ad_preview, this)
+            playerView = findViewById(R.id.vaftAdPreviewPlayer)
+            label = findViewById(R.id.vaftAdPreviewLabel)
+        }
         this.runtime = runtime
         sourceUri = uri
         val id = "$MEDIA_ID_PREFIX${UUID.randomUUID()}"

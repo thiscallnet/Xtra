@@ -187,8 +187,14 @@ internal class NativeTsExtractor(
             return true
         }
         val avc = video
-        val merged = if (avc != null) {
+        val merged = if (avc != null && count > 1) {
             NativeTransport.compactBytes(bytes, count, videoPid, runs)
+        } else if (avc != null) {
+            // Short reads have nothing to compact. Avoid a JNI pin and result copy.
+            if (videoPid !in 16..8190 || bytes[0] != 0x47.toByte()) return handOff(input, length)
+            val pidAndFlags = (bytes[1].toInt() shl 8) or (bytes[2].toInt() and 255)
+            runs[0] = if (pidAndFlags == videoPid && bytes[3].toInt() and 0xf0 == 0x10) 1 else 0
+            0
         } else if ((0 until count).any { bytes[it * PACKET] != 0x47.toByte() }) -1 else 0
         if (merged < 0) return handOff(input, length)
         val packet = packetInput?.takeIf { it.source === input } ?: PacketInput(input).also { packetInput = it }
@@ -196,7 +202,7 @@ internal class NativeTsExtractor(
         while (index < count) {
             offset = index * PACKET
             val run = runs[index].toInt() and 0xff
-            if (run > 1 && avc != null) {
+            if (run > 0 && avc != null) {
                 payload.reset(bytes, offset + 4 + run * (PACKET - 4))
                 payload.position = offset + 4
                 avc.consume(payload, 0)

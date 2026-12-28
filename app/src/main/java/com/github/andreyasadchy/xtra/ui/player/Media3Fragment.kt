@@ -133,6 +133,24 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var openingController: ListenableFuture<MediaController>? = null
+
+    internal fun prepareLiveController(context: android.content.Context) {
+        val app = context.applicationContext
+        openingController = MediaController.Builder(app, SessionToken(app, ComponentName(app, PlaybackService::class.java)))
+            .setListener(mediaControllerListener).buildAsync()
+    }
+
+    internal fun releaseOpeningController() {
+        openingController?.let { MediaController.releaseFuture(it) }
+        openingController = null
+    }
+
+    override fun onDestroy() {
+        releaseOpeningController()
+        super.onDestroy()
+    }
+
     private var offlineLiveRestartAtMs: Long? = null
     private var clipPreparationJob: Job? = null
     private var clipPreparationSnackbar: Snackbar? = null
@@ -203,6 +221,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             command: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
+            if (openingController != null) return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
             if (command.customAction == PlaybackService.SYSTEM_QUALITY_CHANGED && isAdded && view != null) {
                 viewModel.restoredQualityBootstrapConsumed = true
                 invalidateResumeQualityConfirmation("system_audio_mode")
@@ -1223,7 +1242,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         updateVaftAdPreview()
         logVideoSurfaceBinding("on_start", player, videoOutputView)
         controllerFuture?.let { MediaController.releaseFuture(it) }
-        val future = MediaController.Builder(
+        val early = openingController
+        openingController = null
+        val connected = early?.takeUnless {
+            it.isCancelled || (it.isDone && runCatching { it.get().isConnected }.getOrNull() != true)
+        }
+        if (early != null && connected == null) MediaController.releaseFuture(early)
+        val future = connected ?: MediaController.Builder(
             requireContext(),
             if (clipWindow != null) clipSession().token else SessionToken(
                 requireContext(),
@@ -6191,6 +6216,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun close() {
+        releaseOpeningController()
+        pendingStreamUrl?.request?.cancel()
         // A deep link can replace a pending restored fragment before it attaches.
         if (!isAdded) return
         viewModel.pendingVodStartupPositionMs = null

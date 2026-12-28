@@ -1471,17 +1471,20 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             }
             with(playerControls) {
                 if (videoType != OFFLINE_VIDEO) {
-                    val castSetup = androidx.media3.cast.MediaRouteButtonFactory.setUpMediaRouteButton(requireContext(), hudCastButton)
-                    hudCastButton.isEnabled = false
-                    castSetup.addListener({
-                        if (_binding?.playerControls?.hudCastButton === hudCastButton) {
-                            hudCastButton.isEnabled = runCatching { castSetup.get() }.isSuccess
-                            hudCastButton.visibility = if (hudCastButton.isEnabled) View.VISIBLE else View.GONE
-                            root.requestLayout()
-                        }
-                    }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
-                } else {
-                    hudCastButton.visibility = View.GONE
+                    val controls = playerControls
+                    root.post {
+                        if (_binding?.playerControls !== controls) return@post
+                        val button = controls.root.inflateCastButton()
+                        button.isEnabled = false
+                        val setup = androidx.media3.cast.MediaRouteButtonFactory.setUpMediaRouteButton(requireContext(), button)
+                        setup.addListener({
+                            if (_binding?.playerControls === controls) {
+                                button.isEnabled = runCatching { setup.get() }.isSuccess
+                                button.visibility = if (button.isEnabled) View.VISIBLE else View.GONE
+                                controls.root.requestLayout()
+                            }
+                        }, androidx.core.content.ContextCompat.getMainExecutor(requireContext()))
+                    }
                 }
                 playPause.setOnClickListener {
                     showController(force = true)
@@ -2178,7 +2181,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     else -> null
                 }
                 if (fragment != null) {
-                    if (BuildConfig.DEBUG && videoType == STREAM && savedInstanceState == null) {
+                    if (videoType == STREAM && savedInstanceState == null && !requireArguments().getBoolean(KEY_RESTORED_PLAYBACK)) {
                         fragment.streamTapMs = arguments?.getLong(KEY_TAP_ELAPSED_MS, -1L) ?: -1L
                     }
                     childFragmentManager.beginTransaction().replace(R.id.chatFragmentContainer, fragment).commit()

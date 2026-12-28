@@ -355,6 +355,7 @@ class PlayerHudEditorFragment : Fragment() {
         }
         previewBinding = PlayerLayoutBinding.inflate(inflater.cloneInContext(editorContext), previewContainer, false)
         preview = previewBinding.root
+        preview.inflateCastButton()
         preview.visibility = View.VISIBLE
         // The picker and inspector provide keyboard/accessibility editing.
         // Preview buttons select geometry by touch rather than play video.

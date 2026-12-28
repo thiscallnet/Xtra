@@ -453,6 +453,30 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
+        // The session manager joins an already active spec. Let transport and
+        // history run while the composer and timeline are being constructed.
+        if (streamTapMs > 0 && savedInstanceState == null && requireContext().prefs().isChatEnabled() &&
+            !hasPendingStreamIdUpdate && viewModel.activeChatMode is ChatViewModel.ActiveChatMode.Live
+        ) {
+            val args = requireArguments()
+            val id = args.getString(KEY_CHANNEL_ID)
+            val login = args.getString(KEY_CHANNEL_LOGIN)
+            if (shouldUseChatV2ForLive(args.getBoolean(KEY_IS_LIVE), id, login)) {
+                val app = requireContext().applicationContext as XtraApp
+                val spec = liveV2Spec(requireNotNull(id), requireNotNull(login))
+                // Cancel a queued start if this view is replaced before the manager accepts it.
+                // The manager continues to own the resulting session across view recreation.
+                viewLifecycleOwner.lifecycleScope.launch(Dispatchers.Default) {
+                    try {
+                        app.xtraModule.chatSessionManager.start(spec)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        Log.e("ChatV2", "Unable to start live v2 chat early", error)
+                    }
+                }
+            }
+        }
         _binding = FragmentChatBinding.inflate(inflater, container, false)
         channelPointsBalanceAnimator = ChannelPointsBalanceAnimator(
             binding.channelPointsIcon,
@@ -609,9 +633,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        if (com.github.andreyasadchy.xtra.BuildConfig.DEBUG && streamTapMs > 0) {
-            val tap = streamTapMs
-            streamTapMs = -1L
+        val tap = streamTapMs
+        streamTapMs = -1L
+        if (com.github.andreyasadchy.xtra.BuildConfig.DEBUG && tap > 0) {
             traceFirstChatRow(binding.recyclerView, tap)
         }
         updateTranslationTarget()

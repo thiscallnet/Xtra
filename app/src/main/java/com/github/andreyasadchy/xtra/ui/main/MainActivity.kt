@@ -950,6 +950,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        // A paused window may never receive the next animation frame.
+        pendingPlayerCommit?.run()
+        super.onPause()
+    }
+
     override fun onStop() {
         prefs.unregisterOnSharedPreferenceChangeListener(anonymousModeProfilePreferenceListener)
         appBackgroundController.stop()
@@ -1570,7 +1576,7 @@ class MainActivity : AppCompatActivity() {
         (playerFragment as? Media3PlayerFragment)?.close()
         val fragment = Media3Fragment.newInstance(stream, tapElapsedMs)
         fragment.pendingStreamUrl = selected
-        startPlayer(fragment)
+        startPlayer(fragment, showOpeningFrame = !audioOnly && !openChat)
         if (openChat) binding.root.postDelayed({ (playerFragment as? Media3PlayerFragment)?.showChat() }, 500L)
         if (audioOnly) requestAudioOnlyPlayback()
     }
@@ -1622,8 +1628,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun backendForPlayerFragment(fragment: Fragment): PlaybackBackend = PlaybackBackend.MEDIA3
 
-    private fun startPlayer(fragment: Fragment) {
+    private var pendingPlayerCommit: Runnable? = null
+
+    private fun startPlayer(fragment: Fragment, showOpeningFrame: Boolean = false) {
         playbackRestoreGeneration++
+        (playerFragment as? Media3Fragment)?.releaseOpeningController()
         // A second tap can supersede an asynchronous commit before onCreate takes ownership.
         (playerFragment as? Media3PlayerFragment)?.pendingStreamUrl?.request?.cancel()
         val backend = backendForPlayerFragment(fragment)
@@ -1634,6 +1643,7 @@ class MainActivity : AppCompatActivity() {
             )
         }
         playerFragment = fragment
+        pendingPlayerCommit?.run()
         PlaybackRuntimeDiagnostic.setActive(playbackDiagnosticOwner, backend)
         viewModel.isPlayerOpened = true
         val transaction = supportFragmentManager.beginTransaction()
@@ -1644,6 +1654,37 @@ class MainActivity : AppCompatActivity() {
             // synchronously so the transformed old player cannot draw one more frame over the
             // new player's handoff cover.
             transaction.commitNow()
+        } else if (showOpeningFrame && fragment is Media3Fragment && binding.playerContainer.isShown &&
+            lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+            !supportFragmentManager.isStateSaved
+        ) {
+            val container = binding.playerContainer
+            val shell = android.widget.FrameLayout(this).apply {
+                setBackgroundColor(Color.BLACK)
+                isClickable = true
+                addView(android.widget.ProgressBar(context), android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER,
+                ))
+            }
+            container.addView(shell)
+            transaction.runOnCommit { container.removeView(shell) }
+            // Schedule the asynchronous commit in the animation phase. Traversal
+            // can submit the opening frame before FragmentManager inflates the HUD.
+            val commit = object : Runnable {
+                override fun run() {
+                    if (pendingPlayerCommit !== this) return
+                    pendingPlayerCommit = null
+                    container.removeCallbacks(this)
+                    if (playerFragment !== fragment) {
+                        container.removeView(shell)
+                        return
+                    }
+                    transaction.commit()
+                }
+            }
+            pendingPlayerCommit = commit
+            container.postOnAnimation(commit)
+            fragment.prepareLiveController(this)
         } else {
             transaction.commit()
         }
@@ -1694,6 +1735,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         playerFragment = null
+        pendingPlayerCommit?.run()
         PlaybackRuntimeDiagnostic.clear(playbackDiagnosticOwner)
         viewModel.isPlayerOpened = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {

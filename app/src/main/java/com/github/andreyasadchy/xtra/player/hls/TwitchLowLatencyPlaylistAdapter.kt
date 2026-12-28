@@ -71,25 +71,33 @@ object TwitchLowLatencyPlaylistAdapter {
         enabled: Boolean,
         suppressTranslation: Boolean = false,
     ): TwitchPlaylistAdaptation {
-        val rawLines = splitLines(raw)
-        val lines = rawLines.map(::normalizeLine)
-        val normalizedText = if (lines == rawLines) raw else lines.joinToString("\n")
+        var changed = false
+        val lines = raw.lineSequence().map { line ->
+            val trimmed = line.trim()
+            val normalized = normalizeLine(trimmed)
+            if (normalized != trimmed) changed = true
+            normalized
+        }.toList()
+        val normalizedText = if (changed) lines.joinToString("\n") else raw
 
         val targetDurationMs = lines.firstNotNullOfOrNull { line ->
             if (line.startsWith("#EXT-X-TARGETDURATION:")) {
                 targetDurationPattern.matchEntire(line)?.groupValues?.get(1)?.toLongOrNull()?.times(1000L)
             } else null
         }
-        val durations = lines.mapNotNull { line ->
-            if (line.startsWith(EXTINF_PREFIX)) {
-                extInfPattern.matchEntire(line)?.groupValues?.get(1)?.toDoubleOrNull()
-                ?.takeIf { it.isFinite() && it > 0.0 }
-            } else null
+        val recentDurations = ArrayList<Double>(6)
+        for (i in lines.indices.reversed()) {
+            val line = lines[i]
+            if (!line.startsWith(EXTINF_PREFIX)) continue
+            val duration = extInfPattern.matchEntire(line)?.groupValues?.get(1)?.toDoubleOrNull() ?: continue
+            if (duration.isFinite() && duration > 0.0) recentDurations.add(duration)
+            if (recentDurations.size == 6) break
         }
-        val recentDurations = durations.takeLast(6)
+        recentDurations.reverse()
         val averageDurationMs = recentDurations.averageOrNull()?.times(1000.0)?.toLong()
-        val prefetchLines = lines.filter { it.startsWith(PREFETCH_TAG) }
-        val prefetchUris = prefetchLines.map { it.substring(PREFETCH_TAG.length).trim() }
+        val prefetchUris = lines.mapNotNull {
+            if (it.startsWith(PREFETCH_TAG)) it.substring(PREFETCH_TAG.length).trim() else null
+        }
         val standardLowLatency = lines.any { line ->
             line.startsWith("#EXT-X-PART:") || line.startsWith("#EXT-X-PRELOAD-HINT:")
         }
@@ -99,7 +107,7 @@ object TwitchLowLatencyPlaylistAdapter {
         val discontinuityBeforePrefetch = hasDiscontinuityBeforePrefetch(lines)
         val rawVaftBoundary = lines.any(::isTwitchVaftDateRange) ||
             lastCommittedSegmentTitle(lines)?.let { TwitchVaftDetector.isVaftTitle(it) } == true
-        val prefetchDetected = prefetchLines.isNotEmpty()
+        val prefetchDetected = prefetchUris.isNotEmpty()
         val suppressed = prefetchDetected &&
             (suppressTranslation || rawVaftBoundary || discontinuityBeforePrefetch)
         val estimatedDuration = estimateUpcomingDuration(recentDurations)
@@ -136,7 +144,7 @@ object TwitchLowLatencyPlaylistAdapter {
             diagnostics = TwitchHlsPlaylistDiagnostics(
                 declaredTargetDurationMs = targetDurationMs,
                 averageSegmentDurationMs = averageDurationMs,
-                twitchPrefetchCount = prefetchLines.size,
+                twitchPrefetchCount = prefetchUris.size,
                 twitchPrefetchDetected = prefetchDetected,
                 twitchPrefetchTranslated = translated,
                 twitchPrefetchSuppressed = suppressed,
@@ -320,9 +328,6 @@ object TwitchLowLatencyPlaylistAdapter {
         val end = minOf(query, fragment)
         return end >= 3 && uri.regionMatches(end - 3, ".ts", 0, 3, ignoreCase = true)
     }
-
-    private fun splitLines(raw: String): List<String> =
-        raw.replace("\r\n", "\n").replace('\r', '\n').split('\n').map(String::trim)
 
     private fun formatSeconds(value: Double): String =
         String.format(Locale.US, "%.3f", value)
