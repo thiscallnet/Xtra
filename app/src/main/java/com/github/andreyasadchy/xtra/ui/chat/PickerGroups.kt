@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
 import com.github.andreyasadchy.xtra.model.chat.Emote
+import com.github.andreyasadchy.xtra.model.chat.RecentEmote
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 
 internal enum class PickerGroup(val provider: String, val scope: ChatEmoteScope? = null) {
@@ -33,3 +34,21 @@ internal fun channelPickerItems(twitch: List<Emote>, thirdParty: List<Emote>): L
 
 internal fun providerGroups(emotes: List<Emote>) =
     emotes.filterNot { it.name.isNullOrBlank() }.groupBy(Emote::pickerGroup).toSortedMap()
+
+internal inline fun recentPickerItems(recents: List<RecentEmote>, catalog: () -> List<Emote>): List<Emote> {
+    if (recents.isEmpty()) return emptyList()
+    val current = catalog()
+    if (recents.size == 1) return listOfNotNull(current.find { it.name == recents.first().name })
+
+    // Index just the requested names. Removing a name on its first match preserves provider priority.
+    val remaining = recents.mapTo(HashSet()) { it.name }
+    val matches = HashMap<String, Emote>()
+    for (emote in current) {
+        val name = emote.name ?: continue
+        if (remaining.remove(name)) {
+            matches[name] = emote
+            if (remaining.isEmpty()) break
+        }
+    }
+    return recents.mapNotNull { matches[it.name] }
+}

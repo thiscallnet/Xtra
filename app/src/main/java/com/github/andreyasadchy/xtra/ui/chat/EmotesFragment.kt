@@ -518,9 +518,8 @@ class EmotesFragment : Fragment() {
         groupedAdapter: GroupedEmotesAdapter? = null,
     ) {
         val list = when (section) {
-            EmotePickerSection.RECENTS -> {
-                val current = pickerCatalog?.all ?: viewModel.currentPickerEmotes()
-                recentEmotes.mapNotNull { recent -> current.find { it.name == recent.name } }
+            EmotePickerSection.RECENTS -> recentPickerItems(recentEmotes) {
+                pickerCatalog?.all ?: viewModel.currentPickerEmotes()
             }
             EmotePickerSection.TWITCH -> pickerCatalog?.twitchForDisplay ?: viewModel.twitchPickerEmotes()
             EmotePickerSection.CHANNEL -> if (usesV2 && pickerCatalog == null) emptyList() else channelPickerItems(
