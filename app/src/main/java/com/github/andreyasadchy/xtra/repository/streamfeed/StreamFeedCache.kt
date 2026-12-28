@@ -270,7 +270,9 @@ class StreamFeedCache(
         database.runInTransaction {
             dao.state(feedKey.value)?.let { state ->
                 dao.deleteItemsExceptGeneration(feedKey.value, state.activeGeneration)
-                dao.insertState(state.copy(staleTailRetainedAt = null))
+                if (state.staleTailRetainedAt != null) {
+                    dao.insertState(state.copy(staleTailRetainedAt = null))
+                }
             }
         }
     }
