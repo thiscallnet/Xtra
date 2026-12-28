@@ -45,6 +45,7 @@ import com.github.andreyasadchy.xtra.util.m3u8.VaftSegmentEvidenceRecorder
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import java.security.MessageDigest
+import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -720,7 +721,15 @@ class StreamMedia3Runtime(
         }.build().apply {
             setTrackSelectionParameters(trackSelectionParameters)
             volume = 0f
+            generation.previewPlayers[this] = Unit
         }
+    }
+
+    @Synchronized
+    internal fun isCurrentPreviewPlayer(player: ExoPlayer): Boolean {
+        val generation = currentGeneration ?: return false
+        return player in generation.previewPlayers &&
+            generation.configuration.fingerprint == configurationStore.current.fingerprint
     }
 
     @Synchronized
@@ -1082,6 +1091,9 @@ class StreamMedia3Runtime(
         val adaptiveLiveLoadControl: AdaptiveLiveLoadControl,
         val entries: StreamMedia3PreloadEntries<Entry> = StreamMedia3PreloadEntries(),
         val vaftWarmEntries: MutableMap<String, VaftWarmEntry> = ConcurrentHashMap(),
+        // A preview owns its decoder independently of the preload manager. Track factory
+        // membership without keeping released players alive or pinning retired generations.
+        val previewPlayers: WeakHashMap<ExoPlayer, Unit> = WeakHashMap(),
         var player: ExoPlayer? = null,
         val playbackOwnership: StreamMedia3PlaybackOwnership = StreamMedia3PlaybackOwnership(),
     )
