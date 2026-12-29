@@ -68,7 +68,7 @@ internal class VodPlaylistStorage(context: Context) {
                     emptyMap()
                 }
                 fun reference(uri: String): String = if (shared) docs.getValue(files.getValue(uri)).toString() else uri
-                val stored = playlist.copy(
+                val stored = if (!shared) playlist else playlist.copy(
                     initSegmentUri = playlist.initSegmentUri?.let(::reference),
                     segments = playlist.segments.map { it.copy(uri = reference(it.uri)) },
                 )
@@ -98,7 +98,9 @@ internal class VodPlaylistStorage(context: Context) {
                             }
                         ) throw DownloadStorageException("Saved VOD range changed")
                     }
-                    VodSegmentStore.writeAtomically(target, bytes)
+                    if (!target.isFile || target.length() != bytes.size.toLong() || !target.inputStream().use { it.matches(bytes) }) {
+                        VodSegmentStore.writeAtomically(target, bytes)
+                    }
                     target.path
                 }
                 docs to url

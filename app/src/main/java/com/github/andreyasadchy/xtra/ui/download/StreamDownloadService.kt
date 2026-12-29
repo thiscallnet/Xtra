@@ -18,7 +18,6 @@ import android.os.Binder
 import android.os.Build
 import android.os.IBinder
 import android.provider.DocumentsContract
-import android.util.Base64
 import android.util.JsonReader
 import android.util.JsonToken
 import android.util.Log
@@ -55,14 +54,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -1197,13 +1191,13 @@ class StreamDownloadService : LifecycleService() {
             }
         } else {
             if (isShared) {
-                openOutputStream(fileUri.toUri()).bufferedWriter()
+                openOutputStream(fileUri.toUri()).buffered()
             } else {
-                FileOutputStream(fileUri).bufferedWriter()
+                FileOutputStream(fileUri).buffered()
             }.use { writer ->
-                writer.write("{".also { position += 1 })
-                writer.write("\"video\":".also { position += it.length })
-                writer.write(
+                position += writer.writeChatText("{")
+                position += writer.writeChatText("\"video\":")
+                position += writer.writeChatText(
                     buildJsonObject {
                         offlineVideo.name?.let { put("title", it) }
                         offlineVideo.uploadDate?.let { put("uploadDate", it) }
@@ -1213,10 +1207,10 @@ class StreamDownloadService : LifecycleService() {
                         offlineVideo.gameId?.let { put("gameId", it) }
                         offlineVideo.gameSlug?.let { put("gameSlug", it) }
                         offlineVideo.gameName?.let { put("gameName", it) }
-                    }.toString().also { position += it.toByteArray().size }
+                    }.toString()
                 )
-                writer.write(",".also { position += 1 })
-                writer.write("\"liveStartTime\":\"$streamStartTime\"".also { position += it.length })
+                position += writer.writeChatText(",")
+                position += writer.writeChatText("\"liveStartTime\":\"$streamStartTime\"")
             }
         }
         downloadProgress.chatBytes = position
@@ -1247,17 +1241,17 @@ class StreamDownloadService : LifecycleService() {
         var position = downloadProgress.chatBytes
         var liveCommentsArrayStarted = downloadProgress.liveCommentsArrayStarted
         if (isShared) {
-            openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
+            openOutputStream(fileUri.toUri(), "wa").buffered()
         } else {
-            FileOutputStream(fileUri, true).bufferedWriter()
+            FileOutputStream(fileUri, true).buffered()
         }.use { writer ->
-            writer.write(",".also { position += 1 })
+            position += writer.writeChatText(",")
             if (!liveCommentsArrayStarted) {
                 liveCommentsArrayStarted = true
-                writer.write("\"liveComments\":".also { position += it.length })
-                writer.write("[".also { position += 1 })
+                position += writer.writeChatText("\"liveComments\":")
+                position += writer.writeChatText("[")
             }
-            writer.write(JsonPrimitive(message.fullMessage).toString().also { position += it.toByteArray().size })
+            position += writer.writeChatText(JsonPrimitive(message.fullMessage).toString())
         }
         if (downloadEmotes) {
             val chatMessage = when (message.command) {
@@ -1295,315 +1289,22 @@ class StreamDownloadService : LifecycleService() {
                 )
                 if (twitchEmotes.isNotEmpty() || twitchBadges.isNotEmpty() || cheerEmotes.isNotEmpty() || emotes.isNotEmpty()) {
                     if (isShared) {
-                        openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
+                        openOutputStream(fileUri.toUri(), "wa").buffered()
                     } else {
-                        FileOutputStream(fileUri, true).bufferedWriter()
+                        FileOutputStream(fileUri, true).buffered()
                     }.use { writer ->
-                        writer.write("]".also { position += 1 })
+                        position += writer.writeChatText("]")
                     }
                     liveCommentsArrayStarted = false
                 }
-                val requestSemaphore = Semaphore(10)
-                val mutexMap = mutableMapOf<Int, Mutex>()
-                val count = MutableStateFlow(0)
-                val twitchEmoteJobs = if (twitchEmotes.isNotEmpty()) {
-                    val lastIndex = twitchEmotes.lastIndex
-                    twitchEmotes.mapIndexed { index, emote ->
-                        requestSemaphore.acquire()
-                        launch(Dispatchers.IO) {
-                            val url = when (emoteQuality) {
-                                "4" -> emote.url4x ?: emote.url3x ?: emote.url2x ?: emote.url1x
-                                "3" -> emote.url3x ?: emote.url2x ?: emote.url1x
-                                "2" -> emote.url2x ?: emote.url1x
-                                else -> emote.url1x
-                            }!!
-                            val response = when {
-                                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                    val response = suspendCancellableCoroutine { continuation ->
-                                        val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                                        val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                            url,
-                                            xtraModule.httpExecutor.value,
-                                            NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                        ).build()
-                                        timeout.start(request, continuation)
-                                        request.start()
-                                        continuation.invokeOnCancellation {
-                                            request.cancel()
-                                            timeout.stop()
-                                        }
-                                    }
-                                    response.body
-                                }
-                                else -> {
-                                    okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                        response.body.source().readByteArray()
-                                    }
-                                }
-                            }
-                            val mutex = Mutex()
-                            if (count.value != index) {
-                                mutex.lock()
-                                mutexMap[index] = mutex
-                            }
-                            mutex.withLock {
-                                if (isShared) {
-                                    openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
-                                } else {
-                                    FileOutputStream(fileUri, true).bufferedWriter()
-                                }.use { writer ->
-                                    writer.write(",".also { position += 1 })
-                                    if (index == 0) {
-                                        writer.write("\"twitchEmotes\":".also { position += it.length })
-                                        writer.write("[".also { position += 1 })
-                                    }
-                                    writer.write(
-                                        buildJsonObject {
-                                            put("data", Base64.encodeToString(response, Base64.NO_WRAP or Base64.NO_PADDING))
-                                            put("id", emote.id)
-                                        }.toString().also { position += it.toByteArray().size }
-                                    )
-                                    if (index == lastIndex) {
-                                        writer.write("]".also { position += 1 })
-                                    }
-                                }
-                            }
-                            count.update { it + 1 }
-                            mutexMap.remove(count.value)?.unlock()
-                        }.also {
-                            it.invokeOnCompletion {
-                                requestSemaphore.release()
-                            }
-                        }
-                    }
-                } else null
-                val twitchBadgeJobs = if (twitchBadges.isNotEmpty()) {
-                    val offset = twitchEmotes.size
-                    val lastIndex = twitchBadges.lastIndex
-                    twitchBadges.mapIndexed { index, badge ->
-                        requestSemaphore.acquire()
-                        launch(Dispatchers.IO) {
-                            val url = when (emoteQuality) {
-                                "4" -> badge.url4x ?: badge.url3x ?: badge.url2x ?: badge.url1x
-                                "3" -> badge.url3x ?: badge.url2x ?: badge.url1x
-                                "2" -> badge.url2x ?: badge.url1x
-                                else -> badge.url1x
-                            }!!
-                            val response = when {
-                                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                    val response = suspendCancellableCoroutine { continuation ->
-                                        val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                                        val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                            url,
-                                            xtraModule.httpExecutor.value,
-                                            NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                        ).build()
-                                        timeout.start(request, continuation)
-                                        request.start()
-                                        continuation.invokeOnCancellation {
-                                            request.cancel()
-                                            timeout.stop()
-                                        }
-                                    }
-                                    response.body
-                                }
-                                else -> {
-                                    okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                        response.body.source().readByteArray()
-                                    }
-                                }
-                            }
-                            val mutex = Mutex()
-                            val mutexIndex = index + offset
-                            if (count.value != mutexIndex) {
-                                mutex.lock()
-                                mutexMap[mutexIndex] = mutex
-                            }
-                            mutex.withLock {
-                                if (isShared) {
-                                    openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
-                                } else {
-                                    FileOutputStream(fileUri, true).bufferedWriter()
-                                }.use { writer ->
-                                    writer.write(",".also { position += 1 })
-                                    if (index == 0) {
-                                        writer.write("\"twitchBadges\":".also { position += it.length })
-                                        writer.write("[".also { position += 1 })
-                                    }
-                                    writer.write(
-                                        buildJsonObject {
-                                            put("data", Base64.encodeToString(response, Base64.NO_WRAP or Base64.NO_PADDING))
-                                            put("setId", badge.setId)
-                                            put("version", badge.version)
-                                        }.toString().also { position += it.toByteArray().size }
-                                    )
-                                    if (index == lastIndex) {
-                                        writer.write("]".also { position += 1 })
-                                    }
-                                }
-                            }
-                            count.update { it + 1 }
-                            mutexMap.remove(count.value)?.unlock()
-                        }.also {
-                            it.invokeOnCompletion {
-                                requestSemaphore.release()
-                            }
-                        }
-                    }
-                } else null
-                val cheerEmoteJobs = if (cheerEmotes.isNotEmpty()) {
-                    val offset = twitchEmotes.size + twitchBadges.size
-                    val lastIndex = cheerEmotes.lastIndex
-                    cheerEmotes.mapIndexed { index, cheerEmote ->
-                        requestSemaphore.acquire()
-                        launch(Dispatchers.IO) {
-                            val url = when (emoteQuality) {
-                                "4" -> cheerEmote.url4x ?: cheerEmote.url3x ?: cheerEmote.url2x ?: cheerEmote.url1x
-                                "3" -> cheerEmote.url3x ?: cheerEmote.url2x ?: cheerEmote.url1x
-                                "2" -> cheerEmote.url2x ?: cheerEmote.url1x
-                                else -> cheerEmote.url1x
-                            }!!
-                            val response = when {
-                                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                    val response = suspendCancellableCoroutine { continuation ->
-                                        val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                                        val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                            url,
-                                            xtraModule.httpExecutor.value,
-                                            NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                        ).build()
-                                        timeout.start(request, continuation)
-                                        request.start()
-                                        continuation.invokeOnCancellation {
-                                            request.cancel()
-                                            timeout.stop()
-                                        }
-                                    }
-                                    response.body
-                                }
-                                else -> {
-                                    okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                        response.body.source().readByteArray()
-                                    }
-                                }
-                            }
-                            val mutex = Mutex()
-                            val mutexIndex = index + offset
-                            if (count.value != mutexIndex) {
-                                mutex.lock()
-                                mutexMap[mutexIndex] = mutex
-                            }
-                            mutex.withLock {
-                                if (isShared) {
-                                    openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
-                                } else {
-                                    FileOutputStream(fileUri, true).bufferedWriter()
-                                }.use { writer ->
-                                    writer.write(",".also { position += 1 })
-                                    if (index == 0) {
-                                        writer.write("\"cheerEmotes\":".also { position += it.length })
-                                        writer.write("[".also { position += 1 })
-                                    }
-                                    writer.write(
-                                        buildJsonObject {
-                                            put("data", Base64.encodeToString(response, Base64.NO_WRAP or Base64.NO_PADDING))
-                                            put("name", cheerEmote.name)
-                                            put("minBits", cheerEmote.minBits)
-                                            cheerEmote.color?.let { put("color", it) }
-                                        }.toString().also { position += it.toByteArray().size }
-                                    )
-                                    if (index == lastIndex) {
-                                        writer.write("]".also { position += 1 })
-                                    }
-                                }
-                            }
-                            count.update { it + 1 }
-                            mutexMap.remove(count.value)?.unlock()
-                        }.also {
-                            it.invokeOnCompletion {
-                                requestSemaphore.release()
-                            }
-                        }
-                    }
-                } else null
-                val emoteJobs = if (emotes.isNotEmpty()) {
-                    val offset = twitchEmotes.size + twitchBadges.size + cheerEmotes.size
-                    val lastIndex = emotes.lastIndex
-                    emotes.mapIndexed { index, emote ->
-                        requestSemaphore.acquire()
-                        launch(Dispatchers.IO) {
-                            val url = when (emoteQuality) {
-                                "4" -> emote.url4x ?: emote.url3x ?: emote.url2x ?: emote.url1x
-                                "3" -> emote.url3x ?: emote.url2x ?: emote.url1x
-                                "2" -> emote.url2x ?: emote.url1x
-                                else -> emote.url1x
-                            }!!
-                            val response = when {
-                                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> @SuppressLint("NewApi") {
-                                    val response = suspendCancellableCoroutine { continuation ->
-                                        val timeout = NetworkUtils.HttpEngineTimeout(HTTP_TIMEOUT)
-                                        val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                                            url,
-                                            xtraModule.httpExecutor.value,
-                                            NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                        ).build()
-                                        timeout.start(request, continuation)
-                                        request.start()
-                                        continuation.invokeOnCancellation {
-                                            request.cancel()
-                                            timeout.stop()
-                                        }
-                                    }
-                                    response.body
-                                }
-                                else -> {
-                                    okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                        response.body.source().readByteArray()
-                                    }
-                                }
-                            }
-                            val mutex = Mutex()
-                            val mutexIndex = index + offset
-                            if (count.value != mutexIndex) {
-                                mutex.lock()
-                                mutexMap[mutexIndex] = mutex
-                            }
-                            mutex.withLock {
-                                if (isShared) {
-                                    openOutputStream(fileUri.toUri(), "wa").bufferedWriter()
-                                } else {
-                                    FileOutputStream(fileUri, true).bufferedWriter()
-                                }.use { writer ->
-                                    writer.write(",".also { position += 1 })
-                                    if (index == 0) {
-                                        writer.write("\"emotes\":".also { position += it.length })
-                                        writer.write("[".also { position += 1 })
-                                    }
-                                    writer.write(
-                                        buildJsonObject {
-                                            put("data", Base64.encodeToString(response, Base64.NO_WRAP or Base64.NO_PADDING))
-                                            put("name", emote.name)
-                                            put("isZeroWidth", emote.isOverlayEmote)
-                                        }.toString().also { position += it.toByteArray().size }
-                                    )
-                                    if (index == lastIndex) {
-                                        writer.write("]".also { position += 1 })
-                                    }
-                                }
-                            }
-                            count.update { it + 1 }
-                            mutexMap.remove(count.value)?.unlock()
-                        }.also {
-                            it.invokeOnCompletion {
-                                requestSemaphore.release()
-                            }
-                        }
-                    }
-                } else null
-                twitchEmoteJobs?.joinAll()
-                twitchBadgeJobs?.joinAll()
-                cheerEmoteJobs?.joinAll()
-                emoteJobs?.joinAll()
+                position += appendChatAssets(
+                    twitchEmotes, twitchBadges, cheerEmotes, emotes, emoteQuality,
+                    fetch = { url -> xtraModule.fetchChatAsset(url, networkLibrary, okHttpClient, HTTP_TIMEOUT) },
+                    open = {
+                        if (isShared) openOutputStream(fileUri.toUri(), "wa")
+                        else FileOutputStream(fileUri, true)
+                    },
+                )
             }
         }
         downloadProgress.chatBytes = position

@@ -222,7 +222,16 @@ class VodPlaylistStorageTest {
                 assertEquals("2.ts", play())
                 assertEquals(true, fetched.isEmpty())
             }
-            val savedRange = File(dir, "2.m3u8").readText()
+            val manifest = File(dir, "2.m3u8")
+            val savedRange = manifest.readText()
+            if (provider == null) {
+                // An unchanged local resume should not replace the manifest.
+                assertEquals(true, manifest.setLastModified(1_600_000_000_000L))
+                val before = manifest.lastModified()
+                download(2, 2..4, 3)
+                assertEquals(before, manifest.lastModified())
+                assertEquals(savedRange, manifest.readText())
+            }
             val mismatch = runCatching { download(2, 1..3, 1) }.exceptionOrNull()
             assertEquals(true, mismatch is com.github.andreyasadchy.xtra.util.DownloadStorageException)
             assertEquals(savedRange, File(dir, "2.m3u8").readText())
