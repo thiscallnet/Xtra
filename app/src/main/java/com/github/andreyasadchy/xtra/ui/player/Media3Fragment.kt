@@ -10,7 +10,6 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -58,7 +57,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.SessionToken
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.github.andreyasadchy.xtra.BuildConfig
@@ -70,8 +68,6 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsField
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
-import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFilter
-import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFormatter
 import com.github.andreyasadchy.xtra.model.VideoQuality
 import com.github.andreyasadchy.xtra.model.PlaybackState
 import com.github.andreyasadchy.xtra.model.ui.Clip
@@ -2555,7 +2551,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
         val preferences = requireContext().prefs()
         if (!trigger.isEnabled(preferences)) return false
-        val assessment = assessPlaybackTroubleshooting(info, trigger.error ?: controller.playerError)
+        val assessment = requireContext().assessPlaybackTroubleshooting(
+            viewModel, info, trigger.error ?: controller.playerError,
+        )
         val triggerText = when (trigger) {
             is PlaybackTroubleshooterTrigger.RepeatedErrors ->
                 getString(R.string.playback_troubleshoot_repeated_errors, trigger.count)
@@ -2582,7 +2580,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val tokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
         val proxySettingsEnabled = viewModel.useCustomProxy || viewModel.usingProxy ||
             httpProxyEnabled || streamProxyEnabled || tokenProxyEnabled
-        val routeLabel = playbackTroubleshooterRouteLabel(info?.appProxyRoute)
+        val routeLabel = requireContext().playbackTroubleshooterRouteLabel(info?.appProxyRoute)
         val routeSnapshot = if (proxySettingsEnabled) {
             getString(
                 R.string.playback_troubleshoot_route_snapshot,
@@ -2655,7 +2653,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             openPlaybackTroubleshooterNetworkSettings(mediaId)
         }
         binding.copyDetails.setOnClickListener {
-            val report = playbackTroubleshootingReport(
+            val report = requireContext().playbackTroubleshootingReport(
+                viewModel = viewModel,
+                diagnosticsLogger = xtraModule.diagnosticsLogger,
                 trigger = triggerText,
                 assessment = assessment,
                 playerError = trigger.error ?: controller.playerError,
@@ -2690,128 +2690,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         playbackTroubleshooterDialog = dialog
         dialog.show()
         return true
-    }
-
-    private fun assessPlaybackTroubleshooting(
-        info: PlaybackVideoInfo?,
-        playerError: PlaybackException?,
-    ): PlaybackTroubleshootingAssessment {
-        val connectivityManager = context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val activeNetwork = connectivityManager?.activeNetwork
-        val networkCapabilities = if (connectivityManager != null && activeNetwork != null) {
-            connectivityManager.getNetworkCapabilities(activeNetwork)
-        } else {
-            null
-        }
-        if (connectivityManager != null && activeNetwork == null) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_no_network_title),
-                message = getString(R.string.playback_troubleshoot_no_network),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-        if (connectivityManager != null && (networkCapabilities == null ||
-            !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        )) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_unvalidated_network_title),
-                message = getString(R.string.playback_troubleshoot_unvalidated_network),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-
-        val errorCode = playerError?.errorCodeName.orEmpty().uppercase()
-        if (errorCode.contains("DECODING")) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_decoder_error_title),
-                message = getString(R.string.playback_troubleshoot_decoder_error),
-                action = PlaybackTroubleshooterAction.CHOOSE_QUALITY,
-            )
-        }
-
-        val recentLoadError = info?.takeIf {
-            it.lastLoadErrorAgeMs != null && it.lastLoadErrorAgeMs in 0L..PLAYBACK_TROUBLESHOOTER_RECENT_ERROR_MAX_AGE_MS
-        }
-        val httpStatus = recentLoadError?.lastLoadErrorHttpStatus
-        if (httpStatus != null) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_http_error_title),
-                message = getString(R.string.playback_troubleshoot_http_error, httpStatus),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-
-        val loadErrorType = recentLoadError?.lastLoadErrorType
-        val playerErrorTypes = generateSequence<Throwable>(playerError) { it.cause }
-            .map { it.javaClass.simpleName }
-            .toSet()
-        if (loadErrorType == "FileSystemException" || "FileSystemException" in playerErrorTypes) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_file_io_error_title),
-                message = getString(R.string.playback_troubleshoot_file_io_error),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-        if (loadErrorType?.endsWith("WaitingForVerifiedMediaException") == true) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_verified_media_title),
-                message = getString(
-                    if (info.lowLatencyRequested) {
-                        R.string.playback_troubleshoot_verified_media_low_latency
-                    } else {
-                        R.string.playback_troubleshoot_verified_media
-                    },
-                ),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-        val networkErrorMessage = when {
-            loadErrorType == "UnknownHostException" -> getString(R.string.playback_troubleshoot_dns_error)
-            loadErrorType == "SocketTimeoutException" || errorCode.contains("NETWORK_CONNECTION_TIMEOUT") ->
-                getString(R.string.playback_troubleshoot_timeout_error)
-            loadErrorType == "ConnectException" || errorCode.contains("NETWORK_CONNECTION_FAILED") ->
-                getString(R.string.playback_troubleshoot_connect_error)
-            loadErrorType == "SSLException" || loadErrorType == "SSLHandshakeException" ->
-                getString(R.string.playback_troubleshoot_tls_error)
-            else -> null
-        }
-        if (networkErrorMessage != null) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_network_error_title),
-                message = getString(R.string.playback_troubleshoot_network_error, networkErrorMessage),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-        if (loadErrorType != null) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_request_error_title),
-                message = getString(R.string.playback_troubleshoot_request_error),
-                action = PlaybackTroubleshooterAction.RETRY_STREAM,
-            )
-        }
-
-        val estimatedBandwidth = info?.bandwidthEstimateBitsPerSecond?.takeIf { it > 0L }
-        val selectedBitrate = info?.videoBitrate?.toLong()?.takeIf { it > 0L }
-            ?: viewModel.confirmedVideoQuality?.bitrate?.toLong()?.takeIf { it > 0L }
-            ?: viewModel.quality?.bitrate?.toLong()?.takeIf { it > 0L }
-        if (estimatedBandwidth != null && selectedBitrate != null &&
-            estimatedBandwidth.toDouble() < selectedBitrate.toDouble() * PLAYBACK_TROUBLESHOOTER_BANDWIDTH_RATIO
-        ) {
-            return PlaybackTroubleshootingAssessment(
-                title = getString(R.string.playback_troubleshoot_low_bandwidth_title),
-                message = getString(
-                    R.string.playback_troubleshoot_low_bandwidth,
-                ),
-                action = PlaybackTroubleshooterAction.TRY_AUTO,
-            )
-        }
-
-        return PlaybackTroubleshootingAssessment(
-            title = getString(R.string.playback_troubleshoot_unknown_cause_title),
-            message = getString(R.string.playback_troubleshoot_unknown_cause),
-            action = PlaybackTroubleshooterAction.RETRY_STREAM,
-        )
     }
 
     private fun testPlaybackWithoutProxy() {
@@ -2911,57 +2789,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             )
             PlaybackTroubleshooterAction.CHOOSE_QUALITY -> showQualityDialog()
             PlaybackTroubleshooterAction.RETRY_STREAM -> restartPlayer("troubleshooter_retry")
-        }
-    }
-
-    private fun playbackTroubleshooterRouteLabel(route: String?): String = when (route?.uppercase()) {
-        "PROXY" -> getString(R.string.playback_troubleshoot_proxy_route)
-        "DIRECT" -> getString(R.string.playback_troubleshoot_direct_route)
-        "NOT_TARGETED" -> getString(R.string.playback_troubleshoot_not_targeted_route)
-        else -> getString(R.string.playback_troubleshoot_unknown_value)
-    }
-
-    private fun playbackTroubleshootingReport(
-        trigger: String,
-        assessment: PlaybackTroubleshootingAssessment,
-        playerError: PlaybackException?,
-        info: PlaybackVideoInfo?,
-        viewMetrics: PlaybackVideoViewMetrics,
-    ): String = buildString {
-        val playerErrorCauses = generateSequence<Throwable>(playerError) { it.cause }
-            .map { it.javaClass.simpleName }
-            .take(6)
-            .joinToString(">")
-        val environment = xtraModule.diagnosticsLogger.environment()
-        appendLine(getString(R.string.playback_troubleshoot_copy_header))
-        appendLine("trigger=$trigger")
-        appendLine("assessment=${assessment.message}")
-        appendLine("playerError=${playerError?.errorCodeName ?: "unknown"} causeChain=${playerErrorCauses.ifBlank { "unknown" }}")
-        appendLine("app=${environment.appVersion} build=${environment.appBuild} Android API=${environment.androidApi}")
-        appendLine("device=${environment.deviceModel}")
-        appendLine("httpProxyEnabled=${requireContext().prefs().httpProxyEnabled()}")
-        appendLine("streamProxyConfigured=${requireContext().prefs().getBoolean(C.PLAYER_STREAM_PROXY, false)}")
-        appendLine("customStreamProxyEnabled=${viewModel.useCustomProxy}")
-        appendLine("fallbackPlaylistProxyActive=${viewModel.usingProxy}")
-        appendLine(
-            "proxyPlaybackAccessTokenEnabled=" +
-                requireContext().prefs().getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false),
-        )
-        appendLine("customStreamProxyIndex=${if (viewModel.useCustomProxy) viewModel.customStreamProxyIndex else "none"}")
-        appendLine(
-            "lastPlaylistRequestRoute=${info?.appProxyRoute ?: "unknown"} " +
-                "requestType=${info?.lastStreamRequestType ?: "unknown"}",
-        )
-        appendLine(info?.toSanitizedText(viewMetrics, requireContext()) ?: getString(R.string.playback_troubleshoot_details_unavailable))
-        appendLine()
-        appendLine(getString(R.string.playback_troubleshoot_recent_logs))
-        val playbackLogs = xtraModule.diagnosticsLogger.snapshot(
-            DiagnosticsFilter(categories = setOf(DiagnosticsCategory.PLAYBACK)),
-        ).take(80).asReversed()
-        if (playbackLogs.isEmpty()) {
-            append(getString(R.string.playback_troubleshoot_logs_not_captured))
-        } else {
-            playbackLogs.forEach { appendLine(DiagnosticsFormatter.formatEntry(it)) }
         }
     }
 
@@ -4023,7 +3850,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             if (liveRewindFallbackStage == LiveRewindFallbackStage.DIRECT_SOURCE) {
                 if (
                     !liveRewindPrimaryReady && primaryUrl != null &&
-                    isFailedLiveRewindPrimaryManifest(error, primaryUrl)
+                    isFailedLiveRewindPrimaryManifest(error, primaryUrl, player)
                 ) {
                     val targetPositionMs = liveRewindFallbackPositionMs
                     liveRewindFallbackStage = LiveRewindFallbackStage.USHER
@@ -4046,7 +3873,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
             if (
                 !liveRewindPrimaryReady && primaryUrl != null &&
-                isFailedLiveRewindPrimaryManifest(error, primaryUrl)
+                isFailedLiveRewindPrimaryManifest(error, primaryUrl, player)
             ) {
                 val sourceUrl = liveRewindDirectPlaylistUrl(vod.animatedPreviewUrl, "chunked")
                 val targetPositionMs = liveRewindFallbackPositionMs
@@ -4146,26 +3973,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private fun removeUnavailableDirectQuality(url: String) {
         viewModel.qualities = viewModel.qualities?.filterNot { it.url == url }
         refreshOpenQualityDialog()
-    }
-
-    private fun isFailedLiveRewindPrimaryManifest(error: PlaybackException, primaryUrl: String): Boolean {
-        if (
-            player?.currentMediaItem?.localConfiguration?.uri?.toString() == primaryUrl &&
-            (
-                error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
-                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED
-                )
-        ) return true
-
-        val expected = primaryUrl.toUri()
-        return generateSequence(error as Throwable?) { it.cause }
-            .take(12)
-            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>()
-            .any { cause ->
-                (cause.responseCode == 403 || cause.responseCode == 404 || cause.responseCode == 410) &&
-                    cause.dataSpec.uri.host.equals(expected.host, ignoreCase = true) &&
-                    cause.dataSpec.uri.path == expected.path
-            }
     }
 
     override suspend fun returnToLivePlayback(): Boolean {
@@ -4961,16 +4768,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
     }
 
-    private fun sameLogicalVideoQuality(left: VideoQuality, right: VideoQuality): Boolean {
-        if (!left.name.equals(right.name, ignoreCase = true)) return false
-        if (left.bitrate != null && right.bitrate != null && left.bitrate != right.bitrate) return false
-        val leftCodecs = left.codecs?.takeIf(String::isNotBlank) ?: return true
-        val rightCodecs = right.codecs?.takeIf(String::isNotBlank) ?: return true
-        return leftCodecs.split(',').map(String::trim).any { wanted ->
-            rightCodecs.split(',').map(String::trim).any { it.equals(wanted, ignoreCase = true) }
-        }
-    }
-
     private fun applyConfirmedResumeQualityMismatch(
         quality: VideoQuality,
         controller: MediaController,
@@ -5242,7 +5039,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             viewModel.confirmedVideoQualitySourceUri == currentMediaItem.localConfiguration?.uri?.toString() &&
             requestedVideoQualityMatches(requestedQuality, confirmedQuality, currentPlayer)) return true
         if (currentMediaItem.localConfiguration?.uri?.toString() == viewModel.primaryQualityCatalogUri &&
-            hasUnambiguousSelectedMasterQuality(requestedQuality, currentPlayer)
+            hasUnambiguousSelectedMasterQuality(requestedQuality, currentPlayer, viewModel.qualities)
         ) return true
         // The service already selected the committed VAFT rendition. Its decoder
         // callback can arrive after the quality-list response. Use the selected
@@ -5257,76 +5054,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     desired.matches(format)
             }
         }
-    }
-
-    private fun hasUnambiguousSelectedMasterQuality(
-        requested: VideoQuality,
-        currentPlayer: Player,
-    ): Boolean {
-        val requestedName = requested.name?.takeIf(String::isNotBlank) ?: return false
-        val qualityCatalog = viewModel.qualities?.filter { !it.url.isNullOrBlank() } ?: return false
-        val matchingCatalogEntries = qualityCatalog.filter { candidate ->
-            candidate.name.equals(requestedName, ignoreCase = true) &&
-                videoCodecFamiliesCompatible(requested.codecs, candidate.codecs) &&
-                frameRatesAgree(requested.frameRate, candidate.frameRate)
-        }
-        val selectedFormats = currentPlayer.currentTracks.groups.asSequence()
-            .filter { it.type == Media3C.TRACK_TYPE_VIDEO }
-            .flatMap { group ->
-                (0 until group.length).asSequence()
-                    .filter(group::isTrackSelected)
-                    .map { index -> group.getTrackFormat(index) }
-            }
-            .toList()
-        if (selectedFormats.size != 1) return false
-
-        val selectedFormat = selectedFormats.single()
-        val expectedHeight = requestedName.substringBefore('p', "").toIntOrNull()
-        val selectedFrameRate = selectedFormat.frameRate.takeIf { it > 0f }
-        val requestedBitrate = requested.bitrate?.takeIf { it > 0 }
-        val selectedBitrate = selectedFormat.bitrate.takeIf { it > 0 }
-        val selectedBitrateExceedsRequest = requestedBitrate != null && selectedBitrate != null &&
-            selectedBitrate > requestedBitrate
-        if (!selectedFormat.label.equals(requestedName, ignoreCase = true) ||
-            (expectedHeight != null && selectedFormat.height != expectedHeight) ||
-            !videoCodecFamiliesCompatible(requested.codecs, selectedFormat.codecs) ||
-            !frameRatesAgree(requested.frameRate, selectedFrameRate) ||
-            selectedBitrateExceedsRequest
-        ) return false
-
-        val identifiedCatalogEntry = when (matchingCatalogEntries.size) {
-            1 -> matchingCatalogEntries.single()
-            else -> matchingCatalogEntries.filter { candidate ->
-                candidate.bitrate != null && selectedFormat.bitrate > 0 &&
-                    candidate.bitrate == selectedFormat.bitrate
-            }.singleOrNull()
-        } ?: return false
-        return identifiedCatalogEntry.url == requested.url
-    }
-
-    private fun frameRatesAgree(first: Float?, second: Float?): Boolean =
-        first == null || second == null || kotlin.math.abs(first - second) < 1f
-
-    private fun videoCodecFamiliesCompatible(first: String?, second: String?): Boolean {
-        if (first.isNullOrBlank() || second.isNullOrBlank()) return true
-        fun families(codecs: String): Set<String> = codecs.split(',')
-            .map(String::trim)
-            .mapNotNull { codec ->
-                when {
-                    codec.startsWith("avc1", ignoreCase = true) || codec.startsWith("avc3", ignoreCase = true) ->
-                        codec.take(4).lowercase()
-                    codec.startsWith("hvc1", ignoreCase = true) || codec.startsWith("hev1", ignoreCase = true) ->
-                        codec.take(4).lowercase()
-                    codec.startsWith("av01", ignoreCase = true) -> codec.take(4).lowercase()
-                    codec.startsWith("vp08", ignoreCase = true) || codec.startsWith("vp09", ignoreCase = true) ->
-                        codec.take(4).lowercase()
-                    else -> null
-                }
-            }
-            .toSet()
-        val firstFamilies = families(first)
-        val secondFamilies = families(second)
-        return firstFamilies.isEmpty() || secondFamilies.isEmpty() || firstFamilies.any(secondFamilies::contains)
     }
 
     private fun requestedVideoQualityMatches(
@@ -7627,22 +7354,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 }
 
-private enum class PlaybackTroubleshooterAction {
-    TRY_AUTO,
-    CHOOSE_QUALITY,
-    RETRY_STREAM,
-}
-
-private data class PlaybackTroubleshootingAssessment(
-    val title: String,
-    val message: String,
-    val action: PlaybackTroubleshooterAction,
-)
-
 private const val PLAYBACK_TROUBLESHOOTER_LONG_BUFFERING_MS = 15_000L
 private const val PLAYBACK_TROUBLESHOOTER_REBUFFER_WINDOW_MS = 120_000L
 private const val PLAYBACK_TROUBLESHOOTER_REBUFFER_COUNT = 3
 private const val PLAYBACK_TROUBLESHOOTER_PROMPT_COOLDOWN_MS = 120_000L
 private const val PLAYBACK_TROUBLESHOOTER_INFO_TIMEOUT_MS = 700L
-private const val PLAYBACK_TROUBLESHOOTER_RECENT_ERROR_MAX_AGE_MS = 45_000L
-private const val PLAYBACK_TROUBLESHOOTER_BANDWIDTH_RATIO = 0.9
