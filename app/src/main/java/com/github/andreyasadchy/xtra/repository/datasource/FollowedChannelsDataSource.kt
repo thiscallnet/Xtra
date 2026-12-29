@@ -5,11 +5,9 @@ import kotlinx.coroutines.CancellationException
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.github.andreyasadchy.xtra.model.ui.User
-import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.repository.HelixRepository
 import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
-import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.util.C
 
 internal data class FollowedChannelCursor(var api: String? = null, var offset: String? = null) {
@@ -36,8 +34,6 @@ class FollowedChannelsDataSource(
     private val order: String,
     private val userId: String?,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
-    private val offlineVideosRepository: OfflineVideosRepository,
-    private val bookmarksRepository: BookmarksRepository,
     private val gqlHeaders: Map<String, String>,
     private val graphQLRepository: GraphQLRepository,
     private val helixHeaders: Map<String, String>,
@@ -47,12 +43,6 @@ class FollowedChannelsDataSource(
     internal val initialOffsetForTest: String? = null,
 ) : PagingSource<Int, User>() {
     private val cursor = FollowedChannelCursor(offset = initialOffsetForTest)
-
-    private suspend fun updateChannelIdentity(id: String, login: String, name: String) {
-        localChannelFollowsRepository.updateChannelIdentity(id, login, name)
-        offlineVideosRepository.updateChannelIdentity(id, login, name)
-        bookmarksRepository.updateChannelIdentity(id, login, name)
-    }
 
     override suspend fun load(params: LoadParams<Int>) = cursor.load { loadPage(params) }
 
@@ -145,7 +135,7 @@ class FollowedChannelsDataSource(
                     )
                     if (item.localFollow && item.id != null && user.login != null && user.name != null
                         && (item.login != user.login || item.name != user.name)) {
-                        updateChannelIdentity(item.id, user.login, user.name)
+                        localChannelFollowsRepository.updateChannelIdentity(item.id, user.login, user.name)
                     }
                 }
             }
@@ -171,7 +161,7 @@ class FollowedChannelsDataSource(
                         val name = user?.displayName
                         if (item.localFollow && item.id != null && login != null && name != null
                             && (item.login != login || item.name != name)) {
-                            updateChannelIdentity(item.id, login, name)
+                            localChannelFollowsRepository.updateChannelIdentity(item.id, login, name)
                         }
                     }
                 }

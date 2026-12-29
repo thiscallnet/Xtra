@@ -92,10 +92,6 @@ class OfflineVideosRepository(
         image.delete()
     }
 
-    suspend fun updateChannelIdentity(id: String, login: String, name: String) = withContext(Dispatchers.IO) {
-        offlineVideosDao.updateChannelIdentity(id, login, name)
-    }
-
     suspend fun update(video: OfflineVideo) = withContext(Dispatchers.IO) {
         offlineVideosDao.update(video)
     }

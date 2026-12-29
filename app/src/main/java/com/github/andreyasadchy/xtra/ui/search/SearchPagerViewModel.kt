@@ -10,9 +10,7 @@ import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.repository.HelixRepository
 import com.github.andreyasadchy.xtra.repository.SearchHistoryRepository
-import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
-import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.repository.RecommendationsRepository
 import com.github.andreyasadchy.xtra.repository.datasource.FollowedChannelsDataSource
 import androidx.paging.PagingSource
@@ -41,8 +39,6 @@ class SearchPagerViewModel(
     private val searchHistoryRepository: SearchHistoryRepository,
     private val recommendationsRepository: RecommendationsRepository,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
-    private val offlineVideosRepository: OfflineVideosRepository,
-    private val bookmarksRepository: BookmarksRepository,
 ) : ViewModel() {
 
     data class UserLookupRequest(val byId: Boolean, val input: String)
@@ -134,8 +130,6 @@ class SearchPagerViewModel(
                     order = "asc",
                     userId = applicationContext.tokenPrefs().getString(C.USER_ID, null),
                     localChannelFollowsRepository = localChannelFollowsRepository,
-                    offlineVideosRepository = offlineVideosRepository,
-                    bookmarksRepository = bookmarksRepository,
                     gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true),
                     graphQLRepository = graphQLRepository,
                     helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext),
@@ -246,8 +240,6 @@ class SearchPagerViewModel(
                     xtraModule.searchHistoryRepository,
                     xtraModule.recommendationsRepository,
                     xtraModule.localChannelFollowsRepository,
-                    xtraModule.offlineVideosRepository,
-                    xtraModule.bookmarksRepository,
                 )
             }
         }

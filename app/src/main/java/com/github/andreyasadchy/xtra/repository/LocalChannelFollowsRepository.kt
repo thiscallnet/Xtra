@@ -1,19 +1,18 @@
 package com.github.andreyasadchy.xtra.repository
 
-import com.github.andreyasadchy.xtra.db.BookmarksDao
-import com.github.andreyasadchy.xtra.db.LocalChannelFollowsDao
-import com.github.andreyasadchy.xtra.db.OfflineVideosDao
+import com.github.andreyasadchy.xtra.db.AppDatabase
 import com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
 class LocalChannelFollowsRepository(
-    private val localChannelFollowsDao: LocalChannelFollowsDao,
-    private val offlineVideosDao: OfflineVideosDao,
-    private val bookmarksDao: BookmarksDao,
+    private val database: AppDatabase,
     private val onChanged: () -> Unit = {},
 ) {
+    private val localChannelFollowsDao = database.localChannelFollows()
+    private val offlineVideosDao = database.offlineVideos()
+    private val bookmarksDao = database.bookmarks()
 
     suspend fun getAll() = withContext(Dispatchers.IO) {
         localChannelFollowsDao.getAll()
@@ -34,7 +33,13 @@ class LocalChannelFollowsRepository(
     }
 
     suspend fun updateChannelIdentity(id: String, login: String, name: String) = withContext(Dispatchers.IO) {
-        if (localChannelFollowsDao.updateChannelIdentity(id, login, name) > 0) onChanged()
+        val changed = database.runInTransaction(java.util.concurrent.Callable {
+            val updated = localChannelFollowsDao.updateChannelIdentity(id, login, name)
+            offlineVideosDao.updateChannelIdentity(id, login, name)
+            bookmarksDao.updateChannelIdentity(id, login, name)
+            updated
+        })
+        if (changed > 0) onChanged()
     }
 
     suspend fun update(item: LocalChannelFollow) = withContext(Dispatchers.IO) {

@@ -4,7 +4,11 @@ import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.db.AppDatabase
+import com.github.andreyasadchy.xtra.model.ui.Bookmark
+import com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow
+import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPage
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CompletableDeferred
@@ -167,16 +171,31 @@ class StreamFeedCacheTest {
         val videos = database.offlineVideos()
         val bookmarks = database.bookmarks()
         repeat(2) {
-            follows.insert(com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow(userId = "a"))
-            videos.insert(com.github.andreyasadchy.xtra.model.ui.OfflineVideo(channelId = "a", progress = 42))
-            bookmarks.insert(com.github.andreyasadchy.xtra.model.ui.Bookmark(userId = "a", title = "saved"))
+            follows.insert(LocalChannelFollow(userId = "a"))
+            videos.insert(OfflineVideo(channelId = "a", progress = 42))
+            bookmarks.insert(Bookmark(userId = "a", title = "saved"))
         }
-        videos.insert(com.github.andreyasadchy.xtra.model.ui.OfflineVideo(channelId = "b"))
+        videos.insert(OfflineVideo(channelId = "b"))
         val selected = follows.getById("a")!!.id
-        assertEquals(1, follows.updateChannelIdentity("a", "new", "New"))
+        var notifications = 0
+        val repository = LocalChannelFollowsRepository(database) { notifications++ }
+        val sql = database.openHelper.writableDatabase
+        sql.execSQL(
+            "CREATE TRIGGER reject_rename BEFORE UPDATE ON bookmarks " +
+                "BEGIN SELECT RAISE(ABORT, 'rejected rename'); END"
+        )
+        val failure = runCatching { repository.updateChannelIdentity("a", "new", "New") }.exceptionOrNull()
+        assertTrue(failure is android.database.sqlite.SQLiteException)
+        assertEquals(0, notifications)
+        assertTrue(follows.getAll().all { it.userName == null })
+        assertTrue(videos.getByUserId("a").all { it.channelLogin == null })
+        assertTrue(bookmarks.getByUserId("a").all { it.userName == null })
+        sql.execSQL("DROP TRIGGER reject_rename")
+        repository.updateChannelIdentity("a", "new", "New")
+        assertEquals(1, notifications)
         assertEquals(selected, follows.getAll().single { it.userName == "New" }.id)
-        assertEquals(2, videos.updateChannelIdentity("a", "new", "New"))
-        assertEquals(2, bookmarks.updateChannelIdentity("a", "new", "New"))
+        assertEquals(2, videos.getByUserId("a").size)
+        assertEquals(2, bookmarks.getByUserId("a").size)
         assertTrue(videos.getByUserId("a").all { it.progress == 42 && it.channelLogin == "new" })
         assertTrue(bookmarks.getByUserId("a").all { it.title == "saved" && it.userName == "New" })
         assertEquals(null, videos.getByUserId("b").single().channelLogin)

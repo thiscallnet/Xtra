@@ -17,6 +17,9 @@ import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPage
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCache
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedKey
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
@@ -525,6 +528,11 @@ class ViewingStatsAggregationTest {
     fun compareRankedOverviewReads() = runBlocking {
         val key = StreamFeedKey.followed("benchmark", StreamsSortDialog.MOST_WATCHED)
         val cache = StreamFeedCache(database)
+        val measureWriter = InstrumentationRegistry.getArguments().getString("feedWriter") == "true"
+        val follows = database.localChannelFollows()
+        if (measureWriter) kotlinx.coroutines.withContext(Dispatchers.IO) {
+            follows.insert(com.github.andreyasadchy.xtra.model.ui.LocalChannelFollow(userId = "writer"))
+        }
         for (size in listOf(25, 100, 500)) {
             val streams = List(size) { Stream(channelId = it.toString(), viewerCount = size - it) }
             cache.replaceAfterRefresh(key, StreamFeedPage(streams, null), size.toLong())
@@ -543,9 +551,18 @@ class ViewingStatsAggregationTest {
             val expected = read(false)
             repeat(24) { round ->
                 for (projected in listOf(round % 2 == 0, round % 2 != 0)) {
+                    val writer = if (measureWriter) async(Dispatchers.IO) {
+                        delay(1)
+                        val writeStart = System.nanoTime()
+                        val changed = follows.updateChannelIdentity("writer", "name", "$round-$projected")
+                        val elapsed = System.nanoTime() - writeStart
+                        assertEquals(1, changed)
+                        if (round >= 4) android.util.Log.i("FeedWriter", "size=$size projected=$projected ns=$elapsed")
+                    } else null
                     val start = System.nanoTime()
                     val result = read(projected)
                     val elapsed = System.nanoTime() - start
+                    writer?.await()
                     assertEquals(expected, result)
                     if (round >= 4) android.util.Log.i("FeedTiming", "size=$size projected=$projected ns=$elapsed")
                 }
