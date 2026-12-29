@@ -20,7 +20,7 @@ class HlsLoadTraceTest {
         load.read(18_000_000, 25_000_000, C.RESULT_END_OF_INPUT)
         assertEquals(
             "bytes=300 totalMs=31 openMs=10 readMs=8 gapMs=11 closeMs=2 " +
-                "maxReadMs=7 maxGapMs=5 reads=3 eof=true failed=false",
+                "maxReadMs=7 maxGapMs=5 firstPayloadMs=11 reads=3 eof=true failed=false",
             load.summary(30_000_000, 32_000_000, closed = true),
         )
     }
@@ -34,9 +34,19 @@ class HlsLoadTraceTest {
         load.read(4_000_000, 12_000_000, Int.MIN_VALUE)
         assertEquals(
             "bytes=0 totalMs=12 openMs=1 readMs=8 gapMs=3 closeMs=0 " +
-                "maxReadMs=8 maxGapMs=3 reads=1 eof=false failed=true",
+                "maxReadMs=8 maxGapMs=3 firstPayloadMs=-1 reads=1 eof=false failed=true",
             load.summary(12_000_000, 12_000_000, closed = true),
         )
+    }
+
+    @Test
+    fun firstPayloadIncludesOpenAndSkipsEmptyReads() {
+        val load = HlsLoadTiming(1_000_000)
+        load.opened(11_000_000, success = true)
+        load.read(11_000_000, 12_000_000, 0)
+        load.read(13_000_000, 15_000_000, 128)
+        load.read(16_000_000, 20_000_000, 1024)
+        assertTrue(load.summary(20_000_000, 20_000_000, true).contains("firstPayloadMs=14 "))
     }
 
     @Test

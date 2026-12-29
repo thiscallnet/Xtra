@@ -276,9 +276,10 @@ class StreamPreloadCoordinator(
 
     internal val playbackConfiguration get() = configurationStore.refresh().configuration
 
-    // Both events run on Main. Keep the two-second master lifetime for the
-    // loader instead of spending it inflating the player on a cold process.
+    // Warm master callbacks run on main. A cold URL may already be available
+    // on IO while main is still creating the player view.
     internal class SelectedMasterStart {
+        @Volatile var resolvedColdUrl: PlaybackUrl? = null
         private var inflated = false
         private var pending: (() -> Unit)? = null
 
@@ -294,16 +295,23 @@ class StreamPreloadCoordinator(
         }
     }
 
+    internal class PlaybackUrl(val url: String, val warm: Boolean, val availableMs: Long)
+
     internal class SelectedUrl(
         val login: String,
         val fingerprint: String,
         val startedMs: Long,
-        val request: Deferred<Pair<String, Boolean>>,
+        val request: Deferred<PlaybackUrl>,
         val master: SelectedMasterStart = SelectedMasterStart(),
     ) {
         fun matches(channelLogin: String, configuration: String, nowMs: Long) =
             login == channelLogin && configuration == fingerprint &&
                 nowMs - startedMs in 0 until StreamPreloadPolicy.URL_TTL_MS
+
+        fun coldUrlForPreparation(configuration: String, nowMs: Long): PlaybackUrl? =
+            master.resolvedColdUrl?.takeIf {
+                !it.warm && !request.isCancelled && matches(login, configuration, nowMs)
+            }
     }
 
     /** Explicit playback only. Join a promoted preview or start the cold request at tap time. */
@@ -325,10 +333,11 @@ class StreamPreloadCoordinator(
         config: StreamPlaybackConfiguration,
         selected: SelectedMasterStart? = null,
         miniPlayer: Boolean = false,
-    ): Pair<String, Boolean> {
+    ): PlaybackUrl {
         refreshConfiguration(config)
         val warm = resolveForPlayback(login, config)
         if (warm != null) {
+            val result = PlaybackUrl(warm, true, elapsedRealtimeMs())
             if (selected != null && miniPlayer) {
                 mediaPreloadRuntime?.prepareSelectedPlaylist(scope, warm, config)
             } else if (selected != null) {
@@ -338,13 +347,16 @@ class StreamPreloadCoordinator(
                     }
                 }
             }
-            return warm to true
+            return result
         }
         // Resume on IO so the playlist can start even during a long first layout on main.
         return withContext(Dispatchers.IO) {
             val url = requestStreamUrl(login, config)
+            // Capture resolution on the worker, before main can be blocked inflating the player.
+            val result = PlaybackUrl(url, false, elapsedRealtimeMs())
             if (selected != null) mediaPreloadRuntime?.prepareSelectedPlaylist(scope, url, config)
-            url to false
+            if (!miniPlayer) selected?.resolvedColdUrl = result
+            result
         }
     }
 

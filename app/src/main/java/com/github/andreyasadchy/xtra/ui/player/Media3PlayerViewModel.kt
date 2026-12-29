@@ -426,8 +426,11 @@ class Media3PlayerViewModel(
         selectedUrl = early ?: streamPreloadCoordinator.prepareSelectedUrl(login)
     }
 
-    internal fun onPlayerInflated() {
-        selectedUrl?.master?.onInflated()
+    internal fun onPlayerInflated(channelLogin: String?): SelectedUrl? {
+        val selected = selectedUrl ?: return null
+        if (selected.login != channelLogin) return null
+        selected.master.onInflated()
+        return selected.takeIf { it.master.resolvedColdUrl != null }
     }
 
     override fun onCleared() {
@@ -444,7 +447,7 @@ class Media3PlayerViewModel(
             try {
                 val config = streamPreloadCoordinator.playbackConfiguration
                 val pending = selectedUrl
-                val (url, warm) = if (pending != null &&
+                val resolved = if (pending != null &&
                     pending.matches(channelLogin, config.fingerprint, SystemClock.elapsedRealtime())
                 ) {
                     try {
@@ -459,9 +462,9 @@ class Media3PlayerViewModel(
                     streamPreloadCoordinator.playbackUrl(channelLogin, config)
                 }
                 if (generation != streamUrlLoadGeneration.get()) return@launch
-                streamUrlWarm.value = warm
-                streamUrlAvailableElapsedMs = SystemClock.elapsedRealtime()
-                streamResult.value = url
+                streamUrlWarm.value = resolved.warm
+                streamUrlAvailableElapsedMs = resolved.availableMs
+                streamResult.value = resolved.url
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (generation == streamUrlLoadGeneration.get()) {

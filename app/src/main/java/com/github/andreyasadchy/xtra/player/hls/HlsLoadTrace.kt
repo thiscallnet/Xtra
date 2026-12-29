@@ -18,6 +18,7 @@ internal class HlsLoadTiming(private val startNs: Long) {
     private var maxGapNs = 0L
     private var reads = 0
     private var bytes = 0L
+    private var firstPayloadNs: Long? = null
     private var eof = false
     private var failed = false
 
@@ -35,7 +36,10 @@ internal class HlsLoadTiming(private val startNs: Long) {
         readNs += endNs - beginNs
         maxReadNs = maxOf(maxReadNs, endNs - beginNs)
         when {
-            count > 0 -> bytes += count
+            count > 0 -> {
+                if (firstPayloadNs == null) firstPayloadNs = endNs - startNs
+                bytes += count
+            }
             count == C.RESULT_END_OF_INPUT -> eof = true
             count < 0 -> failed = true
         }
@@ -47,7 +51,8 @@ internal class HlsLoadTiming(private val startNs: Long) {
         val gapNs = closeNs - startNs - openNs - readNs
         return "bytes=$bytes totalMs=${(endNs - startNs).ms} openMs=${openNs.ms} readMs=${readNs.ms} " +
             "gapMs=${gapNs.ms} closeMs=${(endNs - closeNs).ms} maxReadMs=${maxReadNs.ms} " +
-            "maxGapMs=${maxOf(maxGapNs, closeNs - lastEndNs).ms} reads=$reads eof=$eof failed=${failed || !closed}"
+            "maxGapMs=${maxOf(maxGapNs, closeNs - lastEndNs).ms} firstPayloadMs=${firstPayloadNs?.ms ?: -1} " +
+            "reads=$reads eof=$eof failed=${failed || !closed}"
     }
 }
 

@@ -32,6 +32,7 @@ import com.github.andreyasadchy.xtra.ui.player.StreamHlsMediaSourceFactory
 import com.github.andreyasadchy.xtra.ui.player.SmoothHlsQualityPolicy
 import com.github.andreyasadchy.xtra.ui.player.SmoothHlsTrackSelector
 import com.github.andreyasadchy.xtra.ui.player.DesiredHlsQuality
+import com.github.andreyasadchy.xtra.ui.player.PlaybackContract
 import com.github.andreyasadchy.xtra.ui.player.captions.LiveCaptionManager
 import com.github.andreyasadchy.xtra.ui.player.captions.LiveCaptionRenderersFactory
 import com.github.andreyasadchy.xtra.ui.player.PlaybackRenderersFactory
@@ -63,7 +64,23 @@ data class PreloadedLiveMediaSource(
     val mediaItem: MediaItem,
     val mediaAgeMs: Long,
     val targetStage: Int,
+    val fromSelection: Boolean,
 )
+
+internal class SelectedSource(private val tappedAtMs: Long, val quality: DesiredHlsQuality) {
+    var preparedAtMs: Long? = null
+        private set
+
+    fun markPrepared(nowMs: Long) {
+        if (preparedAtMs == null) preparedAtMs = nowMs
+    }
+
+    fun matches(tap: Long, desired: DesiredHlsQuality, nowMs: Long): Boolean {
+        val prepared = preparedAtMs ?: return false
+        return tap > 0 && tap == tappedAtMs && quality == desired &&
+            nowMs - prepared in 0L..StreamMediaPreloadHandoff.MAX_PRELOADED_HANDOFF_AGE_MS
+    }
+}
 
 data class VaftWarmupHandle(
     val token: String,
@@ -142,6 +159,7 @@ class StreamMedia3Runtime(
     val qualitySelectionPolicy = SmoothHlsQualityPolicy()
     companion object {
         private const val TAG = "StreamMedia3"
+        private const val SOURCE_ONLY_RANK = 2
         const val PRELOAD_TARGET_BYTES = 32 * 1024 * 1024
         const val SAMPLE_PRELOAD_DURATION_MS = 1_800L
         private const val VAFT_PRELOAD_SAMPLE_DURATION_MS = 1_000L
@@ -405,8 +423,61 @@ class StreamMedia3Runtime(
         )
     }
 
+    /** A card tap has already requested this stream. Prepare playlists only, never a preview player. */
     @Synchronized
-    fun getPreloadedMediaSource(channelLogin: String, url: String): PreloadedLiveMediaSource? {
+    internal fun prepareSelectedSource(
+        selected: StreamPreloadCoordinator.SelectedUrl,
+        tappedAtMs: Long,
+        qualityName: String,
+        title: String?,
+        channelName: String?,
+        channelLogo: String?,
+    ) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        val config = configurationStore.current
+        val url = selected.coldUrlForPreparation(config.fingerprint, elapsedRealtimeMs())?.url ?: return
+        if (tappedAtMs <= 0L || !config.canHandoffMaster(url)) return
+        if (qualityName == PlaybackContract.CHAT_ONLY_QUALITY || qualityName == PlaybackContract.AUDIO_ONLY_QUALITY) return
+        if (states.any { it.player != null } || currentGeneration?.entries?.values?.isNotEmpty() == true) return
+        val login = selected.login.trim().lowercase()
+        val generation = ensureGeneration()
+        val item = generation.hlsFactory.createLiveMediaItem(
+            sourceInstanceId(mediaId(config, login, url)), url, title, channelName, channelLogo,
+        )
+        val selection = SelectedSource(tappedAtMs, DesiredHlsQuality(qualityName))
+        val entry = Entry(login, url, item, SOURCE_ONLY_RANK, elapsedRealtimeMs(), selection = selection)
+        val source = generation.hlsFactory.createMediaSource(item, selection.quality)
+        generation.entries[login] = entry
+        generation.manager.add(source, entry.rank)
+        generation.manager.setCurrentPlayingIndex(0)
+        generation.manager.invalidate()
+        debug("early_source", login)
+        scheduleSelectionExpiry(generation, entry)
+    }
+
+    // Bound unfinished work independently of freshness. The first completion
+    // supersedes the pending timeout and starts the one-use handoff window.
+    private fun scheduleSelectionExpiry(generation: Generation, entry: Entry) {
+        val selection = entry.selection ?: return
+        val preparedAtMs = selection.preparedAtMs
+        mainHandler.postDelayed({
+            if (generation === currentGeneration && generation.entries[entry.channelLogin] === entry &&
+                selection.preparedAtMs == preparedAtMs && !generation.playbackOwnership.protects(entry.mediaItem)
+            ) {
+                generation.manager.remove(entry.mediaItem)
+                generation.entries.remove(entry.channelLogin)
+                releaseClipDataSourceFactoryIfUnretained(entry.mediaItem.mediaId)
+            }
+        }, StreamMediaPreloadHandoff.MAX_PRELOADED_HANDOFF_AGE_MS)
+    }
+
+    @Synchronized
+    fun getPreloadedMediaSource(
+        channelLogin: String,
+        url: String,
+        desired: DesiredHlsQuality,
+        tappedAtMs: Long,
+    ): PreloadedLiveMediaSource? {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 playback handoff must run on the main looper" }
         val generation = currentGeneration ?: return null
         // A new configuration generation must not hand a source to a player
@@ -415,6 +486,7 @@ class StreamMedia3Runtime(
         val login = channelLogin.trim().lowercase()
         val entry = generation.entries[login] ?: return null
         val now = elapsedRealtimeMs()
+        if (entry.selection?.matches(tappedAtMs, desired, now) == false) return null
         if (!StreamMediaPreloadHandoff.isUsable(
                 stageAchieved = entry.achievedStage != STAGE_NOT_ACHIEVED,
                 entry = MediaPreloadPlanEntry(entry.channelLogin, entry.url, entry.rank, entry.samplesLoadedAtMs, entry.addedAtMs),
@@ -424,9 +496,9 @@ class StreamMedia3Runtime(
                 nowMs = now,
             )
         ) return null
-        val age = now - (entry.samplesLoadedAtMs ?: entry.addedAtMs)
+        val age = now - (entry.selection?.preparedAtMs ?: entry.samplesLoadedAtMs ?: entry.addedAtMs)
         val source = runCatching { generation.manager.getMediaSource(entry.mediaItem) }.getOrNull() ?: return null
-        return PreloadedLiveMediaSource(source, entry.mediaItem, age, entry.achievedStage)
+        return PreloadedLiveMediaSource(source, entry.mediaItem, age, entry.achievedStage, entry.selection != null)
     }
 
     @Synchronized
@@ -861,7 +933,7 @@ class StreamMedia3Runtime(
                     DefaultPreloadManager.PreloadStatus.specifiedRangeLoaded(SAMPLE_PRELOAD_DURATION_MS)
                 }
                 rank == 1 -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_TRACKS_SELECTED
-                rank == 2 -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
+                rank == SOURCE_ONLY_RANK -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_SOURCE_PREPARED
                 else -> DefaultPreloadManager.PreloadStatus.PRELOAD_STATUS_NOT_PRELOADED
             }
         }
@@ -928,6 +1000,10 @@ class StreamMedia3Runtime(
                 val entry = generation.entries.values.firstOrNull { it.mediaItem == mediaItem } ?: return
                 if (entry.achievedStage == STAGE_NOT_ACHIEVED) {
                     entry.achievedStage = targetStage(entry.rank)
+                    if (entry.selection != null) {
+                        entry.selection.markPrepared(elapsedRealtimeMs())
+                        scheduleSelectionExpiry(generation, entry)
+                    }
                 }
                 if (entry.rank == 0) {
                     if (!generation.targetPreloadState.rankZeroSampleComplete) {
@@ -1065,6 +1141,7 @@ class StreamMedia3Runtime(
         val addedAtMs: Long,
         var achievedStage: Int = STAGE_NOT_ACHIEVED,
         var samplesLoadedAtMs: Long? = null,
+        val selection: SelectedSource? = null,
     )
 
     private data class VaftWarmEntry(

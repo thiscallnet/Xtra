@@ -6238,16 +6238,17 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             .build()
-        val preloaded = channelLogin?.let { runtime.getPreloadedMediaSource(it, uri) }
-        val urlWarm = extras.getBoolean(URL_WARM, false) || preloaded != null
+        val tappedAtMs = extras.getLong(TAP_ELAPSED_MS, -1L)
+        val preloaded = channelLogin?.let { runtime.getPreloadedMediaSource(it, uri, desired, tappedAtMs) }
+        val urlWarm = extras.getBoolean(URL_WARM, false) || preloaded?.fromSelection == false
         proxyMediaPlaylist = false
         runtime.setProxyMediaPlaylist(mediaItem.mediaId, false)
         streamStartupTrace = StreamStartupTrace(
             channelLogin = login,
-            tappedAtMs = extras.getLong(TAP_ELAPSED_MS, -1L).takeIf { it > 0L } ?: streamStartElapsedMs,
+            tappedAtMs = tappedAtMs.takeIf { it > 0L } ?: streamStartElapsedMs,
             streamStartElapsedMs = streamStartElapsedMs,
             urlAvailableElapsedMs = extras.getLong(URL_AVAILABLE_ELAPSED_MS, -1L).takeIf { it > 0L },
-            tapSource = if (extras.getLong(TAP_ELAPSED_MS, -1L) > 0L) "card" else "service",
+            tapSource = if (tappedAtMs > 0L) "card" else "service",
             mediaLabel = when {
                 previewAlreadyPlaying -> "PREVIEW_ALREADY_PLAYING"
                 preloaded == null && extras.getBoolean(URL_WARM, false) -> "URL_WARM"

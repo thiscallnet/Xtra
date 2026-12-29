@@ -1007,7 +1007,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             // Start the service binding and playlist load before child chat inflation.
             // onStart still owns attaching the controller, output and playback listeners.
             pendingLiveController = connectController()
-            viewModel.onPlayerInflated()
+            val args = requireArguments()
+            viewModel.onPlayerInflated(args.getString(KEY_CHANNEL_LOGIN))?.let { selected ->
+                xtraModule.streamMedia3Runtime.prepareSelectedSource(
+                    selected = selected,
+                    tappedAtMs = args.getLong(KEY_TAP_ELAPSED_MS),
+                    qualityName = startupQualityName(),
+                    title = args.getString(KEY_TITLE),
+                    channelName = args.getString(KEY_CHANNEL_NAME),
+                    channelLogo = args.getString(KEY_CHANNEL_IMAGE),
+                )
+            }
         }
         childFragmentManager.setFragmentResultListener(
             ClipEditorDialogFragment.RESULT_KEY,
