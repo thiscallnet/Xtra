@@ -59,8 +59,8 @@ import com.github.andreyasadchy.xtra.model.ui.TranslatedChannel
 abstract class AppDatabase : RoomDatabase() {
 
     companion object {
-        const val VERSION = 56
-        const val IDENTITY_HASH = "a7535ffd5d536dd7d4e3d050fa8d42d4"
+        const val VERSION = 57
+        const val IDENTITY_HASH = "8920ee037d8e405fe8a42ba3066580b3"
     }
 
     abstract fun offlineVideos(): OfflineVideosDao

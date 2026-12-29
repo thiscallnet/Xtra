@@ -9,7 +9,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedCache
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedFreshnessPolicy
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedKey
+import com.github.andreyasadchy.xtra.model.ShownNotification
 import com.github.andreyasadchy.xtra.model.chat.FavoriteEmote
+import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.flow.first
 import org.junit.After
@@ -266,6 +268,59 @@ class AppDatabaseMigrationTest {
         database.close()
     }
 
+    @Test
+    fun upgrade56KeepsSharedMediaOwnersAndStrictBroadcastOrdering() {
+        val name = "migration-v56-${System.nanoTime()}.db"
+        databaseNames += name
+        val shared = "content://fixture/shared"
+        val seed = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+        val owners = try {
+            val sqlite = seed.openHelper.writableDatabase
+            assertLookupIndexes(sqlite)
+            // Version 56 has exactly the same columns and constraints without these indexes.
+            sqlite.execSQL("DROP INDEX index_videos_chatUrl")
+            sqlite.execSQL("DROP INDEX index_shown_notifications_channelId_startedAt")
+            sqlite.execSQL("PRAGMA user_version = 56")
+            sqlite.execSQL("UPDATE room_master_table SET identity_hash = 'a7535ffd5d536dd7d4e3d050fa8d42d4' WHERE id = 42")
+            val videos = seed.offlineVideos()
+            val ids = listOf(
+                videos.insert(OfflineVideo(url = shared)),
+                videos.insert(OfflineVideo(chatUrl = shared)),
+                videos.insert(OfflineVideo(url = shared, chatUrl = shared)),
+            ).map { it.toInt() }
+            videos.insert(OfflineVideo(url = null, chatUrl = null))
+            seed.shownNotifications().insert(ShownNotification(channelId = "A", streamId = "first", startedAt = 100L))
+            seed.shownNotifications().insert(ShownNotification(channelId = "B", streamId = "other", startedAt = 200L))
+            ids
+        } finally {
+            seed.close()
+        }
+        val database = openMigratedDatabase(name)
+        try {
+            assertLookupIndexes(database.openHelper.writableDatabase)
+            val videos = database.offlineVideos()
+            assertEquals(owners, videos.getMediaReferenceIds(shared).sorted())
+            assertEquals(listOf(shared), videos.getMediaPaths(excluding = null))
+            val shown = database.shownNotifications()
+            assertTrue(shown.hasNewerBroadcast("A", 99L))
+            assertFalse(shown.hasNewerBroadcast("A", 100L))
+            assertFalse(shown.hasNewerBroadcast("C", 0L))
+            assertFalse(shown.claim(ShownNotification(channelId = "A", streamId = "first", startedAt = 100L), null))
+            assertTrue(shown.claim(ShownNotification(channelId = "A", streamId = "tie", startedAt = 100L), null))
+        } finally {
+            database.close()
+        }
+    }
+
+    private fun assertLookupIndexes(db: SupportSQLiteDatabase) {
+        assertTrue(indexExists(db, "index_videos_chatUrl"))
+        assertTrue(indexExists(db, "index_shown_notifications_channelId_startedAt"))
+        db.query("SELECT identity_hash FROM room_master_table WHERE id = 42").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(AppDatabase.IDENTITY_HASH, cursor.getString(0))
+        }
+    }
+
     private fun openMigratedDatabase(name: String): AppDatabase {
         return Room.databaseBuilder(context, AppDatabase::class.java, name)
             .addMigrations(
@@ -326,6 +381,7 @@ class AppDatabaseMigrationTest {
                 StreamFeedMigrations.FROM_53,
                 SearchHistoryMigrations.FROM_54,
                 OfflineVideoMigrations.FROM_55,
+                lookupIndexMigration,
             )
             .build()
             .also { it.openHelper.writableDatabase }

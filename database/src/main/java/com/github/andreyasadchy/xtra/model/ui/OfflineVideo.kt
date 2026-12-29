@@ -13,6 +13,7 @@ import kotlinx.parcelize.Parcelize
     tableName = "videos",
     indices = [
         Index("url"),
+        Index("chatUrl"),
         Index("status"),
         Index("videoId"),
         Index("channel_id"),

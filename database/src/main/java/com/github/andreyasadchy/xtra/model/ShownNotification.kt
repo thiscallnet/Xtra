@@ -6,7 +6,10 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "shown_notifications",
-    indices = [Index(value = ["streamId"], unique = true)],
+    indices = [
+        Index(value = ["streamId"], unique = true),
+        Index(value = ["channelId", "startedAt"]),
+    ],
 )
 class ShownNotification(
     @PrimaryKey(autoGenerate = true)
