@@ -68,8 +68,8 @@ class ChatTimelineStoreTest {
             message(8, "Id", "viewer", 101),
             message(9, "other", "viewer", 49),
         )
+        store.apply(TimelineOperation.Append(messages.drop(5)))
         store.apply(TimelineOperation.Append(messages.take(5)))
-        store.apply(TimelineOperation.Prepend(messages.drop(5)))
         assertEquals(scan(clears, messages.drop(5) + messages.take(5)), store.snapshot())
         store.apply(TimelineOperation.Replace(emptyList()))
         store.apply(TimelineOperation.Reconcile(messages))

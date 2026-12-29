@@ -23,13 +23,11 @@ import com.github.andreyasadchy.xtra.ui.common.PagerScrollStateAware
 import com.github.andreyasadchy.xtra.ui.common.StreamPreloadViewportController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreviewCandidate
 import com.github.andreyasadchy.xtra.ui.common.VideosAdapter
-import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.search.SearchPagerFragment
 import com.github.andreyasadchy.xtra.ui.search.Searchable
 import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.ui.search.videos.VideoSearchViewModel.Companion.VideoSearchViewModelFactory
 import com.github.andreyasadchy.xtra.util.C
-import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -51,32 +49,7 @@ class VideoSearchFragment : PagedListFragment(), PagerScrollStateAware, Searchab
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        pagingAdapter = VideosAdapter(this, {
-            DownloadDialog.newVideoInstance(
-                id = it.id,
-                channelId = it.channelId,
-                channelLogin = it.channelLogin,
-                channelName = it.channelName,
-                channelImage = it.channelImage,
-                gameId = it.gameId,
-                gameSlug = it.gameSlug,
-                gameName = it.gameName,
-                title = it.title,
-                thumbnail = it.thumbnail,
-                createdAt = it.createdAt,
-                durationSeconds = it.durationSeconds,
-                type = it.type,
-                animatedPreviewUrl = it.animatedPreviewURL,
-            ).show(childFragmentManager, null)
-        }, {
-            viewModel.saveBookmark(
-                requireContext().filesDir.path,
-                it,
-                requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                TwitchApiHelper.getGQLHeaders(requireContext()),
-                TwitchApiHelper.getHelixHeaders(requireContext()),
-            )
-        }, recordSearchHistory = true)
+        pagingAdapter = VideosAdapter(this, { viewModel.toggleBookmark(it) }, recordSearchHistory = true)
         setAdapter(binding.recyclerView, pagingAdapter)
         binding.recyclerView.usePageGrid(GridPage.SEARCH_VIDEOS) { true }
         videoPreviewViewportController = StreamPreloadViewportController(

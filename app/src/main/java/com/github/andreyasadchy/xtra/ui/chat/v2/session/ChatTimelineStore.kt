@@ -19,7 +19,6 @@ import kotlinx.coroutines.CoroutineScope
 sealed interface TimelineOperation {
     data class Append(val items: List<ChatMessage>) : TimelineOperation
     data class UpsertAutoMod(val item: ChatMessage) : TimelineOperation
-    data class Prepend(val items: List<ChatMessage>) : TimelineOperation
     data class Delete(
         val id: ChatMessageId,
         val atMs: Long,
@@ -262,33 +261,6 @@ class ChatTimelineStore(
                             _version.value = version
                         }
                         continue
-                    }
-                    is TimelineOperation.Prepend -> for (item in operation.items.asReversed()) {
-                        val clear = clearedUsers.match(item)
-                        if (isSuppressed(item, deletedMessages, clear, globallyClearedAt)) continue
-                        val duplicateIndex = duplicateRewardIndex(item, items)
-                        if (duplicateIndex >= 0) {
-                            val existing = items.elementAt(duplicateIndex)
-                            val merged = mergeDuplicateReward(existing, item)
-                            if (merged != existing) {
-                                val strike = clearedUsers.match(merged, strikesOnly = true)
-                                replaceAt(items, ids, duplicateIndex, decorate(merged, deletedMessages, strike))
-                            }
-                            continue
-                        }
-                        if ((!hasScrollback || item.id !in archive) && ids.add(item.id)) {
-                            items.addFirst(decorate(item, deletedMessages, clear))
-                        } else {
-                            val duplicateIndex = items.indexOfFirst { it.id == item.id }
-                            if (duplicateIndex >= 0 && items.elementAt(duplicateIndex).autoModStatus != null) {
-                                replaceAt(
-                                    items,
-                                    ids,
-                                    duplicateIndex,
-                                    decorate(item.copy(autoModStatus = ChatAutoModStatus.APPROVED), deletedMessages, clear),
-                                )
-                            }
-                        }
                     }
                     is TimelineOperation.Delete -> {
                         // The notice arrives separately. Keep late history eligible and the append cursor intact.

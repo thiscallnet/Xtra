@@ -18,6 +18,7 @@ import com.github.andreyasadchy.xtra.db.GameFeedMigrations
 import com.github.andreyasadchy.xtra.db.NotificationMigrations
 import com.github.andreyasadchy.xtra.db.OfflineVideoMigrations
 import com.github.andreyasadchy.xtra.model.ui.Stream
+import com.github.andreyasadchy.xtra.repository.VideoBookmarks
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.db.EmoteUsageMigrations
@@ -746,6 +747,10 @@ class XtraModule(private val application: Application, databaseOverride: AppData
 
     val bookmarksRepository by lazy {
         BookmarksRepository(database.bookmarks(), database.bookmarkIgnoredUsers(), database.offlineVideos())
+    }
+
+    val videoBookmarks by lazy {
+        VideoBookmarks(application, bookmarksRepository, graphQLRepository, helixRepository, httpEngine, httpExecutor, okHttpClient)
     }
 
     val channelSortRepository by lazy {
