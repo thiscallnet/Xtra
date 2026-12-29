@@ -54,10 +54,16 @@ internal class LiveVideoReplay(channel: String, height: Int, live: Boolean = fal
 
     private fun freeze(playlist: HlsMediaPlaylist, fetch: (String) -> ByteArray): Long {
         val segments = playlist.segments.takeLast(4)
-        check(segments.isNotEmpty() && segments.all {
-            !it.hasGapTag && it.fullSegmentEncryptionKeyUri == null && it.initializationSegment == null &&
-                it.byteRangeLength == -1L && it.relativeDiscontinuitySequence == segments.last().relativeDiscontinuitySequence
-        })
+        check(segments.isNotEmpty()) { "No complete HLS segments to replay" }
+        for (segment in segments) {
+            check(!segment.hasGapTag) { "Replay window contains a gap" }
+            check(segment.fullSegmentEncryptionKeyUri == null) { "Replay requires clear segments" }
+            check(segment.initializationSegment == null) { "Replay cannot freeze a separate initialization segment" }
+            check(segment.byteRangeLength == -1L) { "Replay cannot freeze byte ranges" }
+            check(segment.relativeDiscontinuitySequence == segments.last().relativeDiscontinuitySequence) {
+                "Replay window crosses an HLS discontinuity"
+            }
+        }
         val target = (segments.maxOf { it.durationUs } + 999_999) / 1_000_000
         val manifest = buildString {
             appendLine("#EXTM3U")

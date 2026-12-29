@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.ImageLoader
 import coil3.map.Mapper
+import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetLoader
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.ChatAssetRepository
@@ -33,25 +34,38 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import okio.Buffer
 
 /** Construct off main once per benchmark. Each run gets a fresh cache and the same arrival schedule. */
-internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
+internal class AnimatedChatWorkload(
+    private val atlas: Boolean = false,
+    private val capture: ChatCapture? = null,
+    private val stress: Boolean = false,
+    private val live: Boolean = false,
+) {
     private val emotes = (0 until 12).associate { "https://example.invalid/$it.webp" to animatedFace(it) }
     private val handler = Handler(Looper.getMainLooper())
     private var running: Run? = null
 
     private var allowReuse = true
-    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true) {
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true) {
         check(running == null)
         allowReuse = reuse
         ChatRenderDiagnostics.snapshotAndReset()
-        running = Run(activity)
+        running = Run(activity, animate)
     }
 
-    fun stop(): String = checkNotNull(running).also { running = null }.finish()
+    // Called by the instrumentation thread between the two ActivityScenario callbacks.
+    // Defer validation failures until stop() has detached the list and released assets.
+    fun joinLiveReader(): Result<String>? = running?.incoming?.let {
+        runCatching { runBlocking { it.reader.finish() } }
+    }
 
-    private inner class Run(private val activity: ChatMessageTextViewTestActivity) : Runnable {
+    fun stop(readerStatus: Result<String>? = null): String =
+        checkNotNull(running).also { running = null }.finish(readerStatus)
+
+    private inner class Run(private val activity: ChatMessageTextViewTestActivity, private val animate: Boolean) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Replace only the network input. CoilChatAssetLoader still selects the decoder and
@@ -59,7 +73,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private val loader = ImageLoader.Builder(activity.applicationContext)
             .diskCache(null)
             .components {
-                add(Mapper<String, ByteArray> { url, _ -> emotes.getValue(url) })
+                add(Mapper<String, ByteArray> { url, _ -> capture?.images?.get(url) ?: emotes.getValue(url) })
                 if (atlas) add(NativeEmoteAtlas.factory)
             }
             .build()
@@ -88,7 +102,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private val specs = emotes.keys.map {
             ChatAssetSpec(ChatAssetKey(it), SIZE, SIZE, (28 * activity.resources.displayMetrics.density).toInt())
         }
-        private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = true, messageTextColor = Color.WHITE)
+        private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = animate, messageTextColor = Color.WHITE)
         private var recycled = 0
         private var parentDraws = 0
         private val list = object : RecyclerView(activity) {
@@ -113,6 +127,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private var batch = 0
         private var appended = 0
         private var maxLag = 0L
+        val incoming = if (live) capture?.listen(activity.application as XtraApp, scope) else null
         // Keep batches away from the boundary of each eight-second sample.
         private var due = SystemClock.uptimeMillis() + 125L
 
@@ -122,26 +137,48 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
                 if (display.widthPixels < display.heightPixels) topMargin = display.widthPixels * 9 / 16
                 else leftMargin = display.widthPixels * 2 / 3
             })
-            timeline.replaceAll(List(HISTORY, ::row))
+            timeline.replaceAll(List(HISTORY) { row(it, capture?.history?.let { lines -> lines[it % lines.size] }) })
             handler.postAtTime(this, due)
         }
 
         override fun run() {
             maxLag = maxOf(maxLag, SystemClock.uptimeMillis() - due)
-            val count = bursts[batch++ % bursts.size]
-            val rows = List(count) { row(HISTORY + appended + it) }
-            check(timeline.appendDelta(rows, evictedHeadCount = count, expectedSize = HISTORY))
-            list.scrollToPosition(HISTORY - 1)
-            appended += count
-            due += 250L
+            val lines = incoming?.drain() ?: capture?.batches?.let { it[batch % it.size] }
+            val count = lines?.size ?: bursts[batch % bursts.size]
+            batch++
+            if (count > 0) {
+                val rows = List(count) { row(HISTORY + appended + it, lines?.get(it)) }
+                check(timeline.appendDelta(rows, evictedHeadCount = count, expectedSize = HISTORY))
+                list.scrollToPosition(HISTORY - 1)
+                appended += count
+            }
+            due += if (lines == null) 250L else ChatCapture.INTERVAL_MS
             handler.postAtTime(this, due)
         }
 
-        private fun row(index: Int) = ChatRowUiModel(
+        private fun row(index: Int, line: String?) = ChatRowUiModel(
             id = ChatMessageId("line-$index"), channelId = "test", timestampText = null,
             pieces = buildList {
                 add(ChatPiece.Username("viewer${index % 37}", Color.CYAN))
-                add(ChatPiece.Text(if (index % 4 == 0) " That was so close! " else " "))
+                if (line != null) {
+                    val text = StringBuilder()
+                    for (token in line.split(' ')) {
+                        text.append(' ')
+                        val emote = capture?.catalog?.get(token)
+                        val url = emote?.url2x ?: emote?.url1x
+                        if (emote == null || url == null) {
+                            text.append(token)
+                            continue
+                        }
+                        add(ChatPiece.Text(text.toString()))
+                        text.clear()
+                        val spec = ChatAssetSpec(ChatAssetKey(url), emote.width ?: SIZE, emote.height ?: SIZE, specs.first().targetHeight)
+                        add(ChatPiece.Emote(spec, token))
+                    }
+                    if (text.isNotEmpty()) add(ChatPiece.Text(text.toString()))
+                    if (!stress) return@buildList
+                }
+                add(ChatPiece.Text(if (line == null && index % 4 == 0) " That was so close! " else " "))
                 repeat(2 + index % 5) { slot ->
                     // Mix spam, alternating pairs and distinct emotes.
                     val id = (index + slot % (1 + index % 4)) % specs.size
@@ -153,7 +190,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             reply = null, source = null, isAction = false,
         )
 
-        fun finish(): String {
+        fun finish(readerStatus: Result<String>?): String {
             val mainCpuMs = (Debug.threadCpuTimeNanos() - mainStartNs) / 1_000_000
             handler.removeCallbacks(this)
             val stats = ChatRenderDiagnostics.snapshotAndReset()
@@ -163,14 +200,24 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             scope.cancel()
             loader.shutdown()
             loadFailure?.let { throw it }
+            val transport = if (incoming == null) "" else "${checkNotNull(readerStatus).getOrThrow()} queued=${incoming.queued} "
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
-                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws " +
+                transport +
+                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +
                 "invalidations=${stats.animationInvalidations} stale=${stats.staleCallbacksDiscarded}"
-            check(appended > 0 && recycledDuringRun > 0 && stats.draws > 0 && stats.animationStarts > 0) { report }
-            if (atlas) check(drawableTypes == setOf("AtlasSprite")) { report }
+            check(appended > 0 && stats.draws > 0) { report }
+            check(incoming == null || incoming.overflow == 0) { report }
+            if (!animate) check(stats.animationStarts == 0L) { report }
+            // A short real burst can fit entirely in the RecyclerView cache.
+            if (capture == null) check(recycledDuringRun > 0) { report }
+            if (capture == null || stress) {
+                if (animate) check(stats.animationStarts > 0) { report }
+                if (atlas && capture == null) check(drawableTypes == setOf("AtlasSprite")) { report }
+                if (atlas && capture != null) check("AtlasSprite" in drawableTypes) { report }
+            }
             return report
         }
     }
