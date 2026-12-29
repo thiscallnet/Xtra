@@ -6,7 +6,10 @@ For the normal edit-and-run loop, build only the debug APK:
 ./gradlew devBuild
 ```
 
-On Windows, use `.\gradlew.bat devBuild`. The APK is written to
+On Windows, use `.\tools\build-debug.ps1` for an x86_64 emulator,
+`.\tools\build-debug.ps1 -Abi arm64-v8a` for an ARM64 phone, or
+`.\gradlew.bat devBuild` for the standard build. See the
+[local debug options](docs/debug-iteration.md). The APK is written to
 `app/build/outputs/apk/debug/app-debug.apk`.
 
 Gradle's task-output and configuration caches are enabled. Avoid `clean` between

@@ -48,19 +48,10 @@ function Get-EmulatorName {
 Assert-Revision
 $avd = Get-EmulatorName
 $abi = Invoke-Target shell getprop ro.product.cpu.abi
-$buildArgs = @(':app:assembleDebug', "--max-workers=$MaxWorkers")
-if (!$Universal -and $abi -cin @('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a')) {
-    $buildArgs += "-PxtraDebugAbi=$abi"
-} else {
-    $buildArgs += '-PxtraDebugAbi=universal'
+if ($Universal -or $abi -cnotin @('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a')) {
+    $abi = 'universal'
 }
-Push-Location $root
-try {
-    & .\gradlew.bat @buildArgs
-    if ($LASTEXITCODE -ne 0) { throw 'Debug build failed.' }
-} finally {
-    Pop-Location
-}
+& (Join-Path $PSScriptRoot 'build-debug.ps1') -Abi $abi -MaxWorkers $MaxWorkers
 
 Assert-Revision
 if ((Get-EmulatorName) -cne $avd) { throw 'Emulator changed during the build.' }

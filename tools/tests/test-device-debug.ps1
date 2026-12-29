@@ -30,14 +30,47 @@ function Invoke-TestBridge {
 try {
     New-Item -ItemType Directory -Path (Split-Path $script), (Split-Path $artifact) -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination $script
+    $build = Join-Path $fixture 'tools\build-debug.ps1'
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-debug.ps1') -Destination $build
     Set-Content -LiteralPath $artifact -Value 'fixture'
-    Set-Content -LiteralPath (Join-Path $fixture 'gradlew.bat') -Encoding Ascii -Value '@echo %* > tasks.txt'
+    $wrapper = Join-Path $fixture 'gradlew.bat'
+    Set-Content -LiteralPath $wrapper -Encoding Ascii -Value @('@echo %* > tasks.txt', '@set GRADLE_OPTS > client.txt')
+    $tasks = Join-Path $fixture 'tasks.txt'
+    $client = Join-Path $fixture 'client.txt'
+    $saved = @{}
+    try {
+        foreach ($name in 'GRADLE_OPTS', 'JAVA_OPTS', 'JAVA_TOOL_OPTIONS', 'JDK_JAVA_OPTIONS', '_JAVA_OPTIONS') {
+            $saved[$name] = [Environment]::GetEnvironmentVariable($name)
+            [Environment]::SetEnvironmentVariable($name, $null)
+        }
+        $env:GRADLE_OPTS = '-Dexample=keep'
+        & $build
+        if ((Get-Content $tasks).Trim() -cne ':app:assembleDebug --max-workers=2 -PxtraDebugAbi=x86_64' -or
+            (Get-Content $client) -cne 'GRADLE_OPTS=-XX:TieredStopAtLevel=1 -Dexample=keep' -or
+            $env:GRADLE_OPTS -cne '-Dexample=keep') { throw 'Incorrect local build defaults or leaked client options.' }
+        $env:JAVA_OPTS = '-XX:TieredStopAtLevel=3'
+        & $build -Abi arm64-v8a
+        if ((Get-Content $client) -cne 'GRADLE_OPTS=-Dexample=keep' -or
+            (Get-Content $tasks) -notmatch 'xtraDebugAbi=arm64-v8a') { throw 'Explicit options were overridden.' }
+        $env:JAVA_OPTS = $null
+        Add-Content -LiteralPath $wrapper -Encoding Ascii -Value '@exit /b 1'
+        $before = Get-Location
+        try { & $build; throw 'Failure was ignored.' } catch {
+            if ($_.Exception.Message -ne 'Debug build failed.') { throw }
+        }
+        if ($env:GRADLE_OPTS -cne '-Dexample=keep' -or (Get-Location).Path -ne $before.Path) {
+            throw 'Build failure leaked state.'
+        }
+    } finally {
+        foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name]) }
+    }
+    Set-Content -LiteralPath $wrapper -Encoding Ascii -Value '@echo %* > tasks.txt'
+    $global:LASTEXITCODE = 0
     Set-Content -LiteralPath (Join-Path $fixture 'tools\verify-xtra-debug-target.ps1') -Value '$case.verified++'
     $case = @{ abi='x86_64'; present=$true; hash=(Get-FileHash $artifact).Hash; free=100; installs=0; verified=0 }
     $options = @{ Serial='emulator-1234'; ExpectedHead=$revision; AdbPath='Invoke-TestBridge' }
     & $script @options
-    $tasks = Join-Path $fixture 'tasks.txt'
-    if ($case.installs -or $case.verified -ne 1 -or (Get-Content $tasks) -notmatch 'xtraDebugAbi=x86_64') {
+    if ($case.installs -or $case.verified -ne 1 -or (Get-Content $tasks) -notmatch '--max-workers=1 -PxtraDebugAbi=x86_64') {
         throw 'Expected verified reuse with a single ABI.'
     }
     $priorAbi = $env:ORG_GRADLE_PROJECT_xtraDebugAbi
