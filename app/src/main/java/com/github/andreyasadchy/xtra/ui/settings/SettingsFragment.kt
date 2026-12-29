@@ -1559,7 +1559,6 @@ class SettingsFragment : MaterialPreferenceFragment() {
                                 R.string.settings_backup_complete,
                                 Snackbar.LENGTH_LONG,
                             ).show()
-                            SettingsViewModel.SettingsOperationResult.RestoreStaged -> Unit
                             is SettingsViewModel.SettingsOperationResult.Failed -> Snackbar.make(
                                 view,
                                 getString(R.string.settings_operation_failed, result.reason),

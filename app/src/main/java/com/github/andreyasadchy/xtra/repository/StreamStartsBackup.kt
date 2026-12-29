@@ -26,20 +26,33 @@ object StreamStartsBackup {
 
     /** Parses and validates a history file, throwing if any part of it is malformed. */
     fun read(file: File, nowMs: Long = System.currentTimeMillis()): List<ChannelStreamStart> {
+        val rows = validatedRows(file)
+        return List(rows.length()) { index -> readRow(rows, index, nowMs, ::ChannelStreamStart) }
+    }
+
+    /** Archive extraction validates the persisted file. Only import needs the objects. */
+    fun validate(file: File, nowMs: Long = System.currentTimeMillis()) {
+        val rows = validatedRows(file)
+        repeat(rows.length()) { index -> readRow(rows, index, nowMs) { _, _ -> } }
+    }
+
+    private fun validatedRows(file: File): JSONArray {
         val json = JSONObject(file.readText())
         require(json.optInt("version") == FORMAT_VERSION) { "Unsupported stream start history version" }
         val rows = json.getJSONArray("starts")
         require(rows.length() <= MAX_ROWS) { "Stream start history is too large" }
-        return List(rows.length()) { index ->
-            val row = rows.getJSONArray(index)
-            require(row.length() == 2) { "Stream start history has a malformed row" }
-            val channelId = row.getString(0)
-            require(channelId.isNotBlank() && channelId.length <= MAX_CHANNEL_ID_LENGTH && channelId.none(Char::isWhitespace)) {
-                "Stream start history has an invalid channel"
-            }
-            val startedAt = row.getLong(1)
-            require(startedAt in 1..(nowMs + FUTURE_TOLERANCE_MS)) { "Stream start history has an invalid time" }
-            ChannelStreamStart(channelId, startedAt)
+        return rows
+    }
+
+    private inline fun <T> readRow(rows: JSONArray, index: Int, nowMs: Long, result: (String, Long) -> T): T {
+        val row = rows.getJSONArray(index)
+        require(row.length() == 2) { "Stream start history has a malformed row" }
+        val channelId = row.getString(0)
+        require(channelId.isNotBlank() && channelId.length <= MAX_CHANNEL_ID_LENGTH && channelId.none(Char::isWhitespace)) {
+            "Stream start history has an invalid channel"
         }
+        val startedAt = row.getLong(1)
+        require(startedAt in 1..(nowMs + FUTURE_TOLERANCE_MS)) { "Stream start history has an invalid time" }
+        return result(channelId, startedAt)
     }
 }

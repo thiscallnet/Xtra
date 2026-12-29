@@ -40,6 +40,7 @@ import com.github.andreyasadchy.xtra.util.sanitizeLiveNotificationTechnicalMessa
 import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRecorder
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
@@ -260,14 +261,14 @@ class SettingsViewModel(
 
     sealed interface SettingsOperationResult {
         data object BackupCompleted : SettingsOperationResult
-        data object RestoreStaged : SettingsOperationResult
         data class Failed(val action: String, val reason: String) : SettingsOperationResult
     }
 
-    val settingsOperationResult = MutableSharedFlow<SettingsOperationResult>(extraBufferCapacity = 1)
+    private val operations = SettingsOperations()
+    val settingsOperationResult = operations.results
 
     fun backupSettings(url: String) {
-        viewModelScope.launch(Dispatchers.IO) {
+        operations.launch(viewModelScope) {
             val staging = File(applicationContext.cacheDir, "settings-backup-${UUID.randomUUID()}")
             try {
                 check(staging.mkdirs()) { "Unable to create backup staging directory" }
@@ -308,31 +309,32 @@ class SettingsViewModel(
                     treeUri,
                     DocumentsContract.getTreeDocumentId(treeUri),
                 )
-                val uri = applicationContext.contentResolver.createOrFindDocument(
-                    directoryUri,
-                    "application/zip",
-                    SettingsBackup.ARCHIVE_FILE_NAME,
+                SettingsBackup.writeArchive(
+                    openOutput = {
+                        coroutineContext.ensureActive()
+                        val uri = applicationContext.contentResolver.createOrFindDocument(
+                            directoryUri,
+                            "application/zip",
+                            SettingsBackup.ARCHIVE_FILE_NAME,
+                        )
+                        coroutineContext.ensureActive()
+                        applicationContext.contentResolver.openOutputStream(uri, "wt")
+                            ?: error("Unable to open the backup archive")
+                    },
+                    preferences = rawPreferences.all,
+                    settingsSchemaVersion = C.SETTINGS_SCHEMA_VERSION,
+                    database = stagedDatabase,
+                    databaseSchemaVersion = databaseVersion,
+                    proxy = stagedProxy.takeIf(File::exists),
+                    streamStarts = stagedStreamStarts.takeIf(File::exists),
+                    appVersionCode = com.github.andreyasadchy.xtra.BuildConfig.VERSION_CODE,
                 )
-                val output = applicationContext.contentResolver.openOutputStream(uri, "wt")
-                    ?: error("Unable to open the backup archive")
-                output.use {
-                    SettingsBackup.writeArchive(
-                        output = it,
-                        preferences = rawPreferences.all,
-                        settingsSchemaVersion = C.SETTINGS_SCHEMA_VERSION,
-                        database = stagedDatabase,
-                        databaseSchemaVersion = databaseVersion,
-                        proxy = stagedProxy.takeIf(File::exists),
-                        streamStarts = stagedStreamStarts.takeIf(File::exists),
-                        appVersionCode = com.github.andreyasadchy.xtra.BuildConfig.VERSION_CODE,
-                    )
-                }
-                settingsOperationResult.emit(SettingsOperationResult.BackupCompleted)
+                SettingsOperationResult.BackupCompleted
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("SettingsViewModel", "Settings backup failed", e)
-                settingsOperationResult.emit(SettingsOperationResult.Failed("backup", e.message ?: "Unknown error"))
+                SettingsOperationResult.Failed("backup", e.message ?: "Unknown error")
             } finally {
                 staging.deleteRecursively()
             }
@@ -340,7 +342,7 @@ class SettingsViewModel(
     }
 
     fun restoreSettings(list: List<String>) {
-        viewModelScope.launch(Dispatchers.IO) {
+        operations.launch(viewModelScope) {
             val staging = File(applicationContext.cacheDir, "settings-restore-${UUID.randomUUID()}")
             try {
                 check(staging.mkdirs()) { "Unable to create restore staging directory" }
@@ -357,6 +359,7 @@ class SettingsViewModel(
                 }
                 val preferenceValues = importedPreferences?.filterKeys { it != C.SETTINGS_VERSION }
                 val proxy = contents.proxy ?: preferenceValues?.let { extractLegacyProxyConfiguration(it, staging) }
+                coroutineContext.ensureActive()
                 SettingsRestoreCoordinator.stage(
                     context = applicationContext,
                     settings = preferenceValues,
@@ -366,7 +369,6 @@ class SettingsViewModel(
                     ignoredLooseFiles = contents.ignoredLooseFiles,
                     streamStarts = contents.streamStarts,
                 )
-                settingsOperationResult.emit(SettingsOperationResult.RestoreStaged)
                 staging.deleteRecursively()
                 applicationContext.startActivity(
                     Intent(applicationContext, MainActivity::class.java).apply {
@@ -380,7 +382,7 @@ class SettingsViewModel(
             } catch (e: Exception) {
                 SettingsRestoreCoordinator.discardStaged(applicationContext)
                 Log.e("SettingsViewModel", "Settings restore failed", e)
-                settingsOperationResult.emit(SettingsOperationResult.Failed("restore", e.message ?: "Unknown error"))
+                SettingsOperationResult.Failed("restore", e.message ?: "Unknown error")
             } finally {
                 staging.deleteRecursively()
             }

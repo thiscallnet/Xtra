@@ -61,7 +61,7 @@ internal object SettingsBackup {
     )
 
     fun writeArchive(
-        output: OutputStream,
+        openOutput: () -> OutputStream,
         preferences: Map<String, *>,
         settingsSchemaVersion: Int,
         database: File,
@@ -70,41 +70,43 @@ internal object SettingsBackup {
         streamStarts: File? = null,
         appVersionCode: Int = 0,
     ) {
-        val settings = encodeSettings(preferences, settingsSchemaVersion)
-        val files = buildList {
-            add(SETTINGS_ENTRY to settings)
-            add(DATABASE_ENTRY to database)
-            proxy?.let { add(PROXY_ENTRY to it) }
-            streamStarts?.let { add(STREAM_STARTS_ENTRY to it) }
-        }
-        files.forEach { (name, file) ->
-            val maxBytes = when (name) {
-                PROXY_ENTRY -> MAX_PROXY_BYTES
-                STREAM_STARTS_ENTRY -> MAX_STREAM_STARTS_BYTES
-                SETTINGS_ENTRY -> MAX_SETTINGS_BYTES
-                else -> MAX_ENTRY_BYTES
-            }
-            require(file.isFile && file.length() <= maxBytes) { "Backup source is missing or too large" }
-        }
-        val manifest = JSONObject().apply {
-            put("format", FORMAT)
-            put("version", VERSION)
-            put("settingsSchemaVersion", settingsSchemaVersion)
-            put("databaseSchemaVersion", databaseSchemaVersion)
-            put("appVersionCode", appVersionCode)
-            put("files", JSONArray().apply {
-                files.forEach { (name, file) ->
-                    put(JSONObject().apply {
-                        put("name", name)
-                        put("bytes", file.length())
-                        put("sha256", sha256(file))
-                    })
-                }
-            })
-        }.toString().toByteArray()
-
+        val settings = File.createTempFile("xtra-settings-", ".json")
         try {
-            ZipOutputStream(output.buffered()).use { zip ->
+            writeTypedPreferences(settings, preferences, settingsSchemaVersion)
+            val files = buildList {
+                add(SETTINGS_ENTRY to settings)
+                add(DATABASE_ENTRY to database)
+                proxy?.let { add(PROXY_ENTRY to it) }
+                streamStarts?.let { add(STREAM_STARTS_ENTRY to it) }
+            }
+            files.forEach { (name, file) ->
+                val maxBytes = when (name) {
+                    PROXY_ENTRY -> MAX_PROXY_BYTES
+                    STREAM_STARTS_ENTRY -> MAX_STREAM_STARTS_BYTES
+                    SETTINGS_ENTRY -> MAX_SETTINGS_BYTES
+                    else -> MAX_ENTRY_BYTES
+                }
+                require(file.isFile && file.length() <= maxBytes) { "Backup source is missing or too large" }
+            }
+            val manifest = JSONObject().apply {
+                put("format", FORMAT)
+                put("version", VERSION)
+                put("settingsSchemaVersion", settingsSchemaVersion)
+                put("databaseSchemaVersion", databaseSchemaVersion)
+                put("appVersionCode", appVersionCode)
+                put("files", JSONArray().apply {
+                    files.forEach { (name, file) ->
+                        put(JSONObject().apply {
+                            put("name", name)
+                            put("bytes", file.length())
+                            put("sha256", sha256(file))
+                        })
+                    }
+                })
+            }.toString().toByteArray()
+
+            // Opening an existing document in truncate mode can immediately destroy the last backup.
+            ZipOutputStream(openOutput().buffered()).use { zip ->
                 zip.putNextEntry(ZipEntry(MANIFEST_ENTRY))
                 zip.write(manifest)
                 zip.closeEntry()
@@ -247,7 +249,7 @@ internal object SettingsBackup {
             val settingsFile = requireNotNull(extracted[SETTINGS_ENTRY]) { "Backup settings are missing" }
             // Release the temporary history tree and rows before retaining decoded preferences.
             val streamStarts = extracted[STREAM_STARTS_ENTRY]
-            streamStarts?.let { StreamStartsBackup.read(it) }
+            streamStarts?.let { StreamStartsBackup.validate(it) }
             Contents(
                 preferenceValues = readTypedPreferences(settingsFile, expectedSchemaVersion = schemaVersion),
                 database = extracted[DATABASE_ENTRY],
@@ -370,12 +372,6 @@ internal object SettingsBackup {
         null -> 0
         is Int -> marker.also { require(it >= 0) { "Legacy backup settings version is invalid" } }
         else -> throw IllegalArgumentException("Legacy backup settings version is invalid")
-    }
-
-    private fun encodeSettings(values: Map<String, *>, schemaVersion: Int): File {
-        val file = File.createTempFile("xtra-settings-", ".json")
-        file.writeText(typedPreferencesJson(values, schemaVersion).toString())
-        return file
     }
 
     private fun typedPreferencesJson(values: Map<String, *>, schemaVersion: Int, includeExcluded: Boolean = false): JSONObject = JSONObject().apply {
