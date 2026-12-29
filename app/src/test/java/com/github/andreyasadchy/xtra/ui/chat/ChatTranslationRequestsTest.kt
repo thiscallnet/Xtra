@@ -1,5 +1,9 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -18,6 +22,39 @@ class ChatTranslationRequestsTest {
         session: ChatTranslationRequests = requests,
     ) {
         session.request(id, text, source, automatic, { results[id] = it }) { started.add(it) }
+    }
+
+    @Test
+    fun systemTextSurvivesMissingModelAndManualRetryButNotSessionClose() {
+        val message = ChatMessage(
+            id = ChatMessageId("notice"),
+            channelId = "room",
+            timestampMs = 1L,
+            user = null,
+            badges = emptyList(),
+            segments = listOf(ChatSegment.Text("body")),
+            rawText = "",
+            systemText = "salut",
+            kind = ChatMessageKind.CHAT,
+        )
+        assertEquals("body", message.copy(rawText = null).translationText())
+        assertEquals(null, message.copy(systemText = null).translationText())
+        val text = requireNotNull(message.translationText())
+        assertEquals("salut", text)
+        val id = message.id.value
+        submit(id, text)
+        val missingModel = ChatTranslationResult("fr", null)
+        started.single()(missingModel)
+        assertEquals(missingModel, results[id])
+
+        submit(id, text, source = missingModel.source, automatic = false)
+        started[1](success)
+        assertEquals(success, results[id])
+
+        submit(id, text, source = "fr", automatic = false)
+        requests.close()
+        started[2](missingModel)
+        assertEquals(success, results[id])
     }
 
     @Test

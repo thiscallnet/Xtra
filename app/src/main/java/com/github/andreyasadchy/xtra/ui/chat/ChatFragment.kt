@@ -4098,19 +4098,8 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         replayCatalog(revision, badges, emotes)
     }
 
-    private fun translationText(message: V2ChatMessage): String =
-        message.rawText ?: message.segments.joinToString(separator = "") { segment ->
-            when (segment) {
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Text -> segment.text
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Mention -> segment.text
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Emote -> segment.fallbackText
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Gif -> segment.fallbackText
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Cheermote -> segment.text
-            }
-        }
-
     private fun v2MessageToLegacy(message: V2ChatMessage): ChatMessage {
-        val text = translationText(message)
+        val text = message.chatBodyText()
         val reply = message.reply?.let {
             com.github.andreyasadchy.xtra.model.chat.Reply(
                 threadParentId = it.legacyThreadParentId(),
@@ -4452,7 +4441,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     private fun requestV2Translation(message: V2ChatMessage) {
-        val text = translationText(message).ifEmpty { message.systemText } ?: return
+        val text = message.translationText() ?: return
         requestTranslation(message.id.value, text, null)
     }
 
