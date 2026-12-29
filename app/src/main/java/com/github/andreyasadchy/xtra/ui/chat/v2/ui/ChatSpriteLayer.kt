@@ -9,7 +9,7 @@ import androidx.annotation.RequiresApi
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
 
-/** Preserve painter order. Only consecutive copies of the same drawable share a mesh. */
+/** Keep damage on one line and batch nearby copies only across disjoint placements. */
 @RequiresApi(31)
 internal class ChatSpriteLayer {
     private class Run(val sprite: AtlasSprite) {
@@ -25,6 +25,8 @@ internal class ChatSpriteLayer {
         private var moved = false
         private var originX = 0
         private var originY = 0
+        var bitmapGroup = false
+        private var recordedBitmapGroup = false
 
         fun add(x: Int, y: Int) {
             if (count == 0) {
@@ -49,16 +51,16 @@ internal class ChatSpriteLayer {
             originX = bounds.left
             originY = bounds.top
             val resized = node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
-            val reuse = allowReuse && !moved && !resized && recordedCount == count && recordedPaint == sprite.paintRevision &&
+            val reuse = allowReuse && !moved && !resized && recordedBitmapGroup == bitmapGroup && recordedCount == count && recordedPaint == sprite.paintRevision &&
                 recordedFrame == sprite.frameRect && node.hasDisplayList()
-            if (count > 1 && vertices.size < count * 12) {
+            if (!bitmapGroup && count > 1 && vertices.size < count * 12) {
                 vertices = FloatArray(count * 12)
                 uv = FloatArray(vertices.size)
             }
             for (i in 0 until count) {
                 val rect = destinations[i]
                 rect.offset(-bounds.left, -bounds.top)
-                if (!reuse && count > 1) quad(vertices, i * 12, rect)
+                if (!bitmapGroup && !reuse && count > 1) quad(vertices, i * 12, rect)
             }
             if (!reuse) record()
             canvas.drawRenderNode(node)
@@ -88,8 +90,8 @@ internal class ChatSpriteLayer {
             val canvas = node.beginRecording()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.beginSection(if (count > 1) "ChatAtlas.batch" else "ChatAtlas.single")
             try {
-                if (count == 1) {
-                    sprite.drawAt(canvas, destinations[0])
+                if (count == 1 || bitmapGroup) {
+                    for (i in 0 until count) sprite.drawAt(canvas, destinations[i])
                 } else {
                     val source = sprite.frameRect
                     for (i in 0 until count) quad(uv, i * 12, source)
@@ -100,6 +102,7 @@ internal class ChatSpriteLayer {
                 node.endRecording()
             }
             recordedCount = count
+            recordedBitmapGroup = bitmapGroup
             recordedPaint = sprite.paintRevision
             recordedFrame.set(sprite.frameRect)
         }
@@ -114,13 +117,33 @@ internal class ChatSpriteLayer {
         notifiedBatch = 0L
     }
 
-    fun add(sprite: AtlasSprite, x: Int, y: Int) {
-        if (size == 0 || runs[size - 1].sprite !== sprite) {
-            if (size == runs.size) runs.add(Run(sprite))
-            else if (runs[size].sprite !== sprite) runs[size] = Run(sprite)
-            runs[size++].count = 0
+    fun add(sprite: AtlasSprite, x: Int, y: Int, groupTextures: Boolean = true) {
+        if (groupTextures) {
+            val right = x + sprite.bounds.width()
+            val bottom = y + sprite.bounds.height()
+            // Bound lookup cost on spam rows. Moving this placement earlier is safe
+            // only if it cannot paint over any group we pass in reverse order.
+            for (i in size - 1 downTo maxOf(0, size - 4)) {
+                val run = runs[i]
+                val bounds = run.bounds
+                if (run.sprite === sprite) {
+                    if (bounds.top != y || bounds.bottom != bottom) break
+                    if (maxOf(x - bounds.right, bounds.left - right) > 4 * sprite.bounds.width()) break
+                    run.add(x, y)
+                    return
+                }
+                if (bounds.intersects(x, y, right, bottom)) break
+            }
+        } else if (size > 0 && runs[size - 1].sprite === sprite) {
+            runs[size - 1].add(x, y)
+            return
         }
-        runs[size - 1].add(x, y)
+        if (size == runs.size) runs.add(Run(sprite))
+        else if (runs[size].sprite !== sprite) runs[size] = Run(sprite)
+        val run = runs[size++]
+        run.bitmapGroup = groupTextures
+        run.count = 0
+        run.add(x, y)
     }
 
     /** Returns the number of sprite groups whose display lists were retained. */

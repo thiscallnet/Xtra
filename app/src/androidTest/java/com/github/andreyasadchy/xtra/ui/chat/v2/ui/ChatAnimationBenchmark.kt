@@ -46,19 +46,22 @@ class ChatAnimationBenchmark {
         assumeTrue(InstrumentationRegistry.getArguments().getString("animatedChatBenchmark") == "true")
         val workload = AnimatedChatWorkload(InstrumentationRegistry.getArguments().getString("chatAtlas") == "true")
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
-            val paired = InstrumentationRegistry.getArguments().getString("compareSpriteReuse") == "true"
+            val compareGroups = InstrumentationRegistry.getArguments().getString("compareTextureGroups") == "true"
+            val paired = compareGroups || InstrumentationRegistry.getArguments().getString("compareSpriteReuse") == "true"
             for (run in -1..(if (paired) 7 else 2)) {
-                val reuse = !paired || run % 4 == 1 || run % 4 == 2
+                val enabled = !paired || run % 4 == 1 || run % 4 == 2
+                val reuse = compareGroups || enabled
+                val group = !compareGroups || enabled
                 val start = SystemClock.elapsedRealtime()
                 val cpu = Process.getElapsedCpuTime()
-                scenario.onActivity { workload.start(it, reuse) }
+                scenario.onActivity { workload.start(it, reuse, group) }
                 try {
                     Thread.sleep(8000)
                 } finally {
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
                     scenario.onActivity {
-                        Log.i("ChatBench", "run=$run cpuMs=$used wallMs=$elapsed ${workload.stop()} reuse=$reuse")
+                        Log.i("ChatBench", "run=$run cpuMs=$used wallMs=$elapsed ${workload.stop()} reuse=$reuse group=$group")
                     }
                 }
             }

@@ -5,6 +5,16 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.Animatable
 import android.graphics.RenderNode
+import android.graphics.Rect
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
+import android.os.Handler
+import android.os.Looper
+import android.view.PixelCopy
+import androidx.test.core.app.ActivityScenario
+import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.View
@@ -31,6 +41,74 @@ class NativeEmoteAtlasTest {
             "21f90400040000002c0000000001000100000202440100" +
             "21f904000c0000002c00000000010001000002024c01003b"
         ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    @Test
+    fun interleavedSpritesMatchPainterOrderAcrossClipsAndReuse() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        val a = requireNotNull(NativeEmoteAtlas.decode(gif))
+        val b = a.getConstantState().newDrawable()
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            lateinit var target: View
+            var x = 56
+            var clip = 80
+            var groups = 0
+            scenario.onActivity { activity ->
+                a.setBounds(0, 0, 20, 20)
+                b.setBounds(0, 0, 20, 20)
+                a.alpha = 128
+                b.colorFilter = PorterDuffColorFilter(Color.GREEN, PorterDuff.Mode.SRC_IN)
+                target = object : View(activity) {
+                    private val layer = ChatSpriteLayer()
+                    override fun onDraw(canvas: Canvas) {
+                        canvas.drawColor(Color.BLACK)
+                        layer.begin()
+                        layer.add(a, 0, 0)
+                        layer.add(b, 28, 0)
+                        layer.add(a, x, 0)
+                        groups = layer.finish(canvas, clip, 20)
+                        canvas.save()
+                        canvas.translate(0f, 20f)
+                        canvas.clipRect(0, 0, clip, 20)
+                        a.drawAt(canvas, Rect(0, 0, 20, 20))
+                        b.drawAt(canvas, Rect(28, 0, 48, 20))
+                        a.drawAt(canvas, Rect(x, 0, x + 20, 20))
+                        canvas.restore()
+                    }
+                }
+                activity.root.addView(target, 80, 40)
+            }
+            fun frame(change: () -> Unit = {}) {
+                val done = CountDownLatch(1)
+                val pixels = Bitmap.createBitmap(80, 40, Bitmap.Config.ARGB_8888)
+                var result = -1
+                scenario.onActivity { activity ->
+                    change()
+                    target.viewTreeObserver.registerFrameCommitCallback {
+                        val xy = IntArray(2)
+                        target.getLocationInWindow(xy)
+                        val rect = Rect(0, 0, 80, 40).apply { offset(xy[0], xy[1]) }
+                        PixelCopy.request(activity.window, rect, pixels, { status ->
+                            result = status
+                            done.countDown()
+                        }, Handler(Looper.getMainLooper()))
+                    }
+                    target.invalidate()
+                }
+                assertTrue(done.await(10, TimeUnit.SECONDS))
+                assertEquals(PixelCopy.SUCCESS, result)
+                for (i in 0 until 80) assertEquals("pixel $i", pixels.getPixel(i, 30), pixels.getPixel(i, 10))
+            }
+            frame()
+            frame()
+            assertEquals(2, groups)
+            frame { x = 38 }
+            frame()
+            assertEquals(3, groups)
+            frame { clip = 0 }
+            frame { clip = 80; x = 56; a.alpha = 255 }
+            frame { a.colorFilter = PorterDuffColorFilter(Color.BLUE, PorterDuff.Mode.SRC_IN) }
+        }
+    }
 
     @Test
     fun reuseRequiresTheSameClipGeometryPaintAndFrame() = runBlocking {

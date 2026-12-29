@@ -127,8 +127,10 @@ class VideoDeadlineBenchmark {
         val handoff = adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
         require(!live || (handoff && !args.getString("videoChannel").isNullOrBlank()))
-        val pacing = handoff || args.getString("pacingBenchmark") == "true"
+        val compareGroups = args.getString("compareTextureGroups") == "true"
+        val pacing = compareGroups || handoff || args.getString("pacingBenchmark") == "true"
         val compareQueues = args.getString("codecQueueBenchmark") == "true"
+        require(!compareGroups || (!handoff && !compareQueues && args.getString("chatAtlas") == "true"))
         require(!handoff || !compareQueues)
         assumeTrue(!pacing || Build.VERSION.SDK_INT >= 31)
         val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true") else null
@@ -155,11 +157,14 @@ class VideoDeadlineBenchmark {
                 }
                 val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    compareGroups -> List(10) { Run(chat = true) }
                     live -> handoffRuns(adaptive).take(4)
                     handoff -> handoffRuns(adaptive)
                     else -> runs(compareQueues, pacing)
                 }
                 for ((index, setting) in settings.withIndex()) {
+                    // Warm each path once, then alternate ABBA blocks on identical transport.
+                    val group = !compareGroups || index == 1 || (index - warmups) % 4 in 1..2
                     val (queueMode, deadlines, withChat, threshold) = setting
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
@@ -243,7 +248,7 @@ class VideoDeadlineBenchmark {
                             }
                         })
                         player.setMediaSource(source)
-                        chat?.start(activity)
+                        chat?.start(activity, group = group)
                         player.prepare()
                         player.play()
                     }
@@ -265,7 +270,7 @@ class VideoDeadlineBenchmark {
                                     " underruns=${metrics.underruns} inputDrops=${counters.droppedInputBufferCount}" +
                                     " maxConsecutive=${counters.maxConsecutiveDroppedBufferCount}" +
                                     " earlyUs=${threshold ?: "default"} chat=${chat != null} $chatReport" +
-                                    " live=$live firstFrameNs=$firstFrameNs rebuffers=$rebuffers"
+                                    " live=$live firstFrameNs=$firstFrameNs rebuffers=$rebuffers group=$group"
                             "run=${index - warmups} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
                                 "rendered=${counters.renderedOutputBufferCount} drops=${counters.droppedBufferCount} " +
                                 "width=${player.videoSize.width} height=${player.videoSize.height} " +

@@ -42,9 +42,11 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
     private var running: Run? = null
 
     private var allowReuse = true
-    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true) {
+    private var groupTextures = true
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, group: Boolean = true) {
         check(running == null)
         allowReuse = reuse
+        groupTextures = group
         ChatRenderDiagnostics.snapshotAndReset()
         running = Run(activity)
     }
@@ -95,6 +97,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
             override fun onChildAttachedToWindow(child: android.view.View) {
                 super.onChildAttachedToWindow(child)
                 (child as ChatMessageTextView).allowSpriteReuse = allowReuse
+                child.groupSpriteTextures = groupTextures
             }
 
             override fun dispatchDraw(canvas: Canvas) {
