@@ -7,6 +7,20 @@ import kotlin.time.Instant
 import kotlin.time.Duration.Companion.seconds
 
 object PlaylistUtils {
+    private object Patterns {
+        val targetDuration = Pattern.compile("#EXT-X-TARGETDURATION:(\\d+)\\b")
+        val rangeId = Pattern.compile("ID=\"(.+?)\"")
+        val startDate = Pattern.compile("START-DATE=\"(.+?)\"")
+        val rangeDuration = Pattern.compile("(?:^|,)DURATION=([\\d.]+)")
+        val plannedDuration = Pattern.compile("(?:^|,)PLANNED-DURATION=([\\d.]+)")
+        val vaftMarker = Pattern.compile("X-TV-TWITCH-AD-[^=]+=\"(.+?)\"")
+        val rangeClass = Pattern.compile("CLASS=\"(.+?)\"")
+        val endDate = Pattern.compile("END-DATE=\"(.+?)\"")
+        val mapUri = Pattern.compile("URI=\"(.+?)\"")
+        val segmentDuration = Pattern.compile("#EXTINF:([\\d.]+)\\b")
+        val segmentTitle = Pattern.compile("#EXTINF:[\\d.]+\\b,(.+)")
+    }
+
     fun parseMediaPlaylist(input: InputStream): MediaPlaylist {
         var targetDuration = 10
         val dateRanges = mutableListOf<DateRange>()
@@ -20,26 +34,26 @@ object PlaylistUtils {
                 if (line.startsWith('#')) {
                     when {
                         line.startsWith("#EXT-X-TARGETDURATION") -> {
-                            val matcher = Pattern.compile("#EXT-X-TARGETDURATION:(\\d+)\\b").matcher(line)
+                            val matcher = Patterns.targetDuration.matcher(line)
                             if (matcher.find()) {
                                 matcher.group(1)?.toIntOrNull()?.let { targetDuration = it }
                             }
                         }
                         line.startsWith("#EXT-X-DATERANGE") -> {
-                            val id = Pattern.compile("ID=\"(.+?)\"").matcher(line).let { if (it.find()) it.group(1) else null }
-                            val startDate = Pattern.compile("START-DATE=\"(.+?)\"").matcher(line).let { if (it.find()) it.group(1) else null }
+                            val id = Patterns.rangeId.matcher(line).let { if (it.find()) it.group(1) else null }
+                            val startDate = Patterns.startDate.matcher(line).let { if (it.find()) it.group(1) else null }
                             val previousRange = dateRanges.find { it.id == id }
                             val effectiveStart = startDate ?: previousRange?.startDate
                             if (id != null && effectiveStart != null) {
                                 dateRanges.removeAll { it.id == id }
-                                val parsedDuration = Pattern.compile("(?:^|,)DURATION=([\\d.]+)").matcher(line).let { if (it.find()) it.group(1)?.toFloatOrNull() else null }
-                                val parsedPlannedDuration = Pattern.compile("(?:^|,)PLANNED-DURATION=([\\d.]+)").matcher(line).let { if (it.find()) it.group(1)?.toFloatOrNull() else null }
-                                val hasVaftMarker = Pattern.compile("X-TV-TWITCH-AD-[^=]+=\"(.+?)\"").matcher(line).find()
+                                val parsedDuration = Patterns.rangeDuration.matcher(line).let { if (it.find()) it.group(1)?.toFloatOrNull() else null }
+                                val parsedPlannedDuration = Patterns.plannedDuration.matcher(line).let { if (it.find()) it.group(1)?.toFloatOrNull() else null }
+                                val hasVaftMarker = Patterns.vaftMarker.matcher(line).find()
                                 dateRanges.add(DateRange(
                                     id = id,
-                                    rangeClass = Pattern.compile("CLASS=\"(.+?)\"").matcher(line).let { if (it.find()) it.group(1) else previousRange?.rangeClass },
+                                    rangeClass = Patterns.rangeClass.matcher(line).let { if (it.find()) it.group(1) else previousRange?.rangeClass },
                                     startDate = effectiveStart,
-                                    endDate = Pattern.compile("END-DATE=\"(.+?)\"").matcher(line).let { if (it.find()) it.group(1) else previousRange?.endDate },
+                                    endDate = Patterns.endDate.matcher(line).let { if (it.find()) it.group(1) else previousRange?.endDate },
                                     duration = parsedDuration ?: previousRange?.duration,
                                     plannedDuration = parsedPlannedDuration ?: previousRange?.plannedDuration,
                                     vaftMarker = hasVaftMarker || previousRange?.vaftMarker == true
@@ -50,16 +64,16 @@ object PlaylistUtils {
                             programDateTime = line.substringAfter("#EXT-X-PROGRAM-DATE-TIME:")
                         }
                         line.startsWith("#EXT-X-MAP") -> {
-                            val matcher = Pattern.compile("URI=\"(.+?)\"").matcher(line)
+                            val matcher = Patterns.mapUri.matcher(line)
                             if (matcher.find()) {
                                 matcher.group(1)?.let { initSegmentUri = it }
                             }
                         }
                         line.startsWith("#EXTINF") -> {
-                            val durationMatcher = Pattern.compile("#EXTINF:([\\d.]+)\\b").matcher(line)
+                            val durationMatcher = Patterns.segmentDuration.matcher(line)
                             if (durationMatcher.find()) {
                                 durationMatcher.group(1)?.toFloatOrNull()?.let { duration ->
-                                    val titleMatcher = Pattern.compile("#EXTINF:[\\d.]+\\b,(.+)").matcher(line)
+                                    val titleMatcher = Patterns.segmentTitle.matcher(line)
                                     val title = if (titleMatcher.find()) {
                                         titleMatcher.group(1)
                                     } else null
