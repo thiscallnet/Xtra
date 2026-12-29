@@ -75,7 +75,6 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
         binding.nothingHere.textAlignment = View.TEXT_ALIGNMENT_CENTER
         adapter = BookmarksAdapter(this, { binding.recyclerView.gridSpanCount == 1 }, {
             viewModel.updateVideo(
-                requireContext().filesDir.path,
                 it,
                 requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
                 TwitchApiHelper.getGQLHeaders(requireContext()),
@@ -108,7 +107,9 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
                 .setPositiveButton(delete) { _, _ -> viewModel.delete(it) }
                 .setNegativeButton(getString(android.R.string.cancel), null)
                 .show()
-        }, selection)
+        }, selection) { video, offset, restart ->
+            (requireActivity() as MainActivity).startVideo(video, offset, restart)
+        }
         selection.loadedIds = { adapter.currentList.map { it.id.toString() } }
         selection.hasLoadedItems = { adapter.currentList.isNotEmpty() }
         selection.onChanged = (adapter as BookmarksAdapter)::notifySelectionChanged
@@ -268,7 +269,7 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
         }
         val helixHeaders = TwitchApiHelper.getHelixHeaders(requireContext())
         if (!helixHeaders[C.HEADER_TOKEN].isNullOrBlank()) {
-            viewModel.updateVideos(requireContext().filesDir.path, requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP), helixHeaders)
+            viewModel.updateVideos(requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP), helixHeaders)
         }
     }
 

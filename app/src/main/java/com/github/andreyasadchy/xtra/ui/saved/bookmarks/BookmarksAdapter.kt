@@ -33,7 +33,6 @@ import com.github.andreyasadchy.xtra.ui.common.thumbnailState
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.saved.SavedItemSelection
 import com.github.andreyasadchy.xtra.ui.saved.SavedSelectionCard
-import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper.getDurationFromSeconds
@@ -42,23 +41,30 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
+internal object BookmarkDiff : DiffUtil.ItemCallback<Bookmark>() {
+    override fun areItemsTheSame(oldItem: Bookmark, newItem: Bookmark) = oldItem.id == newItem.id
+
+    override fun areContentsTheSame(oldItem: Bookmark, newItem: Bookmark) =
+        oldItem.videoId == newItem.videoId && oldItem.title == newItem.title &&
+            oldItem.duration == newItem.duration && oldItem.createdAt == newItem.createdAt &&
+            oldItem.thumbnail == newItem.thumbnail && oldItem.type == newItem.type &&
+            oldItem.animatedPreviewURL == newItem.animatedPreviewURL &&
+            oldItem.userId == newItem.userId && oldItem.userLogin == newItem.userLogin &&
+            oldItem.userName == newItem.userName && oldItem.userLogo == newItem.userLogo &&
+            oldItem.userType == newItem.userType && oldItem.userBroadcasterType == newItem.userBroadcasterType &&
+            oldItem.gameId == newItem.gameId && oldItem.gameName == newItem.gameName && oldItem.gameSlug == newItem.gameSlug
+}
+
 class BookmarksAdapter(
     private val fragment: Fragment,
     private val singleColumn: () -> Boolean,
-    private val refreshVideo: (String?) -> Unit,
+    private val refreshVideo: (Bookmark) -> Unit,
     private val showDownloadDialog: (Video) -> Unit,
     private val vodIgnoreUser: (String) -> Unit,
     private val deleteVideo: (Bookmark) -> Unit,
     private val selection: SavedItemSelection,
-) : ListAdapter<Bookmark, BookmarksAdapter.PagingViewHolder>(
-    object : DiffUtil.ItemCallback<Bookmark>() {
-        override fun areItemsTheSame(oldItem: Bookmark, newItem: Bookmark): Boolean =
-            oldItem.id == newItem.id
-
-        override fun areContentsTheSame(oldItem: Bookmark, newItem: Bookmark): Boolean =
-                    oldItem.title == newItem.title &&
-                    oldItem.duration == newItem.duration
-    }) {
+    private val startVideo: (Video, Long?, Boolean) -> Unit,
+) : ListAdapter<Bookmark, BookmarksAdapter.PagingViewHolder>(BookmarkDiff) {
 
     private var selectionPositions: Map<Int, Int> = emptyMap()
 
@@ -205,12 +211,13 @@ class BookmarksAdapter(
                         ))
                     }
                     val durationSeconds = item.duration?.let { duration -> duration.toIntOrNull() ?: TwitchApiHelper.getDuration(duration) }
-                    val position = item.videoId?.toLongOrNull()?.let { id -> positions[id] }
-                    val startFromBeginning = position != null && durationSeconds != null && durationSeconds > 0 && position >= (durationSeconds * 1000)
                     val ignore = ignored?.find { it.userId == item.userId } != null
                     root.setOnClickListener {
                         if (selection.click(item.id.toString())) return@setOnClickListener
-                        (fragment.activity as MainActivity).startVideo(
+                        val position = item.videoId?.toLongOrNull()?.let { positions[it] }
+                        val startFromBeginning = position != null && durationSeconds != null &&
+                            durationSeconds > 0 && position >= durationSeconds * 1000L
+                        startVideo(
                             Video(
                                 id = item.videoId,
                                 channelId = item.userId,
@@ -227,11 +234,7 @@ class BookmarksAdapter(
                                 type = item.type,
                                 animatedPreviewURL = item.animatedPreviewURL,
                             ),
-                            if (startFromBeginning) {
-                                0
-                            } else {
-                                position
-                            },
+                            if (startFromBeginning) 0L else position,
                             startFromBeginning
                         )
                     }
@@ -417,7 +420,7 @@ class BookmarksAdapter(
                                         )
                                     )
                                     R.id.vodIgnore -> item.userId?.let { id -> vodIgnoreUser(id) }
-                                    R.id.refresh -> refreshVideo(item.videoId)
+                                    R.id.refresh -> refreshVideo(item)
                                     else -> menu.close()
                                 }
                                 true
@@ -435,7 +438,7 @@ class BookmarksAdapter(
             }
             val position = item?.videoId?.toLongOrNull()?.let { id -> positions[id] }
             if (position != null && durationSeconds != null && durationSeconds > 0) {
-                binding.progressBar.progress = (position / (durationSeconds * 10)).toInt()
+                binding.progressBar.progress = (position / (durationSeconds * 10L)).toInt()
                 binding.progressBar.visibility = View.VISIBLE
             } else {
                 binding.progressBar.visibility = View.GONE

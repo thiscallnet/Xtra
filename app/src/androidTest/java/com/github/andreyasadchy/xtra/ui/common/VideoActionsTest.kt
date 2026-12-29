@@ -74,7 +74,7 @@ class VideoActionsTest {
                 Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
                     .code(status).message("fixture").body("thumbnail".toResponseBody()).build()
             }.build()
-            val repository = BookmarksRepository(db.bookmarks(), db.bookmarkIgnoredUsers(), db.offlineVideos())
+            val repository = BookmarksRepository(db.bookmarks(), db.bookmarkIgnoredUsers(), db.offlineVideos(), directory)
             val bookmarks = VideoBookmarks(
                 context, repository, app.xtraModule.graphQLRepository, app.xtraModule.helixRepository,
                 lazyOf(null), lazy { error("Unexpected engine request") }, lazyOf(client),

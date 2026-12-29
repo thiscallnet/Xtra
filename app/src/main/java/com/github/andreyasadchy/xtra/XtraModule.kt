@@ -746,7 +746,7 @@ class XtraModule(private val application: Application, databaseOverride: AppData
     }
 
     val bookmarksRepository by lazy {
-        BookmarksRepository(database.bookmarks(), database.bookmarkIgnoredUsers(), database.offlineVideos())
+        BookmarksRepository(database.bookmarks(), database.bookmarkIgnoredUsers(), database.offlineVideos(), application.filesDir)
     }
 
     val videoBookmarks by lazy {
