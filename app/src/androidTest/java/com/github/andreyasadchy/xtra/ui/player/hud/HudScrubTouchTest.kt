@@ -130,6 +130,44 @@ class HudScrubTouchTest {
     }
 
     @Test
+    fun repairTrialsAreDeterministicAndDoNotMoveOtherControls() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            lateinit var hud: PlayerHudLayout
+            val play = HudElementId.PLAY_PAUSE
+            scenario.onActivity { activity ->
+                val density = activity.resources.displayMetrics.density
+                hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false) as PlayerHudLayout
+                activity.root.addView(hud, (360 * density).toInt(), (203 * density).toInt())
+                hud.visibility = View.VISIBLE
+                hud.setSafeInsetsOverride(Rect())
+                hud.setEditing(true)
+                hud.setHudProfile(PlayerHudDefaults.config().portrait)
+            }
+            fun positions() = hud.resolvedElements().associate { it.id to it.visualRect }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.waitForIdleSync()
+            scenario.onActivity {
+                val before = positions()
+                val base = hud.defaultEditorPlacement(play)
+                val trials = listOf(.5f to .5f, .5f to .8f, .15f to .18f, .9f to .3f, .82f to .76f)
+                trials.forEach { (x, y) ->
+                    val requested = base.copy(x = x, y = y, enabled = true)
+                    val expected = hud.repairEditorPlacement(play, requested)
+                    val samples = List(11) {
+                        val start = System.nanoTime()
+                        val repaired = hud.repairEditorPlacement(play, requested)
+                        val elapsed = System.nanoTime() - start
+                        assertEquals(expected, repaired)
+                        elapsed
+                    }
+                    android.util.Log.i("HudRepairProbe", "x=$x y=$y result=$expected ns=$samples")
+                }
+                assertEquals(before, positions())
+            }
+        }
+    }
+
+    @Test
     fun editorNudgesOneDpWithoutSnappingOrMovingNeighbours() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             lateinit var hud: PlayerHudLayout
