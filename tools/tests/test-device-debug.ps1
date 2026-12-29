@@ -57,6 +57,18 @@ try {
         if ((Get-Content $tasks).Trim() -cne ':app:testDebugUnitTest --tests *FirstTest --tests example.SecondTest.method --max-workers=2 -PxtraDebugAbi=x86_64') {
             throw 'Unexpected test filters.'
         }
+        & $build -Stage Device -Abi arm64-v8a
+        if ((Get-Content $tasks).Trim() -cne ':app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 -PxtraDebugAbi=arm64-v8a') {
+            throw 'Unexpected device build arguments.'
+        }
+        Set-Content -LiteralPath $tasks -Value 'not invoked'
+        try {
+            & $build -Stage Unit -Tests '--offline'
+            throw 'Accepted a flag as a test filter.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Expected a class*') { throw }
+        }
+        if ((Get-Content $tasks) -cne 'not invoked') { throw 'Invalid filter reached Gradle.' }
         & $build -Stage Verify -Abi universal
         if ((Get-Content $tasks).Trim() -cne ':app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 -PxtraDebugAbi=universal') {
             throw 'Expected a single verification build.'
