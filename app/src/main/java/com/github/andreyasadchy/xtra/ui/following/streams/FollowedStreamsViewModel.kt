@@ -9,7 +9,6 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.paging.PagingConfig
 import androidx.paging.cachedIn
 import com.github.andreyasadchy.xtra.XtraApp
-import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.repository.HelixRepository
 import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
@@ -20,6 +19,7 @@ import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoor
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedSpec
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedSpecs
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
+import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.tokenPrefs
@@ -27,6 +27,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
@@ -46,9 +50,8 @@ class FollowedStreamsViewModel(
 ) : ViewModel() {
 
     private val applicationContext = applicationContext
-    private val accountId = MutableStateFlow(readCurrentUserId())
-    private val streamSort = MutableStateFlow(readStreamSort())
-    private var cachedFeedSpec = createSpec(accountId.value, streamSort.value)
+    private val selection = MutableStateFlow(FollowedSelection(readCurrentUserId(), readStreamSort()))
+    private var cachedFeedSpec = createSpec(selection.value.accountId, selection.value.sort)
     private val accountPagerGeneration = FollowedAccountPagerGeneration()
     private var appendJob: Job? = null
     private val pagingConfig = if (applicationContext.prefs().getString(C.COMPACT_STREAMS, "disabled") != "disabled") {
@@ -58,51 +61,48 @@ class FollowedStreamsViewModel(
     }
 
     val sort: String
-        get() = streamSort.value
+        get() = selection.value.sort
 
-    val sortText = MutableStateFlow<CharSequence?>(null)
+    val sortText = selection.map { applicationContext.getText(StreamsSortDialog.labelRes(it.sort)) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, applicationContext.getText(StreamsSortDialog.labelRes(sort)))
 
     fun setSort(sort: String) {
-        if (streamSort.value == sort) return
-        streamSort.value = sort
-        cachedFeedSpec = createSpec(accountId.value, sort)
+        updateSelection(selection.value.applySort(sort, readStreamSort()))
     }
 
-    val flow = combine(accountId, streamSort) { userId, sort -> userId to sort }
-        .flatMapLatest { (userId, sort) ->
-            flow {
-                // An account partition change is the one legitimate case
-                // where the old rows must be removed before the new cache
-                // generation is submitted. The initial generation remains
-                // cache-first and does not emit this empty snapshot.
-                if (accountPagerGeneration.switchTo(userId)) {
-                    emit(emptyList())
-                }
-                emitAll(
-                    streamFeedCache.activeItemsFlow(
-                        feedKey = createSpec(userId, sort).key,
-                        limit = MAX_VISIBLE_STREAMS,
-                    ),
-                )
+    private val feed = selection.map { it.accountId to it.sort }.distinctUntilChanged()
+
+    internal val flow = feed.flatMapLatest { (userId, sort) ->
+        val key = createSpec(userId, sort).key
+        flow {
+            if (accountPagerGeneration.switchTo(userId)) {
+                emit(FollowedSnapshot(emptyList(), FollowedStatus.LOADING))
             }
+            val localOnly = userId.isNullOrBlank() && !TwitchApiHelper.hasLoginToken(applicationContext)
+            val hasFollows = if (localOnly) localChannelFollowsRepository.observeHasFollows() else flowOf(true)
+            emitAll(combine(
+                streamFeedCache.activeItemsFlow(key, MAX_VISIBLE_STREAMS),
+                streamFeedCache.observeState(key),
+                refreshCoordinator.isRefreshing(key),
+                hasFollows,
+            ) { streams, state, refreshing, hasChannels ->
+                FollowedSnapshot(streams, followedStatus(streams.isNotEmpty(), state, refreshing, hasChannels))
+            })
         }
+    }
 
     /** Used only by the multiview picker, not by the Following Live list. */
-    val pagingFlow = combine(accountId, streamSort) { userId, sort -> userId to sort }
-        .flatMapLatest { (userId, sort) ->
-            streamFeedPager.flow(
-                spec = createSpec(userId, sort),
-                config = pagingConfig,
-            )
-        }
-        .cachedIn(viewModelScope)
+    val pagingFlow = feed.flatMapLatest { (userId, sort) ->
+        streamFeedPager.flow(spec = createSpec(userId, sort), config = pagingConfig)
+    }.cachedIn(viewModelScope)
 
     fun syncCurrentAccount() {
-        val nextAccountId = readCurrentUserId()
-        val nextSort = readStreamSort()
-        accountId.value = nextAccountId
-        streamSort.value = nextSort
-        cachedFeedSpec = createSpec(nextAccountId, nextSort)
+        updateSelection(selection.value.sync(readCurrentUserId(), readStreamSort()))
+    }
+
+    private fun updateSelection(next: FollowedSelection) {
+        cachedFeedSpec = createSpec(next.accountId, next.sort)
+        selection.value = next
     }
 
     /** Cached because RecyclerView may call this from its end-of-scroll callback. */

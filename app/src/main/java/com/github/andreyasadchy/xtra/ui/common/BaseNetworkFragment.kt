@@ -32,6 +32,8 @@ abstract class BaseNetworkFragment : Fragment() {
 
     private val mainViewModel: MainViewModel by activityViewModels { MainViewModelFactory }
 
+    protected val networkAvailable get() = mainViewModel.isNetworkAvailable
+
     protected open var enableNetworkCheck = true
     /** Offline lists register their subscriptions once; players retain resume activation. */
     protected open val initializeOfflineOncePerView = false

@@ -614,6 +614,7 @@
     <string name="following_overview">概览</string>
     <string name="following_categories">分类</string>
     <string name="following_live_channels">直播频道</string>
+    <string name="following_channels_empty">关注频道即可在此查看正在直播的频道。</string>
     <string name="following_no_live_channels">你关注的频道目前都未直播。</string>
     <string name="following_recommended_channels">推荐频道</string>
     <string name="following_popular_live_channels">热门直播频道</string>

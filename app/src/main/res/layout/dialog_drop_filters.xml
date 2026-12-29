@@ -9,7 +9,7 @@
         android:layout_width="36dp"
         android:layout_height="4dp"
         android:layout_gravity="center_horizontal"
-        android:background="?attr/colorControlNormal" />
+        android:background="@drawable/bg_sheet_handle" />
 
     <TextView
         android:id="@+id/title"
@@ -61,6 +61,15 @@
         android:gravity="center"
         android:text="@string/search_drops_filter_empty"
         android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:visibility="gone" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/retry"
+        style="@style/Widget.Material3.Button.TextButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
+        android:text="@string/retry"
         android:visibility="gone" />
 
     <androidx.recyclerview.widget.RecyclerView

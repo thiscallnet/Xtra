@@ -614,6 +614,7 @@
     <string name="following_overview">Обзор</string>
     <string name="following_categories">Категории</string>
     <string name="following_live_channels">Каналы в прямом эфире</string>
+    <string name="following_channels_empty">Отслеживайте каналы, чтобы видеть, когда они выходят в эфир.</string>
     <string name="following_no_live_channels">Сейчас нет каналов, на которые вы подписаны, в эфире.</string>
     <string name="following_recommended_channels">Рекомендованные каналы</string>
     <string name="following_popular_live_channels">Популярные каналы в прямом эфире</string>

@@ -128,6 +128,7 @@ class StreamSearchFragment : PagedListFragment(), Searchable {
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         super.onDestroyView()
         _binding = null
     }
@@ -144,7 +145,7 @@ class StreamSearchFragment : PagedListFragment(), Searchable {
 
     private fun setDisplayedAdapter(adapter: RecyclerView.Adapter<*>) {
         binding.recyclerView.setTemporarilySingleColumn(adapter !== pagingAdapter)
-        binding.recyclerView.adapter = adapter
+        if (binding.recyclerView.adapter !== adapter) binding.recyclerView.adapter = adapter
     }
 
     private fun updateDisplayedAdapter() {

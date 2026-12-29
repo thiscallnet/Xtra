@@ -59,6 +59,8 @@ class RootSwitchWorkloadTest {
                     fragment<Tab>(browse)
                     fragment<Tab>(saved)
                     fragment<Tab>(R.id.searchPagerFragment)
+                    fragment<Tab>(R.id.channelPagerFragment)
+                    fragment<Tab>(R.id.teamFragment)
                 }
                 manager.executePendingTransactions()
                 fun switch(id: Int): Tab {
@@ -72,10 +74,24 @@ class RootSwitchWorkloadTest {
                 // the tab that launched it when returning through the bottom bar.
                 controller.navigate(R.id.searchPagerFragment)
                 manager.executePendingTransactions()
+                val search = manager.primaryNavigationFragment as Tab
+                controller.navigate(R.id.channelPagerFragment)
+                manager.executePendingTransactions()
+                assertEquals(null, search.view)
+                controller.navigate(R.id.teamFragment)
+                manager.executePendingTransactions()
+                repeat(2) {
+                    assertTrue(controller.popBackStack())
+                    manager.executePendingTransactions()
+                }
+                assertSame(search, manager.primaryNavigationFragment)
+                assertTrue(search.isResumed)
+                assertEquals(2, search.views)
                 switch(saved)
                 switch(home)
                 controller.navigate(R.id.searchPagerFragment)
                 manager.executePendingTransactions()
+                assertTrue(manager.primaryNavigationFragment !== search)
                 switch(home)
                 assertEquals(1, manager.fragments.count { it.isAdded && !it.isHidden })
 

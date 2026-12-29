@@ -615,6 +615,7 @@
     <string name="following_overview">Ikhtisar</string>
     <string name="following_categories">Kategori</string>
     <string name="following_live_channels">Saluran live</string>
+    <string name="following_channels_empty">Ikuti saluran untuk melihat kapan mereka melakukan siaran langsung.</string>
     <string name="following_no_live_channels">Tidak ada saluran yang Anda ikuti sedang live.</string>
     <string name="following_recommended_channels">Saluran yang direkomendasikan</string>
     <string name="following_popular_live_channels">Saluran live populer</string>

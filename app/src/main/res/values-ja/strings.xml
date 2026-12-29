@@ -614,6 +614,7 @@
     <string name="following_overview">概要</string>
     <string name="following_categories">カテゴリ</string>
     <string name="following_live_channels">ライブチャンネル</string>
+    <string name="following_channels_empty">チャンネルをフォローすると、配信中のチャンネルがここに表示されます。</string>
     <string name="following_no_live_channels">フォロー中のチャンネルは現在ライブ配信していません。</string>
     <string name="following_recommended_channels">おすすめチャンネル</string>
     <string name="following_popular_live_channels">人気のライブチャンネル</string>

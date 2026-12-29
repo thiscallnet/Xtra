@@ -19,11 +19,9 @@ import androidx.navigation.fragment.findNavController
 import androidx.navigation.fragment.navArgs
 import androidx.navigation.ui.AppBarConfiguration
 import androidx.navigation.ui.setupWithNavController
-import androidx.paging.PagingDataAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentGamesBinding
-import com.github.andreyasadchy.xtra.model.ui.Game
 import com.github.andreyasadchy.xtra.model.ui.Tag
 import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.ui.common.GamesAdapter
@@ -56,7 +54,7 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
     private val binding get() = _binding!!
     private val args: GamesFragmentArgs by navArgs()
     private val viewModel: GamesViewModel by viewModels { GamesViewModelFactory }
-    private lateinit var pagingAdapter: PagingDataAdapter<Game, out RecyclerView.ViewHolder>
+    private lateinit var pagingAdapter: GamesAdapter
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
         _binding = FragmentGamesBinding.inflate(inflater, container, false)
@@ -124,7 +122,7 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
                 WindowInsetsCompat.CONSUMED
             }
         }
-        pagingAdapter = GamesAdapter(this, adaptSingleColumn = true) { addTag(it) }
+        pagingAdapter = GamesAdapter(this, adaptToViewport = true) { addTag(it) }
         setAdapter(binding.recyclerViewLayout.recyclerView, pagingAdapter)
     }
 
@@ -152,8 +150,9 @@ class GamesFragment : PagedListFragment(), Scrollable, GamesSortDialog.OnFilter 
         val enableScrollTopButton = !args.tags.isNullOrEmpty()
         initializeAdapter(binding.recyclerViewLayout, pagingAdapter, enableScrollTopButton = enableScrollTopButton, gridPage = GridPage.BROWSE_GAMES)
         binding.recyclerViewLayout.recyclerView.apply {
-            onSpanCountChanged = { pagingAdapter.notifyDataSetChanged() }
-            pagingAdapter.notifyDataSetChanged()
+            onSpanCountChanged = { pagingAdapter.updateViewport(this) }
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> pagingAdapter.updateViewport(this) }
+            pagingAdapter.updateViewport(this)
         }
         if (enableScrollTopButton && requireContext().prefs().getBoolean(C.UI_SCROLL_TOP, true)) {
             binding.recyclerViewLayout.scrollTop.setOnClickListener {

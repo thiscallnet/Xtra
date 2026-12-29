@@ -150,6 +150,7 @@ class VideoSearchFragment : PagedListFragment(), PagerScrollStateAware, Searchab
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         if (::videoPreviewViewportController.isInitialized) {
             videoPreviewViewportController.stop()
         }

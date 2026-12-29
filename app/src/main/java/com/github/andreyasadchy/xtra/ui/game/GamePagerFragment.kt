@@ -45,6 +45,11 @@ import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+internal const val SHORT_GAME_HEIGHT_DP = 480
+
+internal fun useHorizontalGameStream(landscape: Boolean, heightDp: Int, cellWidthDp: Float, fontScale: Float) =
+    landscape && heightDp < SHORT_GAME_HEIGHT_DP && cellWidthDp >= 224 + 120 * fontScale
+
 class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
 
     override val initializeWithoutNetwork = true
@@ -55,7 +60,6 @@ class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
     private val viewModel: GamePagerViewModel by viewModels { GamePagerViewModelFactory }
     private var firstLaunch = true
     private var gameTitle = ""
-    private var compactLandscapeAutoCollapseApplied = false
     private var renderedGameTags: List<Pair<String?, String?>>? = null
     private var renderedGameTagsVisible: Boolean? = null
 
@@ -98,36 +102,24 @@ class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                 connect(tagsLayout.id, ConstraintSet.TOP, ConstraintSet.PARENT_ID, ConstraintSet.TOP)
             }
             var heroUsesWideLayout: Boolean? = null
-            var heroOrientation: Int? = null
-            toolbarContainer.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            var autoCollapsed = false
+            view.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 val useWideLayout = toolbarContainer.width >= resources.getDimensionPixelSize(
                     R.dimen.game_hero_expanded_min_width,
                 )
-                val orientation = resources.configuration.orientation
-                val heroLayoutChanged = heroUsesWideLayout != useWideLayout
-                val orientationChanged = heroOrientation != orientation
-                if (!heroLayoutChanged && !orientationChanged) return@addOnLayoutChangeListener
-                if (heroLayoutChanged) {
+                if (heroUsesWideLayout != useWideLayout) {
                     heroUsesWideLayout = useWideLayout
                     if (useWideLayout) wideHeroConstraints.applyTo(toolbarContainer)
                     else compactHeroConstraints.applyTo(toolbarContainer)
                 }
-                heroOrientation = orientation
-                val shouldAutoCollapse = orientation == Configuration.ORIENTATION_LANDSCAPE && !useWideLayout
-                if (shouldAutoCollapse != compactLandscapeAutoCollapseApplied) {
+                // A wide phone can still have no space for results below the expanded header.
+                val config = view.resources.configuration
+                val collapse = config.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+                    (!useWideLayout || config.screenHeightDp < SHORT_GAME_HEIGHT_DP)
+                if (autoCollapsed != collapse) {
+                    autoCollapsed = collapse
                     appBar.post {
-                        val isCompactLandscape =
-                            resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
-                                toolbarContainer.width < resources.getDimensionPixelSize(
-                                    R.dimen.game_hero_expanded_min_width,
-                                )
-                        if (isCompactLandscape && !compactLandscapeAutoCollapseApplied) {
-                            appBar.setExpanded(false, false)
-                            compactLandscapeAutoCollapseApplied = true
-                        } else if (!isCompactLandscape && compactLandscapeAutoCollapseApplied) {
-                            appBar.setExpanded(true, false)
-                            compactLandscapeAutoCollapseApplied = false
-                        }
+                        if (autoCollapsed == collapse && view.isAttachedToWindow) appBar.setExpanded(!collapse, false)
                     }
                 }
             }
@@ -218,7 +210,8 @@ class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                 }
             }.attach()
             tabLayout.setTabCustomizationLongPress(requireContext(), C.UI_GAME_TABS)
-            view.applyStableTopSystemBarMargin(collapsingToolbar)
+            // Keep the status bar outside the scrolling range, even when fully collapsed.
+            view.applyStableTopSystemBarMargin(view)
         }
     }
 

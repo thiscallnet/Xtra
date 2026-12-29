@@ -196,7 +196,12 @@ class KeepStateFragmentNavigator(
 
             if (outgoing != null && outgoing !== fragment) {
                 handled += outgoing
-                if (transactionOutgoingDestinationId != null && isTabDestination(transactionOutgoingDestinationId)) {
+                if (transactionOutgoingDestinationId == R.id.searchPagerFragment) {
+                    // Search is scoped to this back-stack entry, never to the bottom tab.
+                    // Release its views but keep the query, pager state and result models for Back.
+                    transaction.hide(outgoing)
+                    transaction.setMaxLifecycle(outgoing, Lifecycle.State.CREATED)
+                } else if (transactionOutgoingDestinationId != null && isTabDestination(transactionOutgoingDestinationId)) {
                     transaction.hide(outgoing)
                     transaction.setMaxLifecycle(outgoing, hiddenState(outgoing, transactionOutgoingDestinationId))
                 } else {
@@ -487,7 +492,12 @@ class KeepStateFragmentNavigator(
             .filter { it.isAdded && it !== incoming && it !in excluded }
             .forEach { fragment ->
                 val destinationId = fragment.tag?.let(destinationByTag::get)
-                if (fragment in preservedFragments.values || destinationId?.let(::isTabDestination) == true) {
+                if (destinationId == R.id.searchPagerFragment &&
+                    state.backStack.value.any { it.id == fragment.tag }
+                ) {
+                    transaction.hide(fragment)
+                    transaction.setMaxLifecycle(fragment, Lifecycle.State.CREATED)
+                } else if (fragment in preservedFragments.values || destinationId?.let(::isTabDestination) == true) {
                     transaction.hide(fragment)
                     transaction.setMaxLifecycle(fragment, hiddenState(fragment, destinationId))
                 } else {

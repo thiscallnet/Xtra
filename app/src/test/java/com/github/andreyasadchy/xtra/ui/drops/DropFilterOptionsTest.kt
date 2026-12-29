@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.drops
 
+import com.github.andreyasadchy.xtra.model.ui.DropStreamFilter
 import com.github.andreyasadchy.xtra.model.ui.TwitchDrop
 import com.github.andreyasadchy.xtra.model.ui.TwitchDropCampaign
 import com.github.andreyasadchy.xtra.model.ui.TwitchDropCatalogItem
@@ -19,6 +20,20 @@ class DropFilterOptionsTest {
             TwitchDropCatalogItem("2", null, 30, emptyList()),
         ),
     )
+
+    @Test
+    fun reopeningKeepsExplicitRewardsAndExpandsOnlyWholeCampaigns() {
+        val options = DropFilterOptions(listOf(campaign), emptyList(), "Fallback")
+        for (ids in listOf(setOf("1"), setOf("2"), emptySet())) {
+            val initial = dropFilterKeys(listOf(DropStreamFilter("c", "Winter", "1", "Racing", ids)))
+            assertEquals(initial, expandCampaignKeys(initial, emptyList()))
+            val keys = expandCampaignKeys(initial, listOf(campaign))
+            val selected = selectedDropFilters(options.matching("", now), keys).single()
+            assertEquals(ids.ifEmpty { setOf("1", "2") }, selected.dropIds)
+            val remaining = keys - "c:1"
+            assertEquals(remaining, expandCampaignKeys(remaining, listOf(campaign)))
+        }
+    }
 
     @Test
     fun matchingReusesRowsAndStillHonorsExpiry() {

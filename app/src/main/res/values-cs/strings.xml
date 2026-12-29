@@ -45,6 +45,7 @@
     <string name="following_overview">Přehled</string>
     <string name="following_categories">Kategorie</string>
     <string name="following_live_channels">Živé kanály</string>
+    <string name="following_channels_empty">Sledujte kanály a uvidíte, kdy vysílají živě.</string>
     <string name="following_no_live_channels">Momentálně nejsou živé žádné sledované kanály.</string>
     <string name="following_recommended_channels">Doporučené kanály</string>
     <string name="following_popular_live_channels">Populární živé kanály</string>
