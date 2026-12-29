@@ -2,12 +2,14 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.Uri
 import android.net.http.HttpEngine
 import android.net.http.ProxyOptions
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.core.net.toUri
+import androidx.media3.common.C as Media3C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
@@ -57,6 +59,7 @@ import com.github.andreyasadchy.xtra.util.m3u8.VaftSegmentEvidenceRecorder
 import com.github.andreyasadchy.xtra.util.NetworkUtils.proxyCandidates
 import com.github.andreyasadchy.xtra.util.prefs
 import com.github.andreyasadchy.xtra.util.isVaftEnabled
+import com.github.andreyasadchy.xtra.util.vodAvailability
 import okhttp3.Call
 import okhttp3.Credentials
 import java.io.IOException
@@ -148,6 +151,29 @@ class StreamProxyState {
 
 }
 
+// A storyboard identifies the archive, but doesn't guarantee a particular rendition exists.
+// Let the player request the real master immediately if the initial guess is rejected.
+@OptIn(UnstableApi::class)
+internal class VodPreviewLoadErrorPolicy(
+    private val delegate: LoadErrorHandlingPolicy,
+    private val playlist: Uri,
+) : LoadErrorHandlingPolicy by delegate {
+    @Volatile private var parsed = false
+
+    fun onPlaylistParsed() {
+        parsed = true
+    }
+
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+        val error = info.exception
+        if (!parsed && info.mediaLoadData.dataType == Media3C.DATA_TYPE_MANIFEST &&
+            info.loadEventInfo.dataSpec.uri == playlist && error is HttpDataSource.InvalidResponseCodeException &&
+            vodAvailability(error.responseCode) != null
+        ) return Media3C.TIME_UNSET
+        return delegate.getRetryDelayMsFor(info)
+    }
+}
+
 /**
  * The single HLS source factory for live Twitch playback, media preloading, and previews.
  * A new DataSource.Factory is made for each MediaItem so its proxy state is not shared by
@@ -173,7 +199,11 @@ class StreamHlsMediaSourceFactory(
 
     override fun createMediaSource(mediaItem: MediaItem): MediaSource = createMediaSource(mediaItem, null)
 
-    fun createMediaSource(mediaItem: MediaItem, initialQuality: DesiredHlsQuality?): MediaSource {
+    fun createMediaSource(
+        mediaItem: MediaItem,
+        initialQuality: DesiredHlsQuality?,
+        inferredVodPlaylist: Boolean = false,
+    ): MediaSource {
         if (!StreamMediaSourceRouting.isHls(
                 mimeType = mediaItem.localConfiguration?.mimeType,
                 uriPath = mediaItem.localConfiguration?.uri?.path,
@@ -189,6 +219,9 @@ class StreamHlsMediaSourceFactory(
             TwitchHlsPlaylistContinuityStore()
         }
         val streamSource = mediaItem.liveConfiguration.targetOffsetMs != androidx.media3.common.C.TIME_UNSET
+        val previewPolicy = if (inferredVodPlaylist && !streamSource) {
+            mediaItem.localConfiguration?.uri?.let { VodPreviewLoadErrorPolicy(loadErrorHandlingPolicy, it) }
+        } else null
         val networkFactory = dataSourceFactory(state, streamSource)
         val hiddenAudio = if (streamSource) HiddenStreamAudioPlaylist(networkFactory) else null
         state.hiddenAudioPlaylist = hiddenAudio
@@ -234,7 +267,10 @@ class StreamHlsMediaSourceFactory(
                         { format -> format.label.equals(quality.name, ignoreCase = true) && quality.matches(format) }
                     },
                     onSourcePlaylist = hiddenAudio?.let { it::observe },
-                    transform = { uri, parsed -> controlled?.transform(uri, parsed) ?: parsed },
+                    transform = { uri, parsed ->
+                        previewPolicy?.onPlaylistParsed()
+                        controlled?.transform(uri, parsed) ?: parsed
+                    },
                     diagnostics = TwitchHlsDiagnosticsSink { diagnostics, parsed ->
                         val programDateTimeShiftMs = diagnostics.programDateTimeShiftMs
                         if (state.shouldReportProgramDateTimeShift(
@@ -299,14 +335,15 @@ class StreamHlsMediaSourceFactory(
                     },
                 ),
             )
-            setLoadErrorHandlingPolicy(if (controlled == null) loadErrorHandlingPolicy else object : LoadErrorHandlingPolicy by loadErrorHandlingPolicy {
+            val controlledPolicy = if (controlled == null) null else object : LoadErrorHandlingPolicy by loadErrorHandlingPolicy {
                 override fun getMinimumLoadableRetryCount(dataType: Int): Int = maxOf(100, loadErrorHandlingPolicy.getMinimumLoadableRetryCount(dataType))
 
                 override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long =
                     if (info.exception is ControlledVaftPlaylist.WaitingForVerifiedMediaException) 200L
                     else if (info.errorCount > loadErrorHandlingPolicy.getMinimumLoadableRetryCount(info.mediaLoadData.dataType)) androidx.media3.common.C.TIME_UNSET
                     else loadErrorHandlingPolicy.getRetryDelayMsFor(info)
-            })
+            }
+            setLoadErrorHandlingPolicy(controlledPolicy ?: previewPolicy ?: loadErrorHandlingPolicy)
             drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
         }.createMediaSource(mediaItem)
     }

@@ -658,10 +658,10 @@ class StreamMedia3Runtime(
     }
 
     @Synchronized
-    fun createHlsMediaSource(mediaItem: MediaItem): MediaSource {
+    fun createHlsMediaSource(mediaItem: MediaItem, inferredVodPlaylist: Boolean = false): MediaSource {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 HLS source creation must run on the main looper" }
         val generation = ensureGeneration()
-        return generation.hlsFactory.createMediaSource(mediaItem)
+        return generation.hlsFactory.createMediaSource(mediaItem, initialQuality = null, inferredVodPlaylist = inferredVodPlaylist)
     }
 
     @Synchronized
