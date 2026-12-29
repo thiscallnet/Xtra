@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -24,9 +25,15 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.player.hls.NativeHlsExtractorFactory
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreviewMode
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreviewPolicy
 import com.github.andreyasadchy.xtra.ui.chat.v2.ChatMessageTextViewTestActivity
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.AnimatedChatWorkload
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.ChatCapture
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -48,6 +55,10 @@ import org.junit.Test
  * handoffBenchmark compares video wakeups and release lead with animated chat and unchanged audio.
  * Add handoffLive true with videoChannel for one network smoke test per case, not a paired replay.
  * adaptiveHandoff true selects incremental wakeup, backpressure and frame feedback experiments.
+ * codecPriorityBenchmark compares default and display priority for async video callback/queue threads.
+ * captureChat replays public chat text and a bounded subset of channel 7TV emotes from videoChannel.
+ * With handoffLive the sample seeds history and assets, then new messages arrive over live IRC.
+ * extraEmotes adds synthetic animations to that replay. Feed previews are off during the benchmark.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -61,6 +72,7 @@ class VideoDeadlineBenchmark {
         val gate: Boolean = false,
         val contention: Contention? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
+        val codecPriority: Int? = null,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -137,13 +149,32 @@ class VideoDeadlineBenchmark {
     fun replayIdenticalTransport() {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("videoBenchmark") == "true")
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+        val prefs = app.prefs()
+        val original = prefs.getString(C.STREAM_PREVIEW_MODE, null)
+        try {
+            prefs.edit().putString(C.STREAM_PREVIEW_MODE, StreamPreviewMode.OFF.preferenceValue).apply()
+            check(StreamPreviewPolicy.mode(app) == StreamPreviewMode.OFF)
+            Log.i("VideoBench", "streamPreviews=off")
+            benchmark(app, args)
+        } finally {
+            val editor = prefs.edit()
+            if (original == null) editor.remove(C.STREAM_PREVIEW_MODE) else editor.putString(C.STREAM_PREVIEW_MODE, original)
+            check(editor.commit()) { "Could not restore the stream preview preference" }
+            check(prefs.getString(C.STREAM_PREVIEW_MODE, null) == original)
+            Log.i("VideoBench", "streamPreviews=restored")
+        }
+    }
+
+    private fun benchmark(app: XtraApp, args: android.os.Bundle) {
+        val priority = args.getString("codecPriorityBenchmark") == "true"
         val adaptive = args.getString("adaptiveHandoff") == "true"
         val handoff = adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
         val wakeups = args.getString("wakeupBenchmark") == "true"
         val contention = args.getString("contentionBenchmark") == "true"
         require(!contention || !(wakeups || handoff || live))
-        val observeCodec = wakeups || contention
+        val observeCodec = wakeups || contention || priority
         val requireHardware = args.getString("requireHardware") == "true"
         require(!requireHardware || observeCodec)
         require(!wakeups || !handoff)
@@ -152,7 +183,15 @@ class VideoDeadlineBenchmark {
         val compareQueues = args.getString("codecQueueBenchmark") == "true"
         require(!(handoff || observeCodec) || !compareQueues)
         assumeTrue(!pacing || Build.VERSION.SDK_INT >= 31)
-        val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true") else null
+        require(!priority || !(handoff || wakeups || contention))
+        val stress = args.getString("extraEmotes") == "true"
+        val captureChat = args.getString("captureChat") == "true"
+        require(!stress || captureChat)
+        val capture = if (captureChat) {
+            require(pacing)
+            ChatCapture.read(app, requireNotNull(args.getString("videoChannel")))
+        } else null
+        val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true", capture, stress, live) else null
         val replay = args.getString("videoChannel")?.let {
             LiveVideoReplay(it, (args.getString("videoHeight") ?: "1080").toInt(), live)
         }
@@ -183,6 +222,9 @@ class VideoDeadlineBenchmark {
                     // Two warmups, then three ABBA blocks on the same captured bytes.
                     wakeups -> (listOf(false, true) + List(12) { it % 4 in 1..2 })
                         .map { Run(chat = true, gate = it) }
+                    priority -> (listOf(false, true) + List(12) { it % 4 in 1..2 }).map {
+                        Run(chat = true, codecPriority = if (it) Process.THREAD_PRIORITY_DISPLAY else Process.THREAD_PRIORITY_DEFAULT)
+                    }
                     live -> handoffRuns(adaptive).take(4)
                     handoff -> handoffRuns(adaptive)
                     else -> runs(compareQueues, pacing)
@@ -199,20 +241,33 @@ class VideoDeadlineBenchmark {
                     var rebuffers = 0
                     var failure: PlaybackException? = null
                     val calls = AtomicInteger()
+                    val callbackPriority = AtomicInteger(Int.MAX_VALUE)
+                    val queuePriority = AtomicInteger(Int.MAX_VALUE)
                     lateinit var player: ExoPlayer
                     val startNs = System.nanoTime()
                     val start = SystemClock.elapsedRealtime()
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
                         val factory = object : PlaybackRenderersFactory(activity) {
-                            private val sync = if (setting.contention == Contention.SYNC_VIDEO) {
+                            private fun thread(name: String, priority: Int, observed: AtomicInteger) =
+                                object : HandlerThread(name, priority) {
+                                    override fun onLooperPrepared() {
+                                        observed.set(Process.getThreadPriority(Process.myTid()))
+                                    }
+                                }
+                            private val videoFactory = setting.codecPriority?.let {
+                                DefaultMediaCodecAdapterFactory(activity,
+                                    { thread("BenchCallback", it, callbackPriority) },
+                                    { thread("BenchQueue", it, queuePriority) },
+                                ).forceEnableAsynchronous()
+                            } ?: if (setting.contention == Contention.SYNC_VIDEO) {
                                 DefaultMediaCodecAdapterFactory(activity).forceDisableAsynchronous()
                             } else null
 
                             override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
                                 val normal = super.getCodecAdapterFactory()
-                                val factory = if (sync == null) normal else MediaCodecAdapter.Factory { config ->
-                                    val selected = if (MimeTypes.isVideo(config.format.sampleMimeType)) sync else normal
+                                val factory = if (videoFactory == null) normal else MediaCodecAdapter.Factory { config ->
+                                    val selected = if (MimeTypes.isVideo(config.format.sampleMimeType)) videoFactory else normal
                                     selected.createAdapter(config)
                                 }
                                 return decoder?.wrap(factory) ?: probe?.wrap(factory) ?: factory
@@ -315,7 +370,14 @@ class VideoDeadlineBenchmark {
                         ).orEmpty() +
                             setting.contention?.let { " contention=$it" }.orEmpty()
                         // Live playback can still be releasing output until the playback thread stops.
-                        Log.i("VideoBench", result + probe?.report().orEmpty())
+                        val scheduling = setting.codecPriority?.let {
+                            check(callbackPriority.get() == it && queuePriority.get() == it) {
+                                "Requested $it but got callback=$callbackPriority queue=$queuePriority"
+                            }
+                            " callbackPriority=$callbackPriority queuePriority=$queuePriority"
+                        }.orEmpty()
+                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling +
+                            " capturedChat=${capture != null} extraEmotes=$stress")
                     }
                 }
             }
