@@ -47,9 +47,11 @@ abstract class MaterialPreferenceFragment : PreferenceFragmentCompat() {
             listView.updatePadding(bottom = insets.bottom)
             WindowInsetsCompat.CONSUMED
         }
-        (requireActivity() as? SettingsActivity)?.getSelectedSearchItem()?.let { key ->
-            listView.post { scrollToPreference(key) }
-        }
+        (requireActivity() as? SettingsActivity)?.getSelectedSearchItem()?.let(::scrollToSearchResult)
+    }
+
+    protected open fun scrollToSearchResult(key: String) {
+        listView.post { scrollToPreference(key) }
     }
 
     private fun applySettingIcons(group: PreferenceGroup, expressive: Boolean) {

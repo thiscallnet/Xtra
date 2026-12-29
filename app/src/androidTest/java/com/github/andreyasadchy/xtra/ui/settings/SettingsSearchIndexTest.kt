@@ -8,16 +8,20 @@ import android.os.Build
 import android.os.Debug
 import android.util.Log
 import android.view.ContextThemeWrapper
+import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceManager
 import androidx.preference.SeekBarPreference
 import androidx.preference.SwitchPreferenceCompat
 import androidx.preference.forEach
+import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.SettingsSearchItem
 import com.github.andreyasadchy.xtra.ui.player.ChatVisibilityPreferences
 import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
+import com.google.android.material.button.MaterialButtonToggleGroup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -95,6 +99,31 @@ class SettingsSearchIndexTest {
     }
 
     @Test
+    fun headphoneSearchShowsTheSelectorWithoutActivatingOverrides() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            val key = C.PLAYER_HEADPHONE_OVERRIDES_ENABLED
+            val prefs = context.prefs()
+            val initialized = prefs.getBoolean(C.PLAYER_HEADPHONE_PROFILE_INITIALIZED, false)
+            val enabled = prefs.getBoolean(key, false)
+            val result = context.settingsSearchItems().single { it.key == key }
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                activity.searchItem = result.key
+                host.navController.navigate(result.navDirections)
+                host.childFragmentManager.executePendingTransactions()
+            }
+            instrumentation.waitForIdleSync()
+            scenario.onActivity { activity ->
+                val selector = requireNotNull(activity.findViewById<MaterialButtonToggleGroup>(R.id.playbackOutputProfileToggle))
+                assertTrue("Output selector must be visible", selector.getGlobalVisibleRect(android.graphics.Rect()))
+                assertEquals(R.id.playbackOutputProfileSpeakers, selector.checkedButtonId)
+                assertEquals(initialized, prefs.getBoolean(C.PLAYER_HEADPHONE_PROFILE_INITIALIZED, false))
+                assertEquals(enabled, prefs.getBoolean(key, false))
+            }
+        }
+    }
+
+    @Test
     fun searchFollowsCapabilitiesEvenWhenTheSettingIsOff() {
         val pipKeys = setOf(C.PLAYER_PICTURE_IN_PICTURE, C.PLAYER_PIP_CHAT, C.PLAYER_KEEP_PLAYING_AFTER_PIP_CLOSED)
         for (pip in listOf(true, false)) for (colors in listOf(true, false)) {
@@ -115,6 +144,7 @@ class SettingsSearchIndexTest {
                         putBoolean(C.SETTINGS_DEVELOPER_UNLOCKED, true)
                         putBoolean(C.SETTINGS_DEVELOPER_ENABLED, true)
                         putBoolean(C.KEY_CHAT_OPENED, false)
+                        putBoolean(C.PLAYER_HEADPHONE_OVERRIDES_ENABLED, true)
                         putString("player_background_mode", "inherit_app")
                         putInt("player_background_visibility", 42)
                         putString("chat_badge_size", "21")
