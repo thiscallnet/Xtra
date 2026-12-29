@@ -532,13 +532,7 @@ class ChannelPagerViewModel(
                             channelLogo = downloadedLogo
                         })
                     }
-                    bookmarksRepository.getByUserId(userId).forEach {
-                        bookmarksRepository.update(it.apply {
-                            userLogin = user.login
-                            userName = user.name
-                            userLogo = downloadedLogo
-                        })
-                    }
+                    bookmarksRepository.updateChannel(userId, user.login, user.name, downloadedLogo)
                 }
             }
         }

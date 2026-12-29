@@ -21,7 +21,7 @@ class BookmarkVideoIdsTest {
             val dao = db.bookmarks()
             listOf("1", "2", "1", null).forEach { dao.insert(Bookmark(videoId = it)) }
             val rows = dao.getAll()
-            val ids = BookmarksRepository(dao, db.bookmarkIgnoredUsers(), db.offlineVideos()).videoIds().first()
+            val ids = BookmarksRepository(dao, db.bookmarkIgnoredUsers(), db.offlineVideos(), context.filesDir).videoIds().first()
             for (id in listOf("1", "2", "3", null)) {
                 assertEquals(rows.any { it.videoId == id }, id in ids)
             }

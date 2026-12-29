@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.db.metadata
+import com.github.andreyasadchy.xtra.model.helix.video.Video as HelixVideo
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.BookmarkIgnoredUser
 import com.github.andreyasadchy.xtra.model.ui.ChannelSort
@@ -27,16 +29,19 @@ import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
+import java.io.OutputStream
 import java.util.concurrent.ExecutorService
 
 class BookmarksViewModel(
@@ -125,7 +130,7 @@ class BookmarksViewModel(
             viewModelScope.launch {
                 val bookmarks = bookmarksRepository.getAll()
                 val ignored = bookmarksRepository.getIgnoredUsers()
-                refreshBookmarkUsers(bookmarks, ignored, update = { bookmarksRepository.update(it) }) { ids ->
+                refreshBookmarkUsers(bookmarks, ignored, update = bookmarksRepository::updateRoles) { ids ->
                     try {
                         val response = graphQLRepository.loadQueryUsersType(networkLibrary, gqlHeaders, ids)
                         response.data!!.users?.mapNotNull {
@@ -175,8 +180,9 @@ class BookmarksViewModel(
         }
     }
 
-    fun updateVideo(filesDir: String, videoId: String?, networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>) {
+    fun updateVideo(bookmark: Bookmark, networkLibrary: String?, gqlHeaders: Map<String, String>, helixHeaders: Map<String, String>) {
         viewModelScope.launch {
+            val videoId = bookmark.videoId
             if (!videoId.isNullOrBlank()) {
                 val video = try {
                     val response = graphQLRepository.loadQueryVideo(networkLibrary, gqlHeaders, videoId)
@@ -205,205 +211,56 @@ class BookmarksViewModel(
                                 networkLibrary = networkLibrary,
                                 headers = helixHeaders,
                                 ids = listOf(videoId),
-                            ).data.firstOrNull()?.let {
-                                Video(
-                                    id = it.id,
-                                    channelId = it.channelId,
-                                    channelLogin = it.channelLogin,
-                                    channelName = it.channelName,
-                                    title = it.title,
-                                    thumbnailURL = it.thumbnailURL,
-                                    createdAt = it.createdAt,
-                                    viewCount = it.viewCount,
-                                    durationSeconds = it.duration?.let { duration -> TwitchApiHelper.getDuration(duration) },
-                                )
-                            }
+                            ).data.firstOrNull()?.asBookmarkVideo()
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             null
                         }
                     } else null
                 }
-                val bookmark = bookmarksRepository.getByVideoId(videoId)
-                if (video != null && bookmark != null) {
-                    val downloadedThumbnail = video.id.takeIf { !it.isNullOrBlank() }?.let { id ->
-                        video.thumbnail.takeIf { !it.isNullOrBlank() }?.let { url ->
-                            File(filesDir, "thumbnails").mkdir()
-                            val path = filesDir + File.separator + "thumbnails" + File.separator + id
-                            viewModelScope.launch(Dispatchers.IO) {
-                                try {
-                                    when {
-                                        networkLibrary == C.HTTP_ENGINE && httpEngine.value != null -> @SuppressLint("NewApi") {
-                                            val response = suspendCancellableCoroutine { continuation ->
-                                                val timeout = NetworkUtils.HttpEngineTimeout()
-                                                val request = httpEngine.value!!.newUrlRequestBuilder(
-                                                    url,
-                                                    httpExecutor.value,
-                                                    NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                                ).build()
-                                                timeout.start(request, continuation)
-                                                request.start()
-                                                continuation.invokeOnCancellation {
-                                                    request.cancel()
-                                                    timeout.stop()
-                                                }
-                                            }
-                                            if (response.info.httpStatusCode in 200..299) {
-                                                FileOutputStream(path).use {
-                                                    it.write(response.body)
-                                                }
-                                            }
-                                        }
-                                        else -> {
-                                            okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                                if (response.isSuccessful) {
-                                                    FileOutputStream(path).use { outputStream ->
-                                                        response.body.byteStream().use { inputStream ->
-                                                            inputStream.copyTo(outputStream)
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-
-                                }
-                            }
-                            path
-                        }
-                    }
-                    bookmarksRepository.update(
-                        Bookmark(
-                            videoId = bookmark.videoId,
-                            userId = video.channelId ?: bookmark.userId,
-                            userLogin = video.channelLogin ?: bookmark.userLogin,
-                            userName = video.channelName ?: bookmark.userName,
-                            userType = bookmark.userType,
-                            userBroadcasterType = bookmark.userBroadcasterType,
-                            userLogo = bookmark.userLogo,
-                            gameId = video.gameId ?: bookmark.gameId,
-                            gameSlug = video.gameSlug ?: bookmark.gameSlug,
-                            gameName = video.gameName ?: bookmark.gameName,
-                            title = video.title ?: bookmark.title,
-                            createdAt = video.createdAt ?: bookmark.createdAt,
-                            thumbnail = downloadedThumbnail,
-                            type = video.type ?: bookmark.type,
-                            duration = video.durationSeconds?.toString() ?: bookmark.duration,
-                            animatedPreviewURL = video.animatedPreviewURL ?: bookmark.animatedPreviewURL
-                        )
-                    )
+                if (video != null) {
+                    bookmarksRepository.refreshVideo(bookmark, video, manual = true) { url, output -> fetchThumbnail(networkLibrary, url, output) }
                 }
             }
         }
     }
 
-    fun updateVideos(filesDir: String, networkLibrary: String?, helixHeaders: Map<String, String>) {
-        if (!updatedVideos) {
-            viewModelScope.launch {
-                val bookmarks = bookmarksRepository.getAll()
-                val firstByVideo = bookmarks.firstByVideoId()
-                bookmarks.mapNotNull { it.videoId }.chunked(100).forEach { ids ->
-                    helixRepository.getVideos(
-                        networkLibrary = networkLibrary,
-                        headers = helixHeaders,
-                        ids = ids,
-                    ).data.map {
-                        Video(
-                            id = it.id,
-                            channelId = it.channelId,
-                            channelLogin = it.channelLogin,
-                            channelName = it.channelName,
-                            title = it.title,
-                            thumbnailURL = it.thumbnailURL,
-                            createdAt = it.createdAt,
-                            viewCount = it.viewCount,
-                            durationSeconds = it.duration?.let { duration -> TwitchApiHelper.getDuration(duration) },
-                        )
-                    }.forEach { video ->
-                        video.id.takeIf { !it.isNullOrBlank() }?.let { id ->
-                            firstByVideo[id]
-                        }?.let { bookmark ->
-                            if (bookmark.userId != video.channelId ||
-                                bookmark.userLogin != video.channelLogin ||
-                                bookmark.userName != video.channelName ||
-                                bookmark.title != video.title ||
-                                bookmark.createdAt != video.createdAt ||
-                                bookmark.type != video.type ||
-                                bookmark.duration != video.durationSeconds?.toString()
-                            ) {
-                                val downloadedThumbnail = video.thumbnail.takeIf { !it.isNullOrBlank() }?.let { url ->
-                                    File(filesDir, "thumbnails").mkdir()
-                                    val path = filesDir + File.separator + "thumbnails" + File.separator + video.id
-                                    viewModelScope.launch(Dispatchers.IO) {
-                                        try {
-                                            when {
-                                                networkLibrary == C.HTTP_ENGINE && httpEngine.value != null -> @SuppressLint("NewApi") {
-                                                    val response = suspendCancellableCoroutine { continuation ->
-                                                        val timeout = NetworkUtils.HttpEngineTimeout()
-                                                        val request = httpEngine.value!!.newUrlRequestBuilder(
-                                                            url,
-                                                            httpExecutor.value,
-                                                            NetworkUtils.ByteArrayUrlCallback(continuation, timeout)
-                                                        ).build()
-                                                        timeout.start(request, continuation)
-                                                        request.start()
-                                                        continuation.invokeOnCancellation {
-                                                            request.cancel()
-                                                            timeout.stop()
-                                                        }
-                                                    }
-                                                    if (response.info.httpStatusCode in 200..299) {
-                                                        FileOutputStream(path).use {
-                                                            it.write(response.body)
-                                                        }
-                                                    }
-                                                }
-                                                else -> {
-                                                    okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
-                                                        if (response.isSuccessful) {
-                                                            FileOutputStream(path).use { outputStream ->
-                                                                response.body.byteStream().use { inputStream ->
-                                                                    inputStream.copyTo(outputStream)
-                                                                }
-                                                            }
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                        } catch (e: Exception) {
-                                            if (e is CancellationException) throw e
+    private var videoRefreshJob: Job? = null
 
-                                        }
-                                    }
-                                    path
-                                }
-                                bookmarksRepository.update(
-                                    Bookmark(
-                                        videoId = bookmark.videoId,
-                                        userId = video.channelId ?: bookmark.userId,
-                                        userLogin = video.channelLogin ?: bookmark.userLogin,
-                                        userName = video.channelName ?: bookmark.userName,
-                                        userType = bookmark.userType,
-                                        userBroadcasterType = bookmark.userBroadcasterType,
-                                        userLogo = bookmark.userLogo,
-                                        gameId = bookmark.gameId,
-                                        gameSlug = bookmark.gameSlug,
-                                        gameName = bookmark.gameName,
-                                        title = video.title ?: bookmark.title,
-                                        createdAt = video.createdAt ?: bookmark.createdAt,
-                                        thumbnail = downloadedThumbnail,
-                                        type = video.type ?: bookmark.type,
-                                        duration = video.durationSeconds?.toString() ?: bookmark.duration,
-                                        animatedPreviewURL = video.animatedPreviewURL ?: bookmark.animatedPreviewURL
-                                    )
-                                )
-                            }
-                        }
-                    }
-                }
-                updatedVideos = true
+    fun updateVideos(networkLibrary: String?, helixHeaders: Map<String, String>) {
+        if (updatedVideos || videoRefreshJob?.isActive == true) return
+        videoRefreshJob = viewModelScope.launch {
+            updatedVideos = bookmarksRepository.refreshVideos(
+                load = { ids -> helixRepository.getVideos(networkLibrary = networkLibrary, headers = helixHeaders, ids = ids).data },
+                fetch = { url, output -> fetchThumbnail(networkLibrary, url, output) },
+            )
+        }
+    }
+
+    @SuppressLint("NewApi")
+    private suspend fun fetchThumbnail(networkLibrary: String?, url: String, output: OutputStream) {
+        val engine = if (networkLibrary == C.HTTP_ENGINE) httpEngine.value else null
+        if (engine == null) {
+            okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
+                if (response.code != 200) throw IOException("Thumbnail request failed")
+                val bytes = NetworkUtils.copyToLimited(response.body.byteStream(), output, MAX_THUMBNAIL_BYTES)
+                val length = response.body.contentLength()
+                if (length >= 0 && bytes != length) throw IOException("Incomplete thumbnail")
+            }
+            return
+        }
+        suspendCancellableCoroutine<NetworkUtils.HttpEngineStreamResponse> { continuation ->
+            val timeout = NetworkUtils.HttpEngineStreamTimeout()
+            val request = engine.newUrlRequestBuilder(
+                url, httpExecutor.value,
+                NetworkUtils.OutputStreamUrlCallback(continuation, timeout, output, maxBytes = MAX_THUMBNAIL_BYTES,
+                    validateStatus = { if (it != 200) throw IOException("Thumbnail request failed") }),
+            ).build()
+            timeout.start(request, continuation)
+            request.start()
+            continuation.invokeOnCancellation {
+                request.cancel()
+                timeout.stop()
             }
         }
     }
@@ -426,6 +283,8 @@ class BookmarksViewModel(
     )
 
     companion object {
+        private const val MAX_THUMBNAIL_BYTES = 64L * 1024 * 1024
+
         val BookmarksViewModelFactory = viewModelFactory {
             initializer {
                 val application = (this[APPLICATION_KEY] as XtraApp)
@@ -460,9 +319,71 @@ internal suspend fun refreshBookmarkUsers(
 }
 
 internal fun List<Bookmark>.firstByVideoId(): Map<String, Bookmark> {
-    val first = HashMap<String, Bookmark>()
+    val first = linkedMapOf<String, Bookmark>()
     for (bookmark in this) {
         bookmark.videoId?.let { first.getOrPut(it) { bookmark } }
     }
     return first
+}
+
+internal suspend fun BookmarksRepository.refreshVideos(
+    load: suspend (List<String>) -> List<HelixVideo>,
+    fetch: suspend (String, OutputStream) -> Unit,
+): Boolean {
+    val first = getAll().firstByVideoId()
+    for (ids in first.keys.filter { it.isNotBlank() }.chunked(100)) {
+        val videos = try {
+            load(ids)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            return false
+        }
+        coroutineScope {
+            val transfers = Semaphore(3)
+            for (response in videos) {
+                val bookmark = first[response.id] ?: continue
+                launch(Dispatchers.IO) {
+                    transfers.withPermit { refreshVideo(bookmark, response.asBookmarkVideo(), manual = false, fetch) }
+                }
+            }
+        }
+    }
+    return true
+}
+
+private fun HelixVideo.asBookmarkVideo() = Video(
+    id = id,
+    channelId = channelId,
+    channelLogin = channelLogin,
+    channelName = channelName,
+    title = title,
+    thumbnailURL = thumbnailURL,
+    createdAt = createdAt,
+    durationSeconds = duration?.takeIf { it.isNotBlank() }?.let(TwitchApiHelper::getDuration),
+)
+
+internal suspend fun BookmarksRepository.refreshVideo(
+    bookmark: Bookmark,
+    video: Video,
+    manual: Boolean,
+    fetch: suspend (String, OutputStream) -> Unit,
+): Boolean {
+    if (video.id.isNullOrBlank() || video.id != bookmark.videoId) return false
+    val current = bookmark.metadata()
+    val next = current.copy(
+        userId = video.channelId ?: current.userId,
+        userLogin = video.channelLogin ?: current.userLogin,
+        userName = video.channelName ?: current.userName,
+        title = video.title ?: current.title,
+        createdAt = video.createdAt ?: current.createdAt,
+        type = video.type ?: current.type,
+        duration = video.durationSeconds?.toString() ?: current.duration,
+        animatedPreviewURL = video.animatedPreviewURL ?: current.animatedPreviewURL,
+    )
+    // A missing URL maps to a processing placeholder in Video.thumbnail.
+    val url = video.thumbnail?.takeUnless {
+        video.thumbnailURL.isNullOrBlank() || it.startsWith("https://vod-secure.twitch.tv/_404/")
+    }
+    if (url == null) return refresh(current, next, manual, null)
+    return refresh(current, next, manual) { output -> fetch(url, output) }
 }

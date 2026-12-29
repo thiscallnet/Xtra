@@ -51,9 +51,57 @@ class OfflineVideosRepository(
         offlineVideosDao.insert(video)
     }
 
+    // Bookmark artwork can be replaced or retired independently of a queued download.
+    // Finish copying it before the row (and the service start event) becomes visible.
+    internal suspend fun saveVideoDownload(localThumbnail: String?, video: OfflineVideo) = withContext(Dispatchers.IO) {
+        if (localThumbnail == null) return@withContext offlineVideosDao.insert(video)
+        val copy = copyThumbnail(localThumbnail, video.videoId)
+        video.thumbnail = copy?.path
+        try {
+            offlineVideosDao.insert(video)
+        } catch (error: Throwable) {
+            copy?.delete()
+            throw error
+        }
+    }
+
+    private fun copyThumbnail(path: String, videoId: String?): File? {
+        if (videoId.isNullOrBlank()) return null
+        val cache = File(filesDir, "thumbnails")
+        var copy: File? = null
+        return try {
+            // Refresh may have finished while the download dialog was open.
+            val source = File(path).takeIf { it.isFile }
+                ?: bookmarksDao.getByVideoId(videoId)?.thumbnail?.let(::File)
+                ?: return null
+            if (source.parentFile != cache || source.canonicalFile != File(cache.canonicalFile, source.name)) return null
+            val directory = File(filesDir, "download-thumbnails").apply { mkdirs() }
+            val target = File.createTempFile("video-", ".img", directory)
+            copy = target
+            source.inputStream().use { input ->
+                target.outputStream().use { output ->
+                    if (input.copyTo(output) == 0L) throw IOException("Empty thumbnail")
+                }
+            }
+            target
+        } catch (_: IOException) {
+            copy?.delete()
+            null
+        }
+    }
+
     suspend fun delete(video: OfflineVideo) = withContext(Dispatchers.IO) {
         video.videoId?.let { id ->
-            if (id.isNotBlank() && offlineVideosDao.getByVideoId(id).none { it.id != video.id } && bookmarksDao.getByVideoId(id) == null) {
+            val thumbnail = video.thumbnail?.let(::File)
+            if (thumbnail?.parentFile == File(filesDir, "download-thumbnails") &&
+                thumbnail.name.startsWith("video-") && thumbnail.extension == "img"
+            ) {
+                if (offlineVideosDao.getByVideoId(id).none { it.id != video.id && it.thumbnail == thumbnail.path } &&
+                    !bookmarksDao.usesThumbnail(thumbnail.path)
+                ) {
+                    deleteCachedImage(thumbnail.path, "download-thumbnails", thumbnail.name)
+                }
+            } else if (id.isNotBlank() && offlineVideosDao.getByVideoId(id).none { it.id != video.id } && bookmarksDao.getByVideoId(id) == null) {
                 deleteCachedImage(video.thumbnail, "thumbnails", id)
             }
         }
