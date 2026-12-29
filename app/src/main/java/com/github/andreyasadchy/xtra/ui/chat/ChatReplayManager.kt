@@ -19,7 +19,6 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
-import kotlin.math.max
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
@@ -384,7 +383,9 @@ class ChatReplayManager(
                             currentPosition < messageOffset
                         }
                     ) {
-                        delay(max((messageOffset - currentPosition).div(playbackSpeed ?: 1f).toLong(), 0).milliseconds)
+                        // A sub-millisecond wait must still suspend so the UI can advance or cancel playback.
+                        val wait = (messageOffset - currentPosition) / (playbackSpeed ?: 1f)
+                        delay(wait.toLong().coerceAtLeast(1).milliseconds)
                     }
                     if (!isActive) {
                         break

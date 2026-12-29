@@ -89,6 +89,51 @@ class ChatReplayManagerTest {
     }
 
     @Test
+    fun frozenClockAtHighSpeedYieldsUntilDueAndStopsPollingOnCancellation() = runTest(timeout = 5.seconds) {
+        val client = replayClient(CopyOnWriteArrayList()) {
+            page("now", "next", "tie", more = false, offset = 0, remainingOffset = 1)
+        }
+        val json = Json { ignoreUnknownKeys = true }
+        val repository = GraphQLRepository(lazy { null }, lazy { error("Unused transport") }, lazy { client }, json)
+        val received = Channel<String?>(Channel.UNLIMITED)
+        var position = 993L
+        var reads = 0
+        val manager = ChatReplayManager(C.OKHTTP, emptyMap(), repository, json, "fixture", null, 0L,
+            {
+                check(++reads < 100) { "Timer stopped yielding" }
+                position
+            }, { 8f }, this,
+            object : ChatReplayManager.Listener {
+                override suspend fun onChatMessage(message: ChatMessage) { received.send(message.id) }
+            })
+        try {
+            manager.start()
+            assertEquals("now", received.receive())
+            delay(10)
+            assertEquals(true, received.tryReceive().isFailure)
+            position = 999L
+            manager.updateSpeed(2f)
+            delay(10)
+            assertEquals(true, received.tryReceive().isFailure)
+            position = 1_000L
+            assertEquals("next", received.receive())
+            assertEquals("tie", received.receive())
+            position = 999L
+            manager.updatePosition(position)
+            assertEquals("now", received.receive())
+            manager.stop()
+            val stopped = reads
+            delay(10)
+            assertEquals(stopped, reads)
+            assertEquals(true, received.tryReceive().isFailure)
+        } finally {
+            manager.stop()
+            client.dispatcher.executorService.shutdown()
+            client.connectionPool.evictAll()
+        }
+    }
+
+    @Test
     fun pausedSkipDoesNotDrainSkippedPagesOrReleaseFutureComments() = runTest(timeout = 5.seconds) {
         val requests = CopyOnWriteArrayList<String>()
         val client = replayClient(requests) { key ->

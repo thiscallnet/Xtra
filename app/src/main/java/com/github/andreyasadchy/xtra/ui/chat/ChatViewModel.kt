@@ -634,6 +634,7 @@ class ChatViewModel(
     data class ChatSnapshot(
         val revision: Long,
         val messages: List<ChatMessage>,
+        val consecutiveAppends: Int,
     )
 
     sealed interface ChatMutation {
@@ -947,7 +948,7 @@ class ChatViewModel(
     val hideRaid = MutableStateFlow(false)
 
     private val chatMutationEvents = Channel<ChatMutation>(
-        capacity = 128,
+        capacity = CHAT_MUTATION_CAPACITY,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
     val chatMutations: Flow<ChatMutation> = chatMutationEvents.receiveAsFlow()
@@ -959,6 +960,7 @@ class ChatViewModel(
     private var messageLimit = 600
     val chatMessages = mutableListOf<ChatMessage>()
     private var chatRevision = 0L
+    private var consecutiveAppends = 0
     internal val autoCompleteList = com.github.andreyasadchy.xtra.ui.view.ChatSuggestions()
     private val chatters = ConcurrentHashMap<String, Chatter>()
     val chatUserSuggestions = recommendations.chatUserSuggestions
@@ -1432,7 +1434,7 @@ class ChatViewModel(
                                 val items = list.takeLast(left)
                                 chatMessages.addAll(0, items)
                                 chatRevision++
-                                chatMutationEvents.trySend(ChatMutation.Prepend(chatRevision, items))
+                                publishChatMutation(ChatMutation.Prepend(chatRevision, items))
                                 recommendations.recordChatUsers(items)
                             }
                         }
@@ -1487,7 +1489,7 @@ class ChatViewModel(
             synchronized(chatMessages) {
                 val removeCount = appendChatMessageToHistory(chatMessages, message, messageLimit)
                 chatRevision++
-                chatMutationEvents.trySend(
+                publishChatMutation(
                     ChatMutation.Append(
                         revision = chatRevision,
                         messages = messages,
@@ -1511,10 +1513,19 @@ class ChatViewModel(
         if (activeChannelId == channelId) moderation.resetViewerRoleForSessionChange()
     }
 
+    // Called under the same lock as chatSnapshot. Only one-row appends can be
+    // counted by revision, and anything beyond the channel capacity must resync.
+    private fun publishChatMutation(mutation: ChatMutation) {
+        consecutiveAppends = if (mutation is ChatMutation.Append && mutation.messages.size == 1) {
+            minOf(consecutiveAppends + 1, chatMessages.size, CHAT_MUTATION_CAPACITY)
+        } else 0
+        chatMutationEvents.trySend(mutation)
+    }
+
     fun currentChatRevision(): Long = synchronized(chatMessages) { chatRevision }
 
     fun chatSnapshot(): ChatSnapshot = synchronized(chatMessages) {
-        ChatSnapshot(chatRevision, chatMessages.toList())
+        ChatSnapshot(chatRevision, chatMessages.toList(), consecutiveAppends)
     }
 
     internal fun reconcileV2ChatUsers(
@@ -1552,7 +1563,7 @@ class ChatViewModel(
             if (chatMessages.isNotEmpty()) {
                 chatMessages.clear()
                 chatRevision++
-                chatMutationEvents.trySend(ChatMutation.Clear(chatRevision))
+                publishChatMutation(ChatMutation.Clear(chatRevision))
             }
         }
         recommendations.clearChatUserSuggestions()
@@ -1780,7 +1791,7 @@ class ChatViewModel(
             }
             if (changed) {
                 chatRevision++
-                chatMutationEvents.trySend(ChatMutation.Invalidate(chatRevision))
+                publishChatMutation(ChatMutation.Invalidate(chatRevision))
             }
         }
         if (changed) {
@@ -6422,6 +6433,7 @@ class ChatViewModel(
         private const val MIN_PREDICTION_POINTS = PredictionShortcuts.MIN
         private const val MAX_PREDICTION_POINTS = PredictionShortcuts.MAX
         private const val HAPPENING_NOW_NEW_MARKER_MILLIS = 8_000L
+        private const val CHAT_MUTATION_CAPACITY = 128
         private const val HAPPENING_NOW_GIFT_VISIBLE_MILLIS = 15_000L
         private const val HAPPENING_NOW_CROSS_TRANSPORT_DEDUPE_MILLIS = 2_500L
 
