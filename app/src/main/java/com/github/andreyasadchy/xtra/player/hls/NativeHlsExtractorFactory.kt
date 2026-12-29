@@ -43,13 +43,14 @@ internal object NativeTransport {
         }
     }
 
-    external fun compactBytes(bytes: ByteArray, packets: Int, pid: Int, runs: ByteArray): Int
+    external fun compactBytes(bytes: ByteArray, packets: Int, pid: Int, runs: ByteArray, directPes: Boolean = false): Int
 }
 
 /** Use the app's normal HLS loader, playlist state, tracks, timestamps and decoder lifecycle. */
 @UnstableApi
 internal class NativeHlsExtractorFactory(
     private val fallback: DefaultHlsExtractorFactory = DefaultHlsExtractorFactory(),
+    private val directPes: Boolean = false,
 ) : HlsExtractorFactory by fallback {
     override fun createExtractor(
         uri: Uri,
@@ -78,7 +79,7 @@ internal class NativeHlsExtractorFactory(
             if (!codecs.isNullOrEmpty() && !MimeTypes.containsCodecsCorrespondingToMimeType(codecs, MimeTypes.AUDIO_AAC)) {
                 flags = flags or DefaultTsPayloadReaderFactory.FLAG_IGNORE_AAC_STREAM
             }
-            return NativeTsExtractor(timestampAdjuster, DefaultTsPayloadReaderFactory(flags, captions))
+            return NativeTsExtractor(timestampAdjuster, DefaultTsPayloadReaderFactory(flags, captions), directPes)
         }
         return fallback.createExtractor(uri, format, muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId)
     }
@@ -98,13 +99,14 @@ internal class NativeHlsExtractorFactory(
 
 /**
  * Discover the PID through Media3's PMT routing, never from a channel-specific constant.
- * Only contiguous AVC continuation payloads bypass the TS loop. The very same PesReader
+ * Only plain AVC continuations and opt-in PES starts bypass the TS loop. The very same PesReader
  * receives both paths, so split NAL units, captions and the timestamp adjuster stay intact.
  */
 @UnstableApi
 internal class NativeTsExtractor(
     adjuster: TimestampAdjuster,
     delegate: DefaultTsPayloadReaderFactory,
+    private val directPes: Boolean = false,
 ) : HlsMediaChunkExtractor {
     private val bytes = ByteArray(PACKET * BATCH)
     private val payload = ParsableByteArray(bytes)
@@ -120,6 +122,10 @@ internal class NativeTsExtractor(
         private set
     private var packetInput: PacketInput? = null
     var mergedPackets = 0L
+        private set
+    var directStarts = 0L
+        private set
+    var directSingles = 0L
         private set
 
     private val readers = object : TsPayloadReader.Factory by delegate {
@@ -188,7 +194,13 @@ internal class NativeTsExtractor(
         }
         val avc = video
         val merged = if (avc != null) {
-            NativeTransport.compactBytes(bytes, count, videoPid, runs)
+            if (directPes && count == 1) {
+                // No compaction possible. Handle only simple headers without entering JNI.
+                if (bytes[0] != 0x47.toByte()) return handOff(input, length)
+                val pid = ((bytes[1].toInt() and 0xbf) shl 8) or (bytes[2].toInt() and 255)
+                runs[0] = if (videoPid in 16..8190 && pid == videoPid && bytes[3].toInt() and 0xf0 == 0x10) 1 else 0
+                0
+            } else NativeTransport.compactBytes(bytes, count, videoPid, runs, directPes)
         } else if ((0 until count).any { bytes[it * PACKET] != 0x47.toByte() }) -1 else 0
         if (merged < 0) return handOff(input, length)
         val packet = packetInput?.takeIf { it.source === input } ?: PacketInput(input).also { packetInput = it }
@@ -196,10 +208,25 @@ internal class NativeTsExtractor(
         while (index < count) {
             offset = index * PACKET
             val run = runs[index].toInt() and 0xff
-            if (run > 1 && avc != null) {
+            if (run > 0 && avc != null) {
+                var start = offset + 4
+                var flags = 0
+                if (directPes && bytes[offset + 1].toInt() and 0x40 != 0) {
+                    directStarts++
+                    flags = TsPayloadReader.FLAG_PAYLOAD_UNIT_START_INDICATOR
+                    // The native scan admits only non-empty adaptation fields
+                    // with payload and preserves the first header of every run.
+                    if (bytes[offset + 3].toInt() and 0x20 != 0) {
+                        start += 1 + (bytes[offset + 4].toInt() and 255)
+                        if (bytes[offset + 5].toInt() and 0x40 != 0) {
+                            flags = flags or TsPayloadReader.FLAG_RANDOM_ACCESS_INDICATOR
+                        }
+                    }
+                }
+                if (run == 1) directSingles++
                 payload.reset(bytes, offset + 4 + run * (PACKET - 4))
-                payload.position = offset + 4
-                avc.consume(payload, 0)
+                payload.position = start
+                avc.consume(payload, flags)
                 index += run
             } else {
                 ts.read(packet, position)

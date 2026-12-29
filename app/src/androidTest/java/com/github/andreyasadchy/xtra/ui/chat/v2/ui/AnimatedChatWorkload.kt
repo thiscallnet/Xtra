@@ -49,11 +49,11 @@ internal class AnimatedChatWorkload(
     private var running: Run? = null
 
     private var allowReuse = true
-    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true) {
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true, share: Boolean = false) {
         check(running == null)
         allowReuse = reuse
         ChatRenderDiagnostics.snapshotAndReset()
-        running = Run(activity, animate)
+        running = Run(activity, animate, if (share) SharedSpriteFrames() else null)
     }
 
     // Called by the instrumentation thread between the two ActivityScenario callbacks.
@@ -65,7 +65,11 @@ internal class AnimatedChatWorkload(
     fun stop(readerStatus: Result<String>? = null): String =
         checkNotNull(running).also { running = null }.finish(readerStatus)
 
-    private inner class Run(private val activity: ChatMessageTextViewTestActivity, private val animate: Boolean) : Runnable {
+    private inner class Run(
+        private val activity: ChatMessageTextViewTestActivity,
+        private val animate: Boolean,
+        private val frames: SharedSpriteFrames?,
+    ) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Replace only the network input. CoilChatAssetLoader still selects the decoder and
@@ -109,6 +113,7 @@ internal class AnimatedChatWorkload(
             override fun onChildAttachedToWindow(child: android.view.View) {
                 super.onChildAttachedToWindow(child)
                 (child as ChatMessageTextView).allowSpriteReuse = allowReuse
+                child.sharedSpriteFrames = frames
             }
 
             override fun dispatchDraw(canvas: Canvas) {
@@ -202,7 +207,7 @@ internal class AnimatedChatWorkload(
             loadFailure?.let { throw it }
             val transport = if (incoming == null) "" else "${checkNotNull(readerStatus).getOrThrow()} queued=${incoming.queued} "
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
-                transport +
+                transport + (frames?.let { "sharedRecords=${it.recordings} sharedHits=${it.hits} " } ?: "") +
                 "mainCpuMs=$mainCpuMs parentDraws=$parentDraws liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +

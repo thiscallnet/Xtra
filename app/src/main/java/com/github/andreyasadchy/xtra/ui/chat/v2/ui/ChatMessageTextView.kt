@@ -888,13 +888,14 @@ open class ChatMessageTextView private constructor(
     private var drawPass = 0L
     private var spriteLayer: ChatSpriteLayer? = null
     internal var allowSpriteReuse = true
+    internal var sharedSpriteFrames: SharedSpriteFrames? = null
 
     private fun placeSprite(sprite: AtlasSprite, left: Int, top: Int): Boolean {
         if (android.os.Build.VERSION.SDK_INT < 31 || !drawingRow || !sprite.isRunning ||
             replyOffset != 0f || scrollX != 0 || scrollY != 0 ||
             gravity and Gravity.VERTICAL_GRAVITY_MASK != Gravity.TOP
         ) return false
-        val layer = spriteLayer ?: ChatSpriteLayer().also {
+        val layer = spriteLayer ?: ChatSpriteLayer(sharedSpriteFrames).also {
             spriteLayer = it
             it.begin()
         }

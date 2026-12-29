@@ -8,10 +8,55 @@ import android.view.View
 import androidx.annotation.RequiresApi
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
+import com.github.andreyasadchy.xtra.ui.chat.v2.assets.FrameAtlas
+import java.util.IdentityHashMap
+
+/** Main-thread, scoped to one timeline. Only unmodified, running sprites can share a recording. */
+@RequiresApi(31)
+internal class SharedSpriteFrames {
+    private val frames = IdentityHashMap<FrameAtlas, Frame>()
+    var recordings = 0
+        private set
+    var hits = 0
+        private set
+
+    inner class Frame(val width: Int, val height: Int) {
+        val node = RenderNode("ChatSharedFrame").also { it.setPosition(0, 0, width, height) }
+        private val source = Rect()
+        private val destination = Rect(0, 0, width, height)
+
+        fun refresh(sprite: AtlasSprite) {
+            if (source == sprite.frameRect && node.hasDisplayList()) {
+                hits++
+                return
+            }
+            val canvas = node.beginRecording()
+            try {
+                sprite.drawAt(canvas, destination)
+            } finally {
+                node.endRecording()
+            }
+            source.set(sprite.frameRect)
+            recordings++
+        }
+    }
+
+    fun find(sprite: AtlasSprite): Frame? {
+        if (sprite.paintRevision != 0L || !sprite.isRunning) return null
+        val w = sprite.bounds.width()
+        val h = sprite.bounds.height()
+        val atlas = sprite.getConstantState()
+        // Keep only one size per sheet. Fall back for mixed sizes and large working sets.
+        val cached = frames[atlas]
+        if (cached != null) return cached.takeIf { it.width == w && it.height == h }
+        if (frames.size >= 64) return null
+        return Frame(w, h).also { frames[atlas] = it }
+    }
+}
 
 /** Preserve painter order. Only consecutive copies of the same drawable share a mesh. */
 @RequiresApi(31)
-internal class ChatSpriteLayer {
+internal class ChatSpriteLayer(private val shared: SharedSpriteFrames? = null) {
     private class Run(val sprite: AtlasSprite) {
         val node = RenderNode("ChatEmotes")
         val bounds = Rect()
@@ -25,6 +70,7 @@ internal class ChatSpriteLayer {
         private var moved = false
         private var originX = 0
         private var originY = 0
+        private var frame: SharedSpriteFrames.Frame? = null
 
         fun add(x: Int, y: Int) {
             if (count == 0) {
@@ -41,13 +87,27 @@ internal class ChatSpriteLayer {
             bounds.union(rect)
         }
 
-        fun finish(canvas: Canvas, width: Int, height: Int, allowReuse: Boolean): Boolean {
+        fun finish(canvas: Canvas, width: Int, height: Int, allowReuse: Boolean, shared: SharedSpriteFrames?): Boolean {
+            frame = null
             if (!bounds.intersect(0, 0, width, height)) {
                 node.discardDisplayList()
                 return false
             }
             originX = bounds.left
             originY = bounds.top
+            if (count == 1 && shared != null && bounds == destinations[0]) {
+                shared.find(sprite)?.let {
+                    frame = it
+                    node.discardDisplayList()
+                    destinations[0].offset(-originX, -originY)
+                    it.refresh(sprite)
+                    val save = canvas.save()
+                    canvas.translate(originX.toFloat(), originY.toFloat())
+                    canvas.drawRenderNode(it.node)
+                    canvas.restoreToCount(save)
+                    return false
+                }
+            }
             val resized = node.setPosition(bounds.left, bounds.top, bounds.right, bounds.bottom)
             val reuse = allowReuse && !moved && !resized && recordedCount == count && recordedPaint == sprite.paintRevision &&
                 recordedFrame == sprite.frameRect && node.hasDisplayList()
@@ -84,7 +144,18 @@ internal class ChatSpriteLayer {
             data[offset + 11] = b
         }
 
-        fun record() {
+        fun update(): Boolean {
+            val cached = frame
+            if (cached == null) {
+                if (node.hasDisplayList()) record()
+            } else {
+                if (!sprite.isRunning || sprite.paintRevision != 0L) return false
+                cached.refresh(sprite)
+            }
+            return true
+        }
+
+        private fun record() {
             val canvas = node.beginRecording()
             if (BuildConfig.PERF_DIAGNOSTICS) Trace.beginSection(if (count > 1) "ChatAtlas.batch" else "ChatAtlas.single")
             try {
@@ -127,7 +198,7 @@ internal class ChatSpriteLayer {
     fun finish(canvas: Canvas, width: Int, height: Int, allowReuse: Boolean = true): Int {
         while (runs.size > size) runs.removeAt(runs.lastIndex)
         var reused = 0
-        for (i in runs.indices) if (runs[i].finish(canvas, width, height, allowReuse)) reused++
+        for (i in runs.indices) if (runs[i].finish(canvas, width, height, allowReuse, shared)) reused++
         return reused
     }
 
@@ -137,7 +208,7 @@ internal class ChatSpriteLayer {
         for (i in 0 until size) {
             val run = runs[i]
             if (run.sprite !== sprite) continue
-            if (run.node.hasDisplayList()) run.record()
+            if (!run.update()) return false
             found = true
         }
         if (!found) return false
