@@ -75,9 +75,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.preview.formatClipDuration
 import com.github.andreyasadchy.xtra.ui.chat.v2.preview.parseClipTimestamp
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatNamePaint
 import com.github.andreyasadchy.xtra.ui.view.CenteredImageSpan
-import java.util.Collections
-import java.util.IdentityHashMap
-import java.util.WeakHashMap
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -150,7 +147,7 @@ open class ChatMessageTextView private constructor(
     }
 
     private val drawables = HashMap<ChatAssetKey, RowDrawable>()
-    private var animationPeers: IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>>? = null
+    internal var animationPeers: AnimationPeers? = null
     private val assetObservers = HashMap<ChatAssetKey, ChatObserverRegistration>()
     private val stagedAssetObservers = HashMap<ChatAssetKey, ChatObserverRegistration>()
     private val clipMetadataObservers = HashMap<String, ChatObserverRegistration>()
@@ -1696,7 +1693,13 @@ open class ChatMessageTextView private constructor(
 
     private fun updateDrawableAnimations() {
         drawables.forEach { (key, entry) ->
-            updateAnimationState(key, entry.drawable)
+            if (entry.drawable is Animatable && renderingActive && windowAttached && aggregatedVisible &&
+                (assets.peek(key) as? ChatAssetState.Ready)?.image !== entry.handle
+            ) {
+                entry.drawable.disconnectAndStopIfNeeded()
+            } else {
+                updateAnimationState(key, entry.drawable)
+            }
         }
     }
 
@@ -1704,14 +1707,7 @@ open class ChatMessageTextView private constructor(
         val animatable = drawable as? Animatable ?: return
         val shouldRun = animateGifs && renderingActive && windowAttached && aggregatedVisible && key in animatedAssetKeys
         if (shouldRun) {
-            val owner = drawable.callback
-            if (owner !== this) {
-                if (owner is ChatMessageTextView) {
-                    owner.peerMap().getOrPut(drawable) { Collections.newSetFromMap(WeakHashMap()) }.add(this)
-                } else {
-                    drawable.callback = this
-                }
-            }
+            drawable.connectAnimation(this)
             if (!animatable.isRunning) {
                 animatable.start()
                 ChatRenderDiagnostics.recordAnimationStarted()
@@ -1721,33 +1717,8 @@ open class ChatMessageTextView private constructor(
         }
     }
 
-    // Coil's ScaleDrawable has no ConstantState. Only allocate a peer set when two
-    // visible rows actually receive the same instance. Its callback owns the set.
-    private fun peerMap(): IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>> =
-        animationPeers ?: IdentityHashMap<Drawable, MutableSet<ChatMessageTextView>>().also {
-            animationPeers = it
-        }
-
     private fun Drawable.disconnectAndStopIfNeeded() {
-        val row = this@ChatMessageTextView
-        val peers = row.animationPeers?.remove(this)
-        val owner = callback
-        if (owner is ChatMessageTextView && owner !== row) {
-            owner.animationPeers?.get(this)?.remove(row)
-            return
-        }
-        val next = peers?.firstOrNull()
-        if (peers != null && next != null) {
-            peers.remove(next)
-            if (peers.isNotEmpty()) next.peerMap()[this] = peers
-            callback = next
-            return
-        }
-        callback = null
-        if (this is Animatable && isRunning) {
-            stop()
-            ChatRenderDiagnostics.recordAnimationStopped()
-        }
+        if (disconnectAnimation(this@ChatMessageTextView)) ChatRenderDiagnostics.recordAnimationStopped()
     }
 
     internal fun isDirectAssetFailureLatched(key: ChatAssetKey): Boolean = key in latchedFailedDirectKeys
@@ -1836,7 +1807,9 @@ open class ChatMessageTextView private constructor(
         super.verifyDrawable(who) || drawables.values.any { it.drawable === who }
 
     override fun invalidateDrawable(drawable: Drawable) {
-        animationPeers?.get(drawable)?.forEach { it.invalidate() }
+        animationPeers?.get(drawable)?.forEach {
+            if (it is ChatMessageTextView) it.invalidate() else it.invalidateDrawable(drawable)
+        }
         if (BuildConfig.PERF_DIAGNOSTICS && drawable is Animatable) {
             ChatRenderDiagnostics.recordAnimationInvalidation((drawable as Animatable).isRunning)
         }
@@ -1856,13 +1829,13 @@ private fun chatRowBackgroundColor(color: Int, row: ChatRowUiModel): Int =
 
 private fun Int?.orZero(): Int = this ?: 0
 
-private fun Drawable.setChatBounds(width: Int, height: Int) {
+internal fun Drawable.setChatBounds(width: Int, height: Int) {
     val old = bounds
     if (old.left == 0 && old.top == 0 && old.right == width && old.bottom == height) return
     // setBounds invalidates the previous rectangle synchronously. Two rows using
     // different sizes would continually invalidate each other while drawing.
     val owner = callback
-    if (owner !is ChatMessageTextView || old.isEmpty) {
+    if (old.isEmpty || (owner !is ChatMessageTextView && owner !is DraftAnimationCallback)) {
         setBounds(0, 0, width, height)
         return
     }
