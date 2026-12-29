@@ -491,6 +491,8 @@ class ChatViewModel(
             else channel + twitch.filterNot { it.twitchGroup == TwitchEmoteGroup.CURRENT_CHANNEL }
         }
 
+        val names: Set<String> by lazy { all.mapNotNullTo(hashSetOf()) { it.name } }
+
         val all: List<Emote> by lazy {
             FavoriteEmoteCatalog.deduplicate(twitch + thirdParty)
                 .filter { !it.name.isNullOrBlank() }
@@ -3083,7 +3085,10 @@ class ChatViewModel(
     }
 
     fun currentPickerEmotes(): List<Emote> {
-        currentV2PickerCatalog()?.let { return it.all }
+        return currentV2PickerCatalog()?.all ?: legacyPickerEmotes()
+    }
+
+    private fun legacyPickerEmotes(): List<Emote> {
         return FavoriteEmoteCatalog.deduplicate(synchronized(userEmotes) { userEmotes.toList() } +
                 thirdPartyPickerEmotes())
             .filter { !it.name.isNullOrBlank() && isPickerProviderEnabled(it) }
@@ -6120,7 +6125,7 @@ class ChatViewModel(
     private fun recordRecentEmotes(message: CharSequence) {
         val usedEmotes = hashSetOf<RecentEmote>()
         val currentTime = System.currentTimeMillis()
-        val pickerEmoteNames = currentPickerEmotes().mapNotNull { it.name }.toSet()
+        val pickerEmoteNames = currentV2PickerCatalog()?.names ?: legacyPickerEmotes().mapNotNullTo(hashSetOf()) { it.name }
         synchronized(allEmotes) {
             message.split(' ').forEach { word ->
                 if (word in pickerEmoteNames || word in allEmotes) {

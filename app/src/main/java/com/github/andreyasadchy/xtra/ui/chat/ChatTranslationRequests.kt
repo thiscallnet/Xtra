@@ -1,5 +1,20 @@
 package com.github.andreyasadchy.xtra.ui.chat
 
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage
+import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment
+
+internal fun ChatMessage.chatBodyText(): String = rawText ?: segments.joinToString("") { segment ->
+    when (segment) {
+        is ChatSegment.Text -> segment.text
+        is ChatSegment.Mention -> segment.text
+        is ChatSegment.Emote -> segment.fallbackText
+        is ChatSegment.Gif -> segment.fallbackText
+        is ChatSegment.Cheermote -> segment.text
+    }
+}
+
+internal fun ChatMessage.translationText(): String? = chatBodyText().ifEmpty { systemText }
+
 internal data class ChatTranslationResult(val source: String?, val text: String?)
 
 // Confined to the main thread, including ML Kit's default completion listeners.

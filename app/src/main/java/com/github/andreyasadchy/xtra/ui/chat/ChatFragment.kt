@@ -4099,15 +4099,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     private fun v2MessageToLegacy(message: V2ChatMessage): ChatMessage {
-        val text = message.rawText ?: message.segments.joinToString(separator = "") { segment ->
-            when (segment) {
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Text -> segment.text
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Mention -> segment.text
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Emote -> segment.fallbackText
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Gif -> segment.fallbackText
-                is com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSegment.Cheermote -> segment.text
-            }
-        }
+        val text = message.chatBodyText()
         val reply = message.reply?.let {
             com.github.andreyasadchy.xtra.model.chat.Reply(
                 threadParentId = it.legacyThreadParentId(),
@@ -4445,31 +4437,43 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
     }
 
     override fun onTranslateMessageClicked(chatMessage: ChatMessage, languageTag: String?) {
-        requestTranslation(chatMessage, languageTag, automatic = false)
+        requestTranslation(chatMessage, languageTag)
     }
 
     private fun requestV2Translation(message: V2ChatMessage) {
-        requestTranslation(v2MessageToLegacy(message), null, automatic = true)
+        val text = message.translationText() ?: return
+        requestTranslation(message.id.value, text, null)
+    }
+
+    private fun requestTranslation(chatMessage: ChatMessage, languageTag: String?, download: Boolean = false) {
+        val text = chatMessage.message ?: chatMessage.systemMsg ?: return
+        requestTranslation(chatMessage.id, text, languageTag, chatMessage, download)
     }
 
     private fun requestTranslation(
-        chatMessage: ChatMessage,
+        id: String?,
+        message: String,
         languageTag: String?,
-        automatic: Boolean,
+        manualMessage: ChatMessage? = null,
         download: Boolean = false,
     ) {
         val requests = translationRequests ?: return
-        val message = chatMessage.message ?: chatMessage.systemMsg ?: return
-        requests.request(chatMessage.id, message, languageTag, automatic, deliver = { result ->
+        requests.request(id, message, languageTag, automatic = manualMessage == null, deliver = { result ->
             val language = result.source?.let { Locale.forLanguageTag(it).displayLanguage }
-            chatMessage.translatedMessage = when {
+            val translated = when {
                 result.text != null -> getString(R.string.translated_message, language, result.text)
                 language != null -> getString(R.string.translate_failed, language)
                 else -> getString(R.string.translate_failed_id)
             }
-            chatMessage.translationFailed = result.text == null
-            chatMessage.messageLanguage = result.source.takeIf { result.text == null }
-            syncV2Translation(chatMessage)
+            manualMessage?.apply {
+                translatedMessage = translated
+                translationFailed = result.text == null
+                messageLanguage = result.source.takeIf { result.text == null }
+            }
+            if (!id.isNullOrBlank()) {
+                v2Translations[id] = translated
+                chatV2Renderer?.invalidateTranslation(id)
+            }
         }) { complete ->
             if (languageTag != null) {
                 translateMessage(requests, message, languageTag, download, complete)
@@ -4539,12 +4543,6 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         }
     }
 
-    private fun syncV2Translation(chatMessage: ChatMessage) {
-        val id = chatMessage.id?.takeIf { it.isNotBlank() } ?: return
-        chatMessage.translatedMessage?.let { v2Translations[id] = it } ?: v2Translations.remove(id)
-        chatV2Renderer?.invalidateTranslation(id)
-    }
-
     private fun showLanguageDownloadDialog(chatMessage: ChatMessage, sourceLanguage: String) {
         val requests = translationRequests ?: return
         val languageName = Locale.forLanguageTag(sourceLanguage).displayLanguage
@@ -4552,7 +4550,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             .setMessage(getString(R.string.download_language_model_message, languageName))
             .setNegativeButton(getString(R.string.no), null)
             .setPositiveButton(getString(R.string.yes)) { _, _ ->
-                if (!requests.closed) requestTranslation(chatMessage, sourceLanguage, automatic = false, download = true)
+                if (!requests.closed) requestTranslation(chatMessage, sourceLanguage, download = true)
             }
             .show()
     }

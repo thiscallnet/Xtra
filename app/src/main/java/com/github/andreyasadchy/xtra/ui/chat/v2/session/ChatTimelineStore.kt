@@ -302,16 +302,12 @@ class ChatTimelineStore(
                             }
                             ChatModerationDisplayMode.STRIKETHROUGH -> {
                                 deletedMessages[operation.id] = ChatModerationDisplayMode.STRIKETHROUGH
-                                val deleted = ChatModeration(ChatUserClearReason.MESSAGE_DELETED)
-                                val decorated = items.map { item ->
-                                    if (item.id == operation.id && item.moderation == null) {
-                                        item.copy(moderation = deleted)
-                                    } else {
-                                        item
+                                if (operation.id in ids) {
+                                    val index = items.indexOfFirst { it.id == operation.id }
+                                    if (index >= 0 && items[index].moderation == null) {
+                                        items[index] = items[index].copy(moderation = ChatModeration(ChatUserClearReason.MESSAGE_DELETED))
                                     }
                                 }
-                                items.clear()
-                                items.addAll(decorated)
                             }
                         }
                         if (deletedMessages.size > MODERATION_TOMBSTONE_LIMIT) {
@@ -331,15 +327,12 @@ class ChatTimelineStore(
                                 removed
                             }
                             ChatModerationDisplayMode.STRIKETHROUGH -> {
-                                val decorated = items.map { item ->
-                                    if (operation.matches(item) && item.moderation == null) {
-                                        item.copy(moderation = operation.moderation)
-                                    } else {
-                                        item
+                                for (index in items.indices) {
+                                    val item = items[index]
+                                    if (item.moderation == null && operation.matches(item)) {
+                                        items[index] = item.copy(moderation = operation.moderation)
                                     }
                                 }
-                                items.clear()
-                                items.addAll(decorated)
                             }
                         }
                     }
@@ -361,16 +354,19 @@ class ChatTimelineStore(
                     }
                     is TimelineOperation.Reconcile -> {
                         val mergedById = LinkedHashMap<ChatMessageId, ChatMessage>()
-                        (items.toList() + operation.recent.mapNotNull {
-                            val clear = clearedUsers.match(it)
-                            if (isSuppressed(it, deletedMessages, clear, globallyClearedAt)) null
-                            else decorate(it, deletedMessages, clear)
-                        }).forEach { item ->
+                        fun merge(item: ChatMessage) {
                             val existing = mergedById[item.id]
                             when {
                                 existing == null -> mergedById[item.id] = item
                                 existing.autoModStatus != null && item.autoModStatus == null ->
                                     mergedById[item.id] = item.copy(autoModStatus = ChatAutoModStatus.APPROVED)
+                            }
+                        }
+                        items.forEach(::merge)
+                        operation.recent.forEach { item ->
+                            val clear = clearedUsers.match(item)
+                            if (!isSuppressed(item, deletedMessages, clear, globallyClearedAt)) {
+                                merge(decorate(item, deletedMessages, clear))
                             }
                         }
                         val merged = mergedById.values.sortedBy { it.timestampMs }
