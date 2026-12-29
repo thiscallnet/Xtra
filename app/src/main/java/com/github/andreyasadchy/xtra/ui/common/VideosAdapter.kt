@@ -23,6 +23,7 @@ import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
+import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.search.SearchHistoryRecorder
@@ -39,7 +40,6 @@ import kotlinx.coroutines.launch
 
 class VideosAdapter(
     private val fragment: Fragment,
-    private val showDownloadDialog: (Video) -> Unit,
     private val saveBookmark: (Video) -> Unit,
     private val showGame: Boolean = true,
     private val showChannel: Boolean = true,
@@ -131,6 +131,10 @@ class VideosAdapter(
     }
 
     var bookmarkedVideoIds: Set<String?> = emptySet()
+
+    private fun showDownloadDialog(video: Video) {
+        video.downloadDialog().show(fragment.childFragmentManager, null)
+    }
 
     inner class PagingViewHolder(
         private val binding: FragmentVideosListItemBinding,
@@ -485,3 +489,20 @@ class VideosAdapter(
         val VIDEO_POSITION_CHANGED_PAYLOAD = Any()
     }
 }
+
+internal fun Video.downloadDialog() = DownloadDialog.newVideoInstance(
+    id = this.id,
+    channelId = this.channelId,
+    channelLogin = this.channelLogin,
+    channelName = this.channelName,
+    channelImage = this.channelImage,
+    gameId = this.gameId,
+    gameSlug = this.gameSlug,
+    gameName = this.gameName,
+    title = this.title,
+    thumbnail = this.thumbnail,
+    createdAt = this.createdAt,
+    durationSeconds = this.durationSeconds,
+    type = this.type,
+    animatedPreviewUrl = this.animatedPreviewURL,
+)

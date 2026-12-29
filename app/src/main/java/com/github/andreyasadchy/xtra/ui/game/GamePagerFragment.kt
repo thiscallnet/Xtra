@@ -1,17 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.game
 
-import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
 import androidx.constraintlayout.helper.widget.Flow
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
-import androidx.core.content.ContextCompat
-import androidx.core.view.isVisible
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.lifecycle.Lifecycle
@@ -37,20 +33,13 @@ import com.github.andreyasadchy.xtra.ui.common.installPagerSortBar
 import com.github.andreyasadchy.xtra.ui.common.dispatchPagerScrollState
 import com.github.andreyasadchy.xtra.ui.game.GamePagerViewModel.Companion.GamePagerViewModelFactory
 import com.github.andreyasadchy.xtra.ui.games.GamesFragmentDirections
-import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
-import com.github.andreyasadchy.xtra.ui.main.MainActivity
-import com.github.andreyasadchy.xtra.ui.search.SearchPagerFragmentDirections
-import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
 import com.github.andreyasadchy.xtra.ui.settings.setTabCustomizationLongPress
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.applyStableTopSystemBarMargin
 import com.github.andreyasadchy.xtra.util.configureForSmoothPaging
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
-import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
 import com.github.andreyasadchy.xtra.util.prefs
-import com.github.andreyasadchy.xtra.util.tokenPrefs
 import com.google.android.material.chip.Chip
-import com.google.android.material.color.MaterialColors
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayoutMediator
 import kotlinx.coroutines.flow.collectLatest
@@ -86,7 +75,6 @@ class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         with(binding) {
-            val activity = requireActivity() as MainActivity
             gameTitle = args.gameName.orEmpty()
             val visibilityOwnedIds = intArrayOf(
                 gameLayout.id,
@@ -165,111 +153,12 @@ class GamePagerFragment : BaseNetworkFragment(), Scrollable, FragmentHost {
                 gameImage.visibility = View.GONE
                 gameImage.tag = null
             }
-            val isLoggedIn = TwitchApiHelper.hasLoginToken(requireContext())
-            val setting = requireContext().prefs().getString(C.UI_FOLLOW_BUTTON, "0")?.toIntOrNull() ?: 0
             val navController = findNavController()
             val appBarConfiguration = AppBarConfiguration(setOf(R.id.rootGamesFragment, R.id.rootTopFragment, R.id.followPagerFragment, R.id.followMediaFragment, R.id.savedPagerFragment, R.id.savedMediaFragment))
             toolbar.setupWithNavController(navController, appBarConfiguration)
             collapsingToolbar.setTitleEnabled(false)
             toolbar.title = gameTitle
-            toolbar.menu.findItem(R.id.login).title = if (isLoggedIn) getString(R.string.log_out) else getString(R.string.log_in)
-            toolbar.setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    R.id.followButton -> {
-                        viewModel.isFollowing.value?.let {
-                            if (it) {
-                                requireContext().getAlertDialogBuilder()
-                                    .setMessage(getString(R.string.unfollow_channel, args.gameName))
-                                    .setNegativeButton(getString(R.string.no), null)
-                                    .setPositiveButton(getString(R.string.yes)) { _, _ ->
-                                        viewModel.deleteFollowGame(
-                                            args.gameId,
-                                            setting,
-                                            requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                            TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                        )
-                                    }
-                                    .show()
-                            } else {
-                                viewModel.saveFollowGame(
-                                    args.gameId,
-                                    args.gameSlug,
-                                    args.gameName,
-                                    setting,
-                                    requireContext().filesDir.path,
-                                    requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                                    TwitchApiHelper.getGQLHeaders(requireContext(), true),
-                                    TwitchApiHelper.getHelixHeaders(requireContext()),
-                                )
-                            }
-                        }
-                        true
-                    }
-                    R.id.search -> {
-                        findNavController().navigate(SearchPagerFragmentDirections.actionGlobalSearchPagerFragment())
-                        true
-                    }
-                    R.id.settings -> {
-                        activity.settingsResultLauncher?.launch(Intent(activity, SettingsActivity::class.java))
-                        true
-                    }
-                    R.id.login -> {
-                        if (isLoggedIn) {
-                            activity.getAlertDialogBuilder().apply {
-                                setTitle(getString(R.string.logout_title))
-                                requireContext().tokenPrefs().getString(C.USERNAME, null)?.let { setMessage(getString(R.string.logout_msg, it)) }
-                                setNegativeButton(getString(R.string.no), null)
-                                setPositiveButton(getString(R.string.yes)) { _, _ -> activity.logoutResultLauncher?.launch(Intent(activity, TwitchWebLoginActivity::class.java).putExtra(TwitchWebLoginActivity.EXTRA_LOGOUT, true)) }
-                            }.show()
-                        } else {
-                            activity.loginResultLauncher?.launch(Intent(activity, TwitchWebLoginActivity::class.java))
-                        }
-                        true
-                    }
-                    else -> false
-                }
-            }
-            if (setting < 2) {
-                val followButton = toolbar.menu.findItem(R.id.followButton)
-                followButton?.isVisible = true
-                viewLifecycleOwner.lifecycleScope.launch {
-                    repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        viewModel.isFollowing.collectLatest {
-                            if (it != null) {
-                                followButton?.apply {
-                                    if (it) {
-                                        icon = ContextCompat.getDrawable(requireContext(), R.drawable.baseline_favorite_black_24)
-                                        title = getString(R.string.unfollow)
-                                    } else {
-                                        icon = ContextCompat.getDrawable(requireContext(), R.drawable.baseline_favorite_border_black_24)
-                                        title = getString(R.string.follow)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                viewLifecycleOwner.lifecycleScope.launch {
-                    repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        viewModel.follow.collectLatest { pair ->
-                            if (pair != null) {
-                                val following = pair.first
-                                val errorMessage = pair.second
-                                if (!errorMessage.isNullOrBlank()) {
-                                    Toast.makeText(requireContext(), errorMessage, Toast.LENGTH_SHORT).show()
-                                } else {
-                                    if (following) {
-                                        Toast.makeText(requireContext(), getString(R.string.now_following, args.gameName), Toast.LENGTH_SHORT).show()
-                                    } else {
-                                        Toast.makeText(requireContext(), getString(R.string.unfollowed, args.gameName), Toast.LENGTH_SHORT).show()
-                                    }
-                                }
-                                viewModel.follow.value = null
-                            }
-                        }
-                    }
-                }
-            }
+            bindGameMenu(toolbar, args, viewModel)
             val tabList = requireContext().prefs().getString(C.UI_GAME_TABS, null).let { tabPref ->
                 val defaultTabs = C.DEFAULT_GAME_TABS.split(',')
                 if (tabPref != null) {

@@ -34,7 +34,6 @@ import com.github.andreyasadchy.xtra.ui.common.VideosSortDialog
 import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
 import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
 import com.github.andreyasadchy.xtra.ui.common.showFilterChips
-import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentArgs
 import com.github.andreyasadchy.xtra.ui.game.videos.GameVideosViewModel.Companion.GameVideosViewModelFactory
 import com.github.andreyasadchy.xtra.ui.view.GridPage
@@ -62,32 +61,7 @@ class GameVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerScrol
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
-        pagingAdapter = VideosAdapter(this, {
-            DownloadDialog.newVideoInstance(
-                id = it.id,
-                channelId = it.channelId,
-                channelLogin = it.channelLogin,
-                channelName = it.channelName,
-                channelImage = it.channelImage,
-                gameId = it.gameId,
-                gameSlug = it.gameSlug,
-                gameName = it.gameName,
-                title = it.title,
-                thumbnail = it.thumbnail,
-                createdAt = it.createdAt,
-                durationSeconds = it.durationSeconds,
-                type = it.type,
-                animatedPreviewUrl = it.animatedPreviewURL,
-            ).show(childFragmentManager, null)
-        }, {
-            viewModel.saveBookmark(
-                requireContext().filesDir.path,
-                it,
-                requireContext().prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP),
-                TwitchApiHelper.getGQLHeaders(requireContext()),
-                TwitchApiHelper.getHelixHeaders(requireContext()),
-            )
-        }, showGame = false)
+        pagingAdapter = VideosAdapter(this, { viewModel.toggleBookmark(it) }, showGame = false)
         setAdapter(binding.recyclerView, pagingAdapter)
         videoPreviewViewportController = StreamPreloadViewportController(
             fragment = this,
