@@ -37,6 +37,41 @@ object ProbedPlaylists {
     }
 }
 
+/** Owned by one HLS factory/configuration. Only the player can consume a preview master. */
+internal class PreviewMasters(private val now: () -> Long = SystemClock::elapsedRealtime) {
+    private val entries = LinkedHashMap<Uri, ProbedPlaylists.Snapshot>()
+
+    private fun fresh(snapshot: ProbedPlaylists.Snapshot) = now() - snapshot.elapsedMs in 0L..2_000L
+
+    @Synchronized
+    fun hasFresh(uri: Uri): Boolean = entries[uri]?.let(::fresh) == true
+
+    @Synchronized
+    fun remember(uri: Uri, text: String) {
+        if (!text.startsWith("#EXTM3U") || text.length > 512 * 1024) return
+        val bytes = text.toByteArray()
+        if (bytes.size > 512 * 1024) return
+        entries.remove(uri)
+        entries[uri] = ProbedPlaylists.Snapshot(uri, bytes, now())
+        while (entries.size > 2) entries.remove(entries.keys.first())
+    }
+
+    @Synchronized
+    fun forPlayback(uri: Uri, upstream: DataSource.Factory): DataSource.Factory {
+        val snapshot = entries.remove(uri) ?: return upstream
+        if (!fresh(snapshot)) return upstream
+        val pending = AtomicReference<ProbedPlaylists.Snapshot?>(snapshot)
+        return DataSource.Factory {
+            ProbedPlaylistDataSource(upstream.createDataSource()) { url ->
+                if (url != uri.toString()) return@ProbedPlaylistDataSource null
+                val seed = pending.getAndSet(null)?.takeIf(::fresh)
+                if (seed != null && BuildConfig.DEBUG) Log.d("StreamStartup", "preview master reused")
+                seed
+            }
+        }
+    }
+}
+
 /** One selected master only. The normal Media3 loader still owns parsing, variants and retries. */
 internal class SelectedLivePlaylist {
     private class Pending(val url: String, val fingerprint: String, val task: PlaylistRequest<ProbedPlaylists.Snapshot?>)

@@ -42,6 +42,10 @@ data class StreamPlaybackConfiguration(
             .distinct()
     }
 
+    internal fun canHandoffMaster(url: String): Boolean =
+        !customStreamProxyEnabled && httpProxyServers.isEmpty() &&
+            url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/")
+
     val fingerprint: String by lazy {
         val digest = MessageDigest.getInstance("SHA-256")
         val input = buildString {

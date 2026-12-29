@@ -128,6 +128,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private var controllerFuture: ListenableFuture<MediaController>? = null
+    private var pendingLiveController: ListenableFuture<MediaController>? = null
     private var offlineLiveRestartAtMs: Long? = null
     private var clipPreparationJob: Job? = null
     private var clipPreparationSnackbar: Snackbar? = null
@@ -999,6 +1000,15 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         vaftFrozenFrameView = frozenFrameView
         binding.aspectRatioFrameLayout.addView(frozenFrameView)
         configureVideoOutputView()
+        if (videoType == STREAM && savedInstanceState == null && !viewModel.started &&
+            requireActivity().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            requireArguments().containsKey(KEY_TAP_ELAPSED_MS) && !requireArguments().getBoolean(KEY_RESTORED_PLAYBACK)
+        ) {
+            // Start the service binding and playlist load before child chat inflation.
+            // onStart still owns attaching the controller, output and playback listeners.
+            pendingLiveController = connectController()
+            viewModel.onPlayerInflated()
+        }
         childFragmentManager.setFragmentResultListener(
             ClipEditorDialogFragment.RESULT_KEY,
             viewLifecycleOwner,
@@ -1212,18 +1222,21 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             .build().also { windowSession = it }
     }
 
+    private fun connectController() = MediaController.Builder(
+        requireContext(),
+        if (clipWindow != null) clipSession().token else SessionToken(
+            requireContext(),
+            ComponentName(requireContext(), PlaybackService::class.java)
+        )
+    ).setListener(mediaControllerListener).buildAsync()
+
     override fun onStart() {
         super.onStart()
         updateVaftAdPreview()
         logVideoSurfaceBinding("on_start", player, videoOutputView)
         controllerFuture?.let { MediaController.releaseFuture(it) }
-        val future = MediaController.Builder(
-            requireContext(),
-            if (clipWindow != null) clipSession().token else SessionToken(
-                requireContext(),
-                ComponentName(requireContext(), PlaybackService::class.java)
-            )
-        ).setListener(mediaControllerListener).buildAsync()
+        val future = pendingLiveController ?: connectController()
+        pendingLiveController = null
         controllerFuture = future
         future.addListener({
             if (controllerFuture !== future || future.isCancelled) {
@@ -6955,6 +6968,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     override fun onDestroyView() {
+        pendingLiveController?.let { MediaController.releaseFuture(it) }
+        pendingLiveController = null
         windowSession?.let { session ->
             val local = session.player
             session.release()
