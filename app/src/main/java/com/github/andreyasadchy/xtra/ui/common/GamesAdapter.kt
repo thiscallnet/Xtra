@@ -10,7 +10,6 @@ import androidx.navigation.fragment.findNavController
 import androidx.paging.PagingDataAdapter
 import androidx.core.view.updateLayoutParams
 import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import coil3.imageLoader
 import coil3.request.ImageRequest
@@ -31,9 +30,21 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
+internal data class GameCardLayout(val horizontal: Boolean, val coverWidthDp: Int? = null, val singleColumn: Boolean = false)
+
+internal fun gameCardLayout(columns: Int, widthDp: Int, heightDp: Int, fontScale: Float): GameCardLayout {
+    if (columns == 1) return GameCardLayout(horizontal = true, singleColumn = true)
+    val cellWidth = widthDp / columns - 8
+    // Reserve room for the title and both audience labels under a 3:4 cover.
+    val available = heightDp - (84 * fontScale).toInt()
+    if (heightDp <= 0 || cellWidth * 4 / 3 <= available) return GameCardLayout(horizontal = false)
+    if (cellWidth >= 96 + 144 * fontScale) return GameCardLayout(horizontal = true)
+    return GameCardLayout(horizontal = false, coverWidthDp = (available * 3 / 4).coerceAtLeast(48))
+}
+
 class GamesAdapter(
     private val fragment: Fragment,
-    private val adaptSingleColumn: Boolean = false,
+    private val adaptToViewport: Boolean = false,
     private val recordSearchHistory: Boolean = false,
     private val selectTag: (Tag) -> Unit,
 ) : PagingDataAdapter<Game, GamesAdapter.PagingViewHolder>(
@@ -44,6 +55,23 @@ class GamesAdapter(
         override fun areContentsTheSame(oldItem: Game, newItem: Game): Boolean =
             oldItem.viewerCount == newItem.viewerCount
     }) {
+
+    private var cardLayout = GameCardLayout(horizontal = false)
+
+    fun updateViewport(grid: GridRecyclerView) {
+        if (!adaptToViewport) return
+        val metrics = grid.resources.displayMetrics
+        val next = gameCardLayout(
+            grid.gridSpanCount,
+            ((grid.width - grid.paddingLeft - grid.paddingRight) / metrics.density).toInt(),
+            ((grid.height - grid.paddingTop - grid.paddingBottom) / metrics.density).toInt(),
+            grid.resources.configuration.fontScale,
+        )
+        if (next != cardLayout) {
+            cardLayout = next
+            notifyItemRangeChanged(0, itemCount, next)
+        }
+    }
 
     private val imageLoadScheduler = StreamThumbnailIdleScheduler()
     private val presentationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -80,6 +108,11 @@ class GamesAdapter(
         val item = getItem(position)
         holder.beginImageBind(item)
         holder.bind(item)
+    }
+
+    override fun onBindViewHolder(holder: PagingViewHolder, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it is GameCardLayout }) holder.applyCardLayout()
+        else super.onBindViewHolder(holder, position, payloads)
     }
 
     override fun onViewRecycled(holder: PagingViewHolder) {
@@ -213,28 +246,29 @@ class GamesAdapter(
             }
         }
 
-        private fun applyCardLayout() {
-            val recyclerView = if (adaptSingleColumn) {
-                fragment.view?.findViewById<GridRecyclerView>(R.id.recyclerView)
-            } else null
-            val horizontal = recyclerView?.gridSpanCount == 1
-            val root = binding.root
-            if (root.orientation == if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL) return
+        private var appliedLayout = GameCardLayout(horizontal = false)
 
-            val density = root.resources.displayMetrics.density
-            fun dp(value: Int) = (value * density + 0.5f).toInt()
+        fun applyCardLayout() {
+            if (appliedLayout == cardLayout) return
+            appliedLayout = cardLayout
+            val horizontal = cardLayout.horizontal
+            val root = binding.root
+            fun dp(value: Int) = (value * root.resources.displayMetrics.density + 0.5f).toInt()
             root.orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             root.gravity = if (horizontal) Gravity.CENTER_VERTICAL else Gravity.TOP
             // The single-column list is full width, so give it the same screen
             // gutter as the other lists instead of the grid's 4dp tile spacing.
             root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                marginStart = if (horizontal) dp(16) else dp(4)
-                marginEnd = if (horizontal) dp(16) else dp(4)
+                marginStart = if (cardLayout.singleColumn) dp(16) else dp(4)
+                marginEnd = if (cardLayout.singleColumn) dp(16) else dp(4)
             }
             binding.gameImageContainer.layoutParams = if (horizontal) {
                 LinearLayout.LayoutParams(dp(72), dp(96))
             } else {
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                val width = cardLayout.coverWidthDp?.let(::dp) ?: ViewGroup.LayoutParams.MATCH_PARENT
+                LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                }
             }
             binding.gameInfo.layoutParams = if (horizontal) {
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -248,12 +282,12 @@ class GamesAdapter(
             binding.gameName.updateLayoutParams<LinearLayout.LayoutParams> {
                 topMargin = if (horizontal) 0 else dp(6)
             }
-            binding.audience.orientation = if (horizontal && root.resources.configuration.fontScale <= 1.15f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+            binding.audience.orientation = if (cardLayout.singleColumn && root.resources.configuration.fontScale <= 1.15f) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
             binding.viewers.updateLayoutParams<LinearLayout.LayoutParams> {
                 width = ViewGroup.LayoutParams.WRAP_CONTENT
             }
             binding.broadcastersCount.updateLayoutParams<LinearLayout.LayoutParams> {
-                marginStart = if (horizontal) dp(8) else 0
+                marginStart = if (binding.audience.orientation == LinearLayout.HORIZONTAL) dp(8) else 0
             }
         }
 

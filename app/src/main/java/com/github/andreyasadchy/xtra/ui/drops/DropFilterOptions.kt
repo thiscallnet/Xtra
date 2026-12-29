@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.drops
 
+import com.github.andreyasadchy.xtra.model.ui.DropStreamFilter
 import com.github.andreyasadchy.xtra.model.ui.TwitchDrop
 import com.github.andreyasadchy.xtra.model.ui.TwitchDropCampaign
 import kotlin.time.Clock
@@ -86,3 +87,38 @@ internal class DropFilterOptions(
         }
     }
 }
+
+internal fun dropFilterKeys(filters: List<DropStreamFilter>): Set<String> = buildSet {
+    for (filter in filters) {
+        if (filter.dropIds.isEmpty()) add(filter.campaignId)
+        else filter.dropIds.forEach { add(optionKey(filter.campaignId, it)) }
+    }
+}
+
+// A bare campaign ID means all rewards. Keep it through empty emissions, then
+// replace it once so a refresh cannot undo an explicit deselection.
+internal fun expandCampaignKeys(keys: Set<String>, campaigns: List<TwitchDropCampaign>): Set<String> {
+    if (keys.isEmpty() || campaigns.none { it.id in keys && it.drops.isNotEmpty() }) return keys
+    return keys.toMutableSet().apply {
+        for (campaign in campaigns) {
+            if (campaign.drops.isEmpty() || !remove(campaign.id)) continue
+            campaign.drops.forEach { add(optionKey(campaign.id, it.id)) }
+        }
+    }
+}
+
+internal fun selectedDropFilters(options: List<DropFilterOption>, selectedKeys: Set<String>): List<DropStreamFilter> =
+    options.filter { it.key in selectedKeys }
+        .groupBy(DropFilterOption::campaignId)
+        .values
+        .map { selected ->
+            val first = selected.first()
+            DropStreamFilter(
+                campaignId = first.campaignId,
+                campaignName = first.campaignName,
+                gameId = first.gameId,
+                gameName = first.gameName,
+                dropIds = selected.mapNotNull(DropFilterOption::dropId).toSet(),
+                dropNames = selected.mapNotNull(DropFilterOption::name),
+            )
+        }

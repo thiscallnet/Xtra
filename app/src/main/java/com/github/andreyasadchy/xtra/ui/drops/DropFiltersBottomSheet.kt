@@ -25,7 +25,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialogFragment
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     private var _binding: DialogDropFiltersBinding? = null
@@ -35,27 +35,17 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     private var inventory = emptyList<TwitchDrop>()
     private var cachedOptions: DropFilterOptions? = null
     private var selectedKeys = emptySet<String>()
-    private var pendingCampaignSelection = emptySet<String>()
     private var query = ""
     private var loading = true
+    private var failed = false
 
     private val repository
         get() = (requireContext().applicationContext as XtraApp).xtraModule.dropsRepository
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initial = initialFilters()
         selectedKeys = savedInstanceState?.getStringArrayList(SELECTED_KEYS)?.toSet()
-            ?: initial.let { filters ->
-                filters.flatMap { filter ->
-                    if (filter.dropIds.isEmpty()) {
-                        listOf(filter.campaignId)
-                    } else {
-                        filter.dropIds.map { dropId -> optionKey(filter.campaignId, dropId) }
-                    }
-                }.toSet()
-            }
-        pendingCampaignSelection = if (savedInstanceState == null) initial.mapTo(mutableSetOf(), DropStreamFilter::campaignId) else emptySet()
+            ?: dropFilterKeys(initialFilters())
         query = savedInstanceState?.getString(QUERY).orEmpty()
     }
 
@@ -95,11 +85,17 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
             }
         })
         binding.cancel.setOnClickListener { dismiss() }
+        binding.retry.setOnClickListener { refresh(force = true) }
         binding.apply.setOnClickListener {
+            val filters = selectedFilters()
+            if (filters.isEmpty()) {
+                render()
+                return@setOnClickListener
+            }
             parentFragmentManager.setFragmentResult(
                 RESULT_KEY,
                 Bundle().apply {
-                    putParcelableArrayList(FILTERS_KEY, ArrayList(selectedFilters()))
+                    putParcelableArrayList(FILTERS_KEY, ArrayList(filters))
                 },
             )
             dismiss()
@@ -112,7 +108,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
                     repository.dashboard.collect { value ->
                         campaigns = value
                         cachedOptions = null
-                        loading = false
+                        selectedKeys = expandCampaignKeys(selectedKeys, campaigns)
                         render()
                     }
                 }
@@ -125,36 +121,43 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
                 }
             }
         }
+        refresh(force = false)
+    }
+
+    private fun refresh(force: Boolean) {
+        loading = true
+        failed = false
+        render()
         viewLifecycleOwner.lifecycleScope.launch {
-            if (repository.dashboard.value.isEmpty()) {
-                try {
-                    withTimeout(45_000L) { repository.refreshDashboard(force = false) }
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Exception) {
-                    loading = false
-                    render()
-                }
-            } else {
-                loading = false
-                render()
+            failed = try {
+                withTimeoutOrNull(45_000L) { repository.refreshDashboard(force) } == null ||
+                    repository.dashboardError.value != null
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                true
             }
+            loading = false
+            render()
         }
     }
 
     private fun render() {
         if (_binding == null) return
         val options = options()
-        if (!loading && pendingCampaignSelection.isNotEmpty()) {
-            selectedKeys = selectedKeys + options
-                .filter { it.campaignId in pendingCampaignSelection }
-                .mapTo(mutableSetOf(), DropFilterOption::key)
-            pendingCampaignSelection = emptySet()
-        }
-        binding.loading.isVisible = loading
-        binding.empty.isVisible = !loading && options.isEmpty()
-        binding.list.isVisible = options.isNotEmpty()
-        binding.apply.isEnabled = selectedKeys.isNotEmpty()
+        val empty = options.isEmpty()
+        binding.loading.isVisible = loading && empty
+        binding.empty.isVisible = !loading && empty
+        binding.empty.setText(when {
+            failed -> R.string.drops_load_failed
+            !repository.inventory.value.authenticated -> R.string.drops_sign_in_required
+            else -> R.string.search_drops_filter_empty
+        })
+        binding.retry.isVisible = failed && empty
+        binding.list.isVisible = !empty
+        // The text filter can hide a selection without clearing it.
+        binding.apply.isEnabled = selectedKeys.isNotEmpty() &&
+            (if (query.isBlank()) options else options(filterQuery = "")).any { it.key in selectedKeys }
         adapter.submitList(options, selectedKeys)
     }
 
@@ -165,20 +168,7 @@ class DropFiltersBottomSheet : BottomSheetDialogFragment() {
     }
 
     private fun selectedFilters(): List<DropStreamFilter> =
-        options(filterQuery = "").filter { it.key in selectedKeys }
-            .groupBy(DropFilterOption::campaignId)
-            .values
-            .map { selected ->
-                val first = selected.first()
-                DropStreamFilter(
-                    campaignId = first.campaignId,
-                    campaignName = first.campaignName,
-                    gameId = first.gameId,
-                    gameName = first.gameName,
-                    dropIds = selected.mapNotNull(DropFilterOption::dropId).toSet(),
-                    dropNames = selected.mapNotNull(DropFilterOption::name),
-                )
-            }
+        selectedDropFilters(options(filterQuery = ""), selectedKeys)
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putStringArrayList(SELECTED_KEYS, ArrayList(selectedKeys))

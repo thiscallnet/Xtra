@@ -614,6 +614,7 @@
     <string name="following_overview">Übersicht</string>
     <string name="following_categories">Kategorien</string>
     <string name="following_live_channels">Live-Kanäle</string>
+    <string name="following_channels_empty">Folge Kanälen, um zu sehen, wann sie live sind.</string>
     <string name="following_no_live_channels">Keiner der von dir gefolgten Kanäle ist gerade live.</string>
     <string name="following_recommended_channels">Empfohlene Kanäle</string>
     <string name="following_popular_live_channels">Beliebte Live-Kanäle</string>

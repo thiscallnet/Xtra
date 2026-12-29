@@ -2260,6 +2260,18 @@ class MainActivity : AppCompatActivity() {
         drainBottomNavigation()
     }
 
+    internal fun openBrowse() {
+        if (enabledNavigationDestinations.any { it.id == R.id.rootGamesFragment } ||
+            topNavigationDestinations.any { it.id == R.id.rootGamesFragment }
+        ) {
+            pendingBottomNavigationItemId = R.id.rootGamesFragment
+            drainBottomNavigation()
+        } else {
+            // The directory is still available when Browse was removed from navigation.
+            navController.navigate(GamesFragmentDirections.actionGlobalGamesFragment())
+        }
+    }
+
     private fun drainBottomNavigation() {
         if (pendingBottomNavigationItemId == null || bottomNavigationDrainPosted) return
         bottomNavigationDrainPosted = true

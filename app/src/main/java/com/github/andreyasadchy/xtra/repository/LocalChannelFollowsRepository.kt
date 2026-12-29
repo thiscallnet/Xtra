@@ -14,6 +14,8 @@ class LocalChannelFollowsRepository(
     private val offlineVideosDao = database.offlineVideos()
     private val bookmarksDao = database.bookmarks()
 
+    fun observeHasFollows() = localChannelFollowsDao.observeHasFollows()
+
     suspend fun getAll() = withContext(Dispatchers.IO) {
         localChannelFollowsDao.getAll()
     }

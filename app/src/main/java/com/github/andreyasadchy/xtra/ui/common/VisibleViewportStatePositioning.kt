@@ -11,13 +11,17 @@ import com.github.andreyasadchy.xtra.databinding.CommonRecyclerViewLayoutBinding
 import kotlin.math.roundToInt
 
 /** Keeps common loading, empty, and error overlays centered in the visible part of a clipped page. */
-fun CommonRecyclerViewLayoutBinding.installVisibleViewportStatePositioning(lifecycleOwner: LifecycleOwner) {
+fun CommonRecyclerViewLayoutBinding.installVisibleViewportStatePositioning(
+    lifecycleOwner: LifecycleOwner,
+    onVisibleHeightChanged: ((Int) -> Unit)? = null,
+) {
     installVisibleViewportStatePositioningForViews(
         page = root,
         lifecycleOwner = lifecycleOwner,
         stateViews = listOf(nothingHere, progressBar, errorContainer),
         topObstruction = topInsetGuard,
         emptyText = nothingHere,
+        onVisibleHeightChanged = onVisibleHeightChanged,
     )
 }
 
@@ -49,6 +53,7 @@ private fun installVisibleViewportStatePositioningForViews(
     overlayAvoidanceTarget: View? = null,
     overlayGapDp: Float = 0f,
     emptyText: TextView? = null,
+    onVisibleHeightChanged: ((Int) -> Unit)? = null,
 ) {
     val emptyDrawables = emptyText?.compoundDrawablesRelative
     val emptyMovement = emptyText?.movementMethod
@@ -210,6 +215,7 @@ private fun installVisibleViewportStatePositioningForViews(
             if (visibleRect.height() > 0) {
                 fitEmptyText(visibleRect.height())
                 if (!hasLastVisibleRect || lastPageHeight != page.height || lastVisibleRect != visibleRect) {
+                    onVisibleHeightChanged?.invoke(visibleRect.height())
                     baseTranslationY = visibleRect.exactCenterY() - page.height / 2f
                     stateViews.forEach { stateView ->
                         if (stateView.translationY != baseTranslationY) stateView.translationY = baseTranslationY

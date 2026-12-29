@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.game.streams
 
+import android.content.res.Configuration
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
@@ -36,6 +37,7 @@ import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
 import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
 import com.github.andreyasadchy.xtra.ui.common.showFilterChips
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentArgs
+import com.github.andreyasadchy.xtra.ui.game.useHorizontalGameStream
 import com.github.andreyasadchy.xtra.ui.game.streams.GameStreamsViewModel.Companion.GameStreamsViewModelFactory
 import com.github.andreyasadchy.xtra.ui.view.GridPage
 import com.github.andreyasadchy.xtra.util.C
@@ -78,7 +80,22 @@ class GameStreamsFragment : PagedListFragment(), Scrollable, Sortable, StreamsSo
         pagingAdapter = if (requireContext().prefs().getString(C.COMPACT_STREAMS, "disabled") != "disabled") {
             StreamsCompactAdapter(this, { addTag(it) }, showGame = false)
         } else {
-            StreamsAdapter(this, { addTag(it) }, showGame = false)
+            StreamsAdapter(this, { addTag(it) }, showGame = false).also { adapter ->
+                val grid = binding.recyclerView
+                fun fitCards() {
+                    val config = grid.resources.configuration
+                    val cellWidth = (grid.width - grid.paddingLeft - grid.paddingRight) /
+                        grid.gridSpanCount / grid.resources.displayMetrics.density
+                    adapter.setHorizontalCards(
+                        useHorizontalGameStream(
+                            config.orientation == Configuration.ORIENTATION_LANDSCAPE,
+                            config.screenHeightDp, cellWidth, config.fontScale,
+                        ),
+                    )
+                }
+                grid.onSpanCountChanged = { fitCards() }
+                grid.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitCards() }
+            }
         }
         setAdapter(
             binding.recyclerView,

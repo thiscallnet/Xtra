@@ -14,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.ConcatAdapter
+import androidx.recyclerview.widget.RecyclerView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.CommonRecyclerViewLayoutBinding
 import com.github.andreyasadchy.xtra.model.ui.SearchHistoryItem
@@ -73,6 +74,7 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
         with(binding) {
             recyclerView.itemAnimator = null
             recyclerView.setTemporarilySingleColumn(true)
+            rowAdapter.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             recyclerView.adapter = ConcatAdapter(rowAdapter)
             swipeRefresh.isEnabled = false
             retryButton.setOnClickListener { viewModel.retry() }
@@ -225,6 +227,7 @@ class AllSearchFragment : BaseNetworkFragment(), Searchable {
     private fun pager() = parentFragment as? SearchPagerFragment
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         super.onDestroyView()
         _binding = null
     }

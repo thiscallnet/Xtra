@@ -614,6 +614,7 @@
     <string name="following_overview">Vue d’ensemble</string>
     <string name="following_categories">Catégories</string>
     <string name="following_live_channels">Chaînes en direct</string>
+    <string name="following_channels_empty">Suivez des chaînes pour voir quand elles sont en direct.</string>
     <string name="following_no_live_channels">Aucune chaîne suivie n’est en direct actuellement.</string>
     <string name="following_recommended_channels">Chaînes recommandées</string>
     <string name="following_popular_live_channels">Chaînes en direct populaires</string>

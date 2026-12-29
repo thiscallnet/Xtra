@@ -614,6 +614,7 @@
     <string name="following_overview">Panoramica</string>
     <string name="following_categories">Categorie</string>
     <string name="following_live_channels">Canali in diretta</string>
+    <string name="following_channels_empty">Segui i canali per vedere quando sono in diretta.</string>
     <string name="following_no_live_channels">Nessun canale seguito è in diretta al momento.</string>
     <string name="following_recommended_channels">Canali consigliati</string>
     <string name="following_popular_live_channels">Canali live popolari</string>

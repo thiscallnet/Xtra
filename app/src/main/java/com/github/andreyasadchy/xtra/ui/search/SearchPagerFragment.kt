@@ -126,7 +126,7 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
         restoredLookup = savedInstanceState?.getString("lookupInput")?.let {
             UserLookupRequest(savedInstanceState.getBoolean("lookupById"), it)
         }
-        initialQuery = if (savedInstanceState == null) arguments?.getString(INITIAL_QUERY) else null
+        initialQuery = (savedInstanceState ?: arguments)?.getString(INITIAL_QUERY)
         initialTab = if (savedInstanceState == null) arguments?.getInt(INITIAL_TAB, -1) ?: -1 else -1
         queryBeforeDropsFilters = savedInstanceState?.getString(DROPS_QUERY_BEFORE)
         dropsFilters = if (savedInstanceState?.getBoolean(DROPS_FILTER_ENABLED) == false) {
@@ -271,7 +271,10 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
                     }
                 }
             })
+            initialQuery?.let { searchView.setQuery(it, false) }
             if (firstLaunch) {
+                searchView.requestFocus()
+                WindowCompat.getInsetsController(requireActivity().window, searchView).show(WindowInsetsCompat.Type.ime())
                 val requestedTab = initialTab.toString().takeIf { it in tabs }
                 val defaultItem = requestedTab
                     ?: SearchTabs.ALL.takeIf { categoriesHidden }
@@ -329,8 +332,6 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
                     else -> false
                 }
             }
-            searchView.requestFocus()
-            WindowCompat.getInsetsController(requireActivity().window, searchView).show(WindowInsetsCompat.Type.ime())
         }
     }
 
@@ -371,9 +372,6 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
                 return false
             }
         })
-        initialQuery?.takeIf { it.isNotBlank() }?.let { query ->
-            binding.searchView.setQuery(query, false)
-        }
         updateSearchLandingVisibility()
         val page = binding
         page.viewPager.post {
@@ -673,6 +671,7 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
         dispatchPagerScrollState(false)
         liftTargetConnector?.disconnect()
         liftTargetConnector = null
+        initialQuery = binding.searchView.query.toString()
         binding.searchView.setOnQueryTextListener(null)
         binding.searchSuggestions.adapter = null
         binding.recentSearchesRecyclerView.adapter = null
@@ -686,6 +685,7 @@ class SearchPagerFragment : BaseNetworkFragment(), FragmentHost {
             outState.putString("lookupInput", it.editText.editText?.text?.toString())
             outState.putBoolean("lookupById", it.radioButton.isChecked)
         }
+        outState.putString(INITIAL_QUERY, _binding?.searchView?.query?.toString() ?: initialQuery)
         outState.putBoolean(DROPS_FILTER_ENABLED, dropsFilters.isNotEmpty())
         outState.putParcelableArrayList(DROPS_FILTERS, ArrayList(dropsFilters))
         queryBeforeDropsFilters?.let { outState.putString(DROPS_QUERY_BEFORE, it) }

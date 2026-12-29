@@ -4,6 +4,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.view.updateLayoutParams
 import androidx.fragment.app.Fragment
 import androidx.navigation.fragment.findNavController
 import androidx.paging.PagingDataAdapter
@@ -54,7 +55,16 @@ internal class StreamsAdapter(
         super.onDetachedFromRecyclerView(recyclerView)
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = cards.create(parent)
+    private var horizontal = false
+
+    fun setHorizontalCards(enabled: Boolean) {
+        if (horizontal == enabled) return
+        horizontal = enabled
+        notifyItemRangeChanged(0, itemCount)
+    }
+
+    override fun getItemViewType(position: Int) = if (horizontal) 1 else 0
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = cards.create(parent, horizontal = viewType == 1)
     override fun onBindViewHolder(holder: StreamCards.Holder, position: Int) =
         cards.bind(holder, getItem(position))
 
@@ -243,8 +253,26 @@ internal class StreamCards(
         StreamViewerLabels.prewarm(context, count, itemAt, FeedUiPreferencesStore.current(context))
     }
 
-    fun create(parent: ViewGroup): Holder {
+    fun create(parent: ViewGroup, horizontal: Boolean = false): Holder {
         val binding = FragmentStreamsListItemBinding.inflate(LayoutInflater.from(parent.context), parent, false)
+        if (horizontal) with(binding) {
+            // Keep the 16:9 preview and all controls, with the channel alongside it.
+            thumbnail.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                width = (156 * parent.resources.displayMetrics.density).toInt()
+                endToEnd = ConstraintLayout.LayoutParams.UNSET
+            }
+            userImageTarget.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                startToStart = ConstraintLayout.LayoutParams.UNSET
+                startToEnd = thumbnail.id
+                topToBottom = ConstraintLayout.LayoutParams.UNSET
+                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                verticalBias = 0.5f
+            }
+            streamMetadata.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                topToBottom = ConstraintLayout.LayoutParams.UNSET
+                topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            }
+        }
         return Holder(binding, createStreamTagViews(binding.tagsLayout))
     }
 

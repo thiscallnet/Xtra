@@ -24,6 +24,7 @@
     <string name="following_overview">Przegląd</string>
     <string name="following_categories">Kategorie</string>
     <string name="following_live_channels">Kanały na żywo</string>
+    <string name="following_channels_empty">Obserwuj kanały, aby zobaczyć, kiedy nadają na żywo.</string>
     <string name="following_no_live_channels">W tej chwili żadne obserwowane kanały nie są nadawane na żywo.</string>
     <string name="following_recommended_channels">Polecane kanały</string>
     <string name="following_popular_live_channels">Popularne kanały na żywo</string>

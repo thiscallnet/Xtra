@@ -114,6 +114,7 @@ class ChannelSearchFragment : PagedListFragment(), Searchable {
     }
 
     override fun onDestroyView() {
+        binding.recyclerView.adapter = null
         super.onDestroyView()
         _binding = null
     }

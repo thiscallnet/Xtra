@@ -23,23 +23,25 @@ import com.github.andreyasadchy.xtra.databinding.SortBarBinding
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.common.PagedListFragment
 import com.github.andreyasadchy.xtra.ui.view.GridPage
-import com.github.andreyasadchy.xtra.ui.view.GridRecyclerView
 import com.github.andreyasadchy.xtra.ui.common.PagerScrollStateAware
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.common.Sortable
 import com.github.andreyasadchy.xtra.ui.common.FragmentHost
 import com.github.andreyasadchy.xtra.ui.common.collectSelectedSortBar
+import com.github.andreyasadchy.xtra.ui.common.installVisibleViewportStatePositioning
 import com.github.andreyasadchy.xtra.ui.common.isCurrentSortPage
 import com.github.andreyasadchy.xtra.ui.common.StreamFeedScreenController
 import com.github.andreyasadchy.xtra.ui.common.StreamPreloadViewportController
 import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import com.github.andreyasadchy.xtra.ui.following.streams.FollowedStreamsViewModel.Companion.FollowedStreamsViewModelFactory
+import com.github.andreyasadchy.xtra.ui.main.MainActivity
 import com.github.andreyasadchy.xtra.ui.top.TopStreamsFragmentDirections
 import com.github.andreyasadchy.xtra.repository.streamfeed.RefreshReason
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 
@@ -47,6 +49,7 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
 
     override val initializeWithoutNetwork = true
 
+    private var staleNotice: Snackbar? = null
     private var _binding: CommonRecyclerViewLayoutBinding? = null
     private val binding get() = _binding!!
     private val viewModel: FollowedStreamsViewModel by viewModels { FollowedStreamsViewModelFactory }
@@ -61,6 +64,13 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        val content = binding.errorContent
+        val normalPadding = content.paddingTop
+        val density = resources.displayMetrics.density
+        binding.installVisibleViewportStatePositioning(viewLifecycleOwner) { height ->
+            val padding = if (height < 160 * density) (8 * density).toInt() else normalPadding
+            if (content.paddingTop != padding) content.updatePadding(top = padding, bottom = padding)
+        }
         val selectTag: (String) -> Unit = {
             findNavController().navigate(
                 TopStreamsFragmentDirections.actionGlobalTopFragment(
@@ -98,27 +108,23 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
 
     override fun initialize() {
         viewModel.syncCurrentAccount()
-        viewModel.sortText.value = getString(StreamsSortDialog.labelRes(viewModel.sort))
         streamFeedScreenController.onSpecChanged(force = false, reason = RefreshReason.SCREEN_VISIBLE)
         viewLifecycleOwner.lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                viewModel.flow.collect { streams ->
-                    streamsAdapter.submitStreams(streams)
-                    binding.swipeRefresh.isRefreshing = false
-                }
+                var lastRows: List<Stream>? = null
+                viewModel.flow.combine(networkAvailable) { snapshot, online -> snapshot to (online == false) }
+                    .collect { (snapshot, offline) ->
+                        if (lastRows !== snapshot.streams) {
+                            streamsAdapter.submitStreams(snapshot.streams)
+                            lastRows = snapshot.streams
+                        }
+                        renderStatus(snapshot, offline)
+                    }
             }
         }
         initializeListAdapter(
             binding = binding,
-            onRefresh = {
-                binding.swipeRefresh.isRefreshing = true
-                viewLifecycleOwner.lifecycleScope.launch {
-                    viewModel.refreshCurrent(RefreshReason.USER_PULL, force = true).join()
-                    if (viewLifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        binding.swipeRefresh.isRefreshing = false
-                    }
-                }
-            },
+            onRefresh = ::refresh,
             enableScrollTopButton = false,
         )
         binding.recyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -130,6 +136,44 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
                 }
             }
         })
+    }
+
+    private fun refresh() {
+        binding.swipeRefresh.isRefreshing = true
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewModel.refreshCurrent(RefreshReason.USER_PULL, force = true).join()
+            binding.swipeRefresh.isRefreshing = false
+        }
+    }
+
+    private fun renderStatus(snapshot: FollowedSnapshot, offline: Boolean) = with(binding) {
+        val empty = snapshot.streams.isEmpty()
+        val loading = !offline && snapshot.status == FollowedStatus.LOADING
+        progressBar.isVisible = loading && !swipeRefresh.isRefreshing
+        errorContainer.isVisible = empty && !loading
+        if (errorContainer.isVisible) {
+            val browse = !offline && snapshot.status != FollowedStatus.FAILED
+            errorMessage.setText(when {
+                offline -> R.string.no_connection
+                snapshot.status == FollowedStatus.FAILED -> R.string.list_load_error
+                snapshot.status == FollowedStatus.NO_FOLLOWS -> R.string.following_channels_empty
+                else -> R.string.following_no_live_channels
+            })
+            retryButton.setText(if (browse) R.string.browse else R.string.retry)
+            retryButton.setOnClickListener {
+                if (browse) (requireActivity() as MainActivity).openBrowse()
+                else refresh()
+            }
+        }
+        if (snapshot.status == FollowedStatus.CACHED && !offline) {
+            if (staleNotice == null) {
+                staleNotice = Snackbar.make(recyclerView, R.string.list_refresh_error, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.retry) { refresh() }.also { it.show() }
+            }
+        } else {
+            staleNotice?.dismiss()
+            staleNotice = null
+        }
     }
 
     private var sortBarJob: Job? = null
@@ -161,14 +205,11 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
         saveDefault: Boolean,
     ) {
         if (!isAdded) return
-        if (changed) {
-            viewModel.setSort(sort)
-            streamFeedScreenController.onSpecChanged(force = true)
-            viewModel.sortText.value = sortText.toString()
-        }
         if (saveDefault) {
             requireContext().prefs().edit { putString(C.UI_STREAM_SORT, sort) }
         }
+        if (changed || saveDefault) viewModel.setSort(sort)
+        if (changed) streamFeedScreenController.onSpecChanged(force = true)
     }
 
     override fun deleteSavedSort() = Unit
@@ -178,7 +219,6 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
     }
 
     override fun onNetworkRestored() {
-        viewModel.syncCurrentAccount()
         viewModel.refreshCurrent(RefreshReason.NETWORK_RESTORED, force = true)
     }
 
@@ -206,6 +246,8 @@ class FollowedStreamsFragment : PagedListFragment(), Scrollable, PagerScrollStat
         if (::streamPreloadViewportController.isInitialized) {
             streamPreloadViewportController.onPause()
         }
+        staleNotice?.dismiss()
+        staleNotice = null
         super.onPause()
     }
 
