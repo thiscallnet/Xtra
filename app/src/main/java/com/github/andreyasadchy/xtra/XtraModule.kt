@@ -23,6 +23,7 @@ import com.github.andreyasadchy.xtra.ui.main.LiveNotificationMonitor
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.db.EmoteUsageMigrations
 import com.github.andreyasadchy.xtra.db.ViewingStatsMigrations
+import com.github.andreyasadchy.xtra.db.lookupIndexMigration
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsCategory
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsField
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFieldKey
@@ -726,6 +727,7 @@ class XtraModule(private val application: Application, databaseOverride: AppData
                 StreamFeedMigrations.FROM_53,
                 SearchHistoryMigrations.FROM_54,
                 OfflineVideoMigrations.FROM_55,
+                lookupIndexMigration,
             )
         }.build()
 
