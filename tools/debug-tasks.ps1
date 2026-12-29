@@ -16,7 +16,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Compile', 'Unit', 'Device', 'Verify')]
+    [ValidateSet('Apk', 'Compile', 'Unit', 'Device', 'Verify')]
     [string]$Stage,
 
     [ValidateNotNullOrEmpty()]
@@ -28,6 +28,7 @@ if ($Tests -and $Stage -ne 'Unit') {
 }
 
 switch ($Stage) {
+    'Apk' { ':app:assembleDebug' }
     'Compile' { ':app:compileDebugKotlin' }
     'Unit' {
         foreach ($pattern in $Tests) {
