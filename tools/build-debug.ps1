@@ -2,6 +2,8 @@
 .SYNOPSIS
     Run a local debug build or check. Defaults to an x86_64 APK without installing it.
 .EXAMPLE
+    .\tools\build-debug.ps1 -Stage Prime
+.EXAMPLE
     .\tools\build-debug.ps1 -Stage Unit -Tests '*ChatReplayManagerTest'
 .EXAMPLE
     .\tools\build-debug.ps1 -Stage Verify
@@ -15,7 +17,7 @@ param(
     [ValidateSet('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a', 'universal', IgnoreCase = $false)]
     [string]$Abi = 'x86_64',
     [ValidateRange(1, 2)][int]$MaxWorkers = 2,
-    [ValidateSet('Apk', 'Compile', 'Unit', 'Device', 'Verify')]
+    [ValidateSet('Apk', 'Prime', 'Compile', 'Unit', 'Device', 'Verify')]
     [string]$Stage = 'Apk',
     [ValidateNotNullOrEmpty()]
     [string[]]$Tests

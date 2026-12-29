@@ -49,6 +49,10 @@ try {
         if ((Get-Content $tasks).Trim() -cne ':app:assembleDebug --max-workers=2 -PxtraDebugAbi=x86_64' -or
             (Get-Content $client) -cne 'GRADLE_OPTS=-XX:TieredStopAtLevel=1 -Dexample=keep' -or
             $env:GRADLE_OPTS -cne '-Dexample=keep') { throw 'Incorrect local build defaults or leaked client options.' }
+        & $build -Stage Prime -MaxWorkers 1 -Abi arm64-v8a
+        if ((Get-Content $tasks).Trim() -cne ':app:dexBuilderDebug --rerun :app:assembleDebug --max-workers=1 -PxtraDebugAbi=arm64-v8a') {
+            throw 'Unexpected worktree preparation arguments.'
+        }
         & $build -Stage Compile -MaxWorkers 1
         if ((Get-Content $tasks).Trim() -cne ':app:compileDebugKotlin --max-workers=1 -PxtraDebugAbi=x86_64') {
             throw 'Unexpected compile arguments.'
