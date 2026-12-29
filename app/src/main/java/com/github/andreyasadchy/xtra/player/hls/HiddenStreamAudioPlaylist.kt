@@ -383,14 +383,7 @@ class HiddenStreamAudioPlaylist(
         private var filtering = false
         private var primeGeneration: Long? = null
         private var sawPayload = false
-        private val input by lazy(LazyThreadSafetyMode.NONE) { ByteArray(64 * 1024) }
-        private var inputPosition = 0
-        private var inputLength = 0
-        private var skipPrefix = 0
-        private val packet = ByteArray(188)
-        private var packetPosition = 188
-        private var packetLength = 188
-        private val videoPids = HashSet<Int>()
+        private val packets by lazy(LazyThreadSafetyMode.NONE) { HiddenAudioPacketReader() }
         private val listeners = mutableListOf<TransferListener>()
         override fun addTransferListener(listener: TransferListener) {
             listeners += listener
@@ -415,12 +408,7 @@ class HiddenStreamAudioPlaylist(
             }
             val audio = openedAudio
             openedUri = original
-            packetPosition = 188
-            packetLength = 188
-            inputPosition = 0
-            inputLength = 0
-            skipPrefix = if (filtering) (dataSpec.position % 188).toInt() else 0
-            if (!retry) videoPids.clear()
+            val skipPrefix = if (filtering) packets.reset(dataSpec.position, retry) else 0
             val source = if (audio != null) ByteArrayDataSource(audio.bytes).also { memory ->
                 listeners.forEach(memory::addTransferListener)
             } else upstream
@@ -451,48 +439,7 @@ class HiddenStreamAudioPlaylist(
                 }
                 return count
             }
-            var written = 0
-            while (written < length) {
-                if (packetPosition == packetLength) {
-                    packetLength = 0
-                    packetPosition = 0
-                    while (packetLength < packet.size) {
-                        if (inputPosition == inputLength) {
-                            inputLength = source.read(input, 0, input.size)
-                            inputPosition = 0
-                            if (inputLength == C.RESULT_END_OF_INPUT) { inputLength = 0; break }
-                        }
-                        val count = minOf(packet.size - packetLength, inputLength - inputPosition)
-                        input.copyInto(packet, packetLength, inputPosition, inputPosition + count)
-                        inputPosition += count
-                        packetLength += count
-                    }
-                    if (packetLength == 0) return if (written == 0) C.RESULT_END_OF_INPUT else written
-                    packetPosition = skipPrefix.coerceAtMost(packetLength)
-                    skipPrefix = 0
-                    if (packetLength == 188 && packet[0] == 0x47.toByte()) {
-                        fun byte(i: Int) = packet[i].toInt() and 255
-                        val pid = ((byte(1) and 31) shl 8) or byte(2)
-                        val payload = 4 + if (byte(3) and 32 != 0) 1 + byte(4) else 0
-                        if (byte(3) and 16 != 0 && byte(1) and 64 != 0 && payload + 4 <= 188 &&
-                            byte(payload) == 0 && byte(payload + 1) == 0 && byte(payload + 2) == 1 &&
-                            byte(payload + 3) in 0xe0..0xef) videoPids += pid
-                        if (pid in videoPids) {
-                            // Null TS packets keep byte offsets and all AAC timestamps/PAT/PMT data unchanged.
-                            packet.fill(0xff.toByte())
-                            packet[0] = 0x47
-                            packet[1] = 0x1f
-                            packet[2] = 0xff.toByte()
-                            packet[3] = 0x10
-                        }
-                    }
-                }
-                val count = minOf(length - written, packetLength - packetPosition)
-                packet.copyInto(buffer, offset + written, packetPosition, packetPosition + count)
-                packetPosition += count
-                written += count
-            }
-            return written
+            return packets.read(source, buffer, offset, length)
         }
         override fun getUri(): Uri? = active?.uri
         override fun getResponseHeaders(): Map<String, List<String>> = active?.responseHeaders.orEmpty()
