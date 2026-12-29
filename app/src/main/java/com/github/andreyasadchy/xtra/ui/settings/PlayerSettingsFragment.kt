@@ -126,10 +126,21 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
         bind(audio, video)
     }
 
+    // Selecting Headphones for the first time initializes and enables overrides.
+    // Search should show the selector and leave that choice to the user.
+    override fun scrollToSearchResult(key: String) {
+        if (key == C.PLAYER_HEADPHONE_OVERRIDES_ENABLED && !editingHeadphoneProfile) {
+            // The selector is already bound. Position it before the first frame.
+            scrollToPreference(OUTPUT_PROFILE)
+        } else {
+            super.scrollToSearchResult(key)
+        }
+    }
+
     private fun configurePlaybackOutputProfile(initialHeadphonesSelected: Boolean) {
         val context = requireContext()
         val preferences = context.prefs()
-        val selector = findPreference<PlaybackOutputProfilePreference>("playback_output_profile") ?: return
+        val selector = findPreference<PlaybackOutputProfilePreference>(OUTPUT_PROFILE) ?: return
         val background = findPreference<SwitchPreferenceCompat>(C.SETTINGS_BACKGROUND_PLAYBACK) ?: return
         val continueAfterClosing = findPreference<SwitchPreferenceCompat>(C.PLAYER_KEEP_PLAYING_AFTER_TASK_REMOVED) ?: return
         val mixAudio = findPreference<SwitchPreferenceCompat>("settings_mix_audio") ?: return
@@ -405,6 +416,7 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
 
     private companion object {
         const val SCREEN_LIVE_CAPTIONS = "live_captions"
+        const val OUTPUT_PROFILE = "playback_output_profile"
         const val STATE_EDITING_HEADPHONES = "editing_headphone_profile"
     }
 
