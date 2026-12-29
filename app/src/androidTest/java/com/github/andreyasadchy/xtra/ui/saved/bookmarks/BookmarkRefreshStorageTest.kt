@@ -6,10 +6,16 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.db.AppDatabase
 import com.github.andreyasadchy.xtra.model.helix.video.Video as HelixVideo
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
+import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.repository.BookmarksRepository
+import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
+import com.github.andreyasadchy.xtra.ui.main.MainViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -119,6 +125,71 @@ class BookmarkRefreshStorageTest {
         repository.delete(selected)
         assertTrue(prior.exists())
         assertFalse(fresh.exists())
+    }
+
+    @Test
+    fun downloadFromRefreshedBookmarkRetainsArtworkAfterRemoval() = runBlocking {
+        val legacy = File(folder.newFolder("thumbnails"), "17").apply { writeText("old") }
+        dao.insert(Bookmark(videoId = "17", thumbnail = legacy.path))
+        val row = dao.getAll().single()
+        assertTrue(repository.refreshVideo(row, Video(id = "17", thumbnailURL = image), manual = true) { _, output ->
+            output.write(png)
+        })
+        val refreshed = dao.getAll().single()
+        assertFalse(legacy.exists())
+        val offline = OfflineVideosRepository(database.offlineVideos(), dao, folder.root)
+        val logo = File(folder.newFolder("profile_pics"), "4").apply { writeBytes(png) }
+        val client = lazy { okhttp3.OkHttpClient() }
+        val model = MainViewModel(
+            context, { error("GraphQL") }, { error("Helix") }, { error("player") }, { error("playback") },
+            { offline }, { error("follows") }, lazyOf(null), lazy { error("executor") }, client,
+        )
+        val event = async(start = CoroutineStart.UNDISPATCHED) { model.startDownloadService.first() }
+        model.downloadVideo(
+            networkLibrary = null, filesDir = folder.root.path, id = refreshed.videoId, title = null,
+            createdAt = null, type = null, channelId = "4", channelLogin = null, channelName = null,
+            channelImage = logo.path, thumbnail = Video(thumbnailURL = refreshed.thumbnail).thumbnail,
+            gameId = null, gameSlug = null, gameName = null, url = "https://example.invalid/video.m3u8",
+            downloadPath = folder.root.path, quality = "720p", from = 0, to = 60_000, downloadChat = false,
+            downloadChatEmotes = false, playlistToFile = false, wifiOnly = false,
+        )
+        val id = withTimeout(10_000) { event.await().first }
+        val saved = requireNotNull(offline.getById(id))
+        val artwork = File(requireNotNull(saved.thumbnail))
+        assertEquals(logo.path, saved.channelLogo)
+        assertNotEquals(refreshed.thumbnail, saved.thumbnail)
+        assertArrayEquals(png, artwork.readBytes())
+        repository.delete(refreshed)
+        assertArrayEquals(png, artwork.readBytes())
+        assertFalse(client.isInitialized())
+        offline.delete(saved)
+        assertFalse(artwork.exists())
+    }
+
+    @Test
+    fun openDownloadDialogCanUseTheReplacementImageAndHistoryKeepsItsOwnReference() = runBlocking {
+        val legacy = File(folder.newFolder("thumbnails"), "17").apply { writeBytes(png) }
+        dao.insert(Bookmark(videoId = "17", thumbnail = legacy.path))
+        val row = dao.getAll().single()
+        assertTrue(repository.refreshVideo(row, Video(id = "17", thumbnailURL = image), manual = true) { _, output ->
+            output.write(png)
+        })
+        assertFalse(legacy.exists())
+        val offline = OfflineVideosRepository(database.offlineVideos(), dao, folder.root)
+        val id = offline.saveVideoDownload(legacy.path, OfflineVideo(videoId = "17")).toInt()
+        val saved = requireNotNull(offline.getById(id))
+        val copy = File(requireNotNull(saved.thumbnail))
+        assertArrayEquals(png, copy.readBytes())
+        val fresh = dao.getAll().single()
+        database.openHelper.writableDatabase.execSQL(
+            "INSERT INTO video_history (id, position, updatedAt, thumbnailURL) VALUES (17, 45000, 1, ?)",
+            arrayOf(requireNotNull(fresh.thumbnail)),
+        )
+        offline.delete(saved)
+        assertFalse(copy.exists())
+        repository.delete(fresh)
+        val history = database.videoHistory().getContinueWatching(1).first().single()
+        assertArrayEquals(png, File(requireNotNull(history.thumbnailURL)).readBytes())
     }
 
     @Test

@@ -67,7 +67,11 @@ interface BookmarksDao {
     @Query("SELECT * FROM bookmarks WHERE id = :id")
     fun getById(id: Int): Bookmark?
 
-    @Query("SELECT EXISTS(SELECT 1 FROM bookmarks WHERE thumbnail = :path)")
+    // Continue Watching can hold the local image passed to the player from a bookmark.
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM bookmarks WHERE thumbnail = :path)
+            OR EXISTS(SELECT 1 FROM video_history WHERE thumbnailURL = :path)
+    """)
     fun usesThumbnail(path: String): Boolean
 
     @Update(entity = Bookmark::class)

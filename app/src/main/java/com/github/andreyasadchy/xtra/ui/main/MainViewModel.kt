@@ -646,8 +646,9 @@ class MainViewModel(
 
     fun downloadVideo(networkLibrary: String?, filesDir: String, id: String?, title: String?, createdAt: String?, type: String?, channelId: String?, channelLogin: String?, channelName: String?, channelImage: String?, thumbnail: String?, gameId: String?, gameSlug: String?, gameName: String?, url: String, downloadPath: String, quality: String, from: Long, to: Long, downloadChat: Boolean, downloadChatEmotes: Boolean, playlistToFile: Boolean, wifiOnly: Boolean) {
         viewModelScope.launch {
+            val localThumbnail = thumbnail?.takeIf { File(it).isAbsolute }
             val downloadedThumbnail = id.takeIf { !it.isNullOrBlank() }?.let { id ->
-                thumbnail.takeIf { !it.isNullOrBlank() }?.let { url ->
+                thumbnail.takeIf { localThumbnail == null && !it.isNullOrBlank() }?.let { url ->
                     File(filesDir, "thumbnails").mkdir()
                     val path = filesDir + File.separator + "thumbnails" + File.separator + id
                     viewModelScope.launch(Dispatchers.IO) {
@@ -695,9 +696,11 @@ class MainViewModel(
                 }
             }
             val downloadedLogo = channelId.takeIf { !it.isNullOrBlank() }?.let { id ->
-                channelImage.takeIf { !it.isNullOrBlank() }?.let { url ->
-                    File(filesDir, "profile_pics").mkdir()
-                    val path = filesDir + File.separator + "profile_pics" + File.separator + id
+                channelImage.takeIf { !it.isNullOrBlank() }?.let logo@ { url ->
+                    val directory = File(filesDir, "profile_pics")
+                    val path = File(directory, id).path
+                    if (path == url) return@logo path
+                    directory.mkdir()
                     viewModelScope.launch(Dispatchers.IO) {
                         try {
                             when {
@@ -748,7 +751,8 @@ class MainViewModel(
                 networkCapabilities != null && networkCapabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
             } else false
             val videoId = withContext(Dispatchers.IO) {
-                offlineVideosRepository.save(
+                offlineVideosRepository.saveVideoDownload(
+                    localThumbnail,
                     OfflineVideo(
                         sourceUrl = url,
                         name = title,
