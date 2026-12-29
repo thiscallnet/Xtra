@@ -57,7 +57,6 @@ import androidx.media3.session.MediaSession
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.SessionToken
 import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
@@ -497,7 +496,10 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var renderedPositionSecond = Long.MIN_VALUE
     private var renderedDurationMs = Long.MIN_VALUE
     private var renderedPlaybackChrome: PlaybackChromeState? = null
-    private val liveBufferHealthTrend = LiveBufferHealthTrend()
+    private val bufferHealth = LiveBufferHealthDisplay(
+        isRewinding = ::isLiveRewindActiveOrSwitching,
+        alternate = { viewModel.controlledVaftActive },
+    )
     private var playbackTroubleshooterJob: Job? = null
     private var playbackTroubleshooterRecoveryJob: Job? = null
     private var playbackTroubleshooterDialog: Dialog? = null
@@ -522,10 +524,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 restartPlayer("troubleshooter_network_settings")
             }
         }
-    private var lastLiveBufferHealthDiagnosticMs = 0L
-    private var hasEstablishedLiveBufferHealth = false
-    private var renderedLiveBufferHealthReading: LiveBufferHealthTrend.Reading? = null
-    private val liveBufferHealthWindow = Timeline.Window()
     private val updateProgressAction = Runnable { if (view != null) updateProgress() }
     private var lastSurfaceViewAttachedAtMs: Long? = null
     private var lastSurfaceViewDetachedAtMs: Long? = null
@@ -538,7 +536,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var lastObservedPlaybackState = Player.STATE_IDLE
     private var videoOutputBindingGeneration = 0L
     private var surfaceHolderGeneration = 0L
-    private val surfacePixelSampledItemTokens = mutableSetOf<String>()
+    private val frameDiagnostics = PlaybackFrameDiagnostics()
     private val videoOutputOwner = VideoOutputOwner<Player, SurfaceView>(
         attachTarget = { currentPlayer, target ->
             currentPlayer.setVideoSurfaceView(target)
@@ -1433,7 +1431,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 if (mediaItem != null) requestQualities()
                             }
                         }
-                        resetLiveBufferHealth()
+                        bufferHealth.reset(view?.let { binding.playerControls })
                         applyPendingAudioOnlySourceSwitch()
                         applyPendingPlaybackPrepareAfterChatOnly()
                         if (isLiveRewindStateSyncPending() && mediaItem != null && videoType == STREAM) {
@@ -1451,9 +1449,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             lastObservedPlaybackState = playbackState
                         }
                         if (BuildConfig.DEBUG && playbackState == Player.STATE_READY) {
-                            player?.let { logPlaybackTimeline("state_ready", it) }
+                            player?.let { frameDiagnostics.logPlaybackTimeline("state_ready", it) }
                         } else if (BuildConfig.DEBUG && playbackState == Player.STATE_ENDED) {
-                            player?.let { logPlaybackTimeline("state_ended", it) }
+                            player?.let { frameDiagnostics.logPlaybackTimeline("state_ended", it) }
                         }
                         if (playbackState == Player.STATE_READY) {
                             clearPendingVodStartupPositionIfSettled(controller)
@@ -1620,7 +1618,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
                     override fun onTimelineChanged(timeline: Timeline, reason: Int) {
                         if (BuildConfig.DEBUG) {
-                            player?.let { logPlaybackTimeline("timeline_changed", it, reason) }
+                            player?.let { frameDiagnostics.logPlaybackTimeline("timeline_changed", it, reason) }
                         }
                         applyPendingAudioOnlySourceSwitch()
                         applyPendingPlaybackPrepareAfterChatOnly()
@@ -1870,7 +1868,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                             renderPlaybackChrome()
                         }
                         logVideoSurfaceBinding("first_frame", controller, videoOutputView)
-                        sampleRenderedSurfaceFrame(controller, videoOutputView)
+                        frameDiagnostics.sampleRenderedSurfaceFrame(controller, videoOutputView)
                         if (liveSurfaceRestoreListener != null) finishLiveSurfaceRestore(controller)
                         else hideVideoOutputCover()
                         clearVaftFrozenFrameAfterTargetFrame(controller)
@@ -2112,29 +2110,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         RETRY,
         STREAM_ENDED,
         CANCELLED,
-    }
-
-    private fun logPlaybackTimeline(event: String, controller: Player, reason: Int = -1) {
-        if (!BuildConfig.DEBUG) return
-        val timeline = controller.currentTimeline
-        val window = if (timeline.isEmpty) null else timeline.getWindow(0, Timeline.Window())
-        val manifest = window?.manifest
-        val hlsManifest = manifest as? HlsManifest
-        Log.d(
-            "PlaybackLifecycle",
-            "event=$event reason=$reason itemToken=${diagnosticToken(controller.currentMediaItem?.mediaId)} " +
-                "timelineEmpty=${timeline.isEmpty} timelineWindows=${timeline.windowCount} " +
-                "currentItemLive=${controller.isCurrentMediaItemLive} " +
-                "currentItemDynamic=${controller.isCurrentMediaItemDynamic} " +
-                "currentItemSeekable=${controller.isCurrentMediaItemSeekable} " +
-                "windowPlaceholder=${window?.isPlaceholder} manifest=${manifest?.javaClass?.simpleName ?: "none"} " +
-                "hlsEndTag=${hlsManifest?.mediaPlaylist?.hasEndTag ?: "n/a"} " +
-                "windowLive=${window?.isLive} windowDynamic=${window?.isDynamic} " +
-                "windowSeekable=${window?.isSeekable} windowDurationMs=${window?.durationMs} " +
-                "windowDefaultPositionMs=${window?.defaultPositionMs ?: Media3C.TIME_UNSET} " +
-                "liveTargetMs=${window?.liveConfiguration?.targetOffsetMs ?: Media3C.TIME_UNSET} " +
-                "playWhenReady=${controller.playWhenReady} state=${controller.playbackState}",
-        )
     }
 
     private fun verifyEndedLivePlayback(trigger: String) {
@@ -4244,7 +4219,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     override fun updateProgress() {
         val currentPlayer = player
-        updateLiveBufferHealth(currentPlayer)
+        bufferHealth.update(currentPlayer, binding.playerControls, live = videoType == STREAM)
         if (isLiveRewindAvailable()) {
             updateLiveRewindProgress()
             return
@@ -4267,92 +4242,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             val delay = if (speed > 0f) (progressBar.preferredUpdateDelay / speed).toLong() else 1000L
             root.postDelayed(updateProgressAction, delay.coerceIn(200L, 1000L))
         }
-    }
-
-    private fun updateLiveBufferHealth(currentPlayer: Player?) {
-        val nowMs = SystemClock.elapsedRealtime()
-        val livePlayer = currentPlayer?.takeIf {
-            videoType == STREAM && it.playWhenReady && !isLiveRewindActiveOrSwitching() &&
-                it.videoSize.width > 0 && it.videoSize.height > 0
-        }
-        val state = livePlayer?.playbackState
-        // These endpoints are needed only for the live buffer HUD. MediaController extrapolates
-        // position, so use the current window to keep its displayed live offset counting down.
-        val positionMs = livePlayer?.currentPosition ?: 0L
-        val bufferedPositionMs = livePlayer?.bufferedPosition?.takeIf { it >= 0L }
-        val bufferMs = bufferedPositionMs?.let { (it - positionMs).coerceAtLeast(0L) }
-        val currentOffsetMs = livePlayer?.let { playback ->
-            val timeline = playback.currentTimeline
-            val window = playback.currentMediaItemIndex.takeIf { it in 0 until timeline.windowCount }
-                ?.let { timeline.getWindow(it, liveBufferHealthWindow) }
-            if (window != null && window.windowStartTimeMs != Media3C.TIME_UNSET) {
-                window.currentUnixTimeMs - window.windowStartTimeMs - positionMs
-            } else playback.currentLiveOffset
-        }?.takeIf { it >= 0L }
-        if (state == Player.STATE_READY) {
-            hasEstablishedLiveBufferHealth = bufferMs != null && currentOffsetMs != null
-        }
-        val reading = if (state == Player.STATE_READY ||
-            (hasEstablishedLiveBufferHealth && state == Player.STATE_BUFFERING)
-        ) {
-            // The live edge keeps moving during a stall. A previous offset is no longer valid.
-            liveBufferHealthTrend.update(bufferMs, currentOffsetMs, nowMs)
-        } else {
-            resetLiveBufferHealth()
-            null
-        }
-
-        val healthView = binding.playerControls.bufferHealthGroup
-        val wasVisible = healthView.isVisible
-        if (reading == null) {
-            if (healthView.visibility != View.GONE) healthView.visibility = View.GONE
-            renderedLiveBufferHealthReading = null
-        } else {
-            if (healthView.visibility != View.VISIBLE) healthView.visibility = View.VISIBLE
-            if (BuildConfig.DEBUG && nowMs - lastLiveBufferHealthDiagnosticMs >= 1_000L) {
-                lastLiveBufferHealthDiagnosticMs = nowMs
-                Log.d("XtraBufferHealth", "alternate=${viewModel.controlledVaftActive} " +
-                    "positionMs=$positionMs bufferedPositionMs=$bufferedPositionMs " +
-                    "bufferMs=$bufferMs cachedBufferMs=${currentPlayer?.totalBufferedDuration} " +
-                    "offsetMs=$currentOffsetMs display=${reading.bufferSeconds}/${reading.liveOffsetSeconds}")
-            }
-            if (reading != renderedLiveBufferHealthReading) {
-                renderedLiveBufferHealthReading = reading
-                val trendSuffix = if (reading.isDecreasing) "↓" else ""
-                healthView.text = "${reading.bufferSeconds}s$trendSuffix / ${reading.liveOffsetSeconds}s"
-                val buffered = resources.getQuantityString(
-                    R.plurals.player_buffered_seconds,
-                    reading.bufferSeconds,
-                    reading.bufferSeconds,
-                )
-                val trendDescription = if (reading.isDecreasing) {
-                    getString(R.string.player_buffer_decreasing)
-                } else {
-                    ""
-                }
-                val behindLive = resources.getQuantityString(
-                    R.plurals.player_live_behind_seconds,
-                    reading.liveOffsetSeconds,
-                    reading.liveOffsetSeconds,
-                )
-                healthView.contentDescription = getString(
-                    R.string.player_buffer_health_description,
-                    buffered,
-                    trendDescription,
-                    behindLive,
-                )
-            }
-        }
-        if (healthView.isVisible != wasVisible) {
-            binding.playerControls.root.refreshAvailabilityIfChanged()
-        }
-    }
-
-    private fun resetLiveBufferHealth() {
-        hasEstablishedLiveBufferHealth = false
-        liveBufferHealthTrend.reset()
-        renderedLiveBufferHealthReading = null
-        if (view != null) binding.playerControls.bufferHealthGroup.visibility = View.GONE
     }
 
     private data class PlaybackChromeState(
@@ -7119,7 +7008,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         videoOutputCover = null
         resetProgressRenderState()
         renderedPlaybackChrome = null
-        renderedLiveBufferHealthReading = null
+        bufferHealth.invalidateReading()
         binding.playerControls.root.removeCallbacks(updateProgressAction)
         binding.liveCaptionView.clearCaption()
         logVideoSurfaceBinding("on_destroy_view", player, view?.let { videoOutputView })
@@ -7180,57 +7069,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         foregroundVideoRestoreController = null
         foregroundVideoRestoreListener = null
         if (controller != null && listener != null) controller.removeListener(listener)
-    }
-
-    private fun sampleRenderedSurfaceFrame(controller: Player, surfaceView: SurfaceView) {
-        if (!BuildConfig.DEBUG || Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
-            !surfaceView.isAttachedToWindow || surfaceView.width <= 0 || surfaceView.height <= 0
-        ) {
-            return
-        }
-        val itemToken = diagnosticToken(controller.currentMediaItem?.mediaId)
-        if (itemToken in surfacePixelSampledItemTokens) return
-
-        val surface = surfaceView.holder.surface
-        if (!surface.isValid) {
-            Log.d("PlaybackLifecycle", "event=surface_pixel_sample itemToken=$itemToken result=surface_invalid")
-            return
-        }
-        surfacePixelSampledItemTokens += itemToken
-
-        val bitmap = Bitmap.createBitmap(32, 18, Bitmap.Config.ARGB_8888)
-        try {
-            PixelCopy.request(surfaceView, bitmap, { result ->
-                if (result == PixelCopy.SUCCESS) {
-                    var lumaSum = 0L
-                    var nonBlackPixels = 0
-                    for (y in 0 until bitmap.height) {
-                        for (x in 0 until bitmap.width) {
-                            val pixel = bitmap.getPixel(x, y)
-                            val luma = (android.graphics.Color.red(pixel) * 2126 +
-                                android.graphics.Color.green(pixel) * 7152 +
-                                android.graphics.Color.blue(pixel) * 722) / 10_000
-                            lumaSum += luma
-                            if (luma > 8) nonBlackPixels++
-                        }
-                    }
-                    Log.d(
-                        "PlaybackLifecycle",
-                        "event=surface_pixel_sample itemToken=$itemToken result=$result " +
-                            "sourceWidth=${surfaceView.width} sourceHeight=${surfaceView.height} " +
-                            "sampleWidth=${bitmap.width} sampleHeight=${bitmap.height} " +
-                            "nonBlackPixels=$nonBlackPixels " +
-                            "averageLuma=${lumaSum / (bitmap.width * bitmap.height)}",
-                    )
-                } else {
-                    Log.d("PlaybackLifecycle", "event=surface_pixel_sample itemToken=$itemToken result=$result")
-                }
-                bitmap.recycle()
-            }, Handler(Looper.getMainLooper()))
-        } catch (_: RuntimeException) {
-            bitmap.recycle()
-            Log.d("PlaybackLifecycle", "event=surface_pixel_sample itemToken=$itemToken result=request_failed")
-        }
     }
 
     private fun logSurfaceLifecycle(event: String, surfaceAttached: Boolean, surfaceValid: Boolean) {
