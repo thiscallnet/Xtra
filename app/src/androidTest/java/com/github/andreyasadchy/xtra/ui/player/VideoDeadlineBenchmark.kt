@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.SurfaceView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.DefaultDataSource
@@ -17,6 +18,7 @@ import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsMediaSource
+import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.video.VideoRendererEventListener
@@ -42,12 +44,14 @@ import org.junit.Test
  * wakeupBenchmark true compares stock scheduling with a 5 ms audio-only input retry guard.
  * With handoffLive true it traces one live control run without suppressing any input polls.
  * Add requireHardware true to reject the Android emulator and software video decoders.
+ * contentionBenchmark true isolates chat drawing, animation and synchronous video input/output.
  * handoffBenchmark compares video wakeups and release lead with animated chat and unchanged audio.
  * Add handoffLive true with videoChannel for one network smoke test per case, not a paired replay.
  * adaptiveHandoff true selects incremental wakeup, backpressure and frame feedback experiments.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
+    private enum class Contention { VIDEO_ONLY, STATIC_EMOTES, ANIMATED, SYNC_VIDEO }
 
     private data class Run(
         val queue: QueueMode = QueueMode.DEFAULT,
@@ -55,6 +59,7 @@ class VideoDeadlineBenchmark {
         val chat: Boolean = false,
         val thresholdUs: Long? = null,
         val gate: Boolean = false,
+        val contention: Contention? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
     )
 
@@ -70,7 +75,12 @@ class VideoDeadlineBenchmark {
             Run(chat = true, handoff = SurfaceHandoffProbe.Mode.POLL),
             Run(chat = true, handoff = SurfaceHandoffProbe.Mode.POLL, thresholdUs = 33_333L),
         )
-        // Warm each case, then balance order and preceding case across four blocks.
+        return balanced(cases)
+    }
+
+    // Warm each case, then balance order and preceding case across four blocks.
+    private fun balanced(cases: List<Run>): List<Run> {
+        require(cases.size == 4)
         return cases + listOf(0, 1, 3, 2, 1, 2, 0, 3, 2, 3, 1, 0, 3, 0, 2, 1).map { cases[it] }
     }
 
@@ -131,13 +141,16 @@ class VideoDeadlineBenchmark {
         val handoff = adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
         val wakeups = args.getString("wakeupBenchmark") == "true"
+        val contention = args.getString("contentionBenchmark") == "true"
+        require(!contention || !(wakeups || handoff || live))
+        val observeCodec = wakeups || contention
         val requireHardware = args.getString("requireHardware") == "true"
-        require(!requireHardware || wakeups)
+        require(!requireHardware || observeCodec)
         require(!wakeups || !handoff)
         require(!live || ((handoff || wakeups) && !args.getString("videoChannel").isNullOrBlank()))
-        val pacing = wakeups || handoff || args.getString("pacingBenchmark") == "true"
+        val pacing = observeCodec || handoff || args.getString("pacingBenchmark") == "true"
         val compareQueues = args.getString("codecQueueBenchmark") == "true"
-        require(!(handoff || wakeups) || !compareQueues)
+        require(!(handoff || observeCodec) || !compareQueues)
         assumeTrue(!pacing || Build.VERSION.SDK_INT >= 31)
         val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true") else null
         val replay = args.getString("videoChannel")?.let {
@@ -161,8 +174,11 @@ class VideoDeadlineBenchmark {
                     } else display.widthPixels
                     it.root.addView(surface, width, width * 9 / 16)
                 }
-                val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
+                val warmups = if (live) 0 else if (handoff || contention) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    contention -> balanced(Contention.entries.map {
+                        Run(chat = it != Contention.VIDEO_ONLY, contention = it)
+                    })
                     wakeups && live -> listOf(Run(chat = true))
                     // Two warmups, then three ABBA blocks on the same captured bytes.
                     wakeups -> (listOf(false, true) + List(12) { it % 4 in 1..2 })
@@ -175,7 +191,7 @@ class VideoDeadlineBenchmark {
                     val (queueMode, deadlines, withChat, threshold) = setting
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
-                    val decoder = if (wakeups) DecoderWakeupProbe(setting.gate) else null
+                    val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate) else null
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
                     val firstFrame = CountDownLatch(1)
@@ -189,8 +205,16 @@ class VideoDeadlineBenchmark {
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
                         val factory = object : PlaybackRenderersFactory(activity) {
+                            private val sync = if (setting.contention == Contention.SYNC_VIDEO) {
+                                DefaultMediaCodecAdapterFactory(activity).forceDisableAsynchronous()
+                            } else null
+
                             override fun getCodecAdapterFactory(): MediaCodecAdapter.Factory {
-                                val factory = super.getCodecAdapterFactory()
+                                val normal = super.getCodecAdapterFactory()
+                                val factory = if (sync == null) normal else MediaCodecAdapter.Factory { config ->
+                                    val selected = if (MimeTypes.isVideo(config.format.sampleMimeType)) sync else normal
+                                    selected.createAdapter(config)
+                                }
                                 return decoder?.wrap(factory) ?: probe?.wrap(factory) ?: factory
                             }
 
@@ -223,7 +247,7 @@ class VideoDeadlineBenchmark {
                         factory.enableNativePlayback()
                         factory.useVideoDeadlines = deadlines
                         if (pacing) {
-                            factory.traceVideoPacing = !handoff && !wakeups
+                            factory.traceVideoPacing = !handoff && !observeCodec
                             if (threshold != null) factory.videoEarlySchedulingThresholdUs = threshold
                         }
                         when (queueMode) {
@@ -256,7 +280,7 @@ class VideoDeadlineBenchmark {
                             }
                         })
                         player.setMediaSource(source)
-                        chat?.start(activity)
+                        chat?.start(activity, animate = setting.contention != Contention.STATIC_EMOTES)
                         player.prepare()
                         player.play()
                     }
@@ -286,7 +310,8 @@ class VideoDeadlineBenchmark {
                         } finally {
                             player.release()
                         }
-                        val result = playback + decoder?.report(requireHardware).orEmpty()
+                        val result = playback + decoder?.report(requireHardware).orEmpty() +
+                            setting.contention?.let { " contention=$it" }.orEmpty()
                         // Live playback can still be releasing output until the playback thread stops.
                         Log.i("VideoBench", result + probe?.report().orEmpty())
                     }

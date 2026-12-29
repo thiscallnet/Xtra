@@ -42,16 +42,16 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
     private var running: Run? = null
 
     private var allowReuse = true
-    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true) {
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true) {
         check(running == null)
         allowReuse = reuse
         ChatRenderDiagnostics.snapshotAndReset()
-        running = Run(activity)
+        running = Run(activity, animate)
     }
 
     fun stop(): String = checkNotNull(running).also { running = null }.finish()
 
-    private inner class Run(private val activity: ChatMessageTextViewTestActivity) : Runnable {
+    private inner class Run(private val activity: ChatMessageTextViewTestActivity, private val animate: Boolean) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         // Replace only the network input. CoilChatAssetLoader still selects the decoder and
@@ -88,7 +88,7 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
         private val specs = emotes.keys.map {
             ChatAssetSpec(ChatAssetKey(it), SIZE, SIZE, (28 * activity.resources.displayMetrics.density).toInt())
         }
-        private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = true, messageTextColor = Color.WHITE)
+        private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = animate, messageTextColor = Color.WHITE)
         private var recycled = 0
         private var parentDraws = 0
         private val list = object : RecyclerView(activity) {
@@ -169,7 +169,8 @@ internal class AnimatedChatWorkload(private val atlas: Boolean = false) {
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +
                 "invalidations=${stats.animationInvalidations} stale=${stats.staleCallbacksDiscarded}"
-            check(appended > 0 && recycledDuringRun > 0 && stats.draws > 0 && stats.animationStarts > 0) { report }
+            check(appended > 0 && recycledDuringRun > 0 && stats.draws > 0) { report }
+            check(if (animate) stats.animationStarts > 0 else stats.animationStarts == 0L) { report }
             if (atlas) check(drawableTypes == setOf("AtlasSprite")) { report }
             return report
         }
