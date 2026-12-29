@@ -168,8 +168,7 @@ internal object SettingsRestoreCoordinator {
         try {
             if (pending.settingsSelected) {
                 val settingsFile = File(pending.directory, SETTINGS_FILE)
-                val values = SettingsBackup.readTypedPreferences(settingsFile) +
-                    (C.SETTINGS_VERSION to pending.sourceSettingsSchemaVersion)
+                val values = SettingsBackup.readTypedPreferences(settingsFile)
                 val preferences = context.rawPrefs()
                 val restored = SettingsBackup.restoredPreferences(
                     imported = values,
@@ -177,7 +176,7 @@ internal object SettingsRestoreCoordinator {
                     schemaVersion = pending.sourceSettingsSchemaVersion,
                 )
                 DatabaseRestoreRecovery.preservePreferencesForRollback(context)
-                check(applyPreferences(preferences, restored, portableOnly = false)) {
+                check(applyPreferences(preferences, restored)) {
                     "Unable to save restored settings"
                 }
             }
@@ -212,7 +211,7 @@ internal object SettingsRestoreCoordinator {
                         File(pending.directory, PROXY_BEFORE_FILE),
                         includeExcluded = true,
                     )
-                    check(applyPreferences(context.proxyPrefsBacking(), previous, portableOnly = false)) {
+                    check(applyPreferences(context.proxyPrefsBacking(), previous)) {
                         "Unable to restore local proxy credentials"
                     }
                 }.exceptionOrNull()?.let(error::addSuppressed)
@@ -290,11 +289,9 @@ internal object SettingsRestoreCoordinator {
     private fun applyPreferences(
         preferences: SharedPreferences,
         values: Map<String, *>,
-        portableOnly: Boolean = true,
     ): Boolean {
-        val preserved: Map<String, *> = if (portableOnly) SettingsBackup.localPreferences(preferences.all) else emptyMap<String, Any>()
         val editor = preferences.edit().clear()
-        (if (portableOnly) preserved + SettingsBackup.portablePreferences(values) else values).forEach { (key, value) ->
+        values.forEach { (key, value) ->
             when (value) {
                 is Boolean -> editor.putBoolean(key, value)
                 is Int -> editor.putInt(key, value)

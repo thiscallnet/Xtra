@@ -12,6 +12,52 @@ import java.nio.file.Files
 
 class SettingsBackupTest {
     @Test
+    fun `preparation failures never open the destination`() {
+        val directory = Files.createTempDirectory("backup-preflight").toFile()
+        try {
+            val destination = directory.resolve("backup.zip").apply { writeText("prior backup") }
+            val source = directory.resolve("source")
+            val proxy = directory.resolve("proxy").apply { writeBytes(ByteArray(65537)) }
+            var opens = 0
+            fun write(values: Map<String, *>, includeProxy: Boolean = false) = SettingsBackup.writeArchive(
+                openOutput = { opens++; destination.outputStream() },
+                preferences = values,
+                settingsSchemaVersion = 27,
+                database = source,
+                databaseSchemaVersion = 1,
+                proxy = proxy.takeIf { includeProxy },
+            )
+            check(runCatching { write(emptyMap<String, Int>()) }.isFailure)
+            source.writeText("database")
+            check(runCatching { write(mapOf("bad" to Float.NaN)) }.isFailure)
+            check(runCatching { write(mapOf("valid" to true), true) }.isFailure)
+            assertEquals(0, opens)
+            assertEquals("prior backup", destination.readText())
+            write(mapOf("valid" to true))
+            assertEquals(1, opens)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `provider close failures are reported`() {
+        val source = Files.createTempFile("source", ".db").toFile()
+        try {
+            val failure = java.io.IOException("close failed")
+            val output = object : ByteArrayOutputStream() {
+                override fun close() = throw failure
+            }
+            val result = runCatching {
+                SettingsBackup.writeArchive({ output }, mapOf("test" to true), 27, source, 1)
+            }
+            assertEquals(failure, result.exceptionOrNull())
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun `v2 archive round trip verifies typed settings and database`() {
         val directory = Files.createTempDirectory("xtra-backup").toFile()
         try {
@@ -19,7 +65,7 @@ class SettingsBackupTest {
             val archive = ByteArrayOutputStream()
 
             SettingsBackup.writeArchive(
-                output = archive,
+                openOutput = { archive },
                 preferences = mapOf(
                     "enabled" to true,
                     "columns" to 4,
@@ -147,7 +193,7 @@ class SettingsBackupTest {
             StreamStartsBackup.write(streamStarts, starts)
             val archive = ByteArrayOutputStream()
             SettingsBackup.writeArchive(
-                output = archive,
+                openOutput = { archive },
                 preferences = mapOf("columns" to 3),
                 settingsSchemaVersion = 27,
                 database = database,
@@ -174,7 +220,7 @@ class SettingsBackupTest {
         try {
             val archive = ByteArrayOutputStream()
             SettingsBackup.writeArchive(
-                output = archive,
+                openOutput = { archive },
                 preferences = mapOf("columns" to 3),
                 settingsSchemaVersion = 27,
                 database = directory.resolve("source.db").apply { writeText("fixture") },
@@ -263,7 +309,7 @@ class SettingsBackupTest {
             val values = (0 until 5000).associate { "key$it" to "value$it" }
             val archive = ByteArrayOutputStream()
             SettingsBackup.writeArchive(
-                output = archive,
+                openOutput = { archive },
                 preferences = values,
                 settingsSchemaVersion = 27,
                 database = database,
