@@ -3377,6 +3377,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             playWhenReady = null,
             useRestoredQualitySnapshot = preserveRestoredQualitySnapshot,
             restoredStartupQualityName = restoredStartupQualityName,
+            inferredPlaylist = !multivariantPlaylist && viewModel.vodRequests.usingPreview,
         )
     }
 
@@ -3387,6 +3388,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         useRestoredQualitySnapshot: Boolean = false,
         restoredStartupQualityName: String? = null,
         recoveringArchive: Boolean = false,
+        inferredPlaylist: Boolean = false,
     ) {
         if (videoType != STREAM) viewModel.restoredQualityBootstrapConsumed = false
         clearPlayerError()
@@ -3405,6 +3407,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         putString(PlaybackService.URI, url)
                         putLong(PlaybackService.PLAYBACK_POSITION, playbackPosition ?: 0)
                         putBoolean(PlaybackService.RECOVERING_ARCHIVE, recoveringArchive)
+                        putBoolean(PlaybackService.INFERRED_VOD_PLAYLIST, inferredPlaylist)
                         putLong(PlaybackService.VIDEO_ID, requireArguments().getString(KEY_VIDEO_ID)?.toLongOrNull() ?: 0)
                         putString(PlaybackService.CHANNEL_ID, requireArguments().getString(KEY_CHANNEL_ID))
                         putString(PlaybackService.CHANNEL_LOGIN, requireArguments().getString(KEY_CHANNEL_LOGIN))

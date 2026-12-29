@@ -1802,7 +1802,10 @@ class PlaybackService : MediaSessionService() {
                                     )
                                 }
                                 setPlaybackSource(
-                                    player, runtime.createHlsMediaSource(mediaItem),
+                                    player, runtime.createHlsMediaSource(
+                                        mediaItem,
+                                        inferredVodPlaylist = customCommand.customExtras.getBoolean(INFERRED_VOD_PLAYLIST),
+                                    ),
                                     customCommand.customExtras.getBoolean(PLAY_WHEN_READY, true), position,
                                 )
                                 runtime.setPrimaryPlaybackMediaItem(mediaItem)
@@ -8022,6 +8025,7 @@ class PlaybackService : MediaSessionService() {
         const val DURATION = "duration"
         const val NAMES = "names"
         const val RECOVERING_ARCHIVE = "recoveringArchive"
+        const val INFERRED_VOD_PLAYLIST = "inferredVodPlaylist"
         const val IVS_WINDOW_MS = "ivsWindowMs"
         const val QUALITIES_MEDIA_ID = "qualitiesMediaId"
         const val QUALITIES_SOURCE_URI = "qualitiesSourceUri"
