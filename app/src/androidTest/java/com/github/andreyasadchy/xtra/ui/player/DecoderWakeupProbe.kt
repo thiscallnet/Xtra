@@ -15,9 +15,11 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
     private val audio = AtomicInteger()
     private val video = AtomicInteger()
     private var videoInstances = 0
+    private var audioInstances = 0
+    private val replaced get() = videoInstances > 1 || audioInstances > 1
     private var hardware = true
-    private var videoRegistered = false
-    private var audioRegistered = false
+    private var videoRegistered: Boolean? = null
+    private var audioRegistered: Boolean? = null
     private var polls = 0
     private var empty = 0
     private var eligible = 0
@@ -35,7 +37,6 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
         val codec = factory.createAdapter(config)
         when {
             MimeTypes.isVideo(config.format.sampleMimeType) -> {
-                videoInstances++
                 hardware = hardware && config.codecInfo.hardwareAccelerated && !config.codecInfo.softwareOnly
                 ObservedCodec(codec, true)
             }
@@ -50,12 +51,21 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
     ) : MediaCodecAdapter by codec {
         private val events = if (isVideo) video else audio
         private val retry = InputRetry()
-        private var registered = false
+
+        init {
+            if (isVideo) {
+                videoInstances++
+                videoRegistered = null
+            } else {
+                audioInstances++
+                audioRegistered = null
+            }
+        }
 
         override fun <E : Exception> useBuffer(runnable: ThrowingRunnable<E>) = codec.useBuffer(runnable)
 
         override fun registerOnBufferAvailableListener(listener: MediaCodecAdapter.OnBufferAvailableListener): Boolean {
-            registered = codec.registerOnBufferAvailableListener(object : MediaCodecAdapter.OnBufferAvailableListener {
+            val registered = codec.registerOnBufferAvailableListener(object : MediaCodecAdapter.OnBufferAvailableListener {
                 override fun onInputBufferAvailable() {
                     events.incrementAndGet()
                     listener.onInputBufferAvailable()
@@ -76,7 +86,8 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
             val now = clock.asLong
             val audioCount = audio.get()
             val videoCount = video.get()
-            val candidate = registered && audioRegistered && retry.audioOnly(now, audioCount, videoCount)
+            val candidate = !replaced && videoRegistered == true && audioRegistered == true &&
+                retry.audioOnly(now, audioCount, videoCount)
             if (candidate) {
                 eligible++
                 if (gate) {
@@ -126,19 +137,29 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
         }
     }
 
+    // A replacement mixes counters from distinct adapters, even when both accept callbacks.
+    internal fun callbackStatus(expectVideoCallbacks: Boolean) = when {
+        replaced -> "adapterReplaced"
+        videoRegistered == null || audioRegistered == null -> "unconfirmed"
+        audioRegistered != true || videoRegistered != expectVideoCallbacks -> "unexpected"
+        else -> "matched"
+    }
+
     internal fun retryStatus() = when {
-        !videoRegistered || !audioRegistered -> "callbacksUnavailable"
+        replaced -> "adapterReplaced"
+        videoRegistered != true || audioRegistered != true -> "callbacksUnavailable"
         eligible == 0 -> "noOpportunities"
         gate -> "guarded"
         else -> "control"
     }
 
     // Read after player.release(). A wall/CPU gap includes descheduling and blocking.
-    fun report(requireHardware: Boolean): String {
+    fun report(requireHardware: Boolean, expectVideoCallbacks: Boolean): String {
         val emulator = Build.HARDWARE == "goldfish" || Build.HARDWARE == "ranchu"
         check(videoInstances > 0 && releases > 0) { "No timed video releases observed" }
         check(!requireHardware || (hardware && !emulator)) { "Physical hardware decoder required" }
         return " gate=$gate retryStatus=${retryStatus()} hardware=$hardware emulator=$emulator videoInstances=$videoInstances " +
+            "audioInstances=$audioInstances callbackStatus=${callbackStatus(expectVideoCallbacks)} " +
             "videoRegistered=$videoRegistered audioRegistered=$audioRegistered audioEvents=$audio videoEvents=$video " +
             "polls=$polls empty=$empty eligible=$eligible avoided=$avoided unexpectedReady=$unexpectedReady " +
             "timed=$releases releaseUs=${wallNs / 1000} releaseCpuUs=${cpuNs / 1000} crossedTarget=$crossedTarget " +

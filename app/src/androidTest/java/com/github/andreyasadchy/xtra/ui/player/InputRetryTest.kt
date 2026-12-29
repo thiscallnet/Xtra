@@ -46,6 +46,8 @@ class InputRetryTest {
         val listener = Listener()
         assertTrue(probe.ObservedCodec(audio.adapter, false).registerOnBufferAvailableListener(listener))
         assertTrue(adapter.registerOnBufferAvailableListener(listener))
+        assertEquals("matched", probe.callbackStatus(expectVideoCallbacks = true))
+        assertEquals("unexpected", probe.callbackStatus(expectVideoCallbacks = false))
         assertEquals("noOpportunities", probe.retryStatus())
         assertEquals(MediaCodec.INFO_TRY_AGAIN_LATER, adapter.dequeueInputBufferIndex())
         audio.listener.onOutputBufferAvailable()
@@ -72,12 +74,39 @@ class InputRetryTest {
         val video = FakeCodec(false)
         val adapter = probe.ObservedCodec(video.adapter, true)
         probe.ObservedCodec(audio.adapter, false).registerOnBufferAvailableListener(Listener())
+        assertEquals("unconfirmed", probe.callbackStatus(expectVideoCallbacks = false))
         assertFalse(adapter.registerOnBufferAvailableListener(Listener()))
+        assertEquals("matched", probe.callbackStatus(expectVideoCallbacks = false))
+        assertEquals("unexpected", probe.callbackStatus(expectVideoCallbacks = true))
         adapter.dequeueInputBufferIndex()
         audio.listener.onInputBufferAvailable()
         video.result = 4
         assertEquals(4, adapter.dequeueInputBufferIndex())
         assertEquals("callbacksUnavailable", probe.retryStatus())
+    }
+
+    @Test
+    fun replacingEitherAdapterInvalidatesTheRunAndStopsSuppression() {
+        for (replaceVideo in listOf(false, true)) {
+            val probe = DecoderWakeupProbe(true) { 0L }
+            val listener = Listener()
+            val audio = FakeCodec()
+            val video = FakeCodec()
+            val original = probe.ObservedCodec(video.adapter, true)
+            original.registerOnBufferAvailableListener(listener)
+            probe.ObservedCodec(audio.adapter, false).registerOnBufferAvailableListener(listener)
+            val replacement = FakeCodec()
+            val next = probe.ObservedCodec(replacement.adapter, replaceVideo)
+            assertEquals("adapterReplaced", probe.callbackStatus(expectVideoCallbacks = true))
+            next.registerOnBufferAvailableListener(listener)
+            val active = if (replaceVideo) next else original
+            active.dequeueInputBufferIndex()
+            (if (replaceVideo) audio else replacement).listener.onInputBufferAvailable()
+            (if (replaceVideo) replacement else video).result = 8
+            assertEquals(8, active.dequeueInputBufferIndex())
+            assertEquals("adapterReplaced", probe.callbackStatus(expectVideoCallbacks = true))
+            assertEquals("adapterReplaced", probe.retryStatus())
+        }
     }
 
     @Test

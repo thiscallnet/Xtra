@@ -310,7 +310,9 @@ class VideoDeadlineBenchmark {
                         } finally {
                             player.release()
                         }
-                        val result = playback + decoder?.report(requireHardware).orEmpty() +
+                        val result = playback + decoder?.report(
+                            requireHardware, expectVideoCallbacks = setting.contention != Contention.SYNC_VIDEO,
+                        ).orEmpty() +
                             setting.contention?.let { " contention=$it" }.orEmpty()
                         // Live playback can still be releasing output until the playback thread stops.
                         Log.i("VideoBench", result + probe?.report().orEmpty())
