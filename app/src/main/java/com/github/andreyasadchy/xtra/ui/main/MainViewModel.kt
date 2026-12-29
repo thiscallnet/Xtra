@@ -332,17 +332,18 @@ class MainViewModel(
                         }
                         val clip = graphQLRepository.loadClipVideo(networkLibrary, gqlHeaders, clipId).also { response ->
                         }.data?.clip
+                        val durationSeconds = clip?.durationSeconds
                         Clip(
                             id = clipId,
                             channelId = user?.broadcaster?.id,
                             channelLogin = user?.broadcaster?.login,
                             channelName = user?.broadcaster?.displayName,
                             channelImageURL = user?.broadcaster?.profileImageURL,
-                            durationSeconds = clip?.durationSeconds,
+                            durationSeconds = durationSeconds,
                             videoId = clip?.video?.id,
                             videoOffsetSeconds = (clip?.videoOffsetSeconds ?: user?.videoOffsetSeconds).let {
-                                if (it != null && clip?.durationSeconds != null) {
-                                    max(it - clip.durationSeconds, 0)
+                                if (it != null && durationSeconds != null) {
+                                    max(it - durationSeconds, 0)
                                 } else {
                                     it
                                 }
@@ -368,11 +369,7 @@ class MainViewModel(
                                         viewCount = it.viewCount,
                                         durationSeconds = it.duration?.toInt(),
                                         videoId = it.videoId,
-                                        videoOffsetSeconds = if (it.vodOffset != null && it.duration != null) {
-                                            max(it.vodOffset - it.duration.toInt(), 0)
-                                        } else {
-                                            it.vodOffset
-                                        },
+                                        videoOffsetSeconds = it.videoOffsetSeconds(),
                                     )
                                 }
                             } catch (e: Exception) {

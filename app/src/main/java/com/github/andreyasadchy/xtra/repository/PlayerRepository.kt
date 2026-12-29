@@ -176,12 +176,13 @@ internal fun FFZGlobalResponse.globalEmotes(includeSubscriberEffects: Boolean): 
 internal fun parseFFZEmotes(response: List<FFZResponse.Emote>, source: Int, users: Set<String>? = null): List<Emote> {
     return response.mapNotNull { emote ->
         emote.name?.takeIf { it.isNotBlank() }?.let { name ->
-            val isAnimated = emote.animated != null
+            val animated = emote.animated
+            val isAnimated = animated != null
             if (isAnimated) {
                 FFZResponse.Urls(
-                    url1x = emote.animated.url1x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
-                    url2x = emote.animated.url2x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
-                    url4x = emote.animated.url4x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
+                    url1x = animated.url1x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
+                    url2x = animated.url2x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
+                    url4x = animated.url4x?.takeIf(String::isNotBlank)?.let { it + ".gif" },
                 )
             } else {
                 emote.urls
@@ -2063,7 +2064,8 @@ class PlayerRepository(
             try {
                 val emotes = mutableListOf<CheerEmote>()
                 val response = graphQLRepository.loadGlobalCheerEmotes(networkLibrary, gqlHeaders)
-                response.data!!.cheerConfig.displayConfig.let { config ->
+                val cheerConfig = response.data!!.cheerConfig
+                cheerConfig.displayConfig.let { config ->
                     val background = config.backgrounds?.find { it == "dark" } ?: config.backgrounds?.lastOrNull() ?: ""
                     val format = if (animateGifs) {
                         config.types?.find { it.animation == "animated" } ?: config.types?.find { it.animation == "static" }
@@ -2074,7 +2076,7 @@ class PlayerRepository(
                     val scale2x = config.scales?.find { it.startsWith("2") } ?: scale1x
                     val scale3x = config.scales?.find { it.startsWith("3") } ?: scale2x
                     val scale4x = config.scales?.find { it.startsWith("4") } ?: scale3x
-                    response.data.cheerConfig.groups.map { group ->
+                    cheerConfig.groups.map { group ->
                         group.nodes.map { emote ->
                             emote.tiers.mapNotNull { tier ->
                                 config.colors.find { it.bits == tier.bits }?.let { item ->

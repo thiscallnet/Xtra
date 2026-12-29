@@ -229,9 +229,9 @@ fun VideoMessagesResponse.Comment.toV2(
             message?.userColor?.removePrefix("#")?.toLongOrNull(16)?.toInt(),
         ),
         badges = message?.userBadges.orEmpty().mapNotNull { badge ->
-            if (!badge.setID.isNullOrBlank() && !badge.version.isNullOrBlank()) {
-                ChatBadgeRef(badge.setID, badge.version)
-            } else null
+            val setId = badge.setID
+            val version = badge.version
+            if (!setId.isNullOrBlank() && !version.isNullOrBlank()) ChatBadgeRef(setId, version) else null
         },
         segments = segments, rawText = body,
         kind = com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind.CHAT,

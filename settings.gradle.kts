@@ -37,4 +37,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Xtra"
-include(":app", ":database", ":glide", ":graphql")
+include(":app", ":database", ":glide", ":graphql", ":models")

@@ -115,7 +115,8 @@ class ChannelClipsDataSource(
     private suspend fun gqlLoad(params: LoadParams<Int>): LoadResult<Int, Clip> {
         val response = graphQLRepository.loadChannelClips(networkLibrary, gqlHeaders, channelLogin, gqlPeriod, params.loadSize, offset)
         val data = response.data!!.user
-        val items = data.clips!!.edges
+        val clips = data.clips!!
+        val items = clips.edges
         val list = items.map { item ->
             item.node.let {
                 Clip(
@@ -136,7 +137,7 @@ class ChannelClipsDataSource(
             }
         }
         offset = items.lastOrNull()?.cursor
-        val nextPage = data.clips.pageInfo?.hasNextPage != false
+        val nextPage = clips.pageInfo?.hasNextPage != false
         return LoadResult.Page(
             data = list,
             prevKey = null,
@@ -179,11 +180,7 @@ class ChannelClipsDataSource(
                 viewCount = it.viewCount,
                 durationSeconds = it.duration?.toInt(),
                 videoId = it.videoId,
-                videoOffsetSeconds = if (it.vodOffset != null && it.duration != null) {
-                    max(it.vodOffset - it.duration.toInt(), 0)
-                } else {
-                    it.vodOffset
-                },
+                videoOffsetSeconds = it.videoOffsetSeconds(),
             )
         }
         offset = response.pagination?.cursor

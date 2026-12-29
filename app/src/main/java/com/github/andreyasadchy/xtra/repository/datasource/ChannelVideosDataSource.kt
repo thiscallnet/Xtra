@@ -111,7 +111,8 @@ class ChannelVideosDataSource(
     private suspend fun gqlLoad(params: LoadParams<Int>): LoadResult<Int, Video> {
         val response = graphQLRepository.loadChannelVideos(networkLibrary, gqlHeaders, channelLogin, gqlType, gqlSort, params.loadSize, offset)
         val data = response.data!!.user
-        val items = data.videos!!.edges
+        val videos = data.videos!!
+        val items = videos.edges
         val list = items.map { item ->
             item.node.let {
                 Video(
@@ -133,7 +134,7 @@ class ChannelVideosDataSource(
             }
         }
         offset = items.lastOrNull()?.cursor
-        val nextPage = data.videos.pageInfo?.hasNextPage != false
+        val nextPage = videos.pageInfo?.hasNextPage != false
         return LoadResult.Page(
             data = list,
             prevKey = null,

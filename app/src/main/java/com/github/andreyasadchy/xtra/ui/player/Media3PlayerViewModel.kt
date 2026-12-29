@@ -145,8 +145,9 @@ class Media3PlayerViewModel(
             }
             if (mutedSegmentsVideoId != videoId) return@launch
             val gqlVideo = gqlResponse?.data?.video
-            if (gqlResponse?.errors.isNullOrEmpty() && gqlVideo?.id == videoId && gqlVideo.muteInfo != null) {
-                mutedSegments.value = gqlVideo.muteInfo.mutedSegmentConnection?.nodes.orEmpty()
+            val muteInfo = gqlVideo?.muteInfo
+            if (gqlResponse?.errors.isNullOrEmpty() && gqlVideo?.id == videoId && muteInfo != null) {
+                mutedSegments.value = muteInfo.mutedSegmentConnection?.nodes.orEmpty()
                 return@launch
             }
 

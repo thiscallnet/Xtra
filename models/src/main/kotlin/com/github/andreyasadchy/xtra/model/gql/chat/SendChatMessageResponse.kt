@@ -5,7 +5,7 @@ import com.github.andreyasadchy.xtra.model.helix.chat.SendChatMessageResult
 import kotlinx.serialization.Serializable
 
 @Serializable
-internal class SendChatMessageResponse(
+class SendChatMessageResponse(
     val data: Data? = null,
     val errors: List<Error>? = null,
 ) {
