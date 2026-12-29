@@ -319,16 +319,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     override fun handleTvKeyEvent(event: android.view.KeyEvent): Boolean {
         if (!requireContext().isTelevision()) return false
         if (binding.playerControls.root.isVisible) {
-            val isTvFocusRecoveryKey = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
-                event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+            val isTvFocusRecoveryKey = tvPlayerCommand(event.keyCode, controlsVisible = false) != null
             if (isTvFocusRecoveryKey && !hasTvFocusInside(binding.playerControls.root)) {
                 val preferred = lastTvFocusedControl?.let(::activeTvControl)
                     ?: activeTvControl(binding.playerControls.playPause)
+                    ?: configureTvPlayerActionFocus().firstCandidate
                 if (preferred == null) {
                     if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
                         binding.dragView.requestFocus()
@@ -395,10 +390,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 // controller-visibility workaround.
                 if (lastTvFocusedControl !== control) return
                 if (root.findFocus() != null && root.findFocus() !== control) return
-                if (control.isShown && control.isEnabled && binding.playerControls.root.isElementActive(control)) {
-                    configureTvPlayerActionFocus()
-                    control.requestFocus()
-                }
+                val focus = configureTvPlayerActionFocus()
+                val target = activeTvControl(control) ?: focus.firstCandidate ?: return
+                if (target.requestFocus()) lastTvFocusedControl = target
             }
         }
         pendingTvFocusRequest = request
@@ -1179,12 +1173,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 }
             }
 
-            fun isSwipeInPictureInPicture(): Boolean = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
-                else -> false
-            }
-
             fun cancelTouchForSwipe(event: MotionEvent) {
                 liveTapSeekDoubleTapState.clearCandidate()
                 isTap = false
@@ -1244,7 +1232,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                                 swipeGestureController?.begin(
                                     event,
                                     canHandle = isMaximized && !requireContext().isTelevision() &&
-                                        !isSwipeInPictureInPicture() && (isPortrait || event.y > 100f),
+                                        !isInPictureInPicture() && (isPortrait || event.y > 100f),
                                     interactionLocked = true,
                                 )
                             }
@@ -1280,7 +1268,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                             swipeGestureController?.begin(
                                 event,
                                 canHandle = isMaximized && !requireContext().isTelevision() &&
-                                    !isSwipeInPictureInPicture() && !statusBarSwipe &&
+                                    !isInPictureInPicture() && !statusBarSwipe &&
                                     !controlTouchActive && !playerControls.progressBar.isPressed,
                                 interactionLocked = isInteractionLocked,
                             )
@@ -4090,7 +4078,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         return quality?.name != AUDIO_ONLY_QUALITY && quality?.name != CHAT_ONLY_QUALITY
     }
 
-    private fun isInPictureInPicture(): Boolean = when {
+    protected fun isInPictureInPicture(): Boolean = when {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
         else -> false
@@ -4209,11 +4197,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         } else if (!isPortrait) {
             applyPhoneChatPresentation(isChatOpen)
         }
-        val isInPIPMode = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
-            else -> false
-        }
+        val isInPIPMode = isInPictureInPicture()
         if (isInPIPMode) {
             applyPictureInPictureChat()
             useController = false
@@ -5492,11 +5476,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             } else {
                 disableBackground()
             }
-            val isInPIPMode = when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
-                else -> false
-            }
+            val isInPIPMode = isInPictureInPicture()
             if (!isInPIPMode) {
                 (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(chatLayout.windowToken, 0)
                 chatLayout.clearFocus()

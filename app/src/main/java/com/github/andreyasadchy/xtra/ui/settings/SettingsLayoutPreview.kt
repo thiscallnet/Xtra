@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.card.MaterialCardView
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.ui.SettingsDragListItem
+import com.github.andreyasadchy.xtra.util.isTelevision
 import kotlin.math.roundToInt
 
 class SettingsLayoutPreview(
@@ -51,7 +52,9 @@ class SettingsLayoutPreview(
         }
         content.addView(title)
         val hint = when (mode) {
-            Mode.NAVIGATION -> R.string.settings_navigation_top_bar_hint
+            Mode.NAVIGATION -> if (usesNavigationRail(context.isTelevision(), resources.configuration.smallestScreenWidthDp)) {
+                null
+            } else R.string.settings_navigation_top_bar_hint
             Mode.TABS -> R.string.settings_tabs_preview_help
             Mode.SECTIONS -> null
         }
@@ -83,9 +86,39 @@ class SettingsLayoutPreview(
     }
 
     private fun buildNavigationPreview() {
-        addToolbar(showNavigationTabs = true)
+        val tv = context.isTelevision()
+        val config = resources.configuration
+        val rail = usesNavigationRail(tv, config.smallestScreenWidthDp)
+        val byKey = items.associateBy { it.key }
+        val canonical = navigationTabDefaults(tv).split(',').mapNotNull { byKey[it.substringBefore(':')] }
+        val top = topNavigationItems(canonical, rail, config.screenWidthDp) { it.topBar }
+        val enabled = items.filter { it.enabled }
+        val search = SettingsDragListItem("search", context.getString(R.string.search), false, true)
+        val showRail = rail && (tv || enabled.isNotEmpty())
+        val bottomSearch = !rail && enabled.isNotEmpty()
+        addToolbar(if (bottomSearch) top else top + search)
         addContentLines(top = dp(38))
-        addNavigationBar()
+        if (showRail) {
+            for (index in 0 until previewFrame.childCount) {
+                (previewFrame.getChildAt(index).layoutParams as FrameLayout.LayoutParams).marginStart = dp(30)
+            }
+            val column = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Color.rgb(34, 39, 49))
+            }
+            val destinations = if (tv) enabled + search else enabled
+            destinations.forEach { item ->
+                column.addView(ImageView(context).apply {
+                    setImageResource(navigationIcon(item.key))
+                    setColorFilter(if (item.default) Color.WHITE else Color.LTGRAY)
+                    contentDescription = item.text
+                    setPadding(dp(3), dp(2), dp(3), dp(2))
+                }, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+            }
+            previewFrame.addView(column, FrameLayout.LayoutParams(dp(30), LayoutParams.MATCH_PARENT, Gravity.START))
+        } else if (bottomSearch) {
+            addNavigationBar(enabled.filterNot { it in top } + search)
+        }
     }
 
     private fun buildTabsPreview() {
@@ -135,7 +168,7 @@ class SettingsLayoutPreview(
         }
     }
 
-    private fun addToolbar(showNavigationTabs: Boolean = false) {
+    private fun addToolbar(tabs: List<SettingsDragListItem> = emptyList()) {
         val toolbar = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(10), 0, dp(10), 0)
@@ -146,16 +179,12 @@ class SettingsLayoutPreview(
             setTypeface(typeface, Typeface.BOLD)
             setTextColor(Color.WHITE)
         }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        if (showNavigationTabs) {
-            items.filter { it.topBar }
-                .take(maxTopNavigationTabs(resources.configuration.screenWidthDp))
-                .forEach { item ->
-                toolbar.addView(ImageView(context).apply {
-                    setImageResource(navigationIcon(item.key))
-                    imageTintList = android.content.res.ColorStateList.valueOf(Color.argb(190, 255, 255, 255))
-                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(5) })
-            }
+        tabs.forEach { item ->
+            toolbar.addView(ImageView(context).apply {
+                setImageResource(navigationIcon(item.key))
+                imageTintList = android.content.res.ColorStateList.valueOf(Color.argb(190, 255, 255, 255))
+                contentDescription = item.text
+            }, LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(5) })
         }
         toolbar.addView(TextView(context).apply {
             text = "•••"
@@ -182,9 +211,7 @@ class SettingsLayoutPreview(
         })
     }
 
-    private fun addNavigationBar() {
-        val enabled = items.filter { it.enabled && !it.topBar }
-        val visibleItems = enabled + SettingsDragListItem("search", context.getString(R.string.search), false, true)
+    private fun addNavigationBar(visibleItems: List<SettingsDragListItem>) {
         val bar = if (visibleItems.size > 5) {
             compactNavigationRow(visibleItems)
         } else {

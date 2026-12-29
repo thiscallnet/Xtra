@@ -95,6 +95,16 @@ class SettingsSearchIndexTest {
     }
 
     @Test
+    fun searchFollowsCapabilitiesEvenWhenTheSettingIsOff() {
+        val pipKeys = setOf(C.PLAYER_PICTURE_IN_PICTURE, C.PLAYER_PIP_CHAT, C.PLAYER_KEEP_PLAYING_AFTER_PIP_CLOSED)
+        for (pip in listOf(true, false)) for (colors in listOf(true, false)) {
+            val keys = context.settingsSearchItems(pip = pip, deviceColors = colors).map { it.key }.toSet()
+            assertEquals(if (pip) pipKeys else emptySet(), pipKeys.intersect(keys))
+            assertEquals(colors, C.SETTINGS_DEVICE_COLORS in keys)
+        }
+    }
+
+    @Test
     fun matchesInflatedScreensWithoutWritingDefaults() {
         val name = "settings-index-test-${System.nanoTime()}"
         val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
@@ -143,7 +153,9 @@ class SettingsSearchIndexTest {
             fun visit(group: PreferenceGroup) {
                 group.forEach { p ->
                     if (!p.isVisible || (!tv && p.key in listOf("chat_translation_page", "tv_chat_category")) ||
-                        (p.key == C.NATIVE_ANIMATED_EMOTES && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) ||
+                        (p.key in listOf(C.NATIVE_ANIMATED_EMOTES, C.SETTINGS_DEVICE_COLORS) && Build.VERSION.SDK_INT < Build.VERSION_CODES.S) ||
+                        (p.key in listOf(C.PLAYER_PICTURE_IN_PICTURE, C.PLAYER_PIP_CHAT, C.PLAYER_KEEP_PLAYING_AFTER_PIP_CLOSED) &&
+                            !context.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) ||
                         (tv && p.key in listOf("phone_chat_category", C.UI_REVERSE_PORTRAIT, C.POCKET_TOUCH_GUARD))
                     ) return@forEach
                     if (p is PreferenceGroup) return@forEach visit(p)

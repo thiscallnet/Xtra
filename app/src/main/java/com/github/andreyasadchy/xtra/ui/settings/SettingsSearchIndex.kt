@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.content.res.XmlResourceParser
 import android.os.Build
@@ -65,6 +66,11 @@ internal fun Context.searchScreens(developerVisible: Boolean): List<Triple<Int, 
 private const val ANDROID = "http://schemas.android.com/apk/res/android"
 private const val APP = "http://schemas.android.com/apk/res-auto"
 
+internal fun Context.supportsPlayerPip() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+    packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+internal fun supportsDeviceColors() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
 /** Read the compiled resources without constructing Preference trees or persisting their defaults. */
 internal fun Context.settingsSearchItems(
     values: SharedPreferences = prefs(),
@@ -72,6 +78,8 @@ internal fun Context.settingsSearchItems(
     translation: Boolean = Build.SUPPORTED_64_BIT_ABIS.firstOrNull() == "arm64-v8a",
     television: Boolean = isTelevision(),
     proximity: Boolean = PocketTouchGuard.isSupported(this),
+    pip: Boolean = supportsPlayerPip(),
+    deviceColors: Boolean = supportsDeviceColors(),
 ): List<SettingsSearchItem> = buildList {
     val developer = values.getBoolean(C.SETTINGS_DEVELOPER_UNLOCKED, false) &&
         values.getBoolean(C.SETTINGS_DEVELOPER_ENABLED, false)
@@ -98,6 +106,8 @@ internal fun Context.settingsSearchItems(
                     "phone_chat_category", C.UI_REVERSE_PORTRAIT -> !television
                     "tv_chat_category" -> television
                     C.POCKET_TOUCH_GUARD -> proximity
+                    C.PLAYER_PICTURE_IN_PICTURE, C.PLAYER_PIP_CHAT, C.PLAYER_KEEP_PLAYING_AFTER_PIP_CLOSED -> pip
+                    C.SETTINGS_DEVICE_COLORS -> deviceColors
                     C.NATIVE_ANIMATED_EMOTES -> android.os.Build.VERSION.SDK_INT >= 31
                     else -> true
                 }

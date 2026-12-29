@@ -6971,11 +6971,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             player?.pause()
             return
         }
-        val isInPIPMode = when {
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.R -> requireActivity().isInPictureInPictureMode
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.O -> !useController && isMaximized
-            else -> false
-        }
+        val isInPIPMode = isInPictureInPicture()
         if (clipWindow != null) {
             viewModel.resume = player?.playWhenReady == true
             windowSession?.player?.pause()
