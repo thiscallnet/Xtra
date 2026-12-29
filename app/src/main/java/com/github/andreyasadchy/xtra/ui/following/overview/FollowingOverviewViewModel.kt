@@ -86,7 +86,7 @@ private fun observeLiveStatus(state: StreamFeedState?, refreshing: Boolean) = fl
     }
 }
 
-internal class OverviewFeed private constructor(
+internal class OverviewFeed(
     val keys: List<String>,
     val live: List<Stream>,
     val liveIds: Set<String>,
@@ -157,16 +157,22 @@ class FollowingOverviewViewModel(
 
     private val _overviewSectionKeys = MutableStateFlow(readOverviewSectionKeys())
     private val feedKey = combine(accountId, streamSort) { userId, sort -> StreamFeedKey.followed(userId, sort) }
-    private val allLiveChannelIds = feedKey.flatMapLatest { key ->
-        streamFeedCache.allActiveItemsFlow(key).map { streams -> streams.mapNotNullTo(hashSetOf()) { it.channelId } }
-    }
+    private suspend fun allLiveChannelIds() = feedKey.flatMapLatest { key ->
+        flow { emit(streamFeedCache.activeChannelIds(key)) }
+    }.first()
 
-    // One feed read supplies the visible strip and the exclusions for all other shelves.
+    // One snapshot supplies the visible strip and the exclusions for all other shelves.
     internal val overviewFeed = combine(feedKey, _overviewSectionKeys, ::Pair).flatMapLatest { (key, keys) ->
         val limit = overviewFeedLimit(keys)
         if (limit == 0) flowOf(OverviewFeed(keys, emptyList()))
         else combine(
-            streamFeedCache.activeItemsFlow(key, limit).map { OverviewFeed(keys, it) },
+            if (key.byWatchTime && limit == Int.MAX_VALUE) {
+                streamFeedCache.rankedOverview(key, LIVE_SHELF_LIMIT).map { (live, ids) ->
+                    OverviewFeed(keys, live, ids, LiveStatus.CURRENT)
+                }
+            } else {
+                streamFeedCache.activeItemsFlow(key, limit).map { OverviewFeed(keys, it) }
+            },
             combine(streamFeedCache.observeState(key), refreshCoordinator.isRefreshing(key), ::Pair)
                 .flatMapLatest { (state, refreshing) -> observeLiveStatus(state, refreshing) }
                 .distinctUntilChanged(),
@@ -449,7 +455,7 @@ class FollowingOverviewViewModel(
                 }
                 if (vods == null) return@launch
                 val nowMs = System.currentTimeMillis()
-                val liveChannelIds = allLiveChannelIds.first()
+                val liveChannelIds = allLiveChannelIds()
                 val recentlyOffline = if (showRecentlyOffline) {
                     recentlyOfflineVideos(vods, liveChannelIds, nowMs, offlineWindowMs, RECENTLY_OFFLINE_LIMIT)
                 } else null
@@ -903,7 +909,7 @@ class FollowingOverviewViewModel(
         recommendationsJob = viewModelScope.launch {
             _recommendationsLoading.value = true
             try {
-                val liveChannelIds = allLiveChannelIds.first()
+                val liveChannelIds = allLiveChannelIds()
                 val result = recommendationsRepository.getLiveRecommendations(
                     RECOMMENDED_LIMIT, liveChannelIds, RecommendationMenu.OVERVIEW,
                     onBootstrap = if (_recommendationsResolved.value) null else { snapshot ->

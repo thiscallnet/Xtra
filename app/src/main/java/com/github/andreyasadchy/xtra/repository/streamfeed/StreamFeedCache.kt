@@ -12,6 +12,8 @@ import com.github.andreyasadchy.xtra.repository.datasource.isBroadcasterTypeFres
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -142,6 +144,27 @@ class StreamFeedCache(
     }
 
     fun allActiveItemsFlow(feedKey: StreamFeedKey): Flow<List<Stream>> = activeItemsFlow(feedKey, Int.MAX_VALUE)
+
+    suspend fun activeChannelIds(key: StreamFeedKey): Set<String> =
+        if (key.byWatchTime) withContext(Dispatchers.IO) {
+            dao.activeChannelIds(key.value).filterNotNullTo(hashSetOf())
+        } else {
+            allActiveItemsFlow(key).first().mapNotNullTo(hashSetOf()) { it.channelId }
+        }
+
+    // Read the strip and its exclusions in one transaction so a refresh cannot split generations.
+    internal fun rankedOverview(key: StreamFeedKey, limit: Int) =
+        database.invalidationTracker.createFlow("stream_feed_items", "stream_feed_states", "viewing_intervals")
+            .map {
+                withContext(Dispatchers.IO) {
+                    database.runInTransaction(java.util.concurrent.Callable {
+                        dao.rankedItems(key.value, limit) to dao.activeChannelIds(key.value).filterNotNullTo(hashSetOf())
+                    })
+                }
+            }
+            .distinctUntilChanged()
+            .map { (rows, ids) -> rows.map(CachedStreamFeedItem::toStream) to ids }
+            .flowOn(Dispatchers.Default)
 
     override suspend fun state(feedKey: StreamFeedKey): StreamFeedState? = withContext(Dispatchers.IO) {
         dao.state(feedKey.value)

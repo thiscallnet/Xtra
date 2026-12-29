@@ -7,8 +7,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
-private const val ACTIVE_STREAMS = """
-        SELECT items.*
+private const val ACTIVE_FROM = """
         FROM stream_feed_items AS items
         WHERE items.feedKey = :feedKey
           AND (
@@ -23,6 +22,7 @@ private const val ACTIVE_STREAMS = """
           )
 """
 
+private const val ACTIVE_STREAMS = "SELECT items.* " + ACTIVE_FROM
 private const val POSITIONED_STREAMS = ACTIVE_STREAMS + " ORDER BY items.position ASC, items.itemKey ASC"
 
 // Use the channel index and sort before paging or applying the overview limit.
@@ -51,23 +51,13 @@ interface StreamFeedDao {
     @Query(POSITIONED_STREAMS)
     fun activeItems(feedKey: String): List<CachedStreamFeedItem>
 
-    @Query(
-        """
-        SELECT COUNT(*)
-        FROM stream_feed_items AS items
-        WHERE items.feedKey = :feedKey
-          AND (
-            NOT EXISTS (
-                SELECT 1 FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-            OR items.generation = (
-                SELECT activeGeneration FROM stream_feed_states
-                WHERE feedKey = :feedKey
-            )
-          )
-        """
-    )
+    @Query("SELECT items.channelId " + ACTIVE_FROM)
+    fun activeChannelIds(feedKey: String): List<String?>
+
+    @Query(MOST_WATCHED_STREAMS + " LIMIT :limit")
+    fun rankedItems(feedKey: String, limit: Int): List<CachedStreamFeedItem>
+
+    @Query("SELECT COUNT(*) " + ACTIVE_FROM)
     fun activeItemCount(feedKey: String): Int
 
     @Query("SELECT MAX(position) FROM stream_feed_items WHERE feedKey = :feedKey AND generation = :generation")

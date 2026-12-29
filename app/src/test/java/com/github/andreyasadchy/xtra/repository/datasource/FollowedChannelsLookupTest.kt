@@ -1,12 +1,42 @@
 package com.github.andreyasadchy.xtra.repository.datasource
 
+import androidx.paging.PagingSource.LoadResult
 import com.github.andreyasadchy.xtra.model.ui.User
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
 import com.github.andreyasadchy.xtra.ui.search.followedSearchItems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
 
 class FollowedChannelsLookupTest {
+    @Test
+    fun failedEnrichmentAndCancellationLeaveProviderAndCursorRetryable() = runBlocking {
+        val cursor = FollowedChannelCursor("first", "previous")
+        val result = cursor.load {
+            api = "second"
+            offset = "next"
+            error("enrichment failed")
+        }
+        assertTrue(result is LoadResult.Error)
+        assertEquals(FollowedChannelCursor("first", "previous"), cursor)
+        val cancelled = runCatching {
+            cursor.load {
+                offset = null
+                throw CancellationException()
+            }
+        }
+        assertTrue(cancelled.exceptionOrNull() is CancellationException)
+        assertEquals("previous", cursor.offset)
+        cursor.load {
+            api = "second"
+            offset = "next"
+            LoadResult.Page(emptyList(), null, 2)
+        }
+        assertEquals(FollowedChannelCursor("second", "next"), cursor)
+    }
+
     @Test
     fun orderedThenShuffledRepliesAndLateDuplicatesKeepExactOrder() {
         val rows = MutableList(1000) { User(it.toString()) }

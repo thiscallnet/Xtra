@@ -796,9 +796,7 @@ class XtraModule(private val application: Application, databaseOverride: AppData
 
     val localChannelFollowsRepository by lazy {
         LocalChannelFollowsRepository(
-            localChannelFollowsDao = database.localChannelFollows(),
-            offlineVideosDao = database.offlineVideos(),
-            bookmarksDao = database.bookmarks(),
+            database = database,
             onChanged = { streamFeedRefreshCoordinator.invalidateFollowedFeeds() },
         )
     }

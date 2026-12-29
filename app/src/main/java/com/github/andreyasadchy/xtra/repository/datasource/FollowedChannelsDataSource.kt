@@ -5,20 +5,35 @@ import kotlinx.coroutines.CancellationException
 import androidx.paging.PagingSource
 import androidx.paging.PagingState
 import com.github.andreyasadchy.xtra.model.ui.User
-import com.github.andreyasadchy.xtra.repository.BookmarksRepository
 import com.github.andreyasadchy.xtra.repository.GraphQLRepository
 import com.github.andreyasadchy.xtra.repository.HelixRepository
 import com.github.andreyasadchy.xtra.repository.LocalChannelFollowsRepository
-import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.util.C
+
+internal data class FollowedChannelCursor(var api: String? = null, var offset: String? = null) {
+    // Providers advance their cursor before enrichment. Publish both fields only on success.
+    suspend fun load(block: suspend FollowedChannelCursor.() -> PagingSource.LoadResult<Int, User>): PagingSource.LoadResult<Int, User> {
+        val pending = copy()
+        val result = try {
+            pending.block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return PagingSource.LoadResult.Error(e)
+        }
+        if (result is PagingSource.LoadResult.Page) {
+            api = pending.api
+            offset = pending.offset
+        }
+        return result
+    }
+}
 
 class FollowedChannelsDataSource(
     private val sort: String,
     private val order: String,
     private val userId: String?,
     private val localChannelFollowsRepository: LocalChannelFollowsRepository,
-    private val offlineVideosRepository: OfflineVideosRepository,
-    private val bookmarksRepository: BookmarksRepository,
     private val gqlHeaders: Map<String, String>,
     private val graphQLRepository: GraphQLRepository,
     private val helixHeaders: Map<String, String>,
@@ -27,10 +42,11 @@ class FollowedChannelsDataSource(
     internal val pageLoaderForTest: (suspend (LoadParams<Int>) -> LoadResult<Int, User>)? = null,
     internal val initialOffsetForTest: String? = null,
 ) : PagingSource<Int, User>() {
-    private var api: String? = null
-    private var offset: String? = initialOffsetForTest
+    private val cursor = FollowedChannelCursor(offset = initialOffsetForTest)
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, User> {
+    override suspend fun load(params: LoadParams<Int>) = cursor.load { loadPage(params) }
+
+    private suspend fun FollowedChannelCursor.loadPage(params: LoadParams<Int>): LoadResult<Int, User> {
         return if (!offset.isNullOrBlank()) {
             val result = try {
                 loadFromApi(params)
@@ -119,24 +135,7 @@ class FollowedChannelsDataSource(
                     )
                     if (item.localFollow && item.id != null && user.login != null && user.name != null
                         && (item.login != user.login || item.name != user.name)) {
-                        localChannelFollowsRepository.getById(item.id)?.let {
-                            localChannelFollowsRepository.update(it.apply {
-                                userLogin = user.login
-                                userName = user.name
-                            })
-                        }
-                        offlineVideosRepository.getByUserId(item.id).forEach {
-                            offlineVideosRepository.update(it.apply {
-                                channelLogin = user.login
-                                channelName = user.name
-                            })
-                        }
-                        bookmarksRepository.getByUserId(item.id).forEach {
-                            bookmarksRepository.update(it.apply {
-                                userLogin = user.login
-                                userName = user.name
-                            })
-                        }
+                        localChannelFollowsRepository.updateChannelIdentity(item.id, user.login, user.name)
                     }
                 }
             }
@@ -158,26 +157,11 @@ class FollowedChannelsDataSource(
                                 localFollow = item.localFollow,
                             )
                         )
-                        if (item.localFollow && item.id != null && user?.login != null && user.displayName != null
-                            && (item.login != user.login || item.name != user.displayName)) {
-                            localChannelFollowsRepository.getById(item.id)?.let {
-                                localChannelFollowsRepository.update(it.apply {
-                                    userLogin = user.login
-                                    userName = user.displayName
-                                })
-                            }
-                            offlineVideosRepository.getByUserId(item.id).forEach {
-                                offlineVideosRepository.update(it.apply {
-                                    channelLogin = user.login
-                                    channelName = user.displayName
-                                })
-                            }
-                            bookmarksRepository.getByUserId(item.id).forEach {
-                                bookmarksRepository.update(it.apply {
-                                    userLogin = user.login
-                                    userName = user.displayName
-                                })
-                            }
+                        val login = user?.login
+                        val name = user?.displayName
+                        if (item.localFollow && item.id != null && login != null && name != null
+                            && (item.login != login || item.name != name)) {
+                            localChannelFollowsRepository.updateChannelIdentity(item.id, login, name)
                         }
                     }
                 }
@@ -204,7 +188,7 @@ class FollowedChannelsDataSource(
         }
     }
 
-    private suspend fun loadFromApi(params: LoadParams<Int>): LoadResult<Int, User> {
+    private suspend fun FollowedChannelCursor.loadFromApi(params: LoadParams<Int>): LoadResult<Int, User> {
         return pageLoaderForTest?.invoke(params) ?: when (api) {
             C.GQL -> if (!gqlHeaders[C.HEADER_TOKEN].isNullOrBlank()) gqlQueryLoad(params) else throw Exception()
             C.GQL_PERSISTED_QUERY -> if (!gqlHeaders[C.HEADER_TOKEN].isNullOrBlank()) gqlLoad(params) else throw Exception()
@@ -213,7 +197,7 @@ class FollowedChannelsDataSource(
         }
     }
 
-    private suspend fun gqlQueryLoad(params: LoadParams<Int>): LoadResult<Int, User> {
+    private suspend fun FollowedChannelCursor.gqlQueryLoad(params: LoadParams<Int>): LoadResult<Int, User> {
         val response = graphQLRepository.loadQueryUserFollowedUsers(networkLibrary, gqlHeaders, 100, offset)
         val data = response.data!!.user!!.follows!!
         val items = data.edges!!
@@ -240,7 +224,7 @@ class FollowedChannelsDataSource(
         )
     }
 
-    private suspend fun gqlLoad(params: LoadParams<Int>): LoadResult<Int, User> {
+    private suspend fun FollowedChannelCursor.gqlLoad(params: LoadParams<Int>): LoadResult<Int, User> {
         val response = graphQLRepository.loadFollowedChannels(networkLibrary, gqlHeaders, 100, offset)
         val data = response.data!!.user.follows
         val items = data.edges
@@ -266,7 +250,7 @@ class FollowedChannelsDataSource(
         )
     }
 
-    private suspend fun helixLoad(params: LoadParams<Int>): LoadResult<Int, User> {
+    private suspend fun FollowedChannelCursor.helixLoad(params: LoadParams<Int>): LoadResult<Int, User> {
         val response = helixRepository.getUserFollows(
             networkLibrary = networkLibrary,
             headers = helixHeaders,
