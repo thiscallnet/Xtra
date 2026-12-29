@@ -15,6 +15,7 @@ class ReplayMessageWindowTest {
     private var revision = 0L
     private var conversions = 0
     private var snapshots = 0
+    private var consecutiveAppends = 0
 
     private fun message(i: Int) = ChatMessage(
         id = i.toString().takeUnless { i % 7 == 0 },
@@ -27,7 +28,7 @@ class ReplayMessageWindowTest {
     private fun collector() = ReplayMessageWindow(
         snapshot = {
             snapshots++
-            ChatViewModel.ChatSnapshot(revision, history.toList())
+            ChatViewModel.ChatSnapshot(revision, history.toList(), consecutiveAppends)
         },
         convert = {
             conversions++
@@ -69,6 +70,48 @@ class ReplayMessageWindowTest {
         assertEquals(600 + 100, conversions)
         assertEquals(1, snapshots)
         assertEquals(0L, initial.first().timestampMs)
+    }
+
+    @Test fun queuedAppendsKeepOrderAcrossTiesTrimmingAndSkippedPublications() {
+        repeat(600) { append(message(it)) }
+        val window = collector()
+        val previous = window.render(null)
+        val events = List(10) { append(ChatMessage(id = "tied$it", timestamp = 600L)) }
+        consecutiveAppends = events.size
+        val update = window.render(events.first())
+        assertEquals(610, conversions)
+        assertEquals(ChatTimelineDelta.Append(update.messages.takeLast(10), 10, 600), update.deltaFor(previous.messages))
+        assertEquals(ChatTimelineDelta.Full, update.deltaFor(previous.messages.toList()))
+        events.drop(1).forEach { assertNull(window.update(it, 1, revision)) }
+
+        // A shorter limit may evict several rows in a single append.
+        val next = append(message(611), limit = 50)
+        append(message(612), limit = 50)
+        assertEquals(ChatTimelineDelta.Append(history.takeLast(2).map(::convert), 552, 50), window.render(next).delta)
+        assertEquals(612, conversions)
+    }
+
+    @Test fun queuedAppendsRequireAnUnbrokenRunAndTheSameCatalog() {
+        repeat(600) { append(message(it)) }
+        val window = collector()
+        window.render(null)
+        val pending = append(message(600))
+        history[5].reward = ChannelPointReward(id = "changed")
+        revision++ // Invalidation can be hidden behind queued appends.
+        repeat(2) { append(message(601 + it)) }
+        consecutiveAppends = 2
+        assertEquals(ChatTimelineDelta.Full, window.render(pending).delta)
+        val catalogChange = append(message(603))
+        append(message(604))
+        assertEquals(ChatTimelineDelta.Full, window.render(catalogChange, catalog = 2).delta)
+
+        val overflow = append(message(605))
+        repeat(128) { append(message(606 + it)) }
+        consecutiveAppends = 128
+        assertEquals(ChatTimelineDelta.Full, window.render(overflow, catalog = 2).delta)
+        val missing = append(ChatMessage(timestamp = null))
+        append(message(734))
+        assertEquals(ChatTimelineDelta.Full, window.update(missing, 2, revision)?.delta)
     }
 
     @Test fun gapsQueuedEventsRestartsAndSeeksRecoverFromSnapshot() {
