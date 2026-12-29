@@ -22,6 +22,7 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
 
     var onRead: (() -> Unit)? = null
     var listingIncomplete = false
+    var denyCreation = false
     var denyDeletion = false
     var onCreateOutput: (() -> Unit)? = null
 
@@ -81,6 +82,7 @@ internal class DownloadTestProvider(root: File) : DocumentsProvider() {
     }
 
     override fun createDocument(parentDocumentId: String, mimeType: String, displayName: String): String {
+        if (denyCreation) throw SecurityException("No write access")
         val destination = File(file(parentDocumentId), displayName)
         check(destination.createNewFile())
         onCreateOutput?.invoke()

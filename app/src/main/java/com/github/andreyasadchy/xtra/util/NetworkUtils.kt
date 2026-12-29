@@ -366,8 +366,10 @@ object NetworkUtils {
 
         override fun onSucceeded(request: UrlRequest, info: UrlResponseInfo) {
             timeout.complete {
-                channel.close()
-                continuation.resume(HttpEngineStreamResponse(info, bytes))
+                continuation.resumeWith(runCatching {
+                    channel.close()
+                    HttpEngineStreamResponse(info, bytes)
+                })
             }
         }
 
@@ -381,7 +383,11 @@ object NetworkUtils {
 
         private fun fail(error: Throwable) {
             timeout.complete {
-                if (::channel.isInitialized) channel.close() else output.close()
+                try {
+                    if (::channel.isInitialized) channel.close() else output.close()
+                } catch (closeError: Exception) {
+                    error.addSuppressed(closeError)
+                }
                 continuation.resumeWithException(error)
             }
         }

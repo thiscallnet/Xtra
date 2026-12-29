@@ -59,6 +59,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
@@ -67,6 +68,12 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
+
+internal fun OkHttpClient.forVideoDownloads(): OkHttpClient = newBuilder()
+    .connectTimeout(5, TimeUnit.MINUTES)
+    .writeTimeout(5, TimeUnit.MINUTES)
+    .readTimeout(5, TimeUnit.MINUTES)
+    .build()
 
 class VideoDownloadService : LifecycleService() {
 
@@ -141,13 +148,7 @@ class VideoDownloadService : LifecycleService() {
     }
 
     lateinit var xtraModule: XtraModule
-    private val okHttpClient = lazy {
-        xtraModule.okHttpClient.value.newBuilder().apply {
-            connectTimeout(5, TimeUnit.MINUTES)
-            writeTimeout(5, TimeUnit.MINUTES)
-            readTimeout(5, TimeUnit.MINUTES)
-        }.build()
-    }
+    private val okHttpClient = lazy { xtraModule.okHttpClient.value.forVideoDownloads() }
 
     private var notificationManager: NotificationManager? = null
     private val staging by lazy { VodStaging(noBackupFilesDir) }
@@ -511,88 +512,18 @@ class VideoDownloadService : LifecycleService() {
         chatJob.join()
     }
 
-    @SuppressLint("NewApi")
-    private suspend fun downloadWholeFile(
-        sourceUrl: String,
-        destinationUri: String,
-        isShared: Boolean,
-        networkLibrary: String?,
-    ): Long {
-        val output: OutputStream = if (isShared) {
-            openOutputStream(destinationUri.toUri())
-        } else {
-            FileOutputStream(destinationUri)
-        }
-        return try {
-            when {
-                networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null -> {
-                    val response = suspendCancellableCoroutine { continuation ->
-                        val timeout = NetworkUtils.HttpEngineStreamTimeout(HTTP_TIMEOUT)
-                        val request = xtraModule.httpEngine.value!!.newUrlRequestBuilder(
-                            sourceUrl,
-                            xtraModule.httpExecutor.value,
-                            NetworkUtils.OutputStreamUrlCallback(continuation, timeout, output),
-                        ).build()
-                        timeout.start(request, continuation)
-                        request.start()
-                        continuation.invokeOnCancellation {
-                            request.cancel()
-                            timeout.stop()
-                            output.close()
-                        }
-                    }
-                    response.bytes
-                }
-                else -> {
-                    okHttpClient.value.newCall(Request.Builder().url(sourceUrl).build()).executeAsync().use { response ->
-                        if (!response.isSuccessful) throw IOException("Request failed with HTTP ${response.code}")
-                        val contentLength = response.body.contentLength()
-                        if (contentLength > NetworkUtils.MAX_STREAM_BYTES) {
-                            throw IOException("Response body exceeds the ${NetworkUtils.MAX_STREAM_BYTES} byte limit")
-                        }
-                        response.body.byteStream().use { inputStream ->
-                            NetworkUtils.copyToLimited(inputStream, output)
-                        }
-                    }
-                }
-            }
-        } finally {
-            output.close()
-        }
-    }
-
     private suspend fun downloadClip(offlineVideo: OfflineVideo, downloadProgress: DownloadProgress, sourceUrl: String) = withContext(Dispatchers.IO) {
         val networkLibrary = prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
         val path = offlineVideo.downloadPath!!
-        val isShared = path.toUri().scheme == ContentResolver.SCHEME_CONTENT
-        val videoFileUri = if (!offlineVideo.url.isNullOrBlank()) {
-            offlineVideo.url!!
-        } else {
-            val fileName = if (!offlineVideo.clipId.isNullOrBlank()) {
-                "${offlineVideo.clipId}${offlineVideo.quality ?: ""}.mp4"
-            } else {
-                "${offlineVideo.downloadDate}.mp4"
-            }
-            val fileUri = if (isShared) {
-                val documentId = DocumentsContract.getTreeDocumentId(path.toUri())
-                val directoryUri = DocumentsContract.buildDocumentUriUsingTree(path.toUri(), documentId)
-                contentResolver.createOrFindDocument(directoryUri, "video/mp4", fileName).toString()
-            } else {
-                "$path${File.separator}$fileName"
-            }
-            xtraModule.offlineVideosRepository.update(offlineVideo.apply {
-                url = fileUri
-            })
-            fileUri
-        }
         downloadProgress.lastSaved = System.currentTimeMillis()
         val chatJob = launch(Dispatchers.IO) {
             startChatJob(offlineVideo, downloadProgress, path)
         }
         val job = launch(Dispatchers.IO) {
-            if (downloadProgress.progress < downloadProgress.maxProgress) {
-                downloadWholeFile(sourceUrl, videoFileUri, isShared, networkLibrary)
-                synchronized(downloadProgress) { downloadProgress.progress = downloadProgress.maxProgress }
+            if (downloadProgress.progress < downloadProgress.maxProgress || offlineVideo.url.isNullOrBlank()) {
+                checkpoints.saveClip(xtraModule.offlineVideosRepository, contentResolver, offlineVideo, downloadProgress) { output ->
+                    xtraModule.streamClip(sourceUrl, networkLibrary, okHttpClient, output, HTTP_TIMEOUT)
+                }
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)
             }

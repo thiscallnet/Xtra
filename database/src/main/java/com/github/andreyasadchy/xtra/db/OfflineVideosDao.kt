@@ -50,8 +50,17 @@ interface OfflineVideosDao {
     @Update
     fun update(video: OfflineVideo)
 
-    @Query("SELECT url FROM videos WHERE url IS NOT NULL UNION SELECT chatUrl FROM videos WHERE chatUrl IS NOT NULL")
-    fun getMediaPaths(): List<String>
+    @Query("""
+        SELECT url FROM videos WHERE url IS NOT NULL AND (:excluding IS NULL OR id != :excluding)
+        UNION SELECT chatUrl FROM videos WHERE chatUrl IS NOT NULL AND (:excluding IS NULL OR id != :excluding)
+    """)
+    fun getMediaPaths(excluding: Int?): List<String>
+
+    @Query("""
+        UPDATE videos SET url = :target, progress = max_progress, bytes = :bytes
+        WHERE id = :id AND url IS :previous AND status = :downloading
+    """)
+    fun publishClip(id: Int, previous: String?, target: String, bytes: Long, downloading: Int): Int
 
     @Query("""
         UPDATE videos SET progress = :progress, max_progress = :maximum, status = :status
