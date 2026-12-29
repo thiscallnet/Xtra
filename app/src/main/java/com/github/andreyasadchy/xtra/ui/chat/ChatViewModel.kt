@@ -39,8 +39,6 @@ import com.github.andreyasadchy.xtra.model.chat.FavoriteEmoteKey
 import com.github.andreyasadchy.xtra.model.chat.key
 import com.github.andreyasadchy.xtra.model.chat.favoriteKey
 import com.github.andreyasadchy.xtra.model.chat.NamePaint
-import com.github.andreyasadchy.xtra.model.chat.Poll
-import com.github.andreyasadchy.xtra.model.chat.PollVoteState
 import com.github.andreyasadchy.xtra.model.chat.PinnedChatMessage
 import com.github.andreyasadchy.xtra.model.chat.Prediction
 import com.github.andreyasadchy.xtra.model.chat.PredictionBetState
@@ -98,8 +96,6 @@ import com.github.andreyasadchy.xtra.util.chat.GqlPredictionSnapshot
 import com.github.andreyasadchy.xtra.util.chat.chooseGqlPredictionSnapshot
 import com.github.andreyasadchy.xtra.util.chat.hasUsableOutcomeSet
 import com.github.andreyasadchy.xtra.util.chat.HermesWebSocket
-import com.github.andreyasadchy.xtra.util.chat.PollCache
-import com.github.andreyasadchy.xtra.util.chat.PollState
 import com.github.andreyasadchy.xtra.util.chat.PredictionBetPolicy
 import com.github.andreyasadchy.xtra.util.chat.PredictionHistory
 import com.github.andreyasadchy.xtra.util.chat.PredictionSample
@@ -125,7 +121,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogState
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot
-import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.viewerSendableValues
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatCommunityGift
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
@@ -244,30 +239,6 @@ internal fun SendChatMessageResult.toChatSendResult(): ChatSendResult = when {
     )
 }
 
-internal fun updatePredictionCountdownState(
-    predictionStateStore: PredictionStateStore,
-    currentDeadlineToken: () -> Any?,
-    deadlineToken: Any,
-    remainingMs: Long,
-    predictionSecondsLeft: MutableStateFlow<Int?>,
-    onExpired: (Prediction?) -> Unit,
-): Boolean = predictionStateStore.withLock { current ->
-    if (currentDeadlineToken() !== deadlineToken) {
-        return@withLock false
-    }
-
-    if (remainingMs <= 0L) {
-        predictionSecondsLeft.value = null
-        onExpired(current)
-        false
-    } else {
-        val remainingSeconds = ((remainingMs + 999L) / 1_000L).toInt()
-        if (predictionSecondsLeft.value != remainingSeconds) {
-            predictionSecondsLeft.value = remainingSeconds
-        }
-        true
-    }
-}
 
 internal fun matchesV2PickerSession(
     active: com.github.andreyasadchy.xtra.ui.chat.v2.session.LiveChatSessionSpec?,
@@ -423,6 +394,7 @@ class ChatViewModel(
     private val diagnosticsLogger: DiagnosticsLogger?,
 ) : ViewModel() {
 
+    private val avatarLoader = ChatAvatarLoader(applicationContext, helixRepository, graphQLRepository)
     private val diskCache = ChatDiskCache(applicationContext)
 
     private data class PendingChannelPointsClaim(
@@ -648,41 +620,6 @@ class ChatViewModel(
         else ThirdPartyPickerState.Ready(emotes)
     }
 
-    private fun toPickerEmote(emote: com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote): Emote {
-        val source = when (emote.provider) {
-            com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider.SEVEN_TV -> when (emote.scope) {
-                ChatEmoteScope.PERSONAL -> Emote.PERSONAL_STV
-                ChatEmoteScope.CHANNEL -> Emote.CHANNEL_STV
-                ChatEmoteScope.GLOBAL -> Emote.GLOBAL_STV
-                // The legacy cache did not record scope, but it did record provider.
-                // Keep the emote identified as 7TV so favorites retain the provider
-                // key when this cached entry is replaced by the scoped catalog.
-                ChatEmoteScope.LEGACY_COMBINED -> Emote.GLOBAL_STV
-            }
-            com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider.BTTV ->
-                if (emote.scope == ChatEmoteScope.GLOBAL) Emote.GLOBAL_BTTV else Emote.CHANNEL_BTTV
-            com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider.FFZ ->
-                if (emote.scope == ChatEmoteScope.GLOBAL) Emote.GLOBAL_FFZ else Emote.CHANNEL_FFZ
-            else -> null
-        }
-        return Emote(
-            name = emote.name,
-            url2x = emote.asset.compactUrl,
-            url4x = emote.asset.key.value,
-            previewUrl = emote.asset.previewKey?.value,
-            hasUnknownScope = emote.scope == ChatEmoteScope.LEGACY_COMBINED,
-            isAnimated = emote.animated,
-            isOverlayEmote = emote.zeroWidth,
-            ffzModifierFlags = emote.ffzModifierFlags,
-            source = source,
-            id = emote.id,
-            width = emote.asset.sourceWidth,
-            height = emote.asset.sourceHeight,
-            twitchGroup = if (emote.provider == ChatAssetProvider.TWITCH) {
-                emote.twitchPickerGroup()
-            } else null,
-        )
-    }
 
     sealed interface ActiveChatMode {
         data object Live : ActiveChatMode
@@ -792,11 +729,6 @@ class ChatViewModel(
     private var stvLastPresenceUpdate: Long? = null
     private val allEmotes = HashSet<String>()
     private var usedRaidId: String? = null
-    private var latestPoll: Poll? = null
-    private var pollTimerJob: Job? = null
-    private var pollTimeoutJob: Job? = null
-    private var pollTimeoutPollId: String? = null
-    private var pollVoteJob: Job? = null
     private var predictionBetJob: Job? = null
     private var predictionSnapshotJob: Job? = null
     private var predictionTimeoutJob: Job? = null
@@ -875,17 +807,18 @@ class ChatViewModel(
     val raid = MutableStateFlow<Raid?>(null)
     val raidClicked = MutableStateFlow<Raid?>(null)
     var raidClosed = false
-    val poll = MutableStateFlow<Poll?>(null)
-    val activePoll = MutableStateFlow<Poll?>(null)
-    val pollSecondsLeft = MutableStateFlow<Int?>(null)
-    private val _pollVoteState = MutableStateFlow(PollVoteState())
-    val pollVoteState: StateFlow<PollVoteState> = _pollVoteState
+    private val polls = ChatPolls(
+        applicationContext, graphQLRepository, viewModelScope, { activeChannelId }, ::markHappeningNowNew,
+    )
+    val poll = polls.poll
+    val activePoll = polls.activePoll
+    val pollSecondsLeft = polls.pollSecondsLeft
+    val pollVoteState = polls.pollVoteState
     val prediction = MutableStateFlow<Prediction?>(null)
     /** The latest prediction that is still ongoing, including LOCKED. */
     val ongoingPrediction = MutableStateFlow<Prediction?>(null)
     /** The ongoing prediction only while its betting window is open. */
     val bettablePrediction = MutableStateFlow<Prediction?>(null)
-    val predictionSecondsLeft = MutableStateFlow<Int?>(null)
     private val _happeningNowGift = MutableStateFlow<HappeningNowGift?>(null)
     internal val happeningNowGift: StateFlow<HappeningNowGift?> = _happeningNowGift.asStateFlow()
     private val _happeningNowPredictionResult = MutableStateFlow<Prediction?>(null)
@@ -896,13 +829,14 @@ class ChatViewModel(
     private val _dismissedHappeningNowIds = MutableStateFlow<Set<String>>(emptySet())
     internal val dismissedHappeningNowIds: StateFlow<Set<String>> =
         _dismissedHappeningNowIds.asStateFlow()
-    private var predictionCountdownJob: Job? = null
-    private var predictionDeadlineToken: Any? = null
     private val predictionStateStore = PredictionStateStore()
+    private val predictionCountdown = ChatPredictionCountdown(
+        viewModelScope, predictionStateStore, ::transitionPredictionToLocked,
+    )
+    val predictionSecondsLeft = predictionCountdown.predictionSecondsLeft
     private val predictionBetEvents = Channel<PredictionBetResult>(Channel.BUFFERED)
     val predictionBetResults: Flow<PredictionBetResult> = predictionBetEvents.receiveAsFlow()
-    private val pollVoteEvents = Channel<PollVoteResult>(Channel.BUFFERED)
-    val pollVoteResults: Flow<PollVoteResult> = pollVoteEvents.receiveAsFlow()
+    val pollVoteResults = polls.pollVoteResults
     private val _predictionBetState = MutableStateFlow(PredictionBetState())
     val predictionBetState: StateFlow<PredictionBetState> = _predictionBetState
     private val _streamInfo = MutableStateFlow<PubSubUtils.StreamInfo?>(null)
@@ -2538,7 +2472,7 @@ class ChatViewModel(
                     .chunked(100)
                     .forEach { batch ->
                         if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                        val response = loadChatUserAvatars(networkLibrary, headers, ids = batch.mapNotNull { it.userId })
+                        val response = avatarLoader.load(networkLibrary, headers, ids = batch.mapNotNull { it.userId })
                         if (response != null) {
                             if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
                             updateChatUserAvatars(response.data)
@@ -2549,7 +2483,7 @@ class ChatViewModel(
                     .chunked(100)
                     .forEach { batch ->
                         if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                        val response = loadChatUserAvatars(networkLibrary, headers, logins = batch.map { it.login })
+                        val response = avatarLoader.load(networkLibrary, headers, logins = batch.map { it.login })
                         if (response != null) {
                             if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
                             updateChatUserAvatars(response.data)
@@ -2567,57 +2501,6 @@ class ChatViewModel(
                 }
             }
         }
-    }
-
-    private suspend fun loadChatUserAvatars(
-        networkLibrary: String?,
-        headers: Map<String, String>,
-        ids: List<String>? = null,
-        logins: List<String>? = null,
-    ): com.github.andreyasadchy.xtra.model.helix.user.UsersResponse? {
-        if (headers[C.HEADER_TOKEN].isNullOrBlank()) {
-            return loadChatUserAvatarsFromGraphQl(networkLibrary, ids, logins)
-        }
-        return try {
-            helixRepository.getUsers(networkLibrary, headers, ids = ids, logins = logins)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            loadChatUserAvatarsFromGraphQl(networkLibrary, ids, logins)
-        }
-    }
-
-    private suspend fun loadChatUserAvatarsFromGraphQl(
-        networkLibrary: String?,
-        ids: List<String>? = null,
-        logins: List<String>? = null,
-    ): com.github.andreyasadchy.xtra.model.helix.user.UsersResponse? = try {
-        val response = graphQLRepository.loadQueryUsers(
-            networkLibrary = networkLibrary,
-            headers = TwitchApiHelper.getGQLHeaders(applicationContext, includeToken = true),
-            ids = ids,
-            logins = logins,
-        )
-        if (!response.errors.isNullOrEmpty()) {
-            null
-        } else {
-            com.github.andreyasadchy.xtra.model.helix.user.UsersResponse(
-                response.data?.users.orEmpty().mapNotNull { user ->
-                    user?.let {
-                        com.github.andreyasadchy.xtra.model.helix.user.User(
-                            id = it.id,
-                            login = it.login,
-                            displayName = it.displayName,
-                            profileImageURL = it.profileImageURL,
-                        )
-                    }
-                },
-            )
-        }
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
     }
 
     private fun chatUserAvatarLoadStillCurrent(
@@ -3724,17 +3607,6 @@ class ChatViewModel(
 
     fun channelEmotePickerUpdates(): Flow<Unit> = userEmotesUpdated
 
-    private fun TwitchEmote.toPickerEmote(channelId: String? = null): Emote = Emote(
-        name = name,
-        id = id,
-        url1x = url1x,
-        url2x = url2x,
-        url3x = url3x,
-        url4x = url4x,
-        format = format,
-        twitchGroup = TwitchEmoteGroup.fromRestrictionType(restrictionType, ownedByChannel = isOwnedBy(channelId)),
-    )
-
     private fun updateChannelEmotes(emotes: List<TwitchEmote>, channelId: String?) {
         if (channelId.isNullOrBlank() || channelId != activeChannelId) {
             return
@@ -4067,18 +3939,7 @@ class ChatViewModel(
         liveChatWebSocketDebugInfo = showWebSocketDebugInfo
         val isOwnChannel = !channelId.isNullOrBlank() && channelId == accountId
         if (showPolls && !channelId.isNullOrBlank()) {
-            PollCache.load(applicationContext.prefs(), channelId)?.let { cached ->
-                latestPoll = cached
-                val dismissed = PollCache.isDismissed(applicationContext.prefs(), channelId, cached.id)
-                restorePollVoteState(cached, restoreConfirmed = !dismissed && PollState.isActive(cached))
-                if (!dismissed && PollState.isActive(cached)) {
-                    poll.value = cached
-                    activePoll.value = cached
-                    updatePollTimer(cached)
-                } else if (dismissed) {
-                    clearPollParticipation(cached.id)
-                }
-            }
+            polls.restore(channelId)
         }
         if (showPredictions && !channelId.isNullOrBlank()) {
             val cached = PredictionCache.load(applicationContext.prefs(), channelId, broadcastId = streamId)
@@ -4855,14 +4716,7 @@ class ChatViewModel(
         _dropsUiState.value = DropsUiState()
         resetChannelPointsBalance()
         watchStreak.value = null
-        clearPollPresentation()
-        latestPoll = null
-        pollTimeoutJob?.cancel()
-        pollTimeoutJob = null
-        pollTimeoutPollId = null
-        pollVoteJob?.cancel()
-        pollVoteJob = null
-        _pollVoteState.value = PollVoteState()
+        polls.reset()
         predictionStateStore.reset(::clearPredictionState)
         clearHappeningNowState()
         predictionBetJob?.cancel()
@@ -5215,129 +5069,6 @@ class ChatViewModel(
         _dismissedHappeningNowIds.value = emptySet()
     }
 
-    private fun updatePoll(value: Poll) {
-        val previousId = latestPoll?.id
-        val merged = PollState.merge(latestPoll, value) ?: return
-        latestPoll = merged
-        if (PollState.isActive(merged) &&
-            !merged.id.isNullOrBlank() &&
-            merged.id != previousId
-        ) {
-            markHappeningNowNew(HappeningNowKeys.poll(merged.id!!))
-        }
-        if (merged.id != previousId) {
-            restorePollVoteState(merged, restoreConfirmed = PollState.isActive(merged))
-            pollTimeoutJob?.cancel()
-            pollTimeoutJob = null
-            pollTimeoutPollId = null
-        }
-        activeChannelId?.let { channelId ->
-            PollCache.save(applicationContext.prefs(), channelId, merged)
-        }
-        if (activeChannelId?.let { channelId -> PollCache.isDismissed(applicationContext.prefs(), channelId, merged.id) } == true) {
-            clearPollParticipation(merged.id)
-            clearPollPresentation()
-            return
-        }
-        if (PollState.isActive(merged)) {
-            poll.value = merged
-            activePoll.value = merged
-            pollTimeoutJob?.cancel()
-            pollTimeoutJob = null
-            pollTimeoutPollId = null
-            updatePollTimer(merged)
-        } else if (PollState.isTerminal(merged)) {
-            poll.value = merged
-            activePoll.value = null
-            pollSecondsLeft.value = null
-            pollTimerJob?.cancel()
-            pollTimerJob = null
-            schedulePollDismissal(merged.id)
-        } else {
-            clearPollPresentation()
-        }
-    }
-
-    private fun updatePollTimer(value: Poll) {
-        pollTimerJob?.cancel()
-        pollTimerJob = null
-        val remaining = when {
-            value.endsAt != null -> (value.endsAt - System.currentTimeMillis()).coerceAtLeast(0L)
-            else -> value.remainingMilliseconds
-        }
-        if (remaining == null) {
-            pollSecondsLeft.value = null
-            return
-        }
-        if (!PollState.isActive(value)) {
-            if (latestPoll?.id == value.id) {
-                clearPollPresentation()
-            }
-            return
-        }
-        val pollId = value.id
-        val seconds = (remaining / 1000L).toInt().coerceAtLeast(0)
-        pollSecondsLeft.value = seconds
-        if (seconds > 0 && !pollId.isNullOrBlank()) {
-            pollTimerJob = viewModelScope.launch {
-                var current = seconds
-                while (isActive && latestPoll?.id == pollId) {
-                    if (current <= 0 || !PollState.isActive(latestPoll)) {
-                        if (latestPoll?.id == pollId) {
-                            clearPollPresentation()
-                        }
-                        return@launch
-                    }
-                    pollSecondsLeft.value = current
-                    delay(1_000L)
-                    current = (current - 1).coerceAtLeast(0)
-                }
-            }
-        } else {
-            clearPollPresentation()
-        }
-    }
-
-    private fun clearPollPresentation() {
-        pollTimerJob?.cancel()
-        pollTimerJob = null
-        poll.value = null
-        activePoll.value = null
-        pollSecondsLeft.value = null
-    }
-
-    private fun restorePollVoteState(poll: Poll, restoreConfirmed: Boolean) {
-        val channelId = activeChannelId
-        val userId = applicationContext.tokenPrefs().getString(C.USER_ID, null)
-        val stored = channelId?.let {
-            ViewerParticipationCache.loadPollVote(
-                preferences = applicationContext.prefs(),
-                channelId = it,
-                userId = userId,
-            )
-        }
-        val restored = stored?.takeIf { restoreConfirmed && it.pollId == poll.id }
-        if (stored != null && restored == null && !channelId.isNullOrBlank()) {
-            ViewerParticipationCache.clearPollVote(applicationContext.prefs(), channelId)
-        }
-        _pollVoteState.value = restored?.let {
-            PollVoteState(
-                pollId = poll.id,
-                selectedChoiceId = it.choiceId,
-            )
-        } ?: PollVoteState(pollId = poll.id)
-    }
-
-    private fun clearPollParticipation(pollId: String?) {
-        val channelId = activeChannelId
-        if (!channelId.isNullOrBlank()) {
-            ViewerParticipationCache.clearPollVote(applicationContext.prefs(), channelId)
-        }
-        if (_pollVoteState.value.pollId == pollId) {
-            _pollVoteState.value = PollVoteState()
-        }
-    }
-
     private fun updatePrediction(
         value: Prediction,
         sourceChannelId: String? = activeChannelId,
@@ -5371,7 +5102,7 @@ class ChatViewModel(
             markHappeningNowNew(HappeningNowKeys.prediction(openId))
         }
 
-        updatePredictionTimer(value)
+        predictionCountdown.update(value)
         activeChannelId?.let { channelId ->
             PredictionCache.save(
                 preferences = applicationContext.prefs(),
@@ -5395,10 +5126,7 @@ class ChatViewModel(
         prediction.value = null
         ongoingPrediction.value = null
         bettablePrediction.value = null
-        predictionSecondsLeft.value = null
-        predictionCountdownJob?.cancel()
-        predictionCountdownJob = null
-        predictionDeadlineToken = null
+        predictionCountdown.clear()
         predictionTimeoutJob?.cancel()
         predictionTimeoutJob = null
         predictionTimeoutPredictionId = null
@@ -5478,70 +5206,7 @@ class ChatViewModel(
         } ?: PredictionBetState(predictionId = prediction.id)
     }
 
-    private fun updatePredictionTimer(value: Prediction) {
-        predictionCountdownJob?.cancel()
-        predictionCountdownJob = null
-        predictionDeadlineToken = null
-        if (!PredictionState.isBettingOpen(value)) {
-            predictionSecondsLeft.value = null
-            return
-        }
-        val start = value.startedAt ?: value.createdAt
-        val duration = value.predictionWindowSeconds
-        val endsAt = value.lockedAt ?: value.locksAt
-            ?: start?.let { duration?.let { seconds -> it + seconds * 1_000L } }
-        val remainingMillis = endsAt?.minus(System.currentTimeMillis())
-        val secondsLeft = remainingMillis?.let { remaining ->
-            ((remaining + 999L) / 1_000L).toInt().coerceAtLeast(0)
-        }
-        predictionSecondsLeft.value = secondsLeft
-        if (remainingMillis != null && remainingMillis > 0L) {
-            val deadlineToken = Any()
-            predictionDeadlineToken = deadlineToken
-            startPredictionCountdown(endsAt, deadlineToken)
-        } else if (remainingMillis != null) {
-            transitionPredictionToLocked()
-        }
-    }
-
-    private fun startPredictionCountdown(
-        endsAt: Long,
-        deadlineToken: Any,
-    ) {
-        predictionCountdownJob?.cancel()
-        predictionCountdownJob = viewModelScope.launch {
-            while (isActive) {
-                val remainingMs = endsAt - System.currentTimeMillis()
-                val keepRunning = updatePredictionCountdownState(
-                    predictionStateStore = predictionStateStore,
-                    currentDeadlineToken = { predictionDeadlineToken },
-                    deadlineToken = deadlineToken,
-                    remainingMs = remainingMs,
-                    predictionSecondsLeft = predictionSecondsLeft,
-                    onExpired = ::transitionPredictionToLocked,
-                )
-
-                if (!keepRunning) {
-                    break
-                }
-                /*
-                 * Wake at the next visible second boundary.
-                 * We always recalculate from absolute endsAt, therefore delays
-                 * do not accumulate countdown drift.
-                 */
-                val delayMs = remainingMs % 1_000L
-                delay(
-                    if (delayMs == 0L) {
-                        1_000L
-                    } else {
-                        delayMs
-                    }
-                )
-            }
-        }
-    }
-
-    private fun transitionPredictionToLocked(current: Prediction? = predictionStateStore.snapshot()) {
+    private fun transitionPredictionToLocked(current: Prediction?) {
         current ?: return
         if (!PredictionState.isOngoing(current) || PredictionState.status(current) != "ACTIVE") return
         updatePrediction(
@@ -5566,7 +5231,7 @@ class ChatViewModel(
                 }
                 val current = event?.let { PubSubUtils.onPollUpdate(it, observedAt = snapshotObservedAt) }
                 if (current != null && activeChannelId == channelId) {
-                    updatePoll(current)
+                    polls.updatePoll(current)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -6498,7 +6163,7 @@ class ChatViewModel(
 
         override suspend fun onPollUpdate(message: JSONObject) {
             if (showPolls && channelId == activeChannelId) {
-                PubSubUtils.onPollUpdate(message)?.let(::updatePoll)
+                PubSubUtils.onPollUpdate(message)?.let(polls::updatePoll)
             }
         }
 
@@ -6915,103 +6580,10 @@ class ChatViewModel(
         }
     }
 
-    fun canVotePoll(): Boolean {
-        val current = activePoll.value ?: return false
-        val pollId = current.id
-        val userId = applicationContext.tokenPrefs().getString(C.USER_ID, null)
-        val token = TwitchApiHelper.getGQLHeaders(applicationContext, true)[C.HEADER_TOKEN]
-        val state = _pollVoteState.value
-        return PollState.isActive(current) &&
-                !pollId.isNullOrBlank() &&
-                !userId.isNullOrBlank() &&
-                !token.isNullOrBlank() &&
-                state.pollId == pollId &&
-                !state.inFlight &&
-                state.selectedChoiceId.isNullOrBlank()
-    }
+    fun canVotePoll(): Boolean = polls.canVotePoll()
 
-    fun votePoll(choiceId: String) {
-        val current = activePoll.value ?: return
-        val pollId = current.id
-        val userId = applicationContext.tokenPrefs().getString(C.USER_ID, null)
-        if (!PollState.isActive(current) ||
-            pollId.isNullOrBlank() ||
-            userId.isNullOrBlank() ||
-            choiceId.isBlank() ||
-            current.choices.orEmpty().none { it.id == choiceId } ||
-            !canVotePoll()
-        ) {
-            return
-        }
+    fun votePoll(choiceId: String) = polls.votePoll(choiceId)
 
-        val channelId = activeChannelId
-        val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
-        val headers = TwitchApiHelper.getGQLHeaders(applicationContext, true)
-        _pollVoteState.value = PollVoteState(
-            pollId = pollId,
-            pendingChoiceId = choiceId,
-            inFlight = true,
-        )
-        pollVoteJob?.cancel()
-        pollVoteJob = viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val response = graphQLRepository.voteInPoll(
-                    networkLibrary = networkLibrary,
-                    headers = headers,
-                    pollId = pollId,
-                    choiceId = choiceId,
-                    userId = userId,
-                )
-                val errorMessage = response.errors?.firstOrNull()?.let {
-                    it.message ?: it.code()
-                } ?: response.data?.errorCode()
-                val success = response.errors.isNullOrEmpty() &&
-                        response.data?.hasPayload() == true &&
-                        response.data.hasError() == false
-                if (activeChannelId == channelId && _pollVoteState.value.pollId == pollId) {
-                    _pollVoteState.value = if (success) {
-                        channelId?.let { currentChannelId ->
-                            ViewerParticipationCache.savePollVote(
-                                preferences = applicationContext.prefs(),
-                                channelId = currentChannelId,
-                                pollId = pollId,
-                                choiceId = choiceId,
-                                userId = userId,
-                            )
-                        }
-                        PollVoteState(
-                            pollId = pollId,
-                            selectedChoiceId = choiceId,
-                        )
-                    } else {
-                        _pollVoteState.value.copy(
-                            pendingChoiceId = null,
-                            inFlight = false,
-                            error = errorMessage ?: "Twitch rejected the poll vote",
-                        )
-                    }
-                    pollVoteEvents.send(
-                        PollVoteResult(
-                            success = success,
-                            message = if (success) null else errorMessage ?: "Twitch rejected the poll vote",
-                        ),
-                    )
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (activeChannelId == channelId && _pollVoteState.value.pollId == pollId) {
-                    val message = e.message ?: "Poll vote request failed"
-                    _pollVoteState.value = _pollVoteState.value.copy(
-                        pendingChoiceId = null,
-                        inFlight = false,
-                        error = message,
-                    )
-                    pollVoteEvents.send(PollVoteResult(success = false, message = message))
-                }
-            }
-        }
-    }
 
     /**
      * Viewer prediction betting uses Twitch's web GQL mutation. Do not send a
@@ -7160,32 +6732,7 @@ class ChatViewModel(
         }
     }
 
-    private fun schedulePollDismissal(pollId: String?) {
-        if (pollId.isNullOrBlank()) return
-        if (pollTimeoutPollId == pollId && pollTimeoutJob?.isActive == true) return
-        pollTimeoutJob?.cancel()
-        pollTimeoutPollId = pollId
-        pollTimeoutJob = viewModelScope.launch {
-            delay(20_000L)
-            if (latestPoll?.id == pollId && PollState.isTerminal(latestPoll)) {
-                dismissPoll()
-            }
-        }
-    }
-
-    fun dismissPoll() {
-        val pollId = latestPoll?.id ?: poll.value?.id
-        val channelId = activeChannelId
-        if (!pollId.isNullOrBlank() && !channelId.isNullOrBlank()) {
-            PollCache.dismiss(applicationContext.prefs(), channelId, pollId)
-            ViewerParticipationCache.clearPollVote(applicationContext.prefs(), channelId)
-        }
-        pollTimeoutJob?.cancel()
-        pollTimeoutJob = null
-        pollTimeoutPollId = null
-        _pollVoteState.value = PollVoteState()
-        clearPollPresentation()
-    }
+    fun dismissPoll() = polls.dismissPoll()
 
     fun send(
         message: CharSequence,
@@ -8294,11 +7841,3 @@ class ChatViewModel(
 
 internal fun channelPointsForButton(points: ChannelPoints?, enabled: Boolean?): ChannelPoints? =
     points.takeUnless { enabled == false }
-
-internal fun ChatCatalogEmote.twitchPickerGroup(): TwitchEmoteGroup =
-    TwitchEmoteGroup.fromRestrictionType(
-        twitchRestrictionType,
-        // Older caches only recorded usage scope. Keep their previous Channel
-        // selection until a refresh supplies an explicit ownership decision.
-        ownedByChannel = twitchOwnedByChannel ?: (scope == ChatEmoteScope.CHANNEL),
-    )
