@@ -54,6 +54,12 @@ interface OfflineVideosDao {
     fun getMediaPaths(): List<String>
 
     @Query("""
+        UPDATE videos SET url = :target, progress = max_progress, bytes = :bytes
+        WHERE id = :id AND url IS :previous AND status = :downloading
+    """)
+    fun publishClip(id: Int, previous: String?, target: String, bytes: Long, downloading: Int): Int
+
+    @Query("""
         UPDATE videos SET progress = :progress, max_progress = :maximum, status = :status
         WHERE id = :id AND url = :source AND status = :expectedStatus
     """)

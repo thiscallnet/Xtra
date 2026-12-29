@@ -100,6 +100,12 @@ class OfflineVideosRepository(
         offlineVideosDao.getMediaPaths()
     }
 
+    suspend fun publishClip(video: OfflineVideo, target: String, bytes: Long) = withContext(Dispatchers.IO) {
+        check(offlineVideosDao.publishClip(video.id, video.url, target, bytes, OfflineVideo.STATUS_DOWNLOADING) == 1) {
+            "The clip changed during download"
+        }
+    }
+
     suspend fun updateConversionProgress(id: Int, source: String, expectedStatus: Int, progress: Int, maximum: Int, status: Int) =
         withContext(Dispatchers.IO) {
             check(offlineVideosDao.updateConversionProgress(id, source, expectedStatus, progress, maximum, status) == 1) {
