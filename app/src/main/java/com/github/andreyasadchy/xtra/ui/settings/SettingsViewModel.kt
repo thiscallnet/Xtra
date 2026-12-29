@@ -317,6 +317,7 @@ class SettingsViewModel(
                             "application/zip",
                             SettingsBackup.ARCHIVE_FILE_NAME,
                         )
+                        coroutineContext.ensureActive()
                         applicationContext.contentResolver.openOutputStream(uri, "wt")
                             ?: error("Unable to open the backup archive")
                     },
