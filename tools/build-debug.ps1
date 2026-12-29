@@ -1,6 +1,10 @@
 <#
 .SYNOPSIS
-    Build a local debug APK without installing it. Defaults to an x86_64 emulator.
+    Run a local debug build or check. Defaults to an x86_64 APK without installing it.
+.EXAMPLE
+    .\tools\build-debug.ps1 -Stage Unit -Tests '*ChatReplayManagerTest'
+.EXAMPLE
+    .\tools\build-debug.ps1 -Stage Verify
 .EXAMPLE
     .\tools\build-debug.ps1 -Abi arm64-v8a
 .EXAMPLE
@@ -10,10 +14,17 @@
 param(
     [ValidateSet('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a', 'universal', IgnoreCase = $false)]
     [string]$Abi = 'x86_64',
-    [ValidateRange(1, 2)][int]$MaxWorkers = 2
+    [ValidateRange(1, 2)][int]$MaxWorkers = 2,
+    [ValidateSet('Apk', 'Compile', 'Unit', 'Device', 'Verify')]
+    [string]$Stage = 'Apk',
+    [ValidateNotNullOrEmpty()]
+    [string[]]$Tests
 )
 
 $ErrorActionPreference = 'Stop'
+$selection = @{ Stage = $Stage }
+if ($PSBoundParameters.ContainsKey('Tests')) { $selection.Tests = $Tests }
+$tasks = @(& (Join-Path $PSScriptRoot 'debug-tasks.ps1') @selection)
 $previous = $env:GRADLE_OPTS
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
@@ -23,7 +34,7 @@ try {
     if ($options -notmatch 'TieredStopAtLevel|TieredCompilation|-Xint|-Xcomp') {
         $env:GRADLE_OPTS = "-XX:TieredStopAtLevel=1 $previous".TrimEnd()
     }
-    & .\gradlew.bat :app:assembleDebug "--max-workers=$MaxWorkers" "-PxtraDebugAbi=$Abi"
+    & .\gradlew.bat @tasks "--max-workers=$MaxWorkers" "-PxtraDebugAbi=$Abi"
     if ($LASTEXITCODE -ne 0) { throw 'Debug build failed.' }
 } finally {
     $env:GRADLE_OPTS = $previous

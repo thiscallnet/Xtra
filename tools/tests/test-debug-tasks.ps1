@@ -4,12 +4,13 @@ function Assert-Tasks($Stage, $Expected, $Filters = @{}) {
     $actual = @(& $tool -Stage $Stage @Filters)
     if (($actual -join ' ') -cne $Expected) { throw "$Stage returned $actual" }
 }
+Assert-Tasks Apk ':app:assembleDebug'
 Assert-Tasks Compile ':app:compileDebugKotlin'
 Assert-Tasks Unit ':app:testDebugUnitTest'
 Assert-Tasks Unit ':app:testDebugUnitTest --tests *One --tests example.Two.test' @{Tests = '*One', 'example.Two.test'}
 Assert-Tasks Device ':app:assembleDebug :app:assembleDebugAndroidTest'
 Assert-Tasks Verify ':app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest'
-foreach ($stage in 'Compile','Device','Verify') {
+foreach ($stage in 'Apk','Compile','Device','Verify') {
     try {
         & $tool -Stage $stage -Tests '*One'
         throw 'Accepted a filter outside Unit'

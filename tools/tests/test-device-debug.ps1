@@ -32,6 +32,7 @@ try {
     Copy-Item -LiteralPath $source -Destination $script
     $build = Join-Path $fixture 'tools\build-debug.ps1'
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\build-debug.ps1') -Destination $build
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\debug-tasks.ps1') -Destination (Split-Path $build)
     Set-Content -LiteralPath $artifact -Value 'fixture'
     $wrapper = Join-Path $fixture 'gradlew.bat'
     Set-Content -LiteralPath $wrapper -Encoding Ascii -Value @('@echo %* > tasks.txt', '@set GRADLE_OPTS > client.txt')
@@ -48,6 +49,30 @@ try {
         if ((Get-Content $tasks).Trim() -cne ':app:assembleDebug --max-workers=2 -PxtraDebugAbi=x86_64' -or
             (Get-Content $client) -cne 'GRADLE_OPTS=-XX:TieredStopAtLevel=1 -Dexample=keep' -or
             $env:GRADLE_OPTS -cne '-Dexample=keep') { throw 'Incorrect local build defaults or leaked client options.' }
+        & $build -Stage Compile -MaxWorkers 1
+        if ((Get-Content $tasks).Trim() -cne ':app:compileDebugKotlin --max-workers=1 -PxtraDebugAbi=x86_64') {
+            throw 'Unexpected compile arguments.'
+        }
+        & $build -Stage Unit -Tests '*FirstTest', 'example.SecondTest.method'
+        if ((Get-Content $tasks).Trim() -cne ':app:testDebugUnitTest --tests *FirstTest --tests example.SecondTest.method --max-workers=2 -PxtraDebugAbi=x86_64') {
+            throw 'Unexpected test filters.'
+        }
+        & $build -Stage Device -Abi arm64-v8a
+        if ((Get-Content $tasks).Trim() -cne ':app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 -PxtraDebugAbi=arm64-v8a') {
+            throw 'Unexpected device build arguments.'
+        }
+        Set-Content -LiteralPath $tasks -Value 'not invoked'
+        try {
+            & $build -Stage Unit -Tests '--offline'
+            throw 'Accepted a flag as a test filter.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Expected a class*') { throw }
+        }
+        if ((Get-Content $tasks) -cne 'not invoked') { throw 'Invalid filter reached Gradle.' }
+        & $build -Stage Verify -Abi universal
+        if ((Get-Content $tasks).Trim() -cne ':app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest --max-workers=2 -PxtraDebugAbi=universal') {
+            throw 'Expected a single verification build.'
+        }
         $env:JAVA_OPTS = '-XX:TieredStopAtLevel=3'
         & $build -Abi arm64-v8a
         if ((Get-Content $client) -cne 'GRADLE_OPTS=-Dexample=keep' -or
