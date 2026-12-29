@@ -1815,4 +1815,6 @@
     <string name="preview_verified">Verificado</string>
     <string name="vod_preload">Pré-carregar</string>
     <string name="vod_preload_hint">Usado se a qualidade coincidir. A qualidade do player não muda. Pause ou remova em Downloads.</string>
+    <string name="settings_fast_rewind">Retrocesso mais rápido</string>
+    <string name="settings_fast_rewind_summary">Mantém os últimos 12 segundos na memória para voltar mais rápido. Vídeos e transmissões ao vivo usam mais RAM. Reabra o player para aplicar a alteração.</string>
 </resources>

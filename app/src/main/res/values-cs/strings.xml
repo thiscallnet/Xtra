@@ -1840,4 +1840,6 @@
     <string name="preview_verified">Ověřený účet</string>
     <string name="vod_preload">Přednačíst</string>
     <string name="vod_preload_hint">Použije se při shodné kvalitě. Kvalita přehrávání se nezmění. Stahování lze pozastavit nebo odstranit v sekci Stažené.</string>
+    <string name="settings_fast_rewind">Rychlejší přetáčení zpět</string>
+    <string name="settings_fast_rewind_summary">Uchová v paměti posledních 12 sekund pro rychlejší přetáčení zpět. Videa i živé přenosy využijí více paměti RAM. Změna se projeví po opětovném otevření přehrávače.</string>
 </resources>

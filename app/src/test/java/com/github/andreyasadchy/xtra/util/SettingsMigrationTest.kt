@@ -151,6 +151,7 @@ class SettingsMigrationTest {
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.SETTINGS_THEME_MODE))
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.CHAT_ALTERNATE_COLOR))
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.PLAYER_BUFFERING_POPUP))
+        assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.PLAYER_FAST_REWIND))
         assertTrue(SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(C.SETTINGS_DEVELOPER_ENABLED))
         assertTrue(
             SettingsMigration.RESETTABLE_PREFERENCE_KEYS.contains(

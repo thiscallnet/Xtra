@@ -1812,4 +1812,6 @@
     <string name="preview_verified">Terverifikasi</string>
     <string name="vod_preload">Pramuat</string>
     <string name="vod_preload_hint">Digunakan jika kualitas sama. Kualitas pemutar tidak berubah. Jeda atau hapus di Unduhan.</string>
+    <string name="settings_fast_rewind">Mundur lebih cepat</string>
+    <string name="settings_fast_rewind_summary">Simpan 12 detik terakhir di memori agar bisa mundur lebih cepat. Video dan siaran langsung menggunakan lebih banyak RAM. Buka kembali pemutar untuk menerapkan perubahan.</string>
 </resources>

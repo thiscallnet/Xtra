@@ -1815,4 +1815,6 @@
     <string name="preview_verified">Verificato</string>
     <string name="vod_preload">Precarica</string>
     <string name="vod_preload_hint">Usato se la qualità coincide. La qualità del lettore non cambia. Puoi sospenderlo o rimuoverlo in Download.</string>
+    <string name="settings_fast_rewind">Riavvolgimento più rapido</string>
+    <string name="settings_fast_rewind_summary">Mantiene in memoria gli ultimi 12 secondi per tornare indietro più velocemente. Video e dirette usano più RAM. Riapri il lettore per applicare la modifica.</string>
 </resources>

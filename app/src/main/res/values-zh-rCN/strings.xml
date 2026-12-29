@@ -1811,4 +1811,6 @@
     <string name="preview_verified">已认证</string>
     <string name="vod_preload">预加载</string>
     <string name="vod_preload_hint">仅在画质匹配时使用。不会更改播放画质。可在下载列表中暂停或移除。</string>
+    <string name="settings_fast_rewind">加快回退</string>
+    <string name="settings_fast_rewind_summary">将最近 12 秒的视频保留在内存中，以便快速回退。播放视频和直播时会占用更多内存。重新打开播放器后生效。</string>
 </resources>

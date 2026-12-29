@@ -1840,4 +1840,6 @@
     <string name="preview_verified">Overený účet</string>
     <string name="vod_preload">Prednačítať</string>
     <string name="vod_preload_hint">Použije sa pri rovnakej kvalite. Kvalita prehrávania sa nezmení. Sťahovanie môžete pozastaviť alebo odstrániť v sekcii Stiahnuté.</string>
+    <string name="settings_fast_rewind">Rýchlejšie pretáčanie dozadu</string>
+    <string name="settings_fast_rewind_summary">V pamäti ponechá posledných 12 sekúnd na rýchlejšie pretáčanie dozadu. Videá aj živé vysielania využijú viac pamäte RAM. Zmena sa prejaví po opätovnom otvorení prehrávača.</string>
 </resources>

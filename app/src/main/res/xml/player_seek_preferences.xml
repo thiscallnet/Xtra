@@ -1,5 +1,19 @@
 <androidx.preference.PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
     <ListPreference android:defaultValue="10" android:entries="@array/seekSecondsEntries" android:entryValues="@array/seekSecondsValues" android:key="playerRewindV2" android:summary="%s" android:title="@string/rewind" app:iconSpaceReserved="false" />
     <ListPreference android:defaultValue="10" android:entries="@array/seekSecondsEntries" android:entryValues="@array/seekSecondsValues" android:key="playerForwardV2" android:summary="%s" android:title="@string/forward" app:iconSpaceReserved="false" />
-    <SwitchPreferenceCompat android:defaultValue="true" android:key="player_live_skip_buttons" android:summary="@string/settings_live_skip_buttons_summary" android:title="@string/settings_live_skip_buttons" app:iconSpaceReserved="false" />
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="player_fast_rewind"
+        android:layout="@layout/preference_playback_switch_multiline"
+        android:summary="@string/settings_fast_rewind_summary"
+        android:title="@string/settings_fast_rewind"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
+    <SwitchPreferenceCompat
+        android:defaultValue="true"
+        android:key="player_live_skip_buttons"
+        android:summary="@string/settings_live_skip_buttons_summary"
+        android:title="@string/settings_live_skip_buttons"
+        app:iconSpaceReserved="false"
+        app:singleLineTitle="false" />
 </androidx.preference.PreferenceScreen>

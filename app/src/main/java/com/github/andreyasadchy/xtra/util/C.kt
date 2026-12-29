@@ -296,6 +296,7 @@ object C {
     const val PLAYER_LIVE_CAPTION_RESET_POSITION = "player_live_caption_reset_position"
     const val PLAYER_REWIND = "playerRewindV2"
     const val PLAYER_FORWARD = "playerForwardV2"
+    const val PLAYER_FAST_REWIND = "player_fast_rewind"
     const val PLAYER_BACKGROUND_PLAYBACK = "player_background_playback"
     const val PLAYER_PICTURE_IN_PICTURE = "player_picture_in_picture"
     const val PLAYER_PIP_CHAT = "player_pip_chat"

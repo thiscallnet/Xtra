@@ -1817,4 +1817,6 @@
     <string name="preview_verified">Подтверждённый аккаунт</string>
     <string name="vod_preload">Предзагрузить</string>
     <string name="vod_preload_hint">Используется при совпадении качества. Качество в плеере не изменится. Приостановить или удалить его можно в загрузках.</string>
+    <string name="settings_fast_rewind">Быстрая перемотка назад</string>
+    <string name="settings_fast_rewind_summary">Сохраняет последние 12 секунд в памяти для быстрой перемотки назад. Видео и трансляции используют больше оперативной памяти. Чтобы применить изменение, заново откройте плеер.</string>
 </resources>

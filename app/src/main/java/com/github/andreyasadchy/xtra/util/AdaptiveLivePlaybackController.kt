@@ -140,6 +140,8 @@ class AdaptiveLiveLoadControl(
     private val hiddenAudioBufferLimitUs: () -> Long? = { null },
 ) : LoadControl {
     private val loadingByPlayer = ConcurrentHashMap<PlayerId, Boolean>()
+    // ExoPlayer snapshots these values at construction. Leave preloads and multiview unchanged.
+    internal var fastRewindEnabled = false
     @Volatile private var policyChangedListener: () -> Unit = onPolicyChanged
 
     fun setOnPolicyChangedListener(listener: () -> Unit) {
@@ -172,10 +174,12 @@ class AdaptiveLiveLoadControl(
     override fun getAllocator(playerId: PlayerId): Allocator = delegate.getAllocator(playerId)
 
     override fun getBackBufferDurationUs(playerId: PlayerId): Long =
-        delegate.getBackBufferDurationUs(playerId)
+        // Allow a little headroom for the default 10-second skip and controller latency.
+        if (fastRewindEnabled && playerId.name != PlayerId.PRELOAD.name) 12_000_000L
+        else delegate.getBackBufferDurationUs(playerId)
 
     override fun retainBackBufferFromKeyframe(playerId: PlayerId): Boolean =
-        delegate.retainBackBufferFromKeyframe(playerId)
+        (fastRewindEnabled && playerId.name != PlayerId.PRELOAD.name) || delegate.retainBackBufferFromKeyframe(playerId)
 
     override fun shouldContinueLoading(parameters: LoadControl.Parameters): Boolean {
         if (parameters.playerId.name == PlayerId.PRELOAD.name) {

@@ -2877,4 +2877,6 @@ Tap to search everywhere</string>
     <string name="preview_verified">Verified</string>
     <string name="vod_preload">Preload</string>
     <string name="vod_preload_hint">Used when playback quality matches. Player quality stays unchanged. Pause or remove it in Downloads.</string>
+    <string name="settings_fast_rewind">Faster rewind</string>
+    <string name="settings_fast_rewind_summary">Keep the last 12 seconds of videos and live streams in RAM. Reopen the player to apply.</string>
 </resources>

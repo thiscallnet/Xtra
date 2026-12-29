@@ -1813,4 +1813,6 @@
     <string name="preview_verified">Verifiziert</string>
     <string name="vod_preload">Vorladen</string>
     <string name="vod_preload_hint">Wird bei gleicher Qualität verwendet. Die Playerqualität bleibt unverändert. Unter Downloads pausieren oder entfernen.</string>
+    <string name="settings_fast_rewind">Schneller zurückspulen</string>
+    <string name="settings_fast_rewind_summary">Die letzten 12 Sekunden bleiben zum Zurückspulen im Speicher. Videos und Livestreams benötigen dadurch mehr RAM. Zum Anwenden den Player neu öffnen.</string>
 </resources>

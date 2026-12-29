@@ -691,6 +691,10 @@ class StreamMedia3Runtime(
         states.firstOrNull { it.player != null }?.player?.let { return it }
         val generation = ensureGeneration()
         generation.player?.let { return it }
+        // A browsing preload can create this generation before the user changes the setting.
+        val fastRewind = playbackPreferences.getBoolean(C.PLAYER_FAST_REWIND, true)
+        generation.adaptiveLiveLoadControl.fastRewindEnabled = fastRewind
+        debug("build_player fastRewind=$fastRewind", null)
         return generation.builder.buildExoPlayer(
             ExoPlayer.Builder(playerContext).apply {
                 configure(generation.adaptiveLiveController, generation.adaptiveLiveLoadControl)

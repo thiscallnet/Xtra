@@ -1811,4 +1811,6 @@
     <string name="preview_verified">認証済み</string>
     <string name="vod_preload">先読み</string>
     <string name="vod_preload_hint">同じ画質で再生するときに使われます。再生画質は変わりません。ダウンロード画面で一時停止や削除ができます。</string>
+    <string name="settings_fast_rewind">巻き戻しを高速化</string>
+    <string name="settings_fast_rewind_summary">直前の12秒間をメモリに保持して巻き戻しを速くします。動画とライブ配信でメモリ使用量が増えます。プレーヤーを開き直すと反映されます。</string>
 </resources>

@@ -1821,4 +1821,6 @@
     <string name="preview_verified">موثّق</string>
     <string name="vod_preload">تحميل مسبق</string>
     <string name="vod_preload_hint">يُستخدم عند تطابق الجودة. لن تتغير جودة المشغّل. يمكنك إيقاف التحميل مؤقتًا أو إزالته من التنزيلات.</string>
+    <string name="settings_fast_rewind">إرجاع أسرع</string>
+    <string name="settings_fast_rewind_summary">يحتفظ بآخر 12 ثانية من الفيديو في الذاكرة لتسريع الإرجاع. يستهلك ذاكرة إضافية للفيديوهات والبث المباشر. أعد فتح المشغّل لتطبيق التغيير.</string>
 </resources>
