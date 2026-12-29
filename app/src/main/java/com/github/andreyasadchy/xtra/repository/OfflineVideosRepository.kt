@@ -43,10 +43,6 @@ class OfflineVideosRepository(
         offlineVideosDao.getByUserId(id)
     }
 
-    suspend fun getMediaReferenceIds(uri: String) = withContext(Dispatchers.IO) {
-        offlineVideosDao.getMediaReferenceIds(uri)
-    }
-
     suspend fun getPlaylists() = withContext(Dispatchers.IO) {
         offlineVideosDao.getPlaylists()
     }
@@ -96,8 +92,8 @@ class OfflineVideosRepository(
         offlineVideosDao.update(video)
     }
 
-    suspend fun getMediaPaths() = withContext(Dispatchers.IO) {
-        offlineVideosDao.getMediaPaths()
+    suspend fun getMediaPaths(excluding: Int? = null) = withContext(Dispatchers.IO) {
+        offlineVideosDao.getMediaPaths(excluding)
     }
 
     suspend fun publishClip(video: OfflineVideo, target: String, bytes: Long) = withContext(Dispatchers.IO) {

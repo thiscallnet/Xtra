@@ -140,7 +140,14 @@ class DownloadFinalizationTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    fun sharedStorageConversionRespectsKeepFilesEvenAfterTheOtherRowIsGone() = runBlocking {
+    fun sharedStorageConversionRespectsKeepFilesEvenAfterTheOtherRowIsGone() = keptPlaylist(convert = true)
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun deletionRespectsKeepFilesEvenAfterTheOtherRowIsGone() = keptPlaylist(convert = false)
+
+    @androidx.annotation.RequiresApi(29)
+    private fun keptPlaylist(convert: Boolean) = runBlocking {
         val provider = DownloadTestProvider(folder.root)
         val downloads = DownloadsViewModel(provider.wrap(context), repository)
         val dir = folder.newFolder("shared")
@@ -158,11 +165,22 @@ class DownloadFinalizationTest {
         val kept = save(OfflineVideo(url = provider.uri(second).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
 
         assertTrue(downloads.delete(kept, keepFiles = true).await())
-        downloads.convertToFile(source).join()
-        assertFalse(downloads.conversionFailed.value)
-        val output = File(folder.root, "123.ts")
-        assertEquals(provider.uri(output).toString(), repository.getById(source.id)?.url)
-        assertEquals("INITAB", output.readText())
+        if (convert) {
+            downloads.convertToFile(source).join()
+            assertFalse(downloads.conversionFailed.value)
+            val output = File(folder.root, "123.ts")
+            assertEquals(provider.uri(output).toString(), repository.getById(source.id)?.url)
+            assertEquals("INITAB", output.readText())
+        } else {
+            provider.listingIncomplete = true
+            assertFalse(downloads.delete(source, keepFiles = false).await())
+            assertEquals(source.url, repository.getById(source.id)?.url)
+            assertTrue(first.exists())
+            assertTrue(a.exists())
+            provider.listingIncomplete = false
+            assertTrue(downloads.delete(source, keepFiles = false).await())
+            assertEquals(null, repository.getById(source.id))
+        }
         assertFalse(first.exists())
         assertFalse(a.exists())
         assertTrue(second.exists())
@@ -194,7 +212,14 @@ class DownloadFinalizationTest {
 
     @Test
     @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
-    fun otherTreeGrantProtectsSegmentsAcrossFoldersAndDirectReferences() = runBlocking {
+    fun otherTreeGrantProtectsSegmentsAcrossFoldersAndDirectReferences() = sharedDocuments(convert = true)
+
+    @Test
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
+    fun deletingPlaylistKeepsSharedDocumentsAndDirectReferences() = sharedDocuments(convert = false)
+
+    @androidx.annotation.RequiresApi(29)
+    private fun sharedDocuments(convert: Boolean) = runBlocking {
         val provider = DownloadTestProvider(folder.root)
         val downloads = DownloadsViewModel(provider.wrap(context), repository)
         val dir = folder.newFolder("shared")
@@ -213,8 +238,13 @@ class DownloadFinalizationTest {
         save(OfflineVideo(url = provider.uri(other).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
         save(OfflineVideo(url = provider.uri(b, dir).toString(), status = OfflineVideo.STATUS_DOWNLOADED))
 
-        downloads.convertToFile(source).join()
-        assertEquals("INITABC", File(folder.root, "123.ts").readText())
+        if (convert) {
+            downloads.convertToFile(source).join()
+            assertEquals("INITABC", File(folder.root, "123.ts").readText())
+        } else {
+            assertTrue(downloads.delete(source, keepFiles = false).await())
+            assertEquals(null, repository.getById(source.id))
+        }
         assertFalse(first.exists())
         assertFalse(c.exists())
         assertEquals("INIT", init.readText())
@@ -322,6 +352,53 @@ class DownloadFinalizationTest {
         assertEquals("A", a.readText())
         assertEquals("B", b.readText())
         assertEquals("INIT", init.readText())
+    }
+
+    @Test
+    fun unknownLocalSiblingKeepsTheRowAndFilesForRetry() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts")
+        val track = File(dir, "a.ts").apply { writeText("A") }
+        val sibling = File(dir, "incomplete.m3u8").apply { writeText("#EXTM3U") }
+        assertFalse(model.delete(item, keepFiles = false).await())
+        assertEquals(OfflineVideo.STATUS_DOWNLOADED, repository.getById(item.id)?.status)
+        assertEquals("A", track.readText())
+        assertTrue(File(requireNotNull(item.url)).exists())
+        sibling.writeText("#EXTM3U\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST")
+        assertTrue(model.delete(item, keepFiles = false).await())
+        assertEquals("A", track.readText())
+        assertFalse(File(requireNotNull(item.url)).exists())
+    }
+
+    @Test
+    fun deletingLocalPlaylistRespectsAliasesAcrossFoldersAndDirectOwners() = runBlocking {
+        val dir = folder.newFolder("source")
+        val item = playlist(dir, "a.ts", "b.ts", "c.ts")
+        val a = File(dir, "a.ts").apply { writeText("A") }
+        val b = File(dir, "b.ts").apply { writeText("B") }
+        val c = File(dir, "c.ts").apply { writeText("C") }
+        val other = File(folder.newFolder("other"), "other.m3u8").apply {
+            writeText("#EXTM3U\n#EXTINF:5,\n../source/a.ts\n#EXT-X-ENDLIST")
+        }
+        save(OfflineVideo(url = other.toURI().toString()))
+        save(OfflineVideo(url = b.toURI().toString()))
+        save(OfflineVideo(url = File(dir, "stale.m3u8").path))
+        assertTrue(model.delete(item, keepFiles = false).await())
+        assertFalse(File(requireNotNull(item.url)).exists())
+        assertFalse(c.exists())
+        assertEquals("A", a.readText())
+        assertEquals("B", b.readText())
+    }
+
+    @Test
+    fun fileUrisAndPathsShareMediaAndChatOwnership() = runBlocking {
+        val file = folder.newFile("clip.mp4")
+        val chat = folder.newFile("chat.json")
+        val item = save(OfflineVideo(url = file.path, chatUrl = chat.toURI().toString()))
+        save(OfflineVideo(url = file.toURI().toString(), chatUrl = chat.path))
+        assertTrue(model.delete(item, keepFiles = false).await())
+        assertTrue(file.exists())
+        assertTrue(chat.exists())
     }
 
     @Test

@@ -238,21 +238,7 @@ class DownloadsViewModel(
 
         // Cleanup is best effort. A failure here must never roll back a published file.
         try {
-            val references = offlineVideosRepository.getMediaPaths()
-            if (file != null) {
-                val retained = references.filterNot { it.toUri().scheme == ContentResolver.SCHEME_CONTENT }
-                    .mapTo(hashSetOf()) { localFile(it) }
-                if (file !in retained) deleteFileMedia(file, converted = playlist, retained = retained)
-            } else {
-                val uri = source.toUri()
-                val retained = references.mapNotNullTo(hashSetOf()) { path ->
-                    val other = path.toUri()
-                    if (other.scheme == ContentResolver.SCHEME_CONTENT && other.authority == uri.authority) {
-                        documentKey(other)
-                    } else null
-                }
-                if (documentKey(uri) !in retained) deleteDocumentMedia(source, converted = playlist, retained = retained)
-            }
+            deleteUnsharedMedia(source, offlineVideosRepository.getMediaPaths(), converted = playlist)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             // Retain the source when sibling ownership cannot be established.
@@ -760,17 +746,38 @@ class DownloadsViewModel(
     }
 
     private suspend fun deleteMediaFiles(video: OfflineVideo) {
-        video.url?.let { url ->
-            if (offlineVideosRepository.getMediaReferenceIds(url).none { it != video.id }) {
-                if (url.toUri().scheme == ContentResolver.SCHEME_CONTENT) deleteDocumentMedia(url, video)
-                else deleteFileMedia(localFile(url), video)
+        val references = offlineVideosRepository.getMediaPaths(excluding = video.id)
+        video.url?.let { deleteUnsharedMedia(it, references, progress = video) }
+        video.chatUrl?.let { deleteUnsharedMedia(it, references, chat = true) }
+    }
+
+    private suspend fun deleteUnsharedMedia(
+        url: String,
+        references: List<String>,
+        progress: OfflineVideo? = null,
+        converted: MediaPlaylist? = null,
+        chat: Boolean = false,
+    ) {
+        val uri = url.toUri()
+        if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
+            val retained = references.mapNotNullTo(hashSetOf()) { path ->
+                val other = path.toUri()
+                if (other.scheme == ContentResolver.SCHEME_CONTENT && other.authority == uri.authority) {
+                    documentKey(other)
+                } else null
             }
-        }
-        video.chatUrl?.let { url ->
-            if (offlineVideosRepository.getMediaReferenceIds(url).none { it != video.id }) {
-                if (url.toUri().scheme == ContentResolver.SCHEME_CONTENT) deleteDocument(url.toUri())
-                else deleteFile(localFile(url))
+            if (documentKey(uri) in retained) return
+            if (chat) deleteDocument(uri) else deleteDocumentMedia(url, progress, converted, retained)
+        } else {
+            val file = localFile(url)
+            val retained = references.mapNotNullTo(hashSetOf()) { path ->
+                when (path.toUri().scheme) {
+                    null, ContentResolver.SCHEME_FILE -> localFile(path)
+                    else -> null
+                }
             }
+            if (file in retained) return
+            if (chat) deleteFile(file) else deleteFileMedia(file, progress, converted, retained)
         }
     }
 
@@ -822,28 +829,29 @@ class DownloadsViewModel(
 
     private suspend fun deleteDocumentMedia(
         url: String,
-        progress: OfflineVideo? = null,
-        converted: MediaPlaylist? = null,
-        retained: Set<DocumentKey> = emptySet(),
+        progress: OfflineVideo?,
+        converted: MediaPlaylist?,
+        retained: Set<DocumentKey>,
     ) {
         val uri = url.toUri()
         if (url.endsWith(".m3u8", true)) {
-            val playlist = readDocumentPlaylist(uri) ?: return
+            val playlist = readDocumentPlaylist(uri) ?: run {
+                if (converted != null || isDocumentMissing(uri)) return
+                throw IOException("Unable to inspect download playlist")
+            }
             if (converted != null && playlist != converted) return
             val tracks = playlist.segments.mapTo(linkedSetOf()) { it.uri }
             playlist.initSegmentUri?.let(tracks::add)
             val siblings = offlineVideosRepository.getPlaylists().mapNotNullTo(mutableSetOf()) {
                 it.url?.takeIf { other -> other != url && other.toUri().scheme == ContentResolver.SCHEME_CONTENT }
             }
-            val files = if (converted != null) playlistFolder(uri) else emptyMap()
+            val files = playlistFolder(uri)
             val owned = retained.toMutableSet()
             val relativeNames = mutableSetOf<String>()
-            if (converted != null) {
-                val source = documentKey(uri)
-                files.forEach { (child, name) ->
-                    if (child != source && name.endsWith(".m3u8", true)) {
-                        siblings.add(DocumentsContract.buildDocumentUriUsingTree(uri, child.id).toString())
-                    }
+            val source = documentKey(uri)
+            files.forEach { (child, name) ->
+                if (child != source && name.endsWith(".m3u8", true)) {
+                    siblings.add(DocumentsContract.buildDocumentUriUsingTree(uri, child.id).toString())
                 }
             }
             for (other in siblings) {
@@ -855,12 +863,7 @@ class DownloadsViewModel(
                     if (converted == null && isDocumentMissing(sibling)) continue
                     throw IOException("Unable to inspect shared download playlist")
                 }
-                if (converted == null) {
-                    tracks.removeAll(shared.segments.map { it.uri }.toSet())
-                    shared.initSegmentUri?.let(tracks::remove)
-                    continue
-                }
-                if (shared.segments.isEmpty()) return
+                if (shared.segments.isEmpty()) throw IOException("Unable to verify shared playlist tracks")
                 val inFolder = documentKey(other.toUri()) in files
                 val used = shared.segments.asSequence().map { it.uri } + listOfNotNull(shared.initSegmentUri)
                 for (path in used) {
@@ -870,18 +873,19 @@ class DownloadsViewModel(
                             val key = documentKey(track)
                             if (key in files) owned.add(key)
                         }
-                        track.scheme == null && inFolder -> relativeNames.add(track.lastPathSegment ?: return)
-                        else -> return
+                        track.scheme == null && inFolder -> relativeNames.add(
+                            track.lastPathSegment ?: throw IOException("Missing shared track name"),
+                        )
+                        else -> throw IOException("Unable to resolve shared track")
                     }
                 }
             }
-            if (converted != null) {
-                val source = documentKey(uri)
-                if (source in owned || files[source] in relativeNames) return
-                tracks.removeAll {
-                    val key = documentKey(it.toUri())
-                    key == source || key in owned || key !in files || files[key] in relativeNames
-                }
+            if (source in owned || files[source] in relativeNames) return
+            tracks.removeAll {
+                val track = it.toUri()
+                if (track.scheme != ContentResolver.SCHEME_CONTENT) return@removeAll true
+                val key = documentKey(track)
+                key == source || key in owned || key !in files || files[key] in relativeNames
             }
             deleteTracks(progress, tracks) { deleteDocument(it.toUri()) }
         }
@@ -890,9 +894,9 @@ class DownloadsViewModel(
 
     private suspend fun deleteFileMedia(
         file: File,
-        progress: OfflineVideo? = null,
-        converted: MediaPlaylist? = null,
-        retained: Set<File> = emptySet(),
+        progress: OfflineVideo?,
+        converted: MediaPlaylist?,
+        retained: Set<File>,
     ) {
         if (file.extension.equals("m3u8", true)) {
             if (Files.notExists(file.toPath())) return
@@ -906,13 +910,14 @@ class DownloadsViewModel(
             // A saved playlist in a different folder can reference tracks here by absolute or relative path.
             retained.filterTo(siblings) { it.extension.equals("m3u8", true) }
             for (other in siblings) {
+                if (converted == null && Files.notExists(other.toPath())) continue
                 val shared = other.inputStream().use(PlaylistUtils::parseMediaPlaylist)
-                if (converted != null && shared.segments.isEmpty()) return
+                if (shared.segments.isEmpty()) throw IOException("Unable to verify shared playlist tracks")
                 val parent = other.parentFile ?: throw IOException("Missing playlist directory")
                 tracks.removeAll(shared.segments.map { localFile(it.uri, parent) }.toSet())
                 shared.initSegmentUri?.let { tracks.remove(localFile(it, parent)) }
             }
-            if (converted != null) tracks.removeAll { it.parentFile != directory || it == file || it in retained }
+            tracks.removeAll { it.parentFile != directory || it == file || it in retained }
             deleteTracks(progress, tracks, ::deleteFile)
             deleteFile(file)
             // Only remove an empty directory, never unrelated files beside an imported playlist.
