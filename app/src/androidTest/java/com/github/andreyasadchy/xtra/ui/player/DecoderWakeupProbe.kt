@@ -143,10 +143,10 @@ internal class DecoderWakeupProbe(
             try {
                 val cpu = Debug.threadCpuTimeNanos()
                 val start = System.nanoTime()
+                pipeline?.submitted(start)
                 codec.releaseOutputBuffer(index, renderTimeStampNs)
                 val end = System.nanoTime()
                 val used = Debug.threadCpuTimeNanos() - cpu
-                pipeline?.submitted(start)
                 val elapsed = end - start
                 // Codec submission times and requested presentation times are distinct from
                 // actual presentation. Correlate with SurfaceFlinger on the monotonic clock.

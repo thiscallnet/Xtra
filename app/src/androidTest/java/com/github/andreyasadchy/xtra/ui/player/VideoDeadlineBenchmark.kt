@@ -365,7 +365,7 @@ class VideoDeadlineBenchmark {
                     val completed = if (live) {
                         firstFrame.await(20, TimeUnit.SECONDS) && !done.await(15, TimeUnit.SECONDS)
                     } else done.await(30, TimeUnit.SECONDS)
-                    val endNs = System.nanoTime()
+                    val endNs = stages?.stop() ?: System.nanoTime()
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
                     val readerStatus = chat?.joinLiveReader()
@@ -401,7 +401,9 @@ class VideoDeadlineBenchmark {
                             }
                             " callbackPriority=$callbackPriority queuePriority=$queuePriority"
                         }.orEmpty()
-                        val stagesReport = stages?.let { " pes=${setting.directPes} share=${setting.share}" + it.report() }.orEmpty()
+                        val stagesReport = stages?.let {
+                            " pes=${setting.directPes} share=${setting.share} pipelineUntil=endNs decoderUntil=release" + it.report()
+                        }.orEmpty()
                         Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling + stagesReport +
                             " capturedChat=${capture != null} extraEmotes=$stress")
                     }

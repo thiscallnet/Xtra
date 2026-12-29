@@ -207,7 +207,10 @@ internal class AnimatedChatWorkload(
             loadFailure?.let { throw it }
             val transport = if (incoming == null) "" else "${checkNotNull(readerStatus).getOrThrow()} queued=${incoming.queued} "
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
-                transport + (frames?.let { "sharedRecords=${it.recordings} sharedHits=${it.hits} " } ?: "") +
+                transport + (frames?.let {
+                    val status = if (it.hits == 0) "noHits" else "reused"
+                    "sharedRecords=${it.recordings} sharedHits=${it.hits} sharedStatus=$status "
+                } ?: "") +
                 "mainCpuMs=$mainCpuMs parentDraws=$parentDraws liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +

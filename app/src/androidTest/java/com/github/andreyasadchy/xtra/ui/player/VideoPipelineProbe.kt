@@ -30,6 +30,14 @@ internal class VideoPipelineProbe {
     private var singles = 0L
     private var merged = 0L
     private val latency = CodecLatency()
+    @Volatile private var recording = true
+
+    // Close admission before joining the live reader. Keep the loader and playback
+    // threads independent, and only inspect their counters after player release.
+    fun stop(): Long {
+        recording = false
+        return System.nanoTime()
+    }
 
     private class Gaps {
         private var last = 0L
@@ -59,7 +67,7 @@ internal class VideoPipelineProbe {
             val ts = factory.createExtractor(
                 uri, format, muxedCaptionFormats, timestampAdjuster, responseHeaders, sniffingExtractorInput, playerId,
             ) as? NativeTsExtractor ?: error("Pipeline benchmark requires native TS")
-            nativeExtractors++
+            if (recording) nativeExtractors++
             return object : HlsMediaChunkExtractor by ts {
                 private var previous: ExtractorInput? = null
                 private lateinit var observed: ExtractorInput
@@ -74,8 +82,11 @@ internal class VideoPipelineProbe {
                                     timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?,
                                 ) {
                                     track.sampleMetadata(timeUs, flags, size, offset, cryptoData)
-                                    samples.next(System.nanoTime())
-                                    Trace.setCounter("Xtra.sampleUs", timeUs)
+                                    val now = System.nanoTime()
+                                    if (recording) {
+                                        samples.next(now)
+                                        Trace.setCounter("Xtra.sampleUs", timeUs)
+                                    }
                                 }
                             }
                         }
@@ -91,8 +102,8 @@ internal class VideoPipelineProbe {
                                 Trace.beginSection("Xtra.tsRead")
                                 try {
                                     val n = super.read(buffer, offset, length)
-                                    if (n > 0) {
-                                        val now = System.nanoTime()
+                                    val now = System.nanoTime()
+                                    if (n > 0 && recording) {
                                         bytes += n
                                         reads.next(now)
                                         readWait = maxOf(readWait, now - start)
@@ -113,10 +124,13 @@ internal class VideoPipelineProbe {
                         return ts.read(observed)
                     } finally {
                         Trace.endSection()
-                        loaderCpu += Debug.threadCpuTimeNanos() - before
-                        starts += ts.directStarts - priorStarts
-                        singles += ts.directSingles - priorSingles
-                        merged += ts.mergedPackets - priorMerged
+                        val used = Debug.threadCpuTimeNanos() - before
+                        if (recording) {
+                            loaderCpu += used
+                            starts += ts.directStarts - priorStarts
+                            singles += ts.directSingles - priorSingles
+                            merged += ts.mergedPackets - priorMerged
+                        }
                     }
                 }
             }
@@ -124,18 +138,23 @@ internal class VideoPipelineProbe {
     }
 
     fun queued(pts: Long, now: Long) {
+        if (!recording) return
         inputs.next(now)
         latency.queue(pts, now)
         Trace.setCounter("Xtra.queueUs", pts)
     }
 
     fun output(pts: Long, now: Long) {
+        if (!recording) return
         outputs.next(now)
         latency.dequeue(pts, now)
         Trace.setCounter("Xtra.outputUs", pts)
     }
 
-    fun submitted(now: Long) = releases.next(now)
+    fun submitted(now: Long) {
+        if (recording) releases.next(now)
+    }
+
     fun reset() = latency.clear()
 
     fun report(): String {
@@ -144,10 +163,11 @@ internal class VideoPipelineProbe {
         }
         return " nativeTs=$nativeExtractors bytes=$bytes readPeakUs=${readWait / 1000} extractCpuUs=${loaderCpu / 1000}" +
             " merged=$merged directStarts=$starts singles=$singles" +
-            reads.report("read") + samples.report("sample") + inputs.report("input") + outputs.report("output") +
-            releases.report("submit") + latency.report()
+            reads.report("read") + samples.report("sample") + codecReport()
     }
 
+    internal fun codecReport() =
+        inputs.report("input") + outputs.report("output") + releases.report("submit") + latency.report()
 }
 
 /** Adapter input submission to output dequeue, including async queue and renderer scheduling.
@@ -172,7 +192,10 @@ internal class CodecLatency {
     }
 
     fun dequeue(timeUs: Long, now: Long) {
-        for (i in starts.indices) {
+        // The next overwrite slot is also the oldest possible retained input.
+        // Consume equal timestamps FIFO, even across the end of the array.
+        for (offset in starts.indices) {
+            val i = (cursor + offset) % starts.size
             val start = starts[i]
             if (start == 0L || pts[i] != timeUs) continue
             val elapsed = now - start

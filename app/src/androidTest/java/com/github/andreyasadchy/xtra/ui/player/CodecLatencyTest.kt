@@ -5,6 +5,21 @@ import org.junit.Test
 
 class CodecLatencyTest {
     @Test
+    fun duplicateTimestampsMatchOldestRetainedInputAcrossWrap() {
+        val probe = CodecLatency()
+        repeat(63) { probe.queue(it.toLong(), 1_000_000) }
+        probe.queue(100, 2_000_000) // Last slot
+        probe.queue(100, 9_000_000) // First slot
+        probe.dequeue(100, 10_000_000)
+        val first = probe.report()
+        assertTrue(first, first.contains("adapterP95Ms=8 adapterPeakUs=8000"))
+        probe.dequeue(100, 12_000_000)
+        val both = probe.report()
+        assertTrue(both, both.contains("ptsMatched=2 unmatchedInputs=63 unmatchedOutputs=0"))
+        assertTrue(both, both.contains("adapterP95Ms=8 adapterPeakUs=8000"))
+    }
+
+    @Test
     fun reorderedOutputsAreMatchedByTimestampAndFlushDiscardsOldInputs() {
         val probe = CodecLatency()
         probe.queue(100, 1_000_000)
