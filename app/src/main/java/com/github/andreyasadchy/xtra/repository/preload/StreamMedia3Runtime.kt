@@ -121,18 +121,18 @@ class StreamMedia3Runtime(
     ) {
         check(Looper.myLooper() == Looper.getMainLooper())
         if (configurationStore.current.fingerprint != config.fingerprint) return
-        // Check the actual source too. An entry can outlive its preload or
-        // still be waiting for its first completed stage.
-        if (getPreloadedMediaSource(login, url) != null) {
-            debug("selected_master_skipped_usable_source", login)
-            return
+        // The primary player may not exist yet, so the normal handoff lookup
+        // cannot tell us whether this source is already loading.
+        currentGeneration?.takeIf { it.configuration.fingerprint == config.fingerprint }?.let { generation ->
+            if (generation.entries[login.trim().lowercase()]?.url == url ||
+                generation.hlsFactory.hasFreshPreviewMaster(url)
+            ) return
         }
         prepareSelectedPlaylist(scope, url, config)
     }
 
     internal fun prepareSelectedPlaylist(scope: CoroutineScope, url: String, config: StreamPlaybackConfiguration) {
-        if (config.customStreamProxyEnabled || config.httpProxyServers.isNotEmpty() ||
-            !url.startsWith("https://usher.ttvnw.net/api/v2/channel/hls/")) return
+        if (!config.canHandoffMaster(url)) return
         selectedPlaylist.start(scope, url, config.fingerprint) { register ->
             StreamPlaybackNetwork(context, xtraModule, config, register)
                 .factory(StreamProxyState(), streamSource = true).createDataSource()
@@ -375,13 +375,14 @@ class StreamMedia3Runtime(
         val generation = ensureGeneration()
         val login = channelLogin.trim().lowercase()
         val contentMediaId = mediaId(generation.configuration, login, url)
-        return generation.hlsFactory.createLiveMediaItem(
+        val item = generation.hlsFactory.createLiveMediaItem(
             if (uniqueSourceInstance) sourceInstanceId(contentMediaId) else contentMediaId,
             url,
             title,
             channelName,
             channelLogo,
         )
+        return if (uniqueSourceInstance) item else item.buildUpon().setTag(StreamHlsMediaSourceFactory.LivePreview).build()
     }
 
     @Synchronized

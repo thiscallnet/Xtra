@@ -331,11 +331,8 @@ class StreamPreloadCoordinator(
         if (warm != null) {
             if (selected != null && miniPlayer) {
                 mediaPreloadRuntime?.prepareSelectedPlaylist(scope, warm, config)
-            } else if (selected != null && BuildConfig.DEBUG) {
-                // Compare both paths in one APK without changing release startup.
-                val overlap = Log.isLoggable("XtraWarmMaster", Log.VERBOSE)
-                debug("selected_master_overlap=$overlap", login)
-                if (overlap) selected.whenInflated {
+            } else if (selected != null) {
+                selected.whenInflated {
                     if (configurationStore.current.fingerprint == config.fingerprint) {
                         mediaPreloadRuntime?.prepareSelectedMasterIfNeeded(scope, login, warm, config)
                     }

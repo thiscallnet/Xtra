@@ -215,6 +215,7 @@ class TwitchHlsPlaylistParserFactory(
     private val continuityStore: TwitchHlsPlaylistContinuityStore = TwitchHlsPlaylistContinuityStore(),
     private val preferInitialVariant: ((Format) -> Boolean)? = null,
     private val onSourcePlaylist: ((Uri, HlsPlaylist, Boolean) -> Unit)? = null,
+    private val onMasterParsed: ((Uri, String) -> Unit)? = null,
 ) : HlsPlaylistParserFactory {
 
     private val delegate = DefaultHlsPlaylistParserFactory()
@@ -316,6 +317,7 @@ class TwitchHlsPlaylistParserFactory(
                 playlistUri = uri,
             )
             onSourcePlaylist?.invoke(uri, source, finalAdaptation.diagnostics.twitchPrefetchTranslated)
+            if (parsed is HlsMultivariantPlaylist) onMasterParsed?.invoke(uri, raw)
             var compatible = transform(uri, source)
             // The controlled feed rebuilds the segment list and can renumber the window.
             // Promote on the exact timeline Media3 sees, after filtering and rebasing.

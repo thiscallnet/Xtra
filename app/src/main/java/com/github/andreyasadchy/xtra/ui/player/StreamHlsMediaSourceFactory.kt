@@ -39,6 +39,7 @@ import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistContinuityStore
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistDiagnostics
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
 import com.github.andreyasadchy.xtra.player.hls.ProbedPlaylistDataSource
+import com.github.andreyasadchy.xtra.player.hls.PreviewMasters
 import com.github.andreyasadchy.xtra.player.hls.ControlledVaftPlaylist
 import com.github.andreyasadchy.xtra.player.hls.HiddenStreamAudioPlaylist
 import com.github.andreyasadchy.xtra.player.hls.HlsLoadTrace
@@ -193,6 +194,9 @@ class StreamHlsMediaSourceFactory(
     private val sourceDataSourceFactories = ConcurrentHashMap<String, DataSource.Factory>()
     private val timelineContinuityStoresByMediaId = ConcurrentHashMap<String, TwitchHlsPlaylistContinuityStore>()
     private val renditionFormats = ConcurrentHashMap<String, androidx.media3.common.Format>()
+    private val previewMasters = PreviewMasters()
+    internal object LivePreview
+    internal fun hasFreshPreviewMaster(url: String) = previewMasters.hasFresh(url.toUri())
     private val defaultMediaSourceFactory by lazy {
         DefaultMediaSourceFactory(DefaultDataSource.Factory(context, dataSourceFactory(StreamProxyState(), streamSource = false)))
     }
@@ -230,12 +234,21 @@ class StreamHlsMediaSourceFactory(
             ControlledVaftPlaylist(context, xtraModule, networkFactory, channel, renditionFormats, configuration.lowLatency)
         } else null
         state.controlledPlaylist = controlled
+        val preview = mediaItem.localConfiguration?.tag === LivePreview
+        val directMaster = mediaItem.localConfiguration?.uri?.takeIf {
+            streamSource && channel != null && configuration.canHandoffMaster(it.toString())
+        }
         val handoffFactory = if (mediaItem.mediaId.startsWith("vaft-source:")) {
             DataSource.Factory { ProbedPlaylistDataSource(networkFactory.createDataSource()) }
+        } else if (preview) {
+            networkFactory
         } else if (streamSource && channel != null) {
-            xtraModule.streamMedia3Runtime.selectedPlaylist.forSource(
+            val selected = xtraModule.streamMedia3Runtime.selectedPlaylist.forSource(
                 networkFactory, mediaItem.localConfiguration?.uri, configuration.fingerprint,
             )
+            if (selected === networkFactory && initialQuality != null && directMaster != null) {
+                previewMasters.forPlayback(directMaster, selected)
+            } else selected
         } else networkFactory
         val vodId = if (!streamSource) VodPlaybackIndex.videoId(mediaItem.mediaId) else null
         val sourceDataSourceFactory = DefaultDataSource.Factory(
@@ -267,6 +280,9 @@ class StreamHlsMediaSourceFactory(
                         { format -> format.label.equals(quality.name, ignoreCase = true) && quality.matches(format) }
                     },
                     onSourcePlaylist = hiddenAudio?.let { it::observe },
+                    onMasterParsed = if (preview && directMaster != null) { uri, raw ->
+                        if (uri == directMaster) previewMasters.remember(uri, raw)
+                    } else null,
                     transform = { uri, parsed ->
                         previewPolicy?.onPlaylistParsed()
                         controlled?.transform(uri, parsed) ?: parsed
