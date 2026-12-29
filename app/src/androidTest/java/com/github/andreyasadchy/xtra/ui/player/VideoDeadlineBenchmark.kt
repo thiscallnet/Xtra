@@ -42,6 +42,7 @@ import org.junit.Test
  * handoffBenchmark compares video wakeups and release lead with animated chat and unchanged audio.
  * Add handoffLive true with videoChannel for one network smoke test per case, not a paired replay.
  * adaptiveHandoff true selects incremental wakeup, backpressure and frame feedback experiments.
+ * deadlineHandoff true compares default, Media3 and bounded deadlines on frozen replay with animated chat.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -52,7 +53,17 @@ class VideoDeadlineBenchmark {
         val chat: Boolean = false,
         val thresholdUs: Long? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
+        val policy: VideoDeadlinePolicy = if (deadlines) VideoDeadlinePolicy.MEDIA3 else VideoDeadlinePolicy.DEFAULT,
     )
+
+    private fun deadlineRuns(): List<Run> {
+        val cases = VideoDeadlinePolicy.entries.map { policy ->
+            Run(chat = true, deadlines = policy != VideoDeadlinePolicy.DEFAULT,
+                handoff = SurfaceHandoffProbe.Mode.CONTROL, policy = policy)
+        }
+        // Warm each mode, then balance both position and order within blocks.
+        return cases + listOf(0, 1, 2, 1, 2, 0, 2, 0, 1, 0, 2, 1, 2, 1, 0, 1, 0, 2).map { cases[it] }
+    }
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
         val cases = if (adaptive) listOf(
@@ -124,7 +135,9 @@ class VideoDeadlineBenchmark {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("videoBenchmark") == "true")
         val adaptive = args.getString("adaptiveHandoff") == "true"
-        val handoff = adaptive || args.getString("handoffBenchmark") == "true"
+        val deadlineComparison = args.getString("deadlineHandoff") == "true"
+        val handoff = deadlineComparison || adaptive || args.getString("handoffBenchmark") == "true"
+        require(!deadlineComparison || (!adaptive && args.getString("handoffLive") != "true"))
         val live = args.getString("handoffLive") == "true"
         require(!live || (handoff && !args.getString("videoChannel").isNullOrBlank()))
         val pacing = handoff || args.getString("pacingBenchmark") == "true"
@@ -153,9 +166,11 @@ class VideoDeadlineBenchmark {
                     } else display.widthPixels
                     it.root.addView(surface, width, width * 9 / 16)
                 }
-                val warmups = if (live) 0 else if (handoff) 4 else if (compareQueues) 3 else 2
+                val handoffModes = if (deadlineComparison) 3 else 4
+                val warmups = if (live) 0 else if (handoff) handoffModes else if (compareQueues) 3 else 2
                 val settings = when {
                     live -> handoffRuns(adaptive).take(4)
+                    deadlineComparison -> deadlineRuns()
                     handoff -> handoffRuns(adaptive)
                     else -> runs(compareQueues, pacing)
                 }
@@ -170,6 +185,9 @@ class VideoDeadlineBenchmark {
                     var rebuffers = 0
                     var failure: PlaybackException? = null
                     val calls = AtomicInteger()
+                    var requests = 0
+                    var longerThanPoll = 0
+                    var maxRequestUs = 0L
                     lateinit var player: ExoPlayer
                     val startNs = System.nanoTime()
                     val start = SystemClock.elapsedRealtime()
@@ -198,6 +216,16 @@ class VideoDeadlineBenchmark {
                                 )
                                 for (i in first until out.size) {
                                     out[i] = object : ForwardingRenderer(out[i]) {
+                                        override fun getDurationToProgressUs(positionUs: Long, elapsedRealtimeUs: Long): Long {
+                                            val duration = super.getDurationToProgressUs(positionUs, elapsedRealtimeUs)
+                                            if (deadlineComparison && state == Renderer.STATE_STARTED) {
+                                                requests++
+                                                if (duration > 10_000L) longerThanPoll++
+                                                maxRequestUs = maxOf(maxRequestUs, duration)
+                                            }
+                                            return duration
+                                        }
+
                                         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
                                             calls.incrementAndGet()
                                             probe?.beforeRender()
@@ -208,7 +236,7 @@ class VideoDeadlineBenchmark {
                             }
                         }
                         factory.enableNativePlayback()
-                        factory.useVideoDeadlines = deadlines
+                        factory.videoDeadlines = setting.policy
                         if (pacing) {
                             factory.traceVideoPacing = !handoff
                             if (threshold != null) factory.videoEarlySchedulingThresholdUs = threshold
@@ -274,7 +302,10 @@ class VideoDeadlineBenchmark {
                             player.release()
                         }
                         // Live playback can still be releasing output until the playback thread stops.
-                        Log.i("VideoBench", result + probe?.report().orEmpty())
+                        val scheduling = if (deadlineComparison) {
+                            " policy=${setting.policy} requests=$requests over10ms=$longerThanPoll maxRequestUs=$maxRequestUs"
+                        } else ""
+                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling)
                     }
                 }
             }
