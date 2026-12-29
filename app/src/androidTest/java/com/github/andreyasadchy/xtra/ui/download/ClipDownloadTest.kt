@@ -29,6 +29,7 @@ import java.io.File
 import java.io.IOException
 import java.net.InetAddress
 import java.net.ServerSocket
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 class ClipDownloadTest {
@@ -145,6 +146,15 @@ class ClipDownloadTest {
     @SuppressLint("NewApi")
     private fun responses(library: String?) = runBlocking(Dispatchers.IO) {
         if (library != null) check(module.httpEngine.value != null)
+        val timeouts = AtomicReference<List<Int>>()
+        val client = lazy {
+            module.okHttpClient.value.forVideoDownloads().newBuilder()
+                .addInterceptor { chain ->
+                    timeouts.set(listOf(chain.connectTimeoutMillis(), chain.readTimeoutMillis(), chain.writeTimeoutMillis()))
+                    chain.proceed(chain.request())
+                }
+                .build()
+        }
         val prior = folder.newFile("clip.mp4").apply { writeText("prior") }
         suspend fun request(status: Int, body: String, length: Int = body.length, closeFailure: Boolean = false) {
             val video = OfflineVideo(clipId = "clip", downloadPath = folder.root.path).register()
@@ -171,7 +181,7 @@ class ClipDownloadTest {
                                 val sink = if (closeFailure) object : ByteArrayOutputStream() {
                                     override fun close() = throw IOException("close failed")
                                 } else output
-                                module.streamClip("http://127.0.0.1:${server.localPort}/clip", library, sink, 5000L)
+                                module.streamClip("http://127.0.0.1:${server.localPort}/clip", library, client, sink, 5000L)
                             }
                         }
                     }
@@ -201,5 +211,7 @@ class ClipDownloadTest {
         request(200, "short", 10)
         if (library != null) request(200, "clip", closeFailure = true)
         request(200, "clip")
+        assertEquals(library == null, client.isInitialized())
+        if (library == null) assertEquals(listOf(300_000, 300_000, 300_000), timeouts.get())
     }
 }

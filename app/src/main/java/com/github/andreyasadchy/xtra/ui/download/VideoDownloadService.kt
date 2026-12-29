@@ -59,6 +59,7 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileInputStream
@@ -67,6 +68,12 @@ import java.io.IOException
 import java.io.OutputStream
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.cancellation.CancellationException
+
+internal fun OkHttpClient.forVideoDownloads(): OkHttpClient = newBuilder()
+    .connectTimeout(5, TimeUnit.MINUTES)
+    .writeTimeout(5, TimeUnit.MINUTES)
+    .readTimeout(5, TimeUnit.MINUTES)
+    .build()
 
 class VideoDownloadService : LifecycleService() {
 
@@ -141,13 +148,7 @@ class VideoDownloadService : LifecycleService() {
     }
 
     lateinit var xtraModule: XtraModule
-    private val okHttpClient = lazy {
-        xtraModule.okHttpClient.value.newBuilder().apply {
-            connectTimeout(5, TimeUnit.MINUTES)
-            writeTimeout(5, TimeUnit.MINUTES)
-            readTimeout(5, TimeUnit.MINUTES)
-        }.build()
-    }
+    private val okHttpClient = lazy { xtraModule.okHttpClient.value.forVideoDownloads() }
 
     private var notificationManager: NotificationManager? = null
     private val staging by lazy { VodStaging(noBackupFilesDir) }
@@ -521,7 +522,7 @@ class VideoDownloadService : LifecycleService() {
         val job = launch(Dispatchers.IO) {
             if (downloadProgress.progress < downloadProgress.maxProgress || offlineVideo.url.isNullOrBlank()) {
                 checkpoints.saveClip(xtraModule.offlineVideosRepository, contentResolver, offlineVideo, downloadProgress) { output ->
-                    xtraModule.streamClip(sourceUrl, networkLibrary, output, HTTP_TIMEOUT)
+                    xtraModule.streamClip(sourceUrl, networkLibrary, okHttpClient, output, HTTP_TIMEOUT)
                 }
                 listener?.update(downloadProgress)
                 sendNotification(offlineVideo, downloadProgress)

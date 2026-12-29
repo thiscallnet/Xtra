@@ -13,6 +13,7 @@ import com.github.andreyasadchy.xtra.util.DownloadStorageException
 import com.github.andreyasadchy.xtra.util.NetworkUtils
 import com.github.andreyasadchy.xtra.util.NetworkUtils.executeAsync
 import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.IOException
@@ -67,12 +68,13 @@ private fun checkClipStatus(status: Int) {
 internal suspend fun XtraModule.streamClip(
     url: String,
     networkLibrary: String?,
+    client: Lazy<OkHttpClient>,
     output: OutputStream,
     timeoutMs: Long,
 ): Long {
     val engine = if (networkLibrary == C.HTTP_ENGINE) httpEngine.value else null
     if (engine == null) {
-        return okHttpClient.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
+        return client.value.newCall(Request.Builder().url(url).build()).executeAsync().use { response ->
             checkClipStatus(response.code)
             val length = response.body.contentLength()
             if (length > NetworkUtils.MAX_STREAM_BYTES) throw IOException("Clip exceeds download limit")
