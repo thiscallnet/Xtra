@@ -7,6 +7,17 @@ kotlin {
     jvmToolchain(21)
 }
 
+// Glide indexes classes in Gradle's dependency cache. KSP cannot make those
+// paths relative to this module across Windows drives. Apply the override
+// after KSP registers its variant tasks and sets their incremental defaults.
+if (projectDir.toPath().root != gradle.gradleUserHomeDir.toPath().root) {
+    afterEvaluate {
+        tasks.withType<com.google.devtools.ksp.gradle.KspAATask>().configureEach {
+            kspConfig.incremental.set(false)
+        }
+    }
+}
+
 android {
     namespace = "com.github.andreyasadchy.xtra.glide"
     compileSdk = 37

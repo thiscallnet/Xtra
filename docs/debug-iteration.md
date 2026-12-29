@@ -6,6 +6,7 @@ On Windows, run the following commands from the repository root.
 | Stage | When to use it | Work requested |
 | --- | --- | --- |
 | Apk (default) | Running the app | Debug app APK |
+| Prime | Before editing a fresh worktree when you have time for setup | Debug app APK with locally generated app DEX |
 | Compile | Early Kotlin feedback | Compile app Kotlin and prerequisites |
 | Unit | Logic changes | Debug JVM tests, optionally by class or method |
 | Device | Preparing a device run | Debug app and instrumentation APKs in one invocation |
@@ -38,6 +39,18 @@ edit Kotlin, try `-Stage Compile` on the unchanged worktree first. Look for
 baseline for the next incremental compile. It still leaves DEX generation
 and packaging for the first APK build. Skip this step if the base revision
 is unlikely to be cached or you only need one build.
+
+If you want the first edited APK quickly and can build while reading the
+code, run `.\tools\build-debug.ps1 -Stage Prime` **once before editing** in
+the fresh worktree. Then use the default build for each edit. Use the same
+ABI throughout. Prime replaces the optional Compile step above.
+
+Restoring DEX files from Gradle's cache leaves out local state used for
+incremental dexing. Prime forces just `:app:dexBuilderDebug` to run locally
+while allowing Kotlin and other tasks to use the cache. This moves the full
+DEX pass into setup. Total build time can be similar or longer. Skip Prime
+if you need the unchanged APK quickly or have already built local DEX.
+Repeating Prime forces another full pass.
 
 ## Windows debug APKs
 

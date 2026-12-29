@@ -8,15 +8,17 @@
     $tasks = .\tools\debug-tasks.ps1 -Stage Verify
     .\gradlew.bat @tasks
 .DESCRIPTION
-    Returns arguments only. Compile checks Kotlin without packaging. Unit runs
-    JVM tests, optionally filtered. Device builds the app and instrumentation
-    APKs together. Verify runs all debug JVM tests and builds both APKs.
+    Returns arguments only. Prime forces local app dexing and builds an APK.
+    Use it once before editing a fresh worktree. Compile checks Kotlin without
+    packaging. Unit runs JVM tests, optionally filtered. Device builds the app
+    and instrumentation APKs together. Verify runs all debug JVM tests and
+    builds both APKs.
     Device and Verify do not install or run anything on a connected device.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
-    [ValidateSet('Apk', 'Compile', 'Unit', 'Device', 'Verify')]
+    [ValidateSet('Apk', 'Prime', 'Compile', 'Unit', 'Device', 'Verify')]
     [string]$Stage,
 
     [ValidateNotNullOrEmpty()]
@@ -29,6 +31,8 @@ if ($Tests -and $Stage -ne 'Unit') {
 
 switch ($Stage) {
     'Apk' { ':app:assembleDebug' }
+    # Keep --rerun scoped to DEX. Kotlin and other tasks can still hit the build cache.
+    'Prime' { ':app:dexBuilderDebug'; '--rerun'; ':app:assembleDebug' }
     'Compile' { ':app:compileDebugKotlin' }
     'Unit' {
         foreach ($pattern in $Tests) {
