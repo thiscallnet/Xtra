@@ -3,11 +3,11 @@ package com.github.andreyasadchy.xtra.ui.player
 import android.content.Context
 import android.graphics.Outline
 import android.util.AttributeSet
+import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
-import android.widget.TextView
 import androidx.annotation.OptIn
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -19,8 +19,8 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.databinding.ViewVaftAdPreviewBinding
 import com.github.andreyasadchy.xtra.repository.preload.StreamMedia3Runtime
 import com.github.andreyasadchy.xtra.ui.view.PlayerLayout
 import com.github.andreyasadchy.xtra.util.C
@@ -40,8 +40,10 @@ class VaftAdPreviewView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
 ) : FrameLayout(context, attrs, defStyleAttr) {
-    private val playerView: PlayerView
-    private val label: TextView
+    // The host exists on every player screen. Only a visible ad preview needs a second PlayerView.
+    private val binding by lazy(LazyThreadSafetyMode.NONE) {
+        ViewVaftAdPreviewBinding.inflate(LayoutInflater.from(context), this)
+    }
     private val marginPx = (MARGIN_DP * resources.displayMetrics.density).toInt()
     private val touchSlop = TOUCH_SLOP_DP * resources.displayMetrics.density
     private var runtime: StreamMedia3Runtime? = null
@@ -58,18 +60,15 @@ class VaftAdPreviewView @JvmOverloads constructor(
 
     private val playerListener = object : Player.Listener {
         override fun onPlayerError(error: PlaybackException) {
-            label.setText(R.string.vaft_ad_preview_unavailable)
+            binding.vaftAdPreviewLabel.setText(R.string.vaft_ad_preview_unavailable)
         }
 
         override fun onRenderedFirstFrame() {
-            label.setText(R.string.vaft_ad_preview_label)
+            binding.vaftAdPreviewLabel.setText(R.string.vaft_ad_preview_label)
         }
     }
 
     init {
-        inflate(context, R.layout.view_vaft_ad_preview, this)
-        playerView = findViewById(R.id.vaftAdPreviewPlayer)
-        label = findViewById(R.id.vaftAdPreviewLabel)
         setBackgroundResource(R.drawable.vaft_ad_preview_background)
         val radius = 6 * resources.displayMetrics.density
         outlineProvider = object : ViewOutlineProvider() {
@@ -91,7 +90,7 @@ class VaftAdPreviewView @JvmOverloads constructor(
         sourceUri = uri
         val id = "$MEDIA_ID_PREFIX${UUID.randomUUID()}"
         mediaId = id
-        label.setText(R.string.vaft_ad_preview_label)
+        binding.vaftAdPreviewLabel.setText(R.string.vaft_ad_preview_label)
         val preview = runtime.buildPreviewPlayer(
             context,
             TrackSelectionParameters.Builder(context)
@@ -100,7 +99,7 @@ class VaftAdPreviewView @JvmOverloads constructor(
                 .build(),
         )
         preview.addListener(playerListener)
-        playerView.player = preview
+        binding.vaftAdPreviewPlayer.player = preview
         player = preview
         preview.setMediaItem(
             MediaItem.Builder()
@@ -134,7 +133,7 @@ class VaftAdPreviewView @JvmOverloads constructor(
         removeCallbacks(delayedRelease)
         player?.let { preview ->
             preview.removeListener(playerListener)
-            playerView.player = null
+            binding.vaftAdPreviewPlayer.player = null
             runCatching { preview.stop() }
             runCatching { preview.release() }
         }
