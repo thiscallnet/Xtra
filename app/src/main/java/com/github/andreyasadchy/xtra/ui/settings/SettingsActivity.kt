@@ -254,7 +254,7 @@ class SettingsActivity : AppCompatActivity() {
         val listAdapter = SettingsDragListAdapter()
         listAdapter.minimumVisibleItems = minimumVisibleItemsForPreference(prefKey)
         listAdapter.showTopBarToggle = prefKey == C.UI_NAVIGATION_TAB_LIST &&
-            !isTelevision() && resources.configuration.smallestScreenWidthDp < 600
+            !usesNavigationRail(isTelevision(), resources.configuration.smallestScreenWidthDp)
         listAdapter.maxTopBarItems = maxTopNavigationTabs(resources.configuration.screenWidthDp)
         ensureMinimumVisibleItems(list, listAdapter.minimumVisibleItems)
         if (showDefaultSelector) promoteDefaultToVisible(list)

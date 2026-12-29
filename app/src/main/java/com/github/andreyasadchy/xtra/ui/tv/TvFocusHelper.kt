@@ -28,11 +28,12 @@ object TvFocusHelper {
 
     /** Built after hiding secondary actions. Only share positions within this synchronous dispatch. */
     internal class VisualFocus(private val root: ViewGroup, candidates: List<View>) {
-        val firstCandidate = candidates.firstOrNull()
         private val visible = candidates.filter { view ->
             view.isShown && view.visibility == View.VISIBLE && view.isEnabled && view.isFocusable &&
                 view.width > 0 && view.height > 0
         }
+
+        val firstCandidate = visible.firstOrNull()
 
         private val locations = visible.associateWith { view ->
             val location = IntArray(2)

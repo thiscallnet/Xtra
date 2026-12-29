@@ -683,13 +683,14 @@ class PlayerHudLayout @JvmOverloads constructor(
         val raw = clampEditorPlacement(id, requested)
         if (!raw.enabled) return raw
         val rawProfile = editorProfileWith(id, raw)
-        if (editorProfileIsLegal(rawProfile, affectedIds = setOf(id))) return raw
+        val rawElements = editorElements(rawProfile)
+        if (editorProfileIsLegal(rawProfile, affectedIds = setOf(id), elements = rawElements)) return raw
 
         val safe = safeRect(width.toFloat(), height.toFloat())
         val maximumCorrection = EDITOR_MAX_AUTONUDGE_DP * density
         val gap = EDITOR_AUTONUDGE_GAP_DP * density
         val bottomLimit = safe.bottom - editorBottomClearance
-        val rawRect = editorElements(rawProfile).firstOrNull { it.id == id }?.visualRect ?: return null
+        val rawRect = rawElements.firstOrNull { it.id == id }?.visualRect ?: return null
         val startRect = dragStart?.let { start ->
             editorElements(editorProfileWith(id, start)).firstOrNull { it.id == id }?.visualRect
         }
@@ -700,9 +701,9 @@ class PlayerHudLayout @JvmOverloads constructor(
 
         data class Candidate(
             val placement: HudPlacement,
-            val profile: HudProfile,
             val element: ResolvedHudElement,
-            val blockers: Set<HudElementId>,
+            val blockers: List<ResolvedHudElement>,
+            val legal: Boolean,
             val bottomViolation: Boolean,
             val correctionDistance: Float,
             val intentPenalty: Int,
@@ -729,16 +730,20 @@ class PlayerHudLayout @JvmOverloads constructor(
         fun candidate(placement: HudPlacement): Candidate? {
             val clamped = clampEditorPlacement(id, placement.copy(enabled = true))
             val profile = editorProfileWith(id, clamped)
-            val element = editorElements(profile).firstOrNull { it.id == id } ?: return null
+            // This trial uses one unpacked layout. Keep only the selected control
+            // and its blockers while the breadth-first search visits other trials.
+            val elements = editorElements(profile)
+            val element = elements.firstOrNull { it.id == id } ?: return null
             val correctionX = element.visualRect.centerX - rawRect.centerX
             val correctionY = element.visualRect.centerY - rawRect.centerY
             val distance = kotlin.math.sqrt(correctionX * correctionX + correctionY * correctionY)
             if (distance > maximumCorrection + 0.5f) return null
+            val blockers = elements.filter { it.id != id && it.visualRect.overlaps(element.visualRect) }
             return Candidate(
                 placement = clamped,
-                profile = profile,
                 element = element,
-                blockers = editorCollisionIds(id, clamped, profile),
+                blockers = blockers,
+                legal = blockers.isEmpty() && editorProfileIsLegal(profile, affectedIds = setOf(id), elements = elements),
                 bottomViolation = element.visualRect.bottom > bottomLimit + 0.5f,
                 correctionDistance = distance,
                 intentPenalty = intentPenalty(correctionX, correctionY),
@@ -752,8 +757,7 @@ class PlayerHudLayout @JvmOverloads constructor(
         )
 
         fun isLegal(value: Candidate): Boolean =
-            !value.bottomViolation && value.blockers.isEmpty() &&
-                editorProfileIsLegal(value.profile, affectedIds = setOf(id))
+            !value.bottomViolation && value.legal
 
         fun translated(value: Candidate, dx: Float, dy: Float): Candidate? {
             if (dx == 0f && dy == 0f) return null
@@ -767,8 +771,7 @@ class PlayerHudLayout @JvmOverloads constructor(
 
         fun neighbors(value: Candidate): List<Candidate> {
             val result = mutableListOf<Candidate>()
-            value.blockers.forEach { blockerId ->
-                val blocker = editorElements(value.profile).firstOrNull { it.id == blockerId } ?: return@forEach
+            value.blockers.forEach { blocker ->
                 val selected = value.element.visualRect
                 val blockerRect = blocker.visualRect
                 result += listOfNotNull(
@@ -1021,9 +1024,9 @@ class PlayerHudLayout @JvmOverloads constructor(
         candidateProfile: HudProfile,
         selectedId: HudElementId? = null,
         affectedIds: Set<HudElementId>? = null,
+        elements: List<ResolvedHudElement> = editorElements(candidateProfile),
     ): Boolean {
         val safe = safeRect(width.toFloat(), height.toFloat())
-        val elements = editorElements(candidateProfile)
         if (selectedId != null) {
             val selected = elements.firstOrNull { it.id == selectedId } ?: return false
             if (!selected.visualRect.isInside(safe) || editorViolatesBottomChrome(selected) ||

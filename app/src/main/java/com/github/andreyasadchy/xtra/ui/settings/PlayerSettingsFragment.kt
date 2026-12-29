@@ -1,8 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import android.text.InputType
 import android.util.AttributeSet
@@ -86,7 +84,7 @@ class PlayerSettingsFragment : MaterialPreferenceFragment() {
             findNavController().navigate(R.id.action_global_systemMediaNotificationSettingsFragment)
             true
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || !requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+        if (!requireContext().supportsPlayerPip()) {
             findPreference<SwitchPreferenceCompat>(C.PLAYER_PICTURE_IN_PICTURE)?.isVisible = false
             findPreference<SwitchPreferenceCompat>(C.PLAYER_PIP_CHAT)?.isVisible = false
             findPreference<SwitchPreferenceCompat>(C.PLAYER_KEEP_PLAYING_AFTER_PIP_CLOSED)?.isVisible = false

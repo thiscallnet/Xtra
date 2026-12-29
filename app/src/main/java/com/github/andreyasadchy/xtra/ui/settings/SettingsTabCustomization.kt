@@ -123,3 +123,8 @@ internal fun setDefaultItem(items: List<SettingsDragListItem>, item: SettingsDra
     items.forEach { it.default = it === item }
     item.enabled = true
 }
+
+internal fun usesNavigationRail(tv: Boolean, smallestWidthDp: Int) = tv || smallestWidthDp >= 600
+
+internal fun <T> topNavigationItems(canonical: List<T>, rail: Boolean, widthDp: Int, pinned: (T) -> Boolean): List<T> =
+    if (rail) emptyList() else canonical.filter(pinned).take(maxTopNavigationTabs(widthDp))

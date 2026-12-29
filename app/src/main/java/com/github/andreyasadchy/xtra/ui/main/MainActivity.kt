@@ -21,6 +21,8 @@ import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
+import com.github.andreyasadchy.xtra.ui.settings.topNavigationItems
+import com.github.andreyasadchy.xtra.ui.settings.usesNavigationRail
 import android.os.Bundle
 import android.os.PowerManager
 import android.os.SystemClock
@@ -250,11 +252,11 @@ class MainActivity : AppCompatActivity() {
         if (useNavigationRail) rail.tvNavRail else binding.navBar
 
     private fun updateNavigationPresentation(configuration: Configuration) {
-        useNavigationRail = isTv || configuration.smallestScreenWidthDp >= 600
+        useNavigationRail = usesNavigationRail(isTv, configuration.smallestScreenWidthDp)
         val showNavigation = isTv || hasNavigationDestinations
-        topNavigationDestinations = ROOT_NAVIGATION_DESTINATIONS.filter {
-            !useNavigationRail && it.key in configuredTopNavigationKeys
-        }.take(com.github.andreyasadchy.xtra.ui.settings.maxTopNavigationTabs(configuration.screenWidthDp))
+        topNavigationDestinations = topNavigationItems(
+            ROOT_NAVIGATION_DESTINATIONS, useNavigationRail, configuration.screenWidthDp,
+        ) { it.key in configuredTopNavigationKeys }
         phoneBottomNavigationDestinations = enabledNavigationDestinations.filterNot {
             it in topNavigationDestinations
         }
@@ -1174,14 +1176,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         bindVisibleToolbarMenu()
-        if (prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) && !LiveNotificationScheduler.canPostNotifications(this)) {
-            prefs.edit { putBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) }
-            LiveNotificationScheduler.refresh(this)
-        }
-        if (prefs.getBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false) &&
+        val disableLive = prefs.getBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false) &&
+            !LiveNotificationScheduler.canPostNotifications(this)
+        val disableStreak = prefs.getBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false) &&
             !LiveNotificationScheduler.canPostWatchStreakNotifications(this)
-        ) {
-            prefs.edit { putBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false) }
+        if (disableLive || disableStreak) {
+            prefs.edit {
+                if (disableLive) putBoolean(C.LIVE_NOTIFICATIONS_ENABLED, false)
+                if (disableStreak) putBoolean(C.WATCH_STREAK_PROTECTION_ENABLED, false)
+            }
             LiveNotificationScheduler.refresh(this)
         }
         updateRepository.resumePendingInstall()

@@ -36,6 +36,11 @@ class TvFocusGeometryTest {
                         layout(x, y, x + 20, y + 20)
                     }
                 }
+                controls[0].visibility = View.GONE
+                controls[1].isEnabled = false
+                assertSame(controls[2], TvFocusHelper.VisualFocus(root, controls).firstCandidate)
+                controls[0].visibility = View.VISIBLE
+                controls[1].isEnabled = true
                 fun press(key: Int, action: Int = KeyEvent.ACTION_DOWN): View? {
                     controls.forEach { it.reads = 0 }
                     val focus = TvFocusHelper.VisualFocus(root, controls)

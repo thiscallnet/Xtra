@@ -1,7 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.settings
 
 import android.content.Intent
-import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
@@ -54,7 +53,7 @@ class ThemeSettingsFragment : MaterialPreferenceFragment() {
             requireActivity().recreate()
             true
         }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+        if (!supportsDeviceColors()) {
             findPreference<SwitchPreferenceCompat>(C.SETTINGS_DEVICE_COLORS)?.isVisible = false
         }
         findPreference<ListPreference>(C.SETTINGS_THEME_MODE)?.onPreferenceChangeListener = changeListener

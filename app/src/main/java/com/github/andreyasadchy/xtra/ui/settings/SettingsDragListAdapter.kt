@@ -114,6 +114,9 @@ class SettingsDragListAdapter : ListAdapter<SettingsDragListItem, SettingsDragLi
                     dragging
                 }
                 text.text = item.text
+                val defaultSelector = cycleGroup == null && setDefault != null
+                root.isSelected = isTv && defaultSelector && item.default
+                setAsDefault.isSelected = defaultSelector && item.default
                 topBarToggle.visibility = if (showTopBarToggle) View.VISIBLE else View.GONE
                 topBarToggle.isSelected = item.topBar
                 val topBarFull = !item.topBar && currentList.count { it.topBar } >= maxTopBarItems
@@ -151,6 +154,8 @@ class SettingsDragListAdapter : ListAdapter<SettingsDragListItem, SettingsDragLi
                         if (item.group == "quick") R.drawable.baseline_home_black_24 else R.drawable.outline_home_black_24
                     )
                 } else if (setDefault != null) {
+                    val label = if (item.default) R.string.settings_color_picker_default else R.string.set_as_default
+                    setAsDefault.contentDescription = "${item.text}, ${root.context.getString(label)}"
                     setAsDefault.visibility = View.VISIBLE
                     checkBox.visibility = View.GONE
                     setAsDefault.setOnClickListener {
