@@ -8,9 +8,10 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.ThrowingRunnable
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.function.LongSupplier
 
 /** Playback-thread state. Only the two availability counters cross codec callback threads. */
-internal class DecoderWakeupProbe(private val gate: Boolean) {
+internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: LongSupplier = LongSupplier(System::nanoTime)) {
     private val audio = AtomicInteger()
     private val video = AtomicInteger()
     private var videoInstances = 0
@@ -43,7 +44,7 @@ internal class DecoderWakeupProbe(private val gate: Boolean) {
         }
     }
 
-    private inner class ObservedCodec(
+    internal inner class ObservedCodec(
         private val codec: MediaCodecAdapter,
         private val isVideo: Boolean,
     ) : MediaCodecAdapter by codec {
@@ -72,10 +73,10 @@ internal class DecoderWakeupProbe(private val gate: Boolean) {
         override fun dequeueInputBufferIndex(): Int {
             if (!isVideo) return codec.dequeueInputBufferIndex()
             // Snapshot before dequeue so a notification racing a failed poll allows a retry.
-            val now = System.nanoTime()
+            val now = clock.asLong
             val audioCount = audio.get()
             val videoCount = video.get()
-            val candidate = registered && retry.audioOnly(now, audioCount, videoCount)
+            val candidate = registered && audioRegistered && retry.audioOnly(now, audioCount, videoCount)
             if (candidate) {
                 eligible++
                 if (gate) {
@@ -125,12 +126,19 @@ internal class DecoderWakeupProbe(private val gate: Boolean) {
         }
     }
 
+    internal fun retryStatus() = when {
+        !videoRegistered || !audioRegistered -> "callbacksUnavailable"
+        eligible == 0 -> "noOpportunities"
+        gate -> "guarded"
+        else -> "control"
+    }
+
     // Read after player.release(). A wall/CPU gap includes descheduling and blocking.
     fun report(requireHardware: Boolean): String {
         val emulator = Build.HARDWARE == "goldfish" || Build.HARDWARE == "ranchu"
         check(videoInstances > 0 && releases > 0) { "No timed video releases observed" }
         check(!requireHardware || (hardware && !emulator)) { "Physical hardware decoder required" }
-        return " gate=$gate hardware=$hardware emulator=$emulator videoInstances=$videoInstances " +
+        return " gate=$gate retryStatus=${retryStatus()} hardware=$hardware emulator=$emulator videoInstances=$videoInstances " +
             "videoRegistered=$videoRegistered audioRegistered=$audioRegistered audioEvents=$audio videoEvents=$video " +
             "polls=$polls empty=$empty eligible=$eligible avoided=$avoided unexpectedReady=$unexpectedReady " +
             "timed=$releases releaseUs=${wallNs / 1000} releaseCpuUs=${cpuNs / 1000} crossedTarget=$crossedTarget " +
