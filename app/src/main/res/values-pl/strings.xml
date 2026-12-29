@@ -1815,4 +1815,6 @@
     <string name="preview_verified">Zweryfikowany</string>
     <string name="vod_preload">Wczytaj wcześniej</string>
     <string name="vod_preload_hint">Używane przy zgodnej jakości. Jakość odtwarzania się nie zmieni. Pobieranie możesz wstrzymać lub usunąć w sekcji Pobrane.</string>
+    <string name="settings_fast_rewind">Szybsze przewijanie wstecz</string>
+    <string name="settings_fast_rewind_summary">Przechowuje w pamięci ostatnie 12 sekund, aby przyspieszyć przewijanie wstecz. Filmy i transmisje na żywo zużywają więcej pamięci RAM. Otwórz odtwarzacz ponownie, aby zastosować zmianę.</string>
 </resources>

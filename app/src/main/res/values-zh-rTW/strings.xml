@@ -1811,4 +1811,6 @@
     <string name="preview_verified">已驗證</string>
     <string name="vod_preload">預先載入</string>
     <string name="vod_preload_hint">僅在畫質相符時使用。不會變更播放畫質。可在下載清單中暫停或移除。</string>
+    <string name="settings_fast_rewind">加快倒轉</string>
+    <string name="settings_fast_rewind_summary">將最近 12 秒的影片保留在記憶體中，方便快速倒轉。播放影片和直播時會使用更多記憶體。重新開啟播放器後生效。</string>
 </resources>

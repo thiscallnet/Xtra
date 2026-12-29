@@ -1820,4 +1820,6 @@
     <string name="preview_verified">Verificado</string>
     <string name="vod_preload">Precargar</string>
     <string name="vod_preload_hint">Se usa si la calidad coincide. La calidad del reproductor no cambia. Puedes pausarlo o eliminarlo en Descargas.</string>
+    <string name="settings_fast_rewind">Retroceso rápido</string>
+    <string name="settings_fast_rewind_summary">Mantiene los últimos 12 segundos en memoria para retroceder más rápido. Los vídeos y directos usan más RAM. Vuelve a abrir el reproductor para aplicar el cambio.</string>
 </resources>

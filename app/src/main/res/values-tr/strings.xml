@@ -1814,4 +1814,6 @@
     <string name="preview_verified">Doğrulanmış</string>
     <string name="vod_preload">Önceden yükle</string>
     <string name="vod_preload_hint">Kalite eşleştiğinde kullanılır. Oynatıcı kalitesi değişmez. İndirilenler bölümünde duraklatabilir veya kaldırabilirsin.</string>
+    <string name="settings_fast_rewind">Daha hızlı geri sarma</string>
+    <string name="settings_fast_rewind_summary">Daha hızlı geri sarmak için son 12 saniyeyi bellekte tutar. Videolar ve canlı yayınlar daha fazla RAM kullanır. Değişikliği uygulamak için oynatıcıyı yeniden açın.</string>
 </resources>

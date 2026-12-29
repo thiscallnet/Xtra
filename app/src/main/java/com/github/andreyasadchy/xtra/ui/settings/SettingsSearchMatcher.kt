@@ -11,6 +11,7 @@ internal val searchAliases = mapOf(
     "player_live_target_offset" to "low latency stream delay lag",
     "player_buffering_popup" to "stream buffered troubleshooting warning dialog",
     "player_live_rewind" to "dvr timeshift replay go back",
+    "player_fast_rewind" to "back buffer memory ram seek skip back vod",
     "player_video_delay_ms" to "lip sync av sync bluetooth headphones",
     "player_audio_delay_ms" to "lip sync av sync bluetooth headphones sound",
     "live_caption_page" to "cc subtitles closed captions speech to text",
