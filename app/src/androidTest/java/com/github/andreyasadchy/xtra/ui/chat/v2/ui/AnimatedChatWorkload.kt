@@ -34,6 +34,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import okio.Buffer
 
 /** Construct off main once per benchmark. Each run gets a fresh cache and the same arrival schedule. */
@@ -55,7 +56,14 @@ internal class AnimatedChatWorkload(
         running = Run(activity, animate)
     }
 
-    fun stop(): String = checkNotNull(running).also { running = null }.finish()
+    // Called by the instrumentation thread between the two ActivityScenario callbacks.
+    // Defer validation failures until stop() has detached the list and released assets.
+    fun joinLiveReader(): Result<String>? = running?.incoming?.let {
+        runCatching { runBlocking { it.reader.finish() } }
+    }
+
+    fun stop(readerStatus: Result<String>? = null): String =
+        checkNotNull(running).also { running = null }.finish(readerStatus)
 
     private inner class Run(private val activity: ChatMessageTextViewTestActivity, private val animate: Boolean) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
@@ -119,7 +127,7 @@ internal class AnimatedChatWorkload(
         private var batch = 0
         private var appended = 0
         private var maxLag = 0L
-        private val incoming = if (live) capture?.listen(activity.application as XtraApp, scope) else null
+        val incoming = if (live) capture?.listen(activity.application as XtraApp, scope) else null
         // Keep batches away from the boundary of each eight-second sample.
         private var due = SystemClock.uptimeMillis() + 125L
 
@@ -182,7 +190,7 @@ internal class AnimatedChatWorkload(
             reply = null, source = null, isAction = false,
         )
 
-        fun finish(): String {
+        fun finish(readerStatus: Result<String>?): String {
             val mainCpuMs = (Debug.threadCpuTimeNanos() - mainStartNs) / 1_000_000
             handler.removeCallbacks(this)
             val stats = ChatRenderDiagnostics.snapshotAndReset()
@@ -192,7 +200,9 @@ internal class AnimatedChatWorkload(
             scope.cancel()
             loader.shutdown()
             loadFailure?.let { throw it }
+            val transport = if (incoming == null) "" else "${checkNotNull(readerStatus).getOrThrow()} queued=${incoming.queued} "
             val report = "chatTypes=${drawableTypes.joinToString(",")} appended=$appended recycled=$recycledDuringRun " +
+                transport +
                 "mainCpuMs=$mainCpuMs parentDraws=$parentDraws liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +

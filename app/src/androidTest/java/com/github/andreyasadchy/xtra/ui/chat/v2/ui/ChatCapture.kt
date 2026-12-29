@@ -7,10 +7,14 @@ import com.github.andreyasadchy.xtra.model.chat.Emote
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.chat.ChatReadWebSocket
 import com.github.andreyasadchy.xtra.util.chat.ChatUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -27,9 +31,45 @@ internal class ChatCapture private constructor(
 ) {
     val history = batches.flatten().takeLast(64)
 
+    /** Socket callbacks are serialized. Read their counters only after joining the IO job. */
+    class Reader(private val consume: (String, String?) -> Unit) : ChatReadWebSocket.Listener {
+        private var connections = 0
+        private var disconnects = 0
+        private lateinit var job: Job
+        private val stop = CancellationException("Chat measurement ended")
+        private val expectedStop = CompletableDeferred<Boolean>()
+
+        fun start(connect: (ChatReadWebSocket.Listener) -> Job) {
+            job = connect(this)
+            job.invokeOnCompletion { expectedStop.complete(it === stop) }
+        }
+
+        override suspend fun onConnect() { connections++ }
+        override suspend fun onDisconnect(message: String, fullMsg: String?) { disconnects++ }
+
+        override suspend fun onChatMessage(message: ChatUtils.IRCMessage, userNotice: Boolean) {
+            if (userNotice) return
+            val text = ChatUtils.parseChatMessage(message).message ?: return
+            consume(text, message.tags["room-id"])
+        }
+
+        suspend fun finish(): String = withContext(NonCancellable) {
+            job.cancel(stop)
+            job.join()
+            val terminated = !expectedStop.await()
+            // A clean server close during reconnect backoff need not notify the IRC listener.
+            // These counters detect observed interruptions, not end-to-end delivery.
+            val stats = "connections=$connections disconnects=$disconnects terminated=$terminated delivery=unverified"
+            check(!terminated && connections == 1 && disconnects == 0) { "Interrupted chat sample: $stats" }
+            stats
+        }
+    }
+
     /** For a live smoke test, only the history and asset cache come from the sample. */
     class LiveRows {
         private val pending = ArrayBlockingQueue<String>(256)
+        val reader = Reader { text, _ -> offer(text) }
+        val queued get() = pending.size
         @Volatile var overflow = 0
             private set
 
@@ -42,11 +82,7 @@ internal class ChatCapture private constructor(
 
     fun listen(app: XtraApp, scope: CoroutineScope): LiveRows {
         val rows = LiveRows()
-        ChatReadWebSocket(channel, app.xtraModule.trustManager, object : ChatReadWebSocket.Listener {
-            override suspend fun onChatMessage(message: ChatUtils.IRCMessage, userNotice: Boolean) {
-                if (!userNotice) ChatUtils.parseChatMessage(message).message?.let(rows::offer)
-            }
-        }).connect(scope)
+        rows.reader.start { ChatReadWebSocket(channel, app.xtraModule.trustManager, it).connect(scope) }
         return rows
     }
 
@@ -62,30 +98,26 @@ internal class ChatCapture private constructor(
             var overflow = 0
             var start = -1L
             var room: String? = null
-            val socket = ChatReadWebSocket(channel, app.xtraModule.trustManager, object : ChatReadWebSocket.Listener {
-                override suspend fun onChatMessage(message: ChatUtils.IRCMessage, userNotice: Boolean) {
-                    if (userNotice) return
-                    val text = ChatUtils.parseChatMessage(message).message ?: return
-                    val now = SystemClock.elapsedRealtime()
-                    if (start == -1L) {
-                        room = message.tags["room-id"]
-                        start = now
-                        started.complete(now)
-                    }
-                    val bucket = batches.getOrNull(((now - start) / INTERVAL_MS).toInt()) ?: return
-                    if (bucket.size < LIMIT) bucket.add(text) else overflow++
+            val reader = Reader { text, roomId ->
+                val now = SystemClock.elapsedRealtime()
+                if (start == -1L) {
+                    room = roomId
+                    start = now
+                    started.complete(now)
                 }
-            })
-            val job = socket.connect(this)
+                val bucket = batches.getOrNull(((now - start) / INTERVAL_MS).toInt()) ?: return@Reader
+                if (bucket.size < LIMIT) bucket.add(text) else overflow++
+            }
+            reader.start { ChatReadWebSocket(channel, app.xtraModule.trustManager, it).connect(this) }
+            val status: String
             try {
                 val first = withTimeout(12_000) { started.await() }
                 delay(first + INTERVAL_MS * BUCKETS - SystemClock.elapsedRealtime())
             } finally {
-                socket.disconnect(job)
-                job.join()
+                status = reader.finish()
             }
             val total = batches.sumOf { it.size }
-            Log.i("VideoBench", "chatCaptureMs=${INTERVAL_MS * BUCKETS} messages=$total peak100ms=${batches.maxOf { it.size }} overflow=$overflow")
+            Log.i("VideoBench", "chatCaptureMs=${INTERVAL_MS * BUCKETS} messages=$total peak100ms=${batches.maxOf { it.size }} overflow=$overflow $status")
             check(overflow == 0) { "Chat exceeded per-batch history capacity" }
             val id = checkNotNull(room).also { require(it.all(Char::isDigit)) }
             val repository = app.xtraModule.playerRepository

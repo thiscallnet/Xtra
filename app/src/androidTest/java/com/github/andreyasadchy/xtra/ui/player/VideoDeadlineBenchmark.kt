@@ -351,9 +351,10 @@ class VideoDeadlineBenchmark {
                     val endNs = System.nanoTime()
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
+                    val readerStatus = chat?.joinLiveReader()
                     scenario.onActivity {
                         val playback = try {
-                            val chatReport = chat?.stop().orEmpty()
+                            val chatReport = chat?.stop(readerStatus).orEmpty()
                             failure?.let { throw it }
                             check(completed)
                             val counters = checkNotNull(player.videoDecoderCounters)
