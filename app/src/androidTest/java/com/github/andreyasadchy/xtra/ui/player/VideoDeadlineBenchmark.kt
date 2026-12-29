@@ -238,6 +238,8 @@ class VideoDeadlineBenchmark {
                     val done = CountDownLatch(1)
                     val firstFrame = CountDownLatch(1)
                     var firstFrameNs = 0L
+                    var firstReadyNs = 0L
+                    var firstPlayingNs = 0L
                     var rebuffers = 0
                     var failure: PlaybackException? = null
                     val calls = AtomicInteger()
@@ -329,7 +331,11 @@ class VideoDeadlineBenchmark {
                                 firstFrame.countDown()
                                 done.countDown()
                             }
+                            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                if (isPlaying && firstPlayingNs == 0L) firstPlayingNs = System.nanoTime()
+                            }
                             override fun onPlaybackStateChanged(playbackState: Int) {
+                                if (playbackState == Player.STATE_READY && firstReadyNs == 0L) firstReadyNs = System.nanoTime()
                                 if (firstFrameNs != 0L && playbackState == Player.STATE_BUFFERING) rebuffers++
                                 if (playbackState == Player.STATE_ENDED) done.countDown()
                             }
@@ -357,7 +363,8 @@ class VideoDeadlineBenchmark {
                                     " underruns=${metrics.underruns} inputDrops=${counters.droppedInputBufferCount}" +
                                     " maxConsecutive=${counters.maxConsecutiveDroppedBufferCount}" +
                                     " earlyUs=${threshold ?: "default"} chat=${chat != null} $chatReport" +
-                                    " live=$live firstFrameNs=$firstFrameNs rebuffers=$rebuffers"
+                                    " live=$live firstFrameNs=$firstFrameNs rebuffers=$rebuffers" +
+                                    " firstReadyNs=$firstReadyNs firstPlayingNs=$firstPlayingNs"
                             "run=${index - warmups} deadlines=$deadlines calls=$calls cpuMs=$used wallMs=$elapsed " +
                                 "rendered=${counters.renderedOutputBufferCount} drops=${counters.droppedBufferCount} " +
                                 "width=${player.videoSize.width} height=${player.videoSize.height} " +

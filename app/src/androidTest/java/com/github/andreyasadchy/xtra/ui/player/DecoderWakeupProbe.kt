@@ -26,6 +26,10 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
     private var avoided = 0
     private var unexpectedReady = 0
     private var releases = 0
+    private var firstReleaseNs = 0L
+    private var secondReleaseNs = 0L
+    private var firstTargetNs = 0L
+    private var secondTargetNs = 0L
     private var wallNs = 0L
     private var cpuNs = 0L
     private var peakNs = 0L
@@ -122,6 +126,18 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
                 val end = System.nanoTime()
                 val used = Debug.threadCpuTimeNanos() - cpu
                 val elapsed = end - start
+                // Codec submission times and requested presentation times are distinct from
+                // actual presentation. Correlate with SurfaceFlinger on the monotonic clock.
+                when (releases) {
+                    0 -> {
+                        firstReleaseNs = start
+                        firstTargetNs = renderTimeStampNs
+                    }
+                    1 -> {
+                        secondReleaseNs = start
+                        secondTargetNs = renderTimeStampNs
+                    }
+                }
                 releases++
                 wallNs += elapsed
                 cpuNs += used
@@ -163,6 +179,8 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
             "videoRegistered=$videoRegistered audioRegistered=$audioRegistered audioEvents=$audio videoEvents=$video " +
             "polls=$polls empty=$empty eligible=$eligible avoided=$avoided unexpectedReady=$unexpectedReady " +
             "timed=$releases releaseUs=${wallNs / 1000} releaseCpuUs=${cpuNs / 1000} crossedTarget=$crossedTarget " +
+            "firstReleaseNs=$firstReleaseNs secondReleaseNs=$secondReleaseNs " +
+            "firstTargetNs=$firstTargetNs secondTargetNs=$secondTargetNs " +
             "peakUs=${peakNs / 1000} peakCpuUs=${peakCpuNs / 1000} peakStartNs=$peakStartNs"
     }
 }
