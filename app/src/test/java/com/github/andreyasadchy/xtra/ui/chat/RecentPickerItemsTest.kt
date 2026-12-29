@@ -43,10 +43,7 @@ class RecentPickerItemsTest {
     fun missingRecentsScanCatalogOnce() {
         val catalog = CountingCatalog()
         val recents = List(RecentEmote.MAX_SIZE) { recent("missing$it") }
-        val baseline = recents.mapNotNull { recent -> catalog.find { it.name == recent.name } }
-        assertEquals(recents.size * catalog.size, catalog.reads)
-        catalog.reads = 0
-        assertEquals(baseline, recentPickerItems(recents) { catalog })
+        assertTrue(recentPickerItems(recents) { catalog }.isEmpty())
         assertEquals(catalog.size, catalog.reads)
     }
 

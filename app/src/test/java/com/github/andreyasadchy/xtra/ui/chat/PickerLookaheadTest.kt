@@ -18,16 +18,12 @@ class PickerLookaheadTest {
         }
         val position = rows.size - 40
         val limit = EmotePickerImageLoader.LOOKAHEAD_PREFETCH_LIMIT
-        val expected = rows.asSequence().drop(position + 1).filterNotNull().take(limit).toList()
-        val previousReads = readIndices.size
-        readIndices.clear()
+        val expectedIndices = (position + 1..rows.lastIndex).filter { it % 10 != 0 }.take(limit)
         val result = rows.pickerItemsAfter(position).filterNotNull().take(limit).toList()
-        assertEquals(expected, result)
         assertEquals(limit, result.size)
-        assertEquals(position + 1, readIndices.first())
-        assertEquals(previousReads - position - 1, readIndices.size)
+        assertEquals(expectedIndices.map(catalog::get), result)
+        assertEquals((position + 1..expectedIndices.last()).toList(), readIndices)
         assertTrue(rows.pickerItemsAfter(rows.lastIndex).none())
-        println("rows=${rows.size} previous=$previousReads current=${readIndices.size}")
     }
 
     @Test

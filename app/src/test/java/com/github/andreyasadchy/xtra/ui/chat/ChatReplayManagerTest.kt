@@ -22,6 +22,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class ChatReplayManagerTest {
@@ -88,7 +89,7 @@ class ChatReplayManagerTest {
     }
 
     @Test
-    fun pausedSkipDoesNotDrainSkippedPagesOrReleaseFutureComments() = runBlocking {
+    fun pausedSkipDoesNotDrainSkippedPagesOrReleaseFutureComments() = runTest(timeout = 5.seconds) {
         val requests = CopyOnWriteArrayList<String>()
         val client = replayClient(requests) { key ->
             when (key) {
@@ -108,16 +109,16 @@ class ChatReplayManagerTest {
             })
         try {
             manager.start()
-            assertEquals("before", withTimeout(5_000) { received.receive() })
+            assertEquals("before", received.receive())
             position += 10_000
             manager.updatePosition(position)
-            assertEquals("paused", withTimeout(5_000) { received.receive() })
+            assertEquals("paused", received.receive())
             assertEquals(listOf("30608", "30618"), requests)
-            delay(1_100) // Let the replay ticker wake while the player remains paused.
+            delay(1_100) // Advance the replay ticker while the player position stays fixed.
             assertEquals(true, received.tryReceive().isFailure)
             position += 1_000
             manager.updatePosition(position)
-            assertEquals("future", withTimeout(5_000) { received.receive() })
+            assertEquals("future", received.receive())
         } finally {
             manager.stop()
             client.dispatcher.executorService.shutdown()
@@ -271,7 +272,11 @@ class ChatReplayManagerTest {
         for (offsets in cases) {
             val times = offsets.map { it ?: Long.MAX_VALUE }
             val expected = times.indices.sortedBy { times[it] }
-            val index = ReplayIndex(offsets.size) { offsets[it] }
+            var reads = 0
+            val index = ReplayIndex(offsets.size) {
+                reads++
+                offsets[it]
+            }
             val playable = times.filter { it != Long.MAX_VALUE }
             assertEquals(playable.size, index.size)
             assertEquals(expected, times.indices.map(index::row))
@@ -280,26 +285,8 @@ class ChatReplayManagerTest {
                 val due = playable.count { it <= position }
                 assertEquals((due - REPLAY_CONTEXT_ROWS).coerceAtLeast(0), index.contextStart(position))
             }
+            assertEquals("Seeks must reuse the parsed offsets", offsets.size, reads)
         }
-    }
-
-    @Test
-    fun localIndexHandlesGapsTiesAndOutOfOrderRowsWithoutReparsing() {
-        var reads = 0
-        val index = ReplayIndex(100_000) { i ->
-            reads++
-            when (i) {
-                0 -> null
-                1 -> 2L
-                2 -> 1L
-                3 -> 2L
-                else -> i.toLong()
-            }
-        }
-        assertEquals(99_999, index.size)
-        assertEquals(listOf(2, 1, 3), (0..2).map(index::row))
-        repeat(1_000) { assertEquals(89_960, index.contextStart(90_000)) }
-        assertEquals(100_000, reads)
     }
 
     @Test

@@ -5,9 +5,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageId
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessageKind
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetKey
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatAssetSpec
-import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatBadgeRef
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatSessionKey
-import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatUser
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatAssetProvider
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogEmote
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot
@@ -79,83 +77,37 @@ class ChatV2PublicationSemanticsTest {
     }
 
     @Test
-    fun provisionalThirdPartyCatalogRecoveryUpgradesExistingMessage() {
+    fun provisionalEmotesUpgradeOnStructuralSettlementWithOrWithoutBadges() {
         val session = ChatSessionKey("channel", 20L)
         val message = message("first", 1L).copy(segments = listOf(ChatSegment.Text("OMEGALUL")))
-        val emote = ChatCatalogEmote(
-            name = "OMEGALUL",
-            asset = ChatAssetSpec(ChatAssetKey("https://cdn.example/omegalul.png"), 28, 28, 28),
-            provider = ChatAssetProvider.SEVEN_TV,
-            animated = false,
-        )
-        val compiler = ChatRowCompiler()
-        val presentation = ChatPresentationSnapshot()
-
-        val provisionalRow = compiler.compile(
-            message,
-            presentation.catalogsFor(
-                session,
-                listOf(message),
-                ChatCatalogSnapshot(revision = 1),
-                structuralSettled = false,
-                badgesSettled = false,
-                rewardsSettled = false,
-            ).single(),
-        )
-        val enrichedRow = compiler.compile(
-            message,
-            presentation.catalogsFor(
-                session,
-                listOf(message),
-                ChatCatalogSnapshot(
-                    revision = 2,
-                    sevenTv = ScopedEmoteCatalog(global = mapOf(emote.name to emote)),
-                ),
-                structuralSettled = true,
-                badgesSettled = true,
-                rewardsSettled = true,
-            ).single(),
-        )
-
-        assertTrue(provisionalRow.pieces.none { it is ChatPiece.Emote })
-        assertTrue(enrichedRow.pieces.any { it is ChatPiece.Emote })
-    }
-
-    @Test
-    fun structuralSettlementUpgradesEmotesBeforeBadgesSettle() {
-        val session = ChatSessionKey("channel", 25L)
-        val message = message("first", 1L).copy(segments = listOf(ChatSegment.Text("OMEGALUL")))
         val emote = emote("OMEGALUL", ChatAssetProvider.SEVEN_TV)
-        val compiler = ChatRowCompiler()
-        val presentation = ChatPresentationSnapshot()
-
-        compiler.compile(
-            message,
-            presentation.catalogsFor(
+        val settledCatalog = ChatCatalogSnapshot(
+            revision = 2,
+            sevenTv = ScopedEmoteCatalog(global = mapOf(emote.name to emote)),
+        )
+        for ((rewardsInitiallyReady, badgesReady) in listOf(true to false, false to true)) {
+            val compiler = ChatRowCompiler()
+            val presentation = ChatPresentationSnapshot()
+            val provisional = presentation.catalogsFor(
                 session,
                 listOf(message),
                 ChatCatalogSnapshot(revision = 1),
                 structuralSettled = false,
                 badgesSettled = false,
-                rewardsSettled = true,
-            ).single(),
-        )
-        val rowAfterStructuralSettlement = compiler.compile(
-            message,
-            presentation.catalogsFor(
+                rewardsSettled = rewardsInitiallyReady,
+            ).single()
+            assertTrue(compiler.compile(message, provisional).pieces.none { it is ChatPiece.Emote })
+
+            val settled = presentation.catalogsFor(
                 session,
                 listOf(message),
-                ChatCatalogSnapshot(
-                    revision = 2,
-                    sevenTv = ScopedEmoteCatalog(global = mapOf(emote.name to emote)),
-                ),
+                settledCatalog,
                 structuralSettled = true,
-                badgesSettled = false,
+                badgesSettled = badgesReady,
                 rewardsSettled = true,
-            ).single(),
-        )
-
-        assertTrue(rowAfterStructuralSettlement.pieces.any { it is ChatPiece.Emote })
+            ).single()
+            assertTrue("badgesReady=$badgesReady", compiler.compile(message, settled).pieces.any { it is ChatPiece.Emote })
+        }
     }
 
     @Test
@@ -207,16 +159,6 @@ class ChatV2PublicationSemanticsTest {
         assertTrue(rowAfterNormalSettlement.pieces.any { it is ChatPiece.Emote })
     }
 
-    private fun message(index: Int) = ChatMessage(
-        id = ChatMessageId(index.toString()),
-        channelId = "channel",
-        timestampMs = index.toLong(),
-        user = null,
-        badges = emptyList(),
-        segments = emptyList(),
-        kind = ChatMessageKind.CHAT,
-    )
-
     private fun emote(name: String, provider: ChatAssetProvider) = ChatCatalogEmote(
         name = name,
         asset = ChatAssetSpec(ChatAssetKey("https://cdn.example/$name.png"), 28, 28, 28),
@@ -230,16 +172,6 @@ class ChatV2PublicationSemanticsTest {
         timestampMs = timestampMs,
         user = null,
         badges = emptyList(),
-        segments = emptyList(),
-        kind = ChatMessageKind.CHAT,
-    )
-
-    private fun message(id: String, timestampMs: Long, badge: ChatBadgeRef) = ChatMessage(
-        id = ChatMessageId(id),
-        channelId = "channel",
-        timestampMs = timestampMs,
-        user = ChatUser("user-$id", id, id, null),
-        badges = listOf(badge),
         segments = emptyList(),
         kind = ChatMessageKind.CHAT,
     )

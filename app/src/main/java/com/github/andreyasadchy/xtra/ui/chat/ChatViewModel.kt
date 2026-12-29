@@ -21,7 +21,6 @@ import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsPhase
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsSeverity
 import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsTransport
-import com.github.andreyasadchy.xtra.model.chat.Badge
 import com.github.andreyasadchy.xtra.model.chat.ChannelPointReward
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage
 import com.github.andreyasadchy.xtra.model.chat.ChatIdentityState
@@ -117,7 +116,6 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.viewerSendableValues
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatCommunityGift
 import com.github.andreyasadchy.xtra.ui.chat.v2.domain.ChatMessage as V2ChatMessage
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.ChatUserSuggestion
-import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.ChatUserSuggestionAggregator
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationEngine
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationState
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteUsageKeys
@@ -382,7 +380,6 @@ class ChatViewModel(
     private val diagnosticsLogger: DiagnosticsLogger?,
 ) : ViewModel() {
 
-    private val avatarLoader = ChatAvatarLoader(applicationContext, helixRepository, graphQLRepository)
     private val diskCache = ChatDiskCache(applicationContext)
 
     private data class PendingChannelPointsClaim(
@@ -401,7 +398,7 @@ class ChatViewModel(
                     emoteUsageViewerId.value = currentEmoteUsageViewerId()
                 }
                 moderation.resetViewerRoleForSessionChange()
-                if (started) startChatUserPresenceRefresh()
+                if (started) recommendations.startChatUserPresenceRefresh()
             }
         }
 
@@ -736,9 +733,14 @@ class ChatViewModel(
     private var liveChatWebSocketDebugInfo = false
     private var activeChannelId: String? = null
     private var activeChannelLogin: String? = null
-    private var chatUsernameRecommendationsEnabled = applicationContext.prefs().getBoolean(
-        C.CHAT_USERNAME_RECOMMENDATIONS,
-        true,
+    private val recommendations = ChatUserRecommendations(
+        applicationContext,
+        graphQLRepository,
+        ChatAvatarLoader(applicationContext, helixRepository, graphQLRepository),
+        viewModelScope,
+        activeChannelId = { activeChannelId },
+        activeChannelLogin = { activeChannelLogin },
+        isStarted = { started },
     )
     // v2 owns the message transport and canonical timeline. This marker keeps
     // ancillary live-chat services from being restarted on every view reattach.
@@ -760,9 +762,6 @@ class ChatViewModel(
     private val channelPointsBalanceLock = Any()
     private val perStreamUnavailableChannelPointRewardIds = mutableSetOf<String>()
     private var channelPointsBalanceState = ChannelPointsBalanceReducer.State()
-    private var slowModeLastMessageElapsedRealtime: Long? = null
-    private var slowModeCountdownJob: Job? = null
-    private val slowModeMessageDedupe = SlowModeMessageDedupe()
     var autoReconnect = true
 
     private val _connectionState = MutableStateFlow(ConnectionState.IDLE)
@@ -795,8 +794,8 @@ class ChatViewModel(
     val roomState = MutableStateFlow<RoomState?>(null)
     private val _pinnedChatMessage = MutableStateFlow<PinnedChatMessage?>(null)
     val pinnedChatMessage: StateFlow<PinnedChatMessage?> = _pinnedChatMessage
-    private val _slowModeState = MutableStateFlow(SlowModeState())
-    val slowModeState: StateFlow<SlowModeState> = _slowModeState
+    private val slowMode = ChatSlowMode(viewModelScope)
+    val slowModeState = slowMode.slowModeState
     val viewerRoleInChannel: StateFlow<ChatViewerRoleSnapshot> = moderation.viewerRoleInChannel
     val raid = MutableStateFlow<Raid?>(null)
     val raidClicked = MutableStateFlow<Raid?>(null)
@@ -962,22 +961,7 @@ class ChatViewModel(
     private var chatRevision = 0L
     internal val autoCompleteList = com.github.andreyasadchy.xtra.ui.view.ChatSuggestions()
     private val chatters = ConcurrentHashMap<String, Chatter>()
-    private val _chatUserSuggestions = MutableStateFlow<List<ChatUserSuggestion>>(emptyList())
-    val chatUserSuggestions: StateFlow<List<ChatUserSuggestion>> = _chatUserSuggestions.asStateFlow()
-    private val chatUserRecords = LinkedHashMap<String, ChatUserSuggestion>()
-    private val recordedChatUserMessageIds = HashSet<String>()
-    private val chatUserAvatarCache = mutableMapOf<String, String?>()
-    private val chatUserSuggestionAggregator = ChatUserSuggestionAggregator()
-    private var chatUserAvatarLoadJob: Job? = null
-    private var chatUserPresenceRefreshJob: Job? = null
-    private var chatUserPresenceAutocompleteActive = false
-    private var requestedChatUserAvatarKeys = emptySet<String>()
-    private var chatUserPresence = emptyList<ChatUserSuggestion>()
-    private var chatUserPresenceLoadedAtMillis = 0L
-    private var latestV2ChatMessages = emptyList<V2ChatMessage>()
-    private var hasV2ChatUserTimeline = false
-    private var chatUserAvatarGeneration = 0L
-    private var chatUserSequence = 0L
+    val chatUserSuggestions = recommendations.chatUserSuggestions
 
     private fun markPickerCatalogChanged() {
         pickerCatalogRevision.update { it + 1 }
@@ -1449,7 +1433,7 @@ class ChatViewModel(
                                 chatMessages.addAll(0, items)
                                 chatRevision++
                                 chatMutationEvents.trySend(ChatMutation.Prepend(chatRevision, items))
-                                recordChatUsers(items)
+                                recommendations.recordChatUsers(items)
                             }
                         }
                     }
@@ -1490,8 +1474,8 @@ class ChatViewModel(
             replayMoments.record(replayPositionMs, message)
         }
         if (message.type == ChatMessage.USER_MESSAGE && message.message != null && message.msgId == null && isOwnChatMessage(message)) {
-            updateSlowModeApplicabilityFromBadges(message.badges)
-            onAcceptedOwnChatMessage(
+            slowMode.updateSlowModeApplicabilityFromBadges(message.badges)
+            slowMode.onAcceptedOwnChatMessage(
                 SlowModeMessageIdentity(
                     messageId = message.id,
                     message = message.message,
@@ -1511,7 +1495,7 @@ class ChatViewModel(
                     )
                 )
             }
-        }, recordUsers = ::recordChatUsers)
+        }, recordUsers = recommendations::recordChatUsers)
     }
 
     fun isSlowModeBlocked(): Boolean = slowModeState.value.blocked
@@ -1523,151 +1507,8 @@ class ChatViewModel(
         return !login.isNullOrBlank() && message.userLogin?.equals(login, ignoreCase = true) == true
     }
 
-    private fun onAcceptedOwnChatMessage(identity: SlowModeMessageIdentity) {
-        val intervalSeconds = _slowModeState.value.intervalSeconds ?: return
-        val nowElapsedRealtime = SystemClock.elapsedRealtime()
-        if (!slowModeMessageDedupe.accept(identity, nowElapsedRealtime)) return
-        slowModeLastMessageElapsedRealtime = nowElapsedRealtime
-        val current = _slowModeState.value
-        val remaining = if (current.applicability == SlowModeApplicability.EXEMPT) {
-            0
-        } else {
-            slowModeRemainingSeconds(
-                intervalSeconds,
-                slowModeLastMessageElapsedRealtime,
-                nowElapsedRealtime,
-            )
-        }
-        _slowModeState.value = current.copy(remainingSeconds = remaining)
-        updateSlowModeCountdown()
-    }
-
-    private fun updateSlowModeFromValue(slow: String?) {
-        val intervalSeconds = slow?.toIntOrNull()?.takeIf { it > 0 }
-        if (intervalSeconds == null) {
-            slowModeCountdownJob?.cancel()
-            slowModeCountdownJob = null
-            slowModeLastMessageElapsedRealtime = null
-            slowModeMessageDedupe.clear()
-            _slowModeState.value = SlowModeState(
-                applicability = _slowModeState.value.applicability,
-            )
-            return
-        }
-        val current = _slowModeState.value
-        val remaining = if (current.applicability == SlowModeApplicability.EXEMPT) {
-            0
-        } else {
-            slowModeRemainingSeconds(
-                intervalSeconds,
-                slowModeLastMessageElapsedRealtime,
-                SystemClock.elapsedRealtime(),
-            )
-        }
-        _slowModeState.value = current.copy(
-            intervalSeconds = intervalSeconds,
-            remainingSeconds = remaining,
-        )
-        updateSlowModeCountdown()
-    }
-
-    private fun updateSlowModeApplicability(tags: Map<String, String>) {
-        if (!tags.containsKey("mod") && !tags.containsKey("badges") && !tags.containsKey("subscriber")) return
-        val badges = tags["badges"].orEmpty()
-            .split(',')
-            .mapNotNull { it.substringBefore('/').takeIf(String::isNotBlank) }
-        val applicability = when {
-            tags["mod"] == "1" || "moderator" in badges || "broadcaster" in badges || "vip" in badges -> SlowModeApplicability.EXEMPT
-            tags["subscriber"] == "0" -> SlowModeApplicability.APPLIES
-            else -> SlowModeApplicability.UNKNOWN
-        }
-        val current = _slowModeState.value
-        val intervalSeconds = current.intervalSeconds
-        val remaining = if (intervalSeconds == null || applicability == SlowModeApplicability.EXEMPT) {
-            0
-        } else {
-            slowModeRemainingSeconds(
-                intervalSeconds,
-                slowModeLastMessageElapsedRealtime,
-                SystemClock.elapsedRealtime(),
-            )
-        }
-        _slowModeState.value = current.copy(
-            applicability = applicability,
-            remainingSeconds = remaining,
-        )
-        updateSlowModeCountdown()
-    }
-
     fun invalidateViewerRoleInChannel(channelId: String) {
         if (activeChannelId == channelId) moderation.resetViewerRoleForSessionChange()
-    }
-
-    private fun updateSlowModeApplicabilityFromBadges(badges: List<Badge>?) {
-        if (badges == null) return
-        val badgeSets = badges.map { it.setId }
-        val applicability = when {
-            "moderator" in badgeSets || "broadcaster" in badgeSets || "vip" in badgeSets -> SlowModeApplicability.EXEMPT
-            "subscriber" in badgeSets -> SlowModeApplicability.UNKNOWN
-            else -> SlowModeApplicability.APPLIES
-        }
-        val current = _slowModeState.value
-        val intervalSeconds = current.intervalSeconds
-        val remaining = if (intervalSeconds == null || applicability == SlowModeApplicability.EXEMPT) {
-            0
-        } else {
-            slowModeRemainingSeconds(
-                intervalSeconds,
-                slowModeLastMessageElapsedRealtime,
-                SystemClock.elapsedRealtime(),
-            )
-        }
-        _slowModeState.value = current.copy(
-            applicability = applicability,
-            remainingSeconds = remaining,
-        )
-        updateSlowModeCountdown()
-    }
-
-    private fun updateSlowModeCountdown() {
-        val current = _slowModeState.value
-        if (!current.enabled || current.applicability == SlowModeApplicability.EXEMPT || !current.coolingDown) {
-            slowModeCountdownJob?.cancel()
-            slowModeCountdownJob = null
-            return
-        }
-        if (slowModeCountdownJob?.isActive == true) return
-        slowModeCountdownJob = viewModelScope.launch {
-            while (isActive) {
-                val state = _slowModeState.value
-                val intervalSeconds = state.intervalSeconds ?: break
-                if (state.applicability == SlowModeApplicability.EXEMPT) break
-                val remaining = slowModeRemainingSeconds(
-                    intervalSeconds,
-                    slowModeLastMessageElapsedRealtime,
-                    SystemClock.elapsedRealtime(),
-                )
-                if (_slowModeState.value != state) continue
-                if (remaining <= 0) {
-                    _slowModeState.value = state.copy(remainingSeconds = 0)
-                    break
-                }
-                if (state.remainingSeconds != remaining) {
-                    _slowModeState.value = state.copy(remainingSeconds = remaining)
-                }
-                delay(1000L)
-            }
-        }
-    }
-
-    private fun resetSlowModeState() {
-        slowModeCountdownJob?.cancel()
-        slowModeCountdownJob = null
-        slowModeLastMessageElapsedRealtime = null
-        slowModeMessageDedupe.clear()
-        loggedInUserId = null
-        loggedInUserLogin = null
-        _slowModeState.value = SlowModeState()
     }
 
     fun currentChatRevision(): Long = synchronized(chatMessages) { chatRevision }
@@ -1676,212 +1517,17 @@ class ChatViewModel(
         ChatSnapshot(chatRevision, chatMessages.toList())
     }
 
-    private fun recordChatUsers(messages: List<ChatMessage>) {
-        if (!chatUsernameRecommendationsEnabled) return
-        var changed = false
-        synchronized(chatUserRecords) {
-            messages.forEach { message ->
-                if (message.type != ChatMessage.USER_MESSAGE) return@forEach
-                val login = message.userLogin
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-                    ?: return@forEach
-                val messageId = message.id?.takeIf(String::isNotBlank)
-                if (messageId != null && !recordedChatUserMessageIds.add(messageId)) return@forEach
-                val key = login.lowercase(Locale.ROOT)
-                val previous = chatUserRecords[key]
-                val next = ChatUserSuggestion(
-                    userId = message.userId ?: previous?.userId,
-                    login = login,
-                    displayName = message.userName?.takeIf(String::isNotBlank)
-                        ?: previous?.displayName
-                        ?: login,
-                    profileImageUrl = previous?.profileImageUrl
-                        ?: chatUserAvatarCache["login:$key"],
-                    messageCount = (previous?.messageCount ?: 0) + 1,
-                    lastSeenAt = maxOf(previous?.lastSeenAt ?: 0L, message.timestamp ?: 0L, ++chatUserSequence),
-                )
-                if (next != previous) {
-                    chatUserRecords[key] = next
-                    changed = true
-                }
-            }
-            if (changed) {
-                chatUserAvatarGeneration++
-                _chatUserSuggestions.value = chatUserRecords.values.toList()
-            }
-        }
-        if (changed) scheduleChatUserAvatarLoad()
-    }
-
     internal fun reconcileV2ChatUsers(
         messages: List<V2ChatMessage>,
         evictedHeadCount: Int? = null,
         appendedCount: Int? = null,
-    ) {
-        // The bounded timeline can be large; its user index is only consumed while typing a mention.
-        if (!chatUsernameRecommendationsEnabled || !chatUserPresenceAutocompleteActive) return
-        hasV2ChatUserTimeline = true
-        latestV2ChatMessages = messages
-        var changed = false
-        synchronized(chatUserRecords) {
-            val next = chatUserSuggestionAggregator.reconcile(
-                messages = messages,
-                previous = chatUserRecords,
-                presence = chatUserPresence,
-                avatarFor = { userId, login -> cachedChatUserAvatar(userId, login) },
-                evictedHeadCount = evictedHeadCount,
-                appendedCount = appendedCount,
-            )
-            if (chatUserAvatarCache.isNotEmpty()) {
-                val activeAvatarKeys = activeChatUserAvatarKeys(next)
-                chatUserAvatarCache.keys.retainAll(activeAvatarKeys)
-            }
-            val previousUsers = chatUserRecords.values.iterator()
-            changed = next.size != chatUserRecords.size || next.any { it != previousUsers.next() }
-            if (changed) {
-                chatUserRecords.clear()
-                next.forEach { user -> chatUserRecords[user.login.lowercase(Locale.ROOT)] = user }
-                recordedChatUserMessageIds.clear()
-                chatUserAvatarGeneration++
-                _chatUserSuggestions.value = next
-            }
-        }
-        if (changed) scheduleChatUserAvatarLoad()
-    }
+    ) = recommendations.reconcileV2ChatUsers(messages, evictedHeadCount, appendedCount)
 
-    private fun startChatUserPresenceRefresh() {
-        chatUserPresenceRefreshJob?.cancel()
-        chatUserPresenceRefreshJob = null
-        val autocompleteNeedsPresence = chatUsernameRecommendationsEnabled && chatUserPresenceAutocompleteActive
-        if (!autocompleteNeedsPresence) return
-        val expectedChannelId = activeChannelId ?: return
-        val expectedChannelLogin = activeChannelLogin?.takeIf(String::isNotBlank) ?: return
-        val presenceLoadStillCurrent = { chatUserPresenceLoadStillCurrent(expectedChannelId, expectedChannelLogin) }
-        val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
-        val cacheAge = System.currentTimeMillis() - chatUserPresenceLoadedAtMillis
-        val initialDelay = if (chatUserPresenceLoadedAtMillis > 0L &&
-            cacheAge < CHAT_USER_PRESENCE_CACHE_TTL_MILLIS
-        ) {
-            CHAT_USER_PRESENCE_CACHE_TTL_MILLIS - cacheAge
-        } else {
-            0L
-        }
-        lateinit var refreshJob: Job
-        refreshJob = viewModelScope.launch {
-            try {
-                if (initialDelay > 0L) delay(initialDelay)
-                while (isActive && presenceLoadStillCurrent() &&
-                    chatUsernameRecommendationsEnabled && chatUserPresenceAutocompleteActive
-                ) {
-                    val presence = loadChatUserPresence(networkLibrary, expectedChannelLogin)
-                    if (presenceLoadStillCurrent()) {
-                        if (presence != null && chatUsernameRecommendationsEnabled && chatUserPresenceAutocompleteActive) {
-                            applyChatUserPresence(presence)
-                        }
-                    }
-                    delay(if (chatUserPresenceLoadedAtMillis > 0L) {
-                            CHAT_USER_PRESENCE_CACHE_TTL_MILLIS
-                        } else CHAT_USER_PRESENCE_REFRESH_INTERVAL_MILLIS)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                if (chatUserPresenceRefreshJob === refreshJob) {
-                    chatUserPresenceRefreshJob = null
-                }
-            }
-        }
-        chatUserPresenceRefreshJob = refreshJob
-    }
+    fun setChatUsernameRecommendationsEnabled(enabled: Boolean) =
+        recommendations.setChatUsernameRecommendationsEnabled(enabled)
 
-    private suspend fun loadChatUserPresence(
-        networkLibrary: String?,
-        channelLogin: String,
-    ): ChatUserPresenceSnapshot? = try {
-        val response = graphQLRepository.loadQueryUserChatters(
-            networkLibrary = networkLibrary,
-            headers = TwitchApiHelper.getGQLHeaders(applicationContext, includeToken = true),
-            login = channelLogin,
-        )
-        val chatters = if (response.errors.isNullOrEmpty()) {
-            response.data?.user?.channel?.chatters
-        } else {
-            null
-        } ?: return null
-        val users = LinkedHashMap<String, ChatUserSuggestion>()
-        fun <T> logins(values: List<T>?, login: (T) -> String?): Set<String> = values.orEmpty()
-            .mapNotNull { login(it)?.trim()?.takeIf(String::isNotBlank)?.lowercase(Locale.ROOT) }
-            .toSet()
-        fun add(login: String?) {
-            val normalized = login?.trim()?.takeIf(String::isNotBlank) ?: return
-            val key = normalized.lowercase(Locale.ROOT)
-            users.putIfAbsent(
-                key,
-                ChatUserSuggestion(
-                    userId = null,
-                    login = normalized,
-                    displayName = normalized,
-                ),
-            )
-        }
-        chatters.broadcasters?.forEach { add(it.login) }
-        chatters.moderators?.forEach { add(it.login) }
-        chatters.vips?.forEach { add(it.login) }
-        chatters.viewers?.forEach { add(it.login) }
-        ChatUserPresenceSnapshot(
-            broadcasters = logins(chatters.broadcasters) { it.login },
-            moderators = logins(chatters.moderators) { it.login },
-            vips = logins(chatters.vips) { it.login },
-            viewers = logins(chatters.viewers) { it.login },
-            suggestions = users.values.toList(),
-        )
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun applyChatUserPresence(presence: ChatUserPresenceSnapshot) {
-        if (!chatUsernameRecommendationsEnabled || !chatUserPresenceAutocompleteActive) return
-        val suggestions = presence.suggestions
-        chatUserPresence = suggestions
-        chatUserPresenceLoadedAtMillis = System.currentTimeMillis()
-        if (hasV2ChatUserTimeline) {
-            reconcileV2ChatUsers(latestV2ChatMessages)
-            return
-        }
-        val presenceKeys = suggestions.mapTo(HashSet()) { it.login.lowercase(Locale.ROOT) }
-        var changed = false
-        synchronized(chatUserRecords) {
-            val iterator = chatUserRecords.iterator()
-            while (iterator.hasNext()) {
-                val entry = iterator.next()
-                if (entry.value.messageCount == 0 && entry.key !in presenceKeys) {
-                    iterator.remove()
-                    changed = true
-                }
-            }
-            suggestions.forEach { presentUser ->
-                val key = presentUser.login.lowercase(Locale.ROOT)
-                val current = chatUserRecords[key]
-                val next = current?.copy(
-                    userId = current.userId ?: presentUser.userId,
-                    displayName = current.displayName.takeIf(String::isNotBlank) ?: presentUser.displayName,
-                    profileImageUrl = current.profileImageUrl ?: presentUser.profileImageUrl,
-                ) ?: presentUser.copy(profileImageUrl = cachedChatUserAvatar(null, presentUser.login))
-                if (next != current) {
-                    chatUserRecords[key] = next
-                    changed = true
-                }
-            }
-            if (changed) {
-                chatUserAvatarGeneration++
-                _chatUserSuggestions.value = chatUserRecords.values.toList()
-            }
-        }
-        if (changed) scheduleChatUserAvatarLoad()
-    }
+    fun setChatUsernameAutocompleteActive(active: Boolean, visibleUsers: List<ChatUserSuggestion> = emptyList()) =
+        recommendations.setChatUsernameAutocompleteActive(active, visibleUsers)
 
     fun requestCurrentChatViewerRoleVerification(
         channelId: String?,
@@ -1901,198 +1547,6 @@ class ChatViewModel(
     ): ChatModeratorActionResult =
         moderation.performModeratorAction(request, channelId, channelLogin, moderationAllowed)
 
-    private fun chatUserPresenceLoadStillCurrent(
-        expectedChannelId: String,
-        expectedChannelLogin: String,
-    ): Boolean = activeChannelId == expectedChannelId &&
-            activeChannelLogin.equals(expectedChannelLogin, ignoreCase = true) &&
-            chatUsernameRecommendationsEnabled
-
-    private fun scheduleChatUserAvatarLoad() {
-        if (!chatUsernameRecommendationsEnabled || !chatUserPresenceAutocompleteActive) return
-        if (chatUserAvatarLoadJob?.isActive == true) return
-        if (synchronized(chatUserRecords) {
-                chatUserRecords.values.none {
-                    chatUserAvatarKey(it) in requestedChatUserAvatarKeys &&
-                            it.profileImageUrl.isNullOrBlank() &&
-                            !chatUserAvatarCache.containsKey(chatUserAvatarKey(it))
-                }
-            }) return
-        val expectedChannelId = activeChannelId ?: return
-        val expectedChannelLogin = activeChannelLogin
-        val expectedGeneration = synchronized(chatUserRecords) { chatUserAvatarGeneration }
-        chatUserAvatarLoadJob = viewModelScope.launch {
-            try {
-                delay(200L)
-                val users = synchronized(chatUserRecords) {
-                    chatUserRecords.values
-                        .filter { chatUserAvatarKey(it) in requestedChatUserAvatarKeys }
-                        .sortedWith(compareByDescending<ChatUserSuggestion> { it.messageCount }.thenByDescending { it.lastSeenAt })
-                        .filterNot {
-                            it.profileImageUrl?.isNotBlank() == true ||
-                                    chatUserAvatarCache.containsKey(chatUserAvatarKey(it))
-                        }
-                        .take(MAX_CHAT_USER_AVATARS)
-                }
-                if (users.isEmpty() || !chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                val networkLibrary = applicationContext.prefs().getString(C.NETWORK_LIBRARY, C.OKHTTP)
-                val headers = TwitchApiHelper.getHelixHeaders(applicationContext)
-                users.filter { !it.userId.isNullOrBlank() }
-                    .chunked(100)
-                    .forEach { batch ->
-                        if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                        val response = avatarLoader.load(networkLibrary, headers, ids = batch.mapNotNull { it.userId })
-                        if (response != null) {
-                            if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                            updateChatUserAvatars(response.data)
-                            markMissingChatUserAvatars(batch, response.data)
-                        }
-                    }
-                users.filter { it.userId.isNullOrBlank() }
-                    .chunked(100)
-                    .forEach { batch ->
-                        if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                        val response = avatarLoader.load(networkLibrary, headers, logins = batch.map { it.login })
-                        if (response != null) {
-                            if (!chatUserAvatarLoadStillCurrent(expectedChannelId, expectedChannelLogin)) return@launch
-                            updateChatUserAvatars(response.data)
-                            markMissingChatUserAvatars(batch, response.data)
-                        }
-                    }
-            } catch (e: CancellationException) {
-                throw e
-            } finally {
-                if (chatUserAvatarLoadJob === coroutineContext[Job]) {
-                    chatUserAvatarLoadJob = null
-                    if (chatUserAvatarGeneration != expectedGeneration) {
-                        scheduleChatUserAvatarLoad()
-                    }
-                }
-            }
-        }
-    }
-
-    private fun chatUserAvatarLoadStillCurrent(
-        expectedChannelId: String,
-        expectedChannelLogin: String?,
-    ): Boolean = activeChannelId == expectedChannelId &&
-            activeChannelLogin.equals(expectedChannelLogin, ignoreCase = true) &&
-            chatUsernameRecommendationsEnabled && chatUserPresenceAutocompleteActive
-
-    private fun markMissingChatUserAvatars(
-        requested: List<ChatUserSuggestion>,
-        resolved: List<com.github.andreyasadchy.xtra.model.helix.user.User>,
-    ) {
-        val resolvedIds = resolved.mapNotNull { it.id?.takeIf(String::isNotBlank) }.toSet()
-        val resolvedLogins = resolved.mapNotNull { it.login?.trim()?.lowercase(Locale.ROOT) }.toSet()
-        synchronized(chatUserRecords) {
-            requested.filter { it.login.lowercase(Locale.ROOT) in chatUserRecords }.forEach { user ->
-                val resolvedUser = if (!user.userId.isNullOrBlank()) {
-                    user.userId in resolvedIds
-                } else {
-                    user.login.lowercase(Locale.ROOT) in resolvedLogins
-                }
-                if (!resolvedUser) chatUserAvatarCache.putIfAbsent(chatUserAvatarKey(user), null)
-            }
-        }
-    }
-
-    private fun updateChatUserAvatars(users: List<com.github.andreyasadchy.xtra.model.helix.user.User>) {
-        var changed = false
-        synchronized(chatUserRecords) {
-            val activeAvatarKeys = activeChatUserAvatarKeys(chatUserRecords.values)
-            users.forEach { user ->
-                val loginKey = user.login?.trim()?.lowercase(Locale.ROOT)
-                val imageUrl = user.profileImageURL?.takeIf(String::isNotBlank)
-                user.id?.takeIf(String::isNotBlank)?.let { id ->
-                    if ("id:$id" in activeAvatarKeys) chatUserAvatarCache["id:$id"] = imageUrl
-                }
-                loginKey?.let { login ->
-                    if ("login:$login" in activeAvatarKeys) chatUserAvatarCache["login:$login"] = imageUrl
-                }
-            }
-            chatUserRecords.forEach { (key, current) ->
-                val imageUrl = chatUserAvatarCache[chatUserAvatarKey(current)] ?: return@forEach
-                if (imageUrl != current.profileImageUrl) {
-                    chatUserRecords[key] = current.copy(profileImageUrl = imageUrl)
-                    changed = true
-                }
-            }
-            if (changed) _chatUserSuggestions.value = chatUserRecords.values.toList()
-        }
-    }
-
-    private fun chatUserAvatarKey(user: ChatUserSuggestion): String =
-        user.userId?.takeIf(String::isNotBlank)?.let { "id:$it" }
-            ?: "login:${user.login.lowercase(Locale.ROOT)}"
-
-    private fun cachedChatUserAvatar(userId: String?, login: String): String? =
-        userId?.takeIf(String::isNotBlank)?.let { chatUserAvatarCache["id:$it"] }
-            ?: chatUserAvatarCache["login:${login.lowercase(Locale.ROOT)}"]
-
-    private fun activeChatUserAvatarKeys(users: Collection<ChatUserSuggestion>): Set<String> =
-        buildSet(users.size * 2) {
-            users.forEach { user ->
-                user.userId?.takeIf(String::isNotBlank)?.let { add("id:$it") }
-                add("login:${user.login.lowercase(Locale.ROOT)}")
-            }
-        }
-
-    private fun clearChatUserSuggestions() {
-        chatUserAvatarLoadJob?.cancel()
-        chatUserAvatarLoadJob = null
-        synchronized(chatUserRecords) {
-            chatUserRecords.clear()
-            chatUserSuggestionAggregator.clear()
-            recordedChatUserMessageIds.clear()
-            chatUserAvatarCache.clear()
-            chatUserPresence = emptyList()
-            requestedChatUserAvatarKeys = emptySet()
-            chatUserPresenceLoadedAtMillis = 0L
-            latestV2ChatMessages = emptyList()
-            hasV2ChatUserTimeline = false
-            chatUserAvatarGeneration++
-            chatUserSequence = 0L
-            _chatUserSuggestions.value = emptyList()
-        }
-    }
-
-    fun setChatUsernameRecommendationsEnabled(enabled: Boolean) {
-        if (chatUsernameRecommendationsEnabled == enabled) return
-        chatUsernameRecommendationsEnabled = enabled
-        if (enabled) {
-            if (chatUserPresenceAutocompleteActive) startChatUserPresenceRefresh()
-        } else {
-            clearChatUserSuggestions()
-            if (started) startChatUserPresenceRefresh()
-        }
-    }
-
-    fun setChatUsernameAutocompleteActive(active: Boolean, visibleUsers: List<ChatUserSuggestion> = emptyList()) {
-        val requested = if (active) visibleUsers.mapTo(HashSet(), ::chatUserAvatarKey) else emptySet()
-        synchronized(chatUserRecords) {
-            if (requestedChatUserAvatarKeys != requested) {
-                requestedChatUserAvatarKeys = requested
-                chatUserAvatarGeneration++
-            }
-        }
-        if (chatUserPresenceAutocompleteActive == active) {
-            if (active && chatUserPresenceRefreshJob?.isActive != true) {
-                startChatUserPresenceRefresh()
-            }
-            if (active) scheduleChatUserAvatarLoad()
-            return
-        }
-        chatUserPresenceAutocompleteActive = active
-        if (active) {
-            startChatUserPresenceRefresh()
-            scheduleChatUserAvatarLoad()
-        } else {
-            chatUserAvatarLoadJob?.cancel()
-            chatUserAvatarLoadJob = null
-        }
-    }
-
     private fun clearChatMessages() {
         synchronized(chatMessages) {
             if (chatMessages.isNotEmpty()) {
@@ -2101,7 +1555,7 @@ class ChatViewModel(
                 chatMutationEvents.trySend(ChatMutation.Clear(chatRevision))
             }
         }
-        clearChatUserSuggestions()
+        recommendations.clearChatUserSuggestions()
     }
 
     private fun channelPointsBalanceRevision(): Long = synchronized(channelPointsBalanceLock) {
@@ -3330,7 +2784,7 @@ class ChatViewModel(
         if (channelChanged) {
             perStreamUnavailableChannelPointRewardIds.clear()
             moderation.resetViewerRoleForSessionChange()
-            clearChatUserSuggestions()
+            recommendations.clearChatUserSuggestions()
             synchronized(userEmotes) { userEmotes.clear() }
             emoteLoader.loadedUserEmotes = false
             viewModelScope.launch { emitUserEmotesUpdated() }
@@ -3362,7 +2816,7 @@ class ChatViewModel(
         activeChannelId = channelId
         activeChannelLogin = channelLogin
         watchCreditStreamLive.value = true
-        startChatUserPresenceRefresh()
+        recommendations.startChatUserPresenceRefresh()
         if (!predictionPreferenceListenerRegistered) {
             applicationContext.prefs().registerOnSharedPreferenceChangeListener(predictionPreferenceListener)
             predictionPreferenceListenerRegistered = true
@@ -4117,7 +3571,9 @@ class ChatViewModel(
         }
         predictionSessionToken += 1
         predictions.cancelSnapshot()
-        resetSlowModeState()
+        loggedInUserId = null
+        loggedInUserLogin = null
+        slowMode.resetSlowModeState()
         moderation.resetViewerRoleForSessionChange()
         _connectionState.value = ConnectionState.IDLE
         watchStreakSession++
@@ -4125,8 +3581,7 @@ class ChatViewModel(
         _streamInfo.value = null
         activeChannelId = null
         activeChannelLogin = null
-        chatUserPresenceRefreshJob?.cancel()
-        chatUserPresenceRefreshJob = null
+        recommendations.stopPresenceRefresh()
         if (applicationContext.tokenPrefs().getString(C.USER_ID, null).isNullOrBlank()) {
             chatIdentityLoadJob?.cancel()
             chatIdentityLoadJob = null
@@ -4357,7 +3812,7 @@ class ChatViewModel(
 
         override suspend fun onRoomState(message: ChatUtils.IRCMessage) {
             if (message.tags.containsKey("slow")) {
-                updateSlowModeFromValue(message.tags["slow"])
+                slowMode.updateSlowModeFromValue(message.tags["slow"])
             }
             roomState.value = RoomState(
                 emote = message.tags["emote-only"],
@@ -4398,9 +3853,9 @@ class ChatViewModel(
         }
 
         override suspend fun onUserState(message: ChatUtils.IRCMessage) {
-            updateSlowModeApplicability(message.tags)
+            slowMode.updateSlowModeApplicability(message.tags)
             message.tags["id"]?.takeIf { it.isNotBlank() }?.let {
-                onAcceptedOwnChatMessage(SlowModeMessageIdentity(messageId = it))
+                slowMode.onAcceptedOwnChatMessage(SlowModeMessageIdentity(messageId = it))
             }
             val emoteSets = message.tags["emote-sets"]?.split(",")
             emoteLoader.updateEmoteSets(emoteSets, channelId)
@@ -4653,7 +4108,7 @@ class ChatViewModel(
         override suspend fun onRoomState(event: JSONObject, timestamp: String?) {
             val state = EventSubUtils.parseRoomState(event)
             if (!event.isNull("slow_mode")) {
-                updateSlowModeFromValue(state.slow)
+                slowMode.updateSlowModeFromValue(state.slow)
             }
             roomState.value = state
         }
@@ -6026,7 +5481,7 @@ class ChatViewModel(
                             is ChatSendResult.Success -> {
                                 val state = if (transport == DiagnosticsTransport.GQL) "accepted" else "sent"
                                 recordChatSendStatus(transport, "message_sent", state)
-                                onAcceptedOwnChatMessage(
+                                slowMode.onAcceptedOwnChatMessage(
                                     SlowModeMessageIdentity(outcome.messageId, message.toString(), replyId),
                                 )
                             }
@@ -6963,9 +6418,6 @@ class ChatViewModel(
         private val CHANNEL_POINTS_RECONCILIATION_DELAYS_MILLIS = listOf(750L, 3_000L, 10_000L, 20_000L)
         private const val CHANNEL_POINTS_REFRESH_INTERVAL_MILLIS = 60_000L
         private const val MAX_RECENT_CLAIM_IDS = 64
-        private const val MAX_CHAT_USER_AVATARS = 100
-        private const val CHAT_USER_PRESENCE_CACHE_TTL_MILLIS = 5 * 60_000L
-        private const val CHAT_USER_PRESENCE_REFRESH_INTERVAL_MILLIS = 60_000L
         private const val DEFAULT_REWARD_COLOR = "#9146FF"
         private const val MIN_PREDICTION_POINTS = PredictionShortcuts.MIN
         private const val MAX_PREDICTION_POINTS = PredictionShortcuts.MAX
