@@ -727,7 +727,7 @@ class Media3PlayerViewModel(
     internal fun loadVideo(request: VodPlaylistRequests.Request, networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?) {
         viewModelScope.launch {
             vodRequests.load(request) {
-                playerRepository.loadVideoPlaylistUrl(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
+                playerRepository.loadVodPlaybackSource(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
             }
         }
     }

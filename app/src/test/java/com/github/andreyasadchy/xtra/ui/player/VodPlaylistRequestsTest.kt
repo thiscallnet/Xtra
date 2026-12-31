@@ -1,10 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import com.github.andreyasadchy.xtra.model.VideoQuality
+import com.github.andreyasadchy.xtra.repository.VodPlaybackSource
+import com.github.andreyasadchy.xtra.repository.permitsVodPreview
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,7 +16,35 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VodPlaylistRequestsTest {
+    private val authorized = VodPlaybackSource("master", emptyList(), previewAllowed = true)
     private val preview = "https://cdn.example/video/storyboards/123-preview.webm"
+
+    @Test fun onlyAnExplicitUnrestrictedResponseForThisVodEnablesPreviewStartup() = runBlocking {
+        fun access() = JSONObject("""{"vod_id":123,"authorization":{"forbidden":false},"chansub":{"restricted_bitrates":[]}}""")
+        assertTrue(permitsVodPreview("123", "fixture", access()))
+        assertFalse(permitsVodPreview("123", null, access()))
+        for (denied in listOf(
+            null,
+            JSONObject(),
+            access().put("vod_id", 124),
+            access().put("authorization", JSONObject().put("forbidden", true)),
+            access().put("authorization", JSONObject()),
+            access().put("chansub", JSONObject()),
+            access().put("chansub", JSONObject("""{"restricted_bitrates":["chunked"]}""")),
+        )) {
+            val requests = VodPlaylistRequests()
+            val request = requests.begin(1234, null)
+            requests.load(request) {
+                VodPlaybackSource("master", emptyList(), permitsVodPreview("123", "fixture", denied))
+            }
+            val source = requireNotNull(requests.result.value).result.getOrThrow()
+            val candidates = requests.previewQualities(request, source, preview, "archive")
+            assertTrue(candidates.isEmpty())
+            assertNull(requests.selectPreview(candidates, "1440p60", null))
+            assertNull(requests.pickerRequest())
+            assertFalse(requests.usingPreview)
+        }
+    }
 
     @Test fun attachmentRequiresCurrentSourceAndRestoresPickerAndRecovery() {
         val requests = VodPlaylistRequests()
@@ -33,18 +64,18 @@ class VodPlaylistRequestsTest {
     @Test fun startupUsesStoryboardButFailureAndManualRetryUseMaster() = runBlocking {
         val requests = VodPlaylistRequests()
         val initial = requests.begin(1234, null)
-        val qualities = requests.previewQualities(initial, "$preview?size=small", "archive")
+        val qualities = requests.previewQualities(initial, authorized, "$preview?size=small", "archive")
         assertEquals("https://cdn.example/video/chunked/index-dvr.m3u8", qualities.first().url)
         assertEquals("https://cdn.example/video/audio_only/index-dvr.m3u8", qualities.last().url)
         assertEquals("720p60", requests.selectPreview(qualities, preferredStartupQuality("saved", "720p60"), null)?.name)
         assertTrue(requests.usingPreview)
         val fallback = requests.begin(initial.position) { true }
-        assertTrue(requests.previewQualities(fallback, preview, "archive").isEmpty())
+        assertTrue(requests.previewQualities(fallback, authorized, preview, "archive").isEmpty())
         assertNull(requests.pickerRequest())
         requests.load(fallback) { error("offline") }
         val retry = requests.begin(fallback.position, requests.retryGuard(fallback))
-        assertTrue(requests.previewQualities(retry, preview, "archive").isEmpty())
-        assertTrue(requests.previewQualities(initial, preview, "archive").isEmpty())
+        assertTrue(requests.previewQualities(retry, authorized, preview, "archive").isEmpty())
+        assertTrue(requests.previewQualities(initial, authorized, preview, "archive").isEmpty())
         assertEquals(initial.position, retry.position)
         requests.masterStarted(null)
         assertFalse(requests.usingPreview)
@@ -67,7 +98,7 @@ class VodPlaylistRequestsTest {
     @Test fun previewPickerCanSwitchToAutoAndRejectsLateCatalogAfterRefresh() {
         val requests = VodPlaylistRequests()
         val startup = requests.begin(1234, null)
-        val inferred = requests.previewQualities(startup, preview, "archive")
+        val inferred = requests.previewQualities(startup, authorized, preview, "archive")
         requests.selectPreview(inferred, "720p60", null)
         assertSame(startup, requests.pickerRequest())
         val catalog = playerQualityOptions(listOf(VideoQuality("720p60", url = "real")))
@@ -80,7 +111,7 @@ class VodPlaylistRequestsTest {
     @Test fun recoveryPreservesExplicitSelectionWithoutReusingFailedUrl() {
         for (name in listOf("480p30", "audio_only")) {
             val requests = VodPlaylistRequests()
-            val inferred = requests.previewQualities(requests.begin(0, null), preview, "archive")
+            val inferred = requests.previewQualities(requests.begin(0, null), authorized, preview, "archive")
             requests.selectPreview(inferred, "720p60", null)
             val explicit = inferred.first { it.name == name }
             val pending = requests.masterStarted(explicit)
@@ -97,7 +128,7 @@ class VodPlaylistRequestsTest {
 
     @Test fun configuredSavedAndRestoredAutoNeedTheAdaptiveMaster() {
         val requests = VodPlaylistRequests()
-        val qualities = requests.previewQualities(requests.begin(null, null), preview, "archive")
+        val qualities = requests.previewQualities(requests.begin(null, null), authorized, preview, "archive")
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("auto", "720p60"), null))
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("saved", "auto"), null))
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("720p60", "source"), "auto"))
@@ -115,7 +146,7 @@ class VodPlaylistRequestsTest {
             val requests = VodPlaylistRequests()
             val root = "https://storyboards.example/channel_storyboards_123"
             val catalog = requests.previewQualities(
-                requests.begin(0L, null), "$root/storyboards/123-preview.webm?size=small#frame", type,
+                requests.begin(0L, null), authorized, "$root/storyboards/123-preview.webm?size=small#frame", type,
             )
             val file = if (type == "archive") "index-dvr.m3u8" else "highlight-123.m3u8"
             assertEquals(expected.map { "$root/$it/$file" }, catalog.map { it.url })
@@ -129,7 +160,7 @@ class VodPlaylistRequestsTest {
 
     @Test fun fixedQualityUsesMatchingPreviewIncludingRestoredSelection() {
         val requests = VodPlaylistRequests()
-        val qualities = requests.previewQualities(requests.begin(null, null), preview, "archive")
+        val qualities = requests.previewQualities(requests.begin(null, null), authorized, preview, "archive")
         assertEquals("source", requests.selectPreview(qualities, preferredStartupQuality("Source", "auto"), null)?.name)
         assertEquals("720p30", requests.selectPreview(qualities, preferredStartupQuality("720", "auto"), null)?.name)
         assertEquals("720p60", requests.selectPreview(qualities, preferredStartupQuality("auto", "auto"), "720p60")?.name)
@@ -138,7 +169,7 @@ class VodPlaylistRequestsTest {
 
     @Test fun highlightUsesVideoNumberFromStoryboard() {
         val requests = VodPlaylistRequests()
-        val qualities = requests.previewQualities(requests.begin(null, null), preview, "HIGHLIGHT")
+        val qualities = requests.previewQualities(requests.begin(null, null), authorized, preview, "HIGHLIGHT")
         assertEquals("https://cdn.example/video/chunked/highlight-123.m3u8", qualities.first().url)
     }
 
@@ -147,7 +178,7 @@ class VodPlaylistRequestsTest {
             "https://cdn.example/video/storyboards/", "https://cdn.example/video/storyboards/preview.webm")
         ) {
             val requests = VodPlaylistRequests()
-            assertTrue(requests.previewQualities(requests.begin(null, null), invalid, "highlight").isEmpty())
+            assertTrue(requests.previewQualities(requests.begin(null, null), authorized, invalid, "highlight").isEmpty())
             assertFalse(requests.usingPreview)
         }
     }
@@ -161,11 +192,11 @@ class VodPlaylistRequestsTest {
                 requests.load(old) {
                     release.await()
                     if (error) error("expired")
-                    "old" to listOf("old quality")
+                    VodPlaybackSource("old", listOf("old quality"), false)
                 }
             }
             val current = requests.begin(10, null)
-            requests.load(current) { "new" to emptyList() }
+            requests.load(current) { authorized }
             release.complete(Unit)
             pending.join()
             assertSame(current, requests.result.value!!.request)
@@ -180,7 +211,7 @@ class VodPlaylistRequestsTest {
             val request = requests.begin(15) { generation == 1 }
             requests.load(request) {
                 if (error) error("expired")
-                "url" to emptyList()
+                authorized
             }
             val response = requests.result.value!!
             assertTrue(requests.accepts(response.request))
