@@ -275,6 +275,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     private var pausedLivePositionMs: Long? = null
     private var liveRewindStreamWasLive = false
     private var streamUptimeWasLive = false
+    internal val bufferHealth = LiveBufferHealthDisplay { viewModel.controlledVaftActive }
     private var liveRewindStreamOffline = false
     private var pendingLiveSession: LiveRewindSession? = null
     private var liveRewindSwitching = false
@@ -448,7 +449,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         liveRewindSwitchJob?.isActive == true || liveRewindSwitching || liveRewindStateSyncPending
 
     protected fun canShowLiveBufferHealth(): Boolean =
-        videoType == STREAM && !liveRewindStreamOffline && !liveRewindReturningLive &&
+        videoType == STREAM && streamUptimeWasLive && !liveRewindStreamOffline && !liveRewindReturningLive &&
             !isLiveRewindSourceTransitioning()
 
     protected fun liveBufferRecording(): LiveRewindVod? =
@@ -4562,17 +4563,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             !liveRewindSwitching &&
             !liveRewindReturningLive
         val liveUptime = if (isAtLiveEdge) currentStreamUptime() else null
-        val positionTimeText = if (isBehindLive) {
-            DateUtils.formatElapsedTime(displayedPositionMs / 1000L)
-        } else {
-            getString(R.string.player_live)
-        }
-        val timeText = if (isBehindLive) {
-            getString(
-                R.string.player_live_position,
-                positionTimeText,
-                getString(R.string.player_live),
-            )
+        val showPosition = isBehindLive || liveRewindStreamOffline
+        val timeText = if (showPosition) {
+            liveRewindPositionText(displayedPositionMs)
         } else if (liveUptime != null) {
             getString(R.string.player_live_position, liveUptime, getString(R.string.player_live))
         } else {
@@ -4581,7 +4574,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         val timeActionable = isRewound && !liveRewindStreamOffline
         val timeDescription = if (timeActionable) {
             getString(R.string.player_return_to_live)
-        } else if (isBehindLive) {
+        } else if (showPosition) {
             getString(R.string.player_position, timeText)
         } else if (liveUptime != null) {
             getString(R.string.player_uptime, timeText)
@@ -4670,24 +4663,21 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         refreshHudLayout()
     }
 
+    private fun liveRewindPositionText(positionMs: Long): String {
+        val elapsed = DateUtils.formatElapsedTime(positionMs / 1000L)
+        return if (liveRewindStreamOffline) elapsed
+        else getString(R.string.player_live_position, elapsed, getString(R.string.player_live))
+    }
+
     private fun showLiveRewindPreview(positionMs: Long) {
         renderedLiveRewindState = null
         setLiveIndicatorVisible(false)
         val edgeMs = currentLiveEdgeMs()
         val previewPositionMs = positionMs.coerceIn(0L, edgeMs)
-        val previewPositionTimeText = if (previewPositionMs >= edgeMs) {
+        val timeText = if (!liveRewindStreamOffline && previewPositionMs >= edgeMs) {
             getString(R.string.player_live)
         } else {
-            DateUtils.formatElapsedTime(previewPositionMs / 1000L)
-        }
-        val timeText = if (previewPositionMs >= edgeMs) {
-            getString(R.string.player_live)
-        } else {
-            getString(
-                R.string.player_live_position,
-                previewPositionTimeText,
-                getString(R.string.player_live),
-            )
+            liveRewindPositionText(previewPositionMs)
         }
         binding.playerControls.position.visibility = View.GONE
         binding.playerControls.duration.visibility = View.GONE
@@ -5092,6 +5082,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         if (view == null) return
         cancelLiveTapSeek()
         streamUptimeWasLive = false
+        // A paused recording can stay READY without another callback after the ticker stops.
+        bufferHealth.reset(binding.playerControls)
         stopLiveRewindTicker()
         val liveEdgeMs = liveRewindVod?.predictedDurationMs()
         if (liveEdgeMs == null) {

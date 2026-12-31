@@ -60,7 +60,7 @@ internal class LiveBufferHealthDisplay(
             liveBufferHealthTrend.update(bufferMs, currentOffsetMs, nowMs)
         } else {
             reset(controls)
-            null
+            return
         }
 
         val healthView = controls.bufferHealthGroup
@@ -113,7 +113,10 @@ internal class LiveBufferHealthDisplay(
         hasEstablishedLiveBufferHealth = false
         liveBufferHealthTrend.reset()
         renderedLiveBufferHealthReading = null
-        controls?.bufferHealthGroup?.visibility = View.GONE
+        if (controls != null && controls.bufferHealthGroup.visibility != View.GONE) {
+            controls.bufferHealthGroup.visibility = View.GONE
+            controls.root.refreshAvailabilityIfChanged()
+        }
     }
 
     fun invalidateReading() {

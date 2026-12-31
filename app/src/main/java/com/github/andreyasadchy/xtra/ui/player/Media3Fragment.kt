@@ -497,9 +497,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var renderedPositionSecond = Long.MIN_VALUE
     private var renderedDurationMs = Long.MIN_VALUE
     private var renderedPlaybackChrome: PlaybackChromeState? = null
-    private val bufferHealth = LiveBufferHealthDisplay(
-        alternate = { viewModel.controlledVaftActive },
-    )
     private var playbackTroubleshooterJob: Job? = null
     private var playbackTroubleshooterRecoveryJob: Job? = null
     private var playbackTroubleshooterDialog: Dialog? = null
@@ -4255,7 +4252,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             }
             root.removeCallbacks(updateProgressAction)
             // Without the rewind ticker, a paused stream still falls farther behind live.
-            if (videoType == STREAM && currentPlayer != null && !currentPlayer.playWhenReady &&
+            if (canShowLiveBufferHealth() && currentPlayer != null && !currentPlayer.playWhenReady &&
                 currentPlayer.playbackState == Player.STATE_READY
             ) {
                 root.postDelayed(updateProgressAction, 1_000L)
