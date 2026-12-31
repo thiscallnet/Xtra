@@ -1,0 +1,10 @@
+// A cache hit restores DEX files without the local state needed by the next edit.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.tasks.configureEach { task ->
+            if (task.name == 'dexBuilderDebug') {
+                task.outputs.doNotCacheIf('Keep incremental DEX state in this checkout') { true }
+            }
+        }
+    }
+}

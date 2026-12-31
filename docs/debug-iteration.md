@@ -52,6 +52,39 @@ DEX pass into setup. Total build time can be similar or longer. Skip Prime
 if you need the unchanged APK quickly or have already built local DEX.
 Repeating Prime forces another full pass.
 
+## Keep incremental DEX across Windows worktrees
+
+For repeated APK builds across trusted, linked Git worktrees, run this from
+each checkout with Python 3.12+ on PATH.
+
+```powershell
+.\tools\build-debug.ps1 -Persistent
+```
+
+The first build pays for a full local DEX pass. Subsequent builds reuse one
+private project under `%LOCALAPPDATA%\XtraBuild`, even after the JVM exits.
+Only `:app:dexBuilderDebug` opts out of Gradle's build cache. Other tasks
+can still restore cached outputs. Keep the same ABI for best results.
+For a single build or repeated edits in just one checkout the normal helper
+avoids copying files and may be faster.
+
+The helper mirrors the current five modules (including untracked sources),
+Gradle wrapper, build scripts, properties including `local.properties`, and
+its init script. It compares file contents and retains the mirror's own
+generated outputs. Use a normal build for linked inputs, new modules,
+custom relative dependencies or changes to the build layout. The mirror
+is a local copy of those inputs, so use it only on a trusted machine.
+
+Only the Apk stage supports this option. After a successful build and input
+recheck, use `build\persistent\app-debug.apk` in the calling worktree.
+A failed build leaves any previous APK in place. Normal APK paths and
+`device-debug.ps1` remain independent.
+
+Only one caller can use the mirror at a time. If busy, retry later or build
+normally. After an interruption, confirm the build has stopped before
+removing the `busy` directory in the printed build directory. To reclaim
+space, delete that repository's printed directory when idle.
+
 ## Windows debug APKs
 
 Run `.\tools\build-debug.ps1` for an x86_64 emulator. Use `-Abi arm64-v8a`

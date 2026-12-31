@@ -4,6 +4,8 @@
 .EXAMPLE
     .\tools\build-debug.ps1 -Stage Prime
 .EXAMPLE
+    .\tools\build-debug.ps1 -Persistent
+.EXAMPLE
     .\tools\build-debug.ps1 -Stage Unit -Tests '*ChatReplayManagerTest'
 .EXAMPLE
     .\tools\build-debug.ps1 -Stage Verify
@@ -20,10 +22,12 @@ param(
     [ValidateSet('Apk', 'Prime', 'Compile', 'Unit', 'Device', 'Verify')]
     [string]$Stage = 'Apk',
     [ValidateNotNullOrEmpty()]
-    [string[]]$Tests
+    [string[]]$Tests,
+    [switch]$Persistent
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Persistent -and $Stage -ne 'Apk') { throw 'Persistent builds support only the Apk stage.' }
 $selection = @{ Stage = $Stage }
 if ($PSBoundParameters.ContainsKey('Tests')) { $selection.Tests = $Tests }
 $tasks = @(& (Join-Path $PSScriptRoot 'debug-tasks.ps1') @selection)
@@ -36,7 +40,11 @@ try {
     if ($options -notmatch 'TieredStopAtLevel|TieredCompilation|-Xint|-Xcomp') {
         $env:GRADLE_OPTS = "-XX:TieredStopAtLevel=1 $previous".TrimEnd()
     }
-    & .\gradlew.bat @tasks "--max-workers=$MaxWorkers" "-PxtraDebugAbi=$Abi"
+    if ($Persistent) {
+        & python .\tools\persistent_debug.py $Abi $MaxWorkers
+    } else {
+        & .\gradlew.bat @tasks "--max-workers=$MaxWorkers" "-PxtraDebugAbi=$Abi"
+    }
     if ($LASTEXITCODE -ne 0) { throw 'Debug build failed.' }
 } finally {
     $env:GRADLE_OPTS = $previous
