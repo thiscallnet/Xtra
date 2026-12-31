@@ -1,5 +1,6 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import android.app.Dialog
 import android.os.SystemClock
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
@@ -13,7 +14,10 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.SocketException
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,7 +26,10 @@ class StreamProxyRecoveryTest {
 
     @Test fun rejectedPlaylistAdvancesToPlayableBackup() = exerciseBackup(403)
 
-    private fun exerciseBackup(status: Int) {
+    @Test fun recoveredBackupDismissesVisibleTroubleshooter() = exerciseBackup(200, slowBackup = true)
+
+    private fun exerciseBackup(status: Int, slowBackup: Boolean = false) {
+        val promptShown = CountDownLatch(1)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val prefs = instrumentation.targetContext.prefs()
         val saved = prefs.all
@@ -46,7 +53,18 @@ class StreamProxyRecoveryTest {
                             }
                             val result = if (path == "/broken.m3u8") status else 200
                             val headers = "HTTP/1.1 $result Test\r\nConnection: close\r\nContent-Length: ${bytes.size}\r\n\r\n"
-                            socket.getOutputStream().apply { write(headers.toByteArray()); write(bytes) }
+                            socket.getOutputStream().apply {
+                                write(headers.toByteArray())
+                                var offset = 0
+                                if (slowBackup && path == "/backup.m3u8") {
+                                    // Keep the connection alive until the real buffering prompt appears.
+                                    while (offset < 25 && !promptShown.await(1, TimeUnit.SECONDS)) {
+                                        write(bytes[offset++].toInt())
+                                        flush()
+                                    }
+                                }
+                                write(bytes, offset, bytes.size - offset)
+                            }
                         }
                     } catch (_: SocketException) {
                         // Closing the server or cancelling a loader interrupts the socket.
@@ -57,33 +75,48 @@ class StreamProxyRecoveryTest {
                 prefs.edit().putBoolean(C.PLAYER_STREAM_PROXY, true)
                     .putString(C.PLAYER_PROXY_URL, "$base/broken.m3u8\n$base/backup.m3u8")
                     .putBoolean(C.PLAYER_VAFT_ENABLED, status == 403)
+                    .putBoolean(C.PLAYER_BUFFERING_POPUP, true)
                     .putBoolean(C.SETTINGS_CHAT_ENABLED, false)
                     .putString(C.PLAYER_QUALITY, "auto").commit()
                 ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                     scenario.onActivity { it.startStream(Stream(channelLogin = "xtrafixture", channelName = "Fixture")) }
-                    val deadline = SystemClock.elapsedRealtime() + 35_000
+                    val deadline = SystemClock.elapsedRealtime() + if (slowBackup) 55_000 else 35_000
+                    val dialogField = Media3Fragment::class.java.getDeclaredField("playbackTroubleshooterDialog")
+                        .apply { isAccessible = true }
                     var played = false
+                    var prompt: Dialog? = null
                     while (!played && SystemClock.elapsedRealtime() < deadline) {
                         SystemClock.sleep(150)
                         scenario.onActivity { activity ->
                             val fragment = activity.supportFragmentManager.findFragmentById(R.id.playerContainer)
                                 as? Media3Fragment ?: return@onActivity
                             val model = ViewModelProvider(fragment)[Media3PlayerViewModel::class.java]
+                            if (slowBackup && prompt == null && "/backup.m3u8" in paths) {
+                                prompt = (dialogField.get(fragment) as? Dialog)?.takeIf { it.isShowing }
+                                if (prompt != null) promptShown.countDown()
+                            }
                             played = model.customStreamProxyIndex == 1 && model.liveFirstFrameRendered &&
                                 (fragment.getCurrentPosition() ?: 0) > 500
                         }
                     }
-                    scenario.onActivity { it.closePlayer() }
+                    scenario.onActivity {
+                        if (slowBackup) {
+                            assertTrue("The buffering prompt never appeared. Requests: $paths", prompt != null)
+                            assertFalse("Backup resumed with stale recovery actions", prompt?.isShowing == true)
+                        }
+                        it.closePlayer()
+                    }
                     assertTrue("No backup playback. Requests: $paths", played)
                     assertTrue("Unexpected order: $paths", paths.first() == "/broken.m3u8" && "/backup.m3u8" in paths)
                     assertTrue("Backup segments missing: $paths", paths.any { it.endsWith(".ts") })
                 }
             } finally {
+                promptShown.countDown()
                 server.close()
                 worker.join(4000)
                 val editor = prefs.edit()
                 for (key in listOf(C.PLAYER_STREAM_PROXY, C.PLAYER_PROXY_URL, C.PLAYER_VAFT_ENABLED,
-                    C.SETTINGS_CHAT_ENABLED, C.PLAYER_QUALITY)) {
+                    C.PLAYER_BUFFERING_POPUP, C.SETTINGS_CHAT_ENABLED, C.PLAYER_QUALITY)) {
                     when (val value = saved[key]) {
                         is Boolean -> editor.putBoolean(key, value)
                         is String -> editor.putString(key, value)

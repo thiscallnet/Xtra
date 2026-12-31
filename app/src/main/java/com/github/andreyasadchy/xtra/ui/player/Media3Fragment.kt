@@ -1590,6 +1590,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (isPlaying && viewModel.quality?.name == AUDIO_ONLY_QUALITY) clearOfflineStream()
                         if (isPlaying && videoType == STREAM && !isLiveRewindActiveOrSwitching()) {
                             playbackTroubleshooterFailureTimesMs.clear()
+                            dismissPlaybackTroubleshooter()
                             liveRecoveryState.onPlaybackStarted(
                                 liveRecoveryState.currentGeneration(),
                                 nowMs = SystemClock.elapsedRealtime(),
@@ -2287,12 +2288,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         playbackTroubleshooterRebufferTimesMs.clear()
     }
 
-    private fun clearPlaybackTroubleshooter() {
+    private fun dismissPlaybackTroubleshooter() {
+        // Also invalidate a pending video-info response for the recovered source.
         playbackTroubleshooterGeneration++
-        playbackTroubleshooterJob?.cancel()
-        playbackTroubleshooterJob = null
         playbackTroubleshooterDialog?.dismiss()
         playbackTroubleshooterDialog = null
+    }
+
+    private fun clearPlaybackTroubleshooter() {
+        dismissPlaybackTroubleshooter()
+        playbackTroubleshooterJob?.cancel()
+        playbackTroubleshooterJob = null
         playbackTroubleshooterEpisodeActive = false
         playbackTroubleshooterHasReachedReady = false
         playbackTroubleshooterBufferingSinceMs = null
