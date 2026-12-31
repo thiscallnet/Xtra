@@ -10,6 +10,7 @@ import android.view.ViewConfiguration
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.DefaultTimeBar
 import androidx.media3.ui.TimeBar
+import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.model.video.MutedSegment
 import kotlin.math.abs
 import kotlin.math.max
@@ -30,7 +31,7 @@ class HudTimeBar @JvmOverloads constructor(
     private val density = resources.displayMetrics.density
     private val scrubTouchSlop = max(ViewConfiguration.get(context).scaledTouchSlop.toFloat(), 12f * density)
     private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var edgePlayedColor = 0xFFB388FF.toInt()
+    private var edgePlayedColor = context.getColor(R.color.hud_timeline_played)
     private var edgeBufferedColor = 0x66FFFFFF
     private var edgeUnplayedColor = 0x66FFFFFF
     private var edgeDurationMs = -1L

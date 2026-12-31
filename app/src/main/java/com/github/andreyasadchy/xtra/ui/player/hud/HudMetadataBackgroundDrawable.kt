@@ -61,11 +61,4 @@ class HudMetadataBackgroundDrawable(
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
-
-    override fun getPadding(padding: Rect): Boolean {
-        val horizontal = (8f * density).toInt()
-        val vertical = (5f * density).toInt()
-        padding.set(horizontal, vertical, horizontal, vertical)
-        return true
-    }
 }

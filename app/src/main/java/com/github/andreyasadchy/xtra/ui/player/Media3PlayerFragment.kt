@@ -275,6 +275,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     private var pausedLivePositionMs: Long? = null
     private var liveRewindStreamWasLive = false
     private var streamUptimeWasLive = false
+    internal val bufferHealth = LiveBufferHealthDisplay { viewModel.controlledVaftActive }
     private var liveRewindStreamOffline = false
     private var pendingLiveSession: LiveRewindSession? = null
     private var liveRewindSwitching = false
@@ -446,6 +447,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
 
     protected fun isLiveRewindSourceTransitioning(): Boolean =
         liveRewindSwitchJob?.isActive == true || liveRewindSwitching || liveRewindStateSyncPending
+
+    protected fun canShowLiveBufferHealth(): Boolean =
+        videoType == STREAM && streamUptimeWasLive && !liveRewindStreamOffline && !liveRewindReturningLive &&
+            !isLiveRewindSourceTransitioning()
+
+    protected fun liveBufferRecording(): LiveRewindVod? =
+        liveRewindVod?.takeIf { isLiveRewindRecording() }
 
     protected open fun onLiveRewindSourceSettled() {}
 
@@ -4338,7 +4346,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         liveRewindTickerJob = viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
-                    updateLiveRewindProgress()
+                    // Refresh both the clock and the buffer / delay reading while the HUD is visible.
+                    updateProgress()
                     delay(500L)
                 }
             }
@@ -4414,19 +4423,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
 
     private fun setLiveIndicatorVisible(visible: Boolean, atLiveEdge: Boolean = true) {
         val timeView: TextView = _binding?.playerControls?.liveTimeGroup ?: return
-        val muted = visible && !atLiveEdge
+        val behindLive = visible && !atLiveEdge
         if ((timeView.compoundDrawablesRelative[0] != null) == visible &&
-            (timeView.tag == LIVE_DOT_MUTED_TAG) == muted
+            (timeView.tag == LIVE_DOT_BEHIND_TAG) == behindLive
         ) return
 
         val indicator = if (visible) {
             timeView.context.getDrawable(R.drawable.bg_game_viewer_dot)?.mutate()?.also {
-                if (muted) it.setTint(0x99FFFFFF.toInt())
+                if (behindLive) it.setTint(Color.WHITE)
             }
         } else {
             null
         }
-        timeView.tag = if (muted) LIVE_DOT_MUTED_TAG else null
+        timeView.tag = if (behindLive) LIVE_DOT_BEHIND_TAG else null
         timeView.setCompoundDrawablesRelativeWithIntrinsicBounds(indicator, null, null, null)
         timeView.compoundDrawablePadding = if (visible) {
             (4f * timeView.resources.displayMetrics.density).roundToInt()
@@ -4452,7 +4461,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         val timeView = binding.playerControls.liveTimeGroup
         val wasVisible = timeView.isVisible
         val timeText = getString(R.string.player_live_position, uptime, getString(R.string.player_live))
-        setLiveIndicatorVisible(isPlaybackRequested())
+        setLiveIndicatorVisible(visible = true, atLiveEdge = isPlaybackRequested())
         timeView.visibility = View.VISIBLE
         timeView.text = timeText
         timeView.contentDescription = getString(R.string.player_uptime, timeText)
@@ -4554,17 +4563,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             !liveRewindSwitching &&
             !liveRewindReturningLive
         val liveUptime = if (isAtLiveEdge) currentStreamUptime() else null
-        val positionTimeText = if (isBehindLive) {
-            DateUtils.formatElapsedTime(displayedPositionMs / 1000L)
-        } else {
-            getString(R.string.player_live)
-        }
-        val timeText = if (isBehindLive) {
-            getString(
-                R.string.player_live_position,
-                positionTimeText,
-                getString(R.string.player_live),
-            )
+        val showPosition = isBehindLive || liveRewindStreamOffline
+        val timeText = if (showPosition) {
+            liveRewindPositionText(displayedPositionMs)
         } else if (liveUptime != null) {
             getString(R.string.player_live_position, liveUptime, getString(R.string.player_live))
         } else {
@@ -4573,7 +4574,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         val timeActionable = isRewound && !liveRewindStreamOffline
         val timeDescription = if (timeActionable) {
             getString(R.string.player_return_to_live)
-        } else if (isBehindLive) {
+        } else if (showPosition) {
             getString(R.string.player_position, timeText)
         } else if (liveUptime != null) {
             getString(R.string.player_uptime, timeText)
@@ -4587,7 +4588,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             timeDescription = timeDescription,
             timeActionable = timeActionable,
             // The dot marks a live stream. It is red at the live edge and
-            // muted while paused or behind live.
+            // white while paused or behind live.
             liveIndicatorVisible = !liveRewindStreamOffline &&
                 !liveRewindSwitching &&
                 !liveRewindReturningLive,
@@ -4658,14 +4659,14 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         }
         setLiveRewindTimelineLayout(true)
         binding.playerControls.progressBar.visibility = View.VISIBLE
-        binding.playerControls.progressBar.setPlayedColor(
-            requireContext().getColor(R.color.channel_points_reward_default),
-        )
-        binding.playerControls.progressBar.setScrubberColor(
-            requireContext().getColor(R.color.channel_points_reward_default),
-        )
         updateLiveRewindProgress()
         refreshHudLayout()
+    }
+
+    private fun liveRewindPositionText(positionMs: Long): String {
+        val elapsed = DateUtils.formatElapsedTime(positionMs / 1000L)
+        return if (liveRewindStreamOffline) elapsed
+        else getString(R.string.player_live_position, elapsed, getString(R.string.player_live))
     }
 
     private fun showLiveRewindPreview(positionMs: Long) {
@@ -4673,19 +4674,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         setLiveIndicatorVisible(false)
         val edgeMs = currentLiveEdgeMs()
         val previewPositionMs = positionMs.coerceIn(0L, edgeMs)
-        val previewPositionTimeText = if (previewPositionMs >= edgeMs) {
+        val timeText = if (!liveRewindStreamOffline && previewPositionMs >= edgeMs) {
             getString(R.string.player_live)
         } else {
-            DateUtils.formatElapsedTime(previewPositionMs / 1000L)
-        }
-        val timeText = if (previewPositionMs >= edgeMs) {
-            getString(R.string.player_live)
-        } else {
-            getString(
-                R.string.player_live_position,
-                previewPositionTimeText,
-                getString(R.string.player_live),
-            )
+            liveRewindPositionText(previewPositionMs)
         }
         binding.playerControls.position.visibility = View.GONE
         binding.playerControls.duration.visibility = View.GONE
@@ -5090,6 +5082,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         if (view == null) return
         cancelLiveTapSeek()
         streamUptimeWasLive = false
+        // A paused recording can stay READY without another callback after the ticker stops.
+        bufferHealth.reset(binding.playerControls)
         stopLiveRewindTicker()
         val liveEdgeMs = liveRewindVod?.predictedDurationMs()
         if (liveEdgeMs == null) {
@@ -5964,7 +5958,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
 
     companion object {
         private const val CHAT_RULES_DIALOG_TAG = "playerChatRules"
-        private const val LIVE_DOT_MUTED_TAG = "live_dot_muted"
+        private const val LIVE_DOT_BEHIND_TAG = "live_dot_behind"
         // A 16:9 video takes 56% of this window, leaving the rest for compact chat.
         private val PIP_CHAT_ASPECT_RATIO = Rational(1, 1)
         private const val CONTROLLER_ANIMATION_DURATION_MS = 250L

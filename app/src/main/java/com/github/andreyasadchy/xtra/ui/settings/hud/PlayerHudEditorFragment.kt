@@ -780,8 +780,6 @@ class PlayerHudEditorFragment : Fragment() {
         previewBinding.progressBar.setDuration(duration)
         previewBinding.progressBar.setPosition(position)
         previewBinding.progressBar.setBufferedPosition(position)
-        previewBinding.progressBar.setPlayedColor(0xFFB388FF.toInt())
-        previewBinding.progressBar.setScrubberColor(0xFFB388FF.toInt())
     }
 
     private fun buildAppBar(): View = LinearLayout(editorContext).apply {

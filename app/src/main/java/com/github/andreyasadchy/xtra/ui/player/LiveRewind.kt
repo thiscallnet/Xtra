@@ -292,6 +292,9 @@ data class LiveRewindVod(
     fun predictedDurationMs(nowMs: Long = SystemClock.elapsedRealtime()): Long =
         (reportedDurationMs + (nowMs - sampledAtElapsedRealtimeMs).coerceAtLeast(0L))
             .coerceAtLeast(0L)
+
+    // The scrubber rounds its edge to ten-second steps. The delay readout must not.
+    fun liveOffsetMs(positionMs: Long, nowMs: Long): Long = predictedDurationMs(nowMs) - positionMs
 }
 
 data class LiveRewindVodCandidate(

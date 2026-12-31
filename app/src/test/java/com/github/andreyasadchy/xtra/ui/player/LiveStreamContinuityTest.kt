@@ -13,6 +13,14 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LiveStreamContinuityTest {
     @Test
+    fun rewindDelayGrowsWhilePausedAndStaysStableDuringPlayback() {
+        val recording = LiveRewindVod("id", 100_000, 1_000, "", null)
+        assertEquals(20_000L, recording.liveOffsetMs(80_000, 1_000))
+        assertEquals(21_000L, recording.liveOffsetMs(80_000, 2_000))
+        assertEquals(21_000L, recording.liveOffsetMs(89_000, 11_000))
+    }
+
+    @Test
     fun hudUsesSameRoundingForBothClocks() {
         val trend = LiveBufferHealthTrend()
         assertEquals(LiveBufferHealthTrend.Reading(5, 5, false), trend.update(4_520, 4_780, 0))

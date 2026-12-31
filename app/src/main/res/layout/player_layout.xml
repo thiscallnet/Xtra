@@ -186,8 +186,8 @@
                     app:bar_height="3dp"
                     app:bar_gravity="bottom"
                     app:buffered_color="#66FFFFFF"
-                    app:played_color="#FFB388FF"
-                    app:scrubber_color="#FFB388FF"
+                    app:played_color="@color/hud_timeline_played"
+                    app:scrubber_color="@color/hud_timeline_played"
                     app:scrubber_disabled_size="0dp"
                     app:scrubber_dragged_size="0dp"
                     app:scrubber_enabled_size="0dp"
@@ -321,24 +321,26 @@
             android:textColor="@android:color/white"
             android:textSize="11sp"
             android:textStyle="bold"
-            app:backgroundTint="@color/chatStatusDark"
-            app:cornerRadius="8dp"
-            app:icon="@drawable/baseline_settings_black_24"
+            android:background="@android:color/transparent"
+            app:backgroundTint="@null"
+            android:stateListAnimator="@null"
+            app:elevation="0dp"
+            app:icon="@drawable/ic_hud_quality"
             app:iconGravity="textStart"
             app:iconSize="18dp"
             app:iconPadding="0dp"
             app:iconTint="@android:color/white" />
     </com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="ASPECT_RATIO"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/aspectRatio" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_aspect_ratio" android:src="@drawable/baseline_aspect_ratio_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
-    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="VOLUME"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/volume" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_volume" android:src="@drawable/baseline_volume_up_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
-    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CLIP"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/clip" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_clip" android:src="@drawable/ic_movie_clip_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
+    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="VOLUME"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/volume" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_volume" android:src="@drawable/ic_hud_volume" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
+    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CLIP"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/clip" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_clip" android:src="@drawable/ic_hud_clip" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CHAT"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/toggleChat" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_show_chat" android:src="@drawable/ic_hud_chat" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="FULLSCREEN"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/fullscreen" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_enter_fullscreen" android:src="@drawable/ic_hud_fullscreen" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="MORE"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/menu" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_more_options" android:src="@drawable/baseline_more_vert_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
 
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="INTERACTION_LOCK"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/interactionLock" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_lock_controls" android:src="@drawable/ic_hud_lock" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="MINIMIZE"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/minimize" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_minimize" android:src="@drawable/baseline_expand_more_black_48" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
-    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="DOWNLOAD"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/download" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_download" android:src="@drawable/ic_file_download_black_24dp" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
+    <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="DOWNLOAD"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/download" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_download" android:src="@drawable/ic_hud_download" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="SPEED"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/speed" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_playback_speed" android:src="@drawable/exo_ic_speed" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CHAPTERS"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/vodGames" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_vod_games" android:src="@drawable/baseline_format_list_bulleted_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="RESTART"><com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/restart" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:contentDescription="@string/player_restart" android:src="@drawable/baseline_replay_black_24" app:tint="@android:color/white" /></com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
@@ -352,8 +354,8 @@
             android:id="@+id/captionsContent"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content">
-            <com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/liveCaptions" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent" android:contentDescription="@string/player_live_captions" android:src="@drawable/exo_ic_subtitle_off" android:visibility="gone" app:tint="@android:color/white" />
-            <com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/subtitles" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent" android:contentDescription="@string/player_subtitles" android:src="@drawable/exo_ic_subtitle_off" android:visibility="gone" app:tint="@android:color/white" />
+            <com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/liveCaptions" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent" android:contentDescription="@string/player_live_captions" android:src="@drawable/ic_hud_captions" android:visibility="gone" app:tint="@android:color/white" />
+            <com.github.andreyasadchy.xtra.ui.player.hud.HudImageButton android:id="@+id/subtitles" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@android:color/transparent" android:contentDescription="@string/player_subtitles" android:src="@drawable/ic_hud_captions" android:visibility="gone" app:tint="@android:color/white" />
         </FrameLayout>
     </com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame>
     <com.github.andreyasadchy.xtra.ui.player.hud.HudElementFrame android:tag="CAST">

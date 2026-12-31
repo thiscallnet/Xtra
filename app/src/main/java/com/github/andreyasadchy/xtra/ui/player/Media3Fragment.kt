@@ -497,10 +497,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var renderedPositionSecond = Long.MIN_VALUE
     private var renderedDurationMs = Long.MIN_VALUE
     private var renderedPlaybackChrome: PlaybackChromeState? = null
-    private val bufferHealth = LiveBufferHealthDisplay(
-        isRewinding = ::isLiveRewindActiveOrSwitching,
-        alternate = { viewModel.controlledVaftActive },
-    )
     private var playbackTroubleshooterJob: Job? = null
     private var playbackTroubleshooterRecoveryJob: Job? = null
     private var playbackTroubleshooterDialog: Dialog? = null
@@ -1049,9 +1045,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (videoType == STREAM) {
                             binding.playerControls.liveCaptions.setImageResource(
                                 if (state.enabled) {
-                                    androidx.media3.ui.R.drawable.exo_ic_subtitle_on
+                                    R.drawable.ic_hud_captions_on
                                 } else {
-                                    androidx.media3.ui.R.drawable.exo_ic_subtitle_off
+                                    R.drawable.ic_hud_captions
                                 },
                             )
                             binding.playerControls.liveCaptions.contentDescription = getString(
@@ -4224,7 +4220,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     override fun updateProgress() {
         val currentPlayer = player
-        bufferHealth.update(currentPlayer, binding.playerControls, live = videoType == STREAM)
+        bufferHealth.update(
+            currentPlayer, binding.playerControls,
+            live = canShowLiveBufferHealth(),
+            recording = liveBufferRecording(),
+        )
         if (isLiveRewindAvailable()) {
             updateLiveRewindProgress()
             return
@@ -4240,6 +4240,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 progressBar.setBufferedPosition(currentPlayer?.bufferedPosition ?: 0L)
             }
             root.removeCallbacks(updateProgressAction)
+            // Without the rewind ticker, a paused stream still falls farther behind live.
+            if (canShowLiveBufferHealth() && currentPlayer != null && !currentPlayer.playWhenReady &&
+                currentPlayer.playbackState == Player.STATE_READY
+            ) {
+                root.postDelayed(updateProgressAction, 1_000L)
+                return
+            }
             if (currentPlayer?.playWhenReady != true ||
                 (!currentPlayer.isPlaying && currentPlayer.playbackState != Player.STATE_BUFFERING)
             ) return
@@ -4363,14 +4370,14 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     if (textTracks.isSelected) R.string.hide_subtitles else R.string.show_subtitles,
                 )
                 if (textTracks.isSelected) {
-                    subtitles.setImageResource(androidx.media3.ui.R.drawable.exo_ic_subtitle_on)
+                    subtitles.setImageResource(R.drawable.ic_hud_captions_on)
                     subtitles.setOnClickListener {
                         showController(force = true)
                         toggleSubtitles(false)
                         requireContext().prefs().edit { putBoolean(C.PLAYER_SUBTITLES_ENABLED, false) }
                     }
                 } else {
-                    subtitles.setImageResource(androidx.media3.ui.R.drawable.exo_ic_subtitle_off)
+                    subtitles.setImageResource(R.drawable.ic_hud_captions)
                     subtitles.setOnClickListener {
                         showController(force = true)
                         toggleSubtitles(true)

@@ -15,7 +15,6 @@ import com.github.andreyasadchy.xtra.databinding.PlayerLayoutBinding
 
 @OptIn(UnstableApi::class)
 internal class LiveBufferHealthDisplay(
-    private val isRewinding: () -> Boolean,
     private val alternate: () -> Boolean,
 ) {
     private val liveBufferHealthTrend = LiveBufferHealthTrend()
@@ -28,10 +27,11 @@ internal class LiveBufferHealthDisplay(
         currentPlayer: Player?,
         controls: PlayerLayoutBinding,
         live: Boolean,
+        recording: LiveRewindVod?,
     ) {
         val nowMs = SystemClock.elapsedRealtime()
         val livePlayer = currentPlayer?.takeIf {
-            live && it.playWhenReady && !isRewinding() &&
+            live &&
                 it.videoSize.width > 0 && it.videoSize.height > 0
         }
         val state = livePlayer?.playbackState
@@ -41,6 +41,8 @@ internal class LiveBufferHealthDisplay(
         val bufferedPositionMs = livePlayer?.bufferedPosition?.takeIf { it >= 0L }
         val bufferMs = bufferedPositionMs?.let { (it - positionMs).coerceAtLeast(0L) }
         val currentOffsetMs = livePlayer?.let { playback ->
+            // A rewound recording uses stream-relative positions, not a live Media3 window.
+            if (recording != null) return@let recording.liveOffsetMs(positionMs, nowMs)
             val timeline = playback.currentTimeline
             val window = playback.currentMediaItemIndex.takeIf { it in 0 until timeline.windowCount }
                 ?.let { timeline.getWindow(it, liveBufferHealthWindow) }
@@ -58,7 +60,7 @@ internal class LiveBufferHealthDisplay(
             liveBufferHealthTrend.update(bufferMs, currentOffsetMs, nowMs)
         } else {
             reset(controls)
-            null
+            return
         }
 
         val healthView = controls.bufferHealthGroup
@@ -111,7 +113,10 @@ internal class LiveBufferHealthDisplay(
         hasEstablishedLiveBufferHealth = false
         liveBufferHealthTrend.reset()
         renderedLiveBufferHealthReading = null
-        controls?.bufferHealthGroup?.visibility = View.GONE
+        if (controls != null && controls.bufferHealthGroup.visibility != View.GONE) {
+            controls.bufferHealthGroup.visibility = View.GONE
+            controls.root.refreshAvailabilityIfChanged()
+        }
     }
 
     fun invalidateReading() {
