@@ -159,8 +159,8 @@ def build(source, slot, abi, workers):
             cwd=mirror, check=True,
         )
         if snapshot(mirror, (SCHEMAS,)) != schemas(files):
-            raise RuntimeError("Room schema exports changed. Run build-debug.ps1 without "
-                               "-Persistent to generate them in this worktree.")
+            raise RuntimeError("Room schema exports changed. Run build-debug.ps1 -Worktree "
+                               "to generate them in this worktree.")
         pending.unlink(missing_ok=True)
         publish(source, mirror / APK, files)
     except KeyboardInterrupt:
