@@ -1,6 +1,7 @@
 """Build a debug APK in a private, reusable source mirror shared by linked worktrees."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ MODULES = ("app", "database", "glide", "graphql", "models")
 ROOT_FILES = ("gradlew", "gradlew.bat", "gradle.properties", "local.properties",
               "settings.gradle.kts", "build.gradle.kts")
 APK = "app/build/outputs/apk/debug/app-debug.apk"
+PUBLISHED_APK = "build/persistent/app-debug.apk"
 SCHEMAS = "app/schemas"
 
 
@@ -32,10 +34,19 @@ def check_path(path):
         raise RuntimeError(f"Linked paths are unsupported in persistent builds: {path}")
 
 
-def snapshot(root, paths=(*ROOT_FILES, "gradle", *MODULES, "tools/persistent-debug.gradle")):
+def read_files(entries):
+    files = {}
+    for name, path in entries:
+        with open(path, "rb") as stream:
+            files[name] = stream.read()
+    return files
+
+
+def snapshot(root, paths=(*ROOT_FILES, "gradle", *MODULES, "tools/persistent-debug.gradle"),
+             *, readers=1):
     # Read actual files, including uncommitted changes. Never import another
     # checkout's generated state or depend on Git timestamps for correctness.
-    files = {}
+    inputs = []
 
     def visit(directory, prefix):
         with os.scandir(directory) as entries:
@@ -49,8 +60,7 @@ def snapshot(root, paths=(*ROOT_FILES, "gradle", *MODULES, "tools/persistent-deb
                 if entry.is_dir():
                     visit(entry.path, name)
                 elif entry.is_file():
-                    with open(entry.path, "rb") as stream:
-                        files[name] = stream.read()
+                    inputs.append((name, entry.path))
                 else:
                     raise RuntimeError(f"Unsupported build input: {name}")
 
@@ -61,7 +71,16 @@ def snapshot(root, paths=(*ROOT_FILES, "gradle", *MODULES, "tools/persistent-deb
         if path.is_dir():
             visit(path, name)
         elif path.is_file():
-            files[name] = path.read_bytes()
+            inputs.append((name, path))
+    if readers == 1:
+        return read_files(inputs)
+
+    # Spread adjacent files over readers without creating a future per file.
+    batches = (inputs[i::readers] for i in range(readers))
+    files = {}
+    with ThreadPoolExecutor(max_workers=readers) as pool:
+        for batch in pool.map(read_files, batches):
+            files.update(batch)
     return files
 
 
@@ -86,11 +105,11 @@ def sync(mirror, files, previous):
 
 
 def publish(source, apk, files):
-    output = source / "build" / "persistent"
+    target = source / PUBLISHED_APK
+    output = target.parent
     check_path(output.parent)
     check_path(output)
     output.mkdir(parents=True, exist_ok=True)
-    target = output / apk.name
     with tempfile.NamedTemporaryFile(dir=output, delete=False) as temp:
         staging = Path(temp.name)
     try:
@@ -120,7 +139,10 @@ def build(source, slot, abi, workers):
         if not marker.is_file():
             mirror.mkdir()
             marker.touch()
-        files = snapshot(source)
+        # A previous APK is only a hint that this checkout's files are warm.
+        # Always read every input, regardless of the reader count.
+        cold = workers > 1 and not (source / PUBLISHED_APK).is_file()
+        files = snapshot(source, readers=4 if cold else 1)
         previous = snapshot(mirror)
         # Room exports are outside KSP's declared outputs. Remember the need
         # to regenerate them even if Gradle fails between sync and KSP.

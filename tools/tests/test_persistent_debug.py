@@ -23,14 +23,44 @@ class PersistentDebugTest(unittest.TestCase):
         self.input.write_bytes(b"first")
         self.output = self.source / "build/persistent/app-debug.apk"
 
-    def run_build(self, gradle):
+    def run_build(self, gradle, workers=1):
         with patch.object(debug.subprocess, "run", side_effect=gradle):
-            debug.build(self.source, self.slot, "arm64-v8a", 1)
+            debug.build(self.source, self.slot, "arm64-v8a", workers)
 
-    def assemble(self, cmd, cwd, check):
+    def test_parallel_snapshot_matches_serial(self):
+        for i in range(19):
+            self.input.with_name(f"File{i}.kt").write_bytes(bytes([i]))
+        (self.source / "gradle.properties").write_bytes(b"custom=true")
+        expected = debug.snapshot(self.source)
+        self.assertEqual(len(expected), 21)
+        self.assertEqual(debug.snapshot(self.source, readers=4), expected)
+
+    def test_only_first_multi_worker_build_overlaps_reads(self):
+        def assemble(cmd, cwd, check):
+            self.assemble(cmd, cwd, check, workers=2)
+
+        with patch.object(debug, "ThreadPoolExecutor", wraps=debug.ThreadPoolExecutor) as pool:
+            self.run_build(assemble, workers=2)
+            self.input.write_bytes(b"later")
+            self.run_build(assemble, workers=2)
+            pool.assert_called_once_with(max_workers=4)
+        self.assertEqual(self.output.read_bytes(), b"later")
+
+    def test_read_failure_stops_before_sync(self):
+        self.run_build(self.assemble)
+        self.output.unlink()
+        self.input.write_bytes(b"later")
+        with patch.object(debug, "read_files", side_effect=PermissionError("read failed")):
+            with self.assertRaisesRegex(PermissionError, "read failed"):
+                self.run_build(self.fail, workers=2)
+        self.assertEqual((self.slot / "project/app/src/Example.kt").read_bytes(), b"first")
+        self.assertFalse(self.output.exists())
+        self.assertFalse((self.slot / "busy").exists())
+
+    def assemble(self, cmd, cwd, check, workers=1):
         self.assertTrue(check)
         self.assertIn("-PxtraDebugAbi=arm64-v8a", cmd)
-        self.assertIn("--max-workers=1", cmd)
+        self.assertIn(f"--max-workers={workers}", cmd)
         self.assertEqual(cwd, self.slot / "project")
         apk = cwd / debug.APK
         apk.parent.mkdir(parents=True, exist_ok=True)
