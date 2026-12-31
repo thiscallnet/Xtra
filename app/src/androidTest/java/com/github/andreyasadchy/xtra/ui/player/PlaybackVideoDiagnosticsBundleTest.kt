@@ -2,6 +2,9 @@ package com.github.andreyasadchy.xtra.ui.player
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsFormatter
+import com.github.andreyasadchy.xtra.diagnostics.DiagnosticsLogger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,6 +31,22 @@ class PlaybackVideoDiagnosticsBundleTest {
         assertTrue(report.contains("fixture.decoder"))
         assertFalse(report.contains("private.example"))
         assertFalse(report.contains("private-value"))
+    }
+
+    @Test
+    fun missingSnapshotAndSettingsExportBothIdentifyTheRunningProcess() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val snapshot: PlaybackVideoInfo? = null
+        val report = snapshot.toSanitizedText(PlaybackVideoViewMetrics(), context)
+        val export = DiagnosticsFormatter.formatAll(emptyList(), DiagnosticsLogger(context).environment())
+        val bits = if (android.os.Process.is64Bit()) 64 else 32
+        assertTrue(report.contains(context.getString(R.string.playback_troubleshoot_details_unavailable)))
+        assertTrue(report.contains("javaHeapLimitMiB="))
+        for (text in listOf(report, export)) {
+            assertTrue(text.contains("processBits=$bits "))
+            assertTrue(text.contains("devicePreferredAbi=${android.os.Build.SUPPORTED_ABIS.first()}"))
+            assertTrue(text.contains("build="))
+        }
     }
 
     @Test

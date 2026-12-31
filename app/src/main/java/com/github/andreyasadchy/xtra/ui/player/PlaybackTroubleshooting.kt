@@ -190,12 +190,7 @@ internal fun Context.playbackTroubleshootingReport(
         "lastPlaylistRequestRoute=${info?.appProxyRoute ?: "unknown"} " +
             "requestType=${info?.lastStreamRequestType ?: "unknown"}",
     )
-    if (info != null) {
-        appendLine(info.toSanitizedText(viewMetrics, this@playbackTroubleshootingReport))
-    } else {
-        appendLine(getString(R.string.playback_troubleshoot_details_unavailable))
-        appendLine(playbackRuntimeDetails())
-    }
+    appendLine(info.toSanitizedText(viewMetrics, this@playbackTroubleshootingReport))
     appendLine()
     appendLine(getString(R.string.playback_troubleshoot_recent_logs))
     val playbackLogs = diagnosticsLogger.snapshot(

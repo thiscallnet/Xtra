@@ -194,6 +194,7 @@ data class DiagnosticsEnvironment(
     val androidApi: Int,
     val deviceModel: String,
     val appearance: String? = null,
+    val process: String? = null,
 )
 
 data class DiagnosticsField(

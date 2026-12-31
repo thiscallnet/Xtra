@@ -2,6 +2,7 @@ package com.github.andreyasadchy.xtra.diagnostics
 
 import android.content.Context
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import androidx.core.content.edit
 import com.github.andreyasadchy.xtra.BuildConfig
@@ -58,6 +59,14 @@ internal fun diagnosticsRequestSucceeded(
     malformedResponse: Boolean,
 ): Boolean = httpStatus != null && httpStatus in 200..299 && !graphQlError && !malformedResponse
 
+// A 64-bit phone may be running a 32-bit APK.
+internal fun processArchitecture(): String {
+    val bits = if (Process.is64Bit()) 64 else 32
+    val arch = System.getProperty("os.arch")?.takeIf { it.matches(Regex("[A-Za-z0-9_.-]+")) } ?: "unknown"
+    val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "unknown"
+    return "processBits=$bits processArch=$arch devicePreferredAbi=$abi"
+}
+
 class DiagnosticsLogger(
     context: Context,
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
@@ -94,6 +103,7 @@ class DiagnosticsLogger(
         androidApi = Build.VERSION.SDK_INT,
         deviceModel = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "unknown" },
         appearance = com.github.andreyasadchy.xtra.util.DeviceColorDiagnostics.lastApplied,
+        process = processArchitecture(),
     )
 
     fun setEnabled(value: Boolean) {
