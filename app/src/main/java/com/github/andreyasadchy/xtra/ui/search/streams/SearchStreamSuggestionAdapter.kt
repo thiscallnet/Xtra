@@ -192,7 +192,7 @@ class SearchStreamSuggestionAdapter(
                     imageView = binding.thumbnail,
                     stream = stream,
                     scheduleFreshRequest = { freshRequest ->
-                        imageScheduler.runOrDefer(this, binding.thumbnail, freshRequest)
+                        imageScheduler.scheduleFresh(this, binding.thumbnail, freshRequest)
                     },
                 )?.let { imageRequests.replace(binding.thumbnail, it) }
             }

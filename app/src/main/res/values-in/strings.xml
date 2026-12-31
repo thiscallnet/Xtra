@@ -1815,4 +1815,20 @@
     <string name="vod_preload_hint">Digunakan jika kualitas sama. Kualitas pemutar tidak berubah. Jeda atau hapus di Unduhan.</string>
     <string name="settings_fast_rewind">Mundur lebih cepat</string>
     <string name="settings_fast_rewind_summary">Simpan 12 detik terakhir di memori agar bisa mundur lebih cepat. Video dan siaran langsung menggunakan lebih banyak RAM. Buka kembali pemutar untuk menerapkan perubahan.</string>
+    <string name="settings_hud_editor_choose_control">Pilih kontrol</string>
+    <string name="settings_hud_choose">Pilih…</string>
+    <string name="settings_hud_stream_info">Informasi siaran</string>
+    <string name="settings_hud_time">Waktu pemutaran</string>
+    <string name="settings_hud_play_pause">Putar / jeda</string>
+    <string name="settings_hud_lock">Kunci kontrol</string>
+    <string name="settings_hud_playback_timeline">Linimasa pemutaran</string>
+    <string name="settings_hud_playback_timeline_fixed">Selalu disematkan di bawah video</string>
+    <string name="settings_hud_hide_title">Sembunyikan “%1$s”?</string>
+    <string name="settings_hud_hide_message">Kontrol ini digunakan untuk memutar, menjeda, atau membuka opsi pemutar. Anda dapat menampilkannya kembali di sini kapan saja.</string>
+    <string name="settings_hud_center_with">Sejajarkan tengah dengan %1$s</string>
+    <string name="settings_hud_align">Sejajarkan %1$s</string>
+    <string name="settings_hud_swap">Tukar posisi %1$s dengan</string>
+    <string name="settings_hud_overlaps">Bertumpuk dengan %1$s</string>
+    <string name="settings_hud_keep_clear">Letakkan tombol lompat di luar area tengah ketuk dua kali untuk obrolan</string>
+    <string name="settings_hud_no_room">Tidak ada ruang untuk %1$s di dekat kontrol tetap</string>
 </resources>

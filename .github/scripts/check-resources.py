@@ -435,7 +435,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     # the editor's new share flow is translated.
     "settings_hud_editor_drag_hint",
     "settings_hud_editor_save_hint",
-    "settings_hud_editor_choose_control",
     "settings_hud_share_setup",
     "settings_hud_share_setup_summary",
     "settings_hud_use_for_both",
@@ -785,8 +784,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_diagnostics_page_summary",
     "settings_help_about",
     "settings_help_about_summary",
-    "settings_hud_playback_timeline",
-    "settings_hud_playback_timeline_fixed",
     "settings_network_proxy",
     "settings_network_proxy_summary",
     "settings_section_advanced_tools",

@@ -1816,4 +1816,20 @@
     <string name="vod_preload_hint">Wird bei gleicher Qualität verwendet. Die Playerqualität bleibt unverändert. Unter Downloads pausieren oder entfernen.</string>
     <string name="settings_fast_rewind">Schneller zurückspulen</string>
     <string name="settings_fast_rewind_summary">Die letzten 12 Sekunden bleiben zum Zurückspulen im Speicher. Videos und Livestreams benötigen dadurch mehr RAM. Zum Anwenden den Player neu öffnen.</string>
+    <string name="settings_hud_editor_choose_control">Steuerelement auswählen</string>
+    <string name="settings_hud_choose">Wählen…</string>
+    <string name="settings_hud_stream_info">Streaminformationen</string>
+    <string name="settings_hud_time">Wiedergabezeit</string>
+    <string name="settings_hud_play_pause">Wiedergabe / Pause</string>
+    <string name="settings_hud_lock">Steuerung sperren</string>
+    <string name="settings_hud_playback_timeline">Wiedergabezeitleiste</string>
+    <string name="settings_hud_playback_timeline_fixed">Immer am unteren Videorand fixiert</string>
+    <string name="settings_hud_hide_title">„%1$s“ ausblenden?</string>
+    <string name="settings_hud_hide_message">Mit diesem Steuerelement startest oder pausierst du die Wiedergabe oder öffnest die Playeroptionen. Du kannst es hier jederzeit wieder einblenden.</string>
+    <string name="settings_hud_center_with">Mittig an „%1$s“ ausrichten</string>
+    <string name="settings_hud_align">„%1$s“ ausrichten</string>
+    <string name="settings_hud_swap">„%1$s“ tauschen mit</string>
+    <string name="settings_hud_overlaps">Überlappt mit „%1$s“</string>
+    <string name="settings_hud_keep_clear">Sprungtasten außerhalb des mittleren Doppeltippbereichs für den Chat platzieren</string>
+    <string name="settings_hud_no_room">Kein Platz für „%1$s“ neben festen Steuerelementen</string>
 </resources>

@@ -1818,4 +1818,20 @@
     <string name="vod_preload_hint">Używane przy zgodnej jakości. Jakość odtwarzania się nie zmieni. Pobieranie możesz wstrzymać lub usunąć w sekcji Pobrane.</string>
     <string name="settings_fast_rewind">Szybsze przewijanie wstecz</string>
     <string name="settings_fast_rewind_summary">Przechowuje w pamięci ostatnie 12 sekund, aby przyspieszyć przewijanie wstecz. Filmy i transmisje na żywo zużywają więcej pamięci RAM. Otwórz odtwarzacz ponownie, aby zastosować zmianę.</string>
+    <string name="settings_hud_editor_choose_control">Wybierz element sterujący</string>
+    <string name="settings_hud_choose">Wybierz…</string>
+    <string name="settings_hud_stream_info">Informacje o transmisji</string>
+    <string name="settings_hud_time">Czas odtwarzania</string>
+    <string name="settings_hud_play_pause">Odtwórz / wstrzymaj</string>
+    <string name="settings_hud_lock">Zablokuj sterowanie</string>
+    <string name="settings_hud_playback_timeline">Oś czasu odtwarzania</string>
+    <string name="settings_hud_playback_timeline_fixed">Zawsze przypięta do dolnej krawędzi filmu</string>
+    <string name="settings_hud_hide_title">Ukryć „%1$s”?</string>
+    <string name="settings_hud_hide_message">Ten element umożliwia odtwarzanie, wstrzymywanie lub dostęp do opcji odtwarzacza. W każdej chwili możesz go tutaj ponownie wyświetlić.</string>
+    <string name="settings_hud_center_with">Wyśrodkuj względem „%1$s”</string>
+    <string name="settings_hud_align">Wyrównaj „%1$s”</string>
+    <string name="settings_hud_swap">Zamień „%1$s” miejscami z</string>
+    <string name="settings_hud_overlaps">Nakłada się na „%1$s”</string>
+    <string name="settings_hud_keep_clear">Umieść przyciski przewijania poza środkowym obszarem dwukrotnego stuknięcia do obsługi czatu</string>
+    <string name="settings_hud_no_room">Brak miejsca na „%1$s” obok stałych elementów</string>
 </resources>

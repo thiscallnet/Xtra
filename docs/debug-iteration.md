@@ -83,12 +83,30 @@ contents. Use `-MaxWorkers 1` to keep all reads serial.
 
 Only the Apk stage supports this option. After a successful build and input
 recheck, use `build\persistent\app-debug.apk` in the calling worktree.
-A failed build leaves any previous APK in place. Normal APK paths and
-`device-debug.ps1` remain independent.
+A failed build leaves any previous APK in place. For a clean checkout and
+an emulator, use the same mode for building, installation and verification.
+
+```powershell
+$expectedHead = (git rev-parse HEAD).Trim()
+.\tools\device-debug.ps1 -Persistent -Serial emulator-5554 -ExpectedHead $expectedHead -MaxWorkers 2
+```
+
+Replace the example serial with your emulator's serial. This builds the app
+APK for that emulator, skips transfer when the installed hash matches, and
+passes the exact APK path to the verifier. The device helper defaults to
+one worker. For standalone checks of a persistent build, also pass
+`-ApkPath build\persistent\app-debug.apk` to `verify-xtra-debug-target.ps1`.
+
+To default both helpers to persistent APKs in T3 Code threads for this
+repository and its linked worktrees, run `git config --local xtra.t3PersistentDebug true`.
+The default applies only when `T3CODE_THREAD_ID` is set. Use `-Worktree` for
+an ordinary build or `git config --local --unset xtra.t3PersistentDebug` to
+remove the default. Other stages, including Device for instrumentation,
+are unchanged.
 
 Use the ordinary build for Room schema changes. If Room writes a different
-schema in the mirror, publication stops. Run `.\tools\build-debug.ps1`
-without `-Persistent` to generate and review the exports in your worktree.
+schema in the mirror, publication stops. Run `.\tools\build-debug.ps1 -Worktree`
+to generate and review the exports in your worktree.
 
 Only one caller can use the mirror at a time. If busy, retry later or build
 normally. After an interruption, confirm the build has stopped before
