@@ -73,7 +73,11 @@ internal class PreviewMasters(private val now: () -> Long = SystemClock::elapsed
 }
 
 /** One selected master only. The normal Media3 loader still owns parsing, variants and retries. */
-internal class SelectedLivePlaylist {
+internal class SelectedLivePlaylist @androidx.annotation.VisibleForTesting constructor(
+    private val waitMs: Long,
+    private val onTimeout: (() -> Unit)?,
+) {
+    constructor() : this(750, null)
     private class Pending(val url: String, val fingerprint: String, val task: PlaylistRequest<ProbedPlaylists.Snapshot?>)
     private val pending = AtomicReference<Pending?>()
 
@@ -100,7 +104,7 @@ internal class SelectedLivePlaylist {
     private fun take(url: String, fingerprint: String): ProbedPlaylists.Snapshot? {
         val entry = pending.get() ?: return null
         if (entry.url != url || entry.fingerprint != fingerprint || !pending.compareAndSet(entry, null)) return null
-        return entry.task.await()?.takeIf { SystemClock.elapsedRealtime() - it.elapsedMs <= 2_000 }
+        return entry.task.await(waitMs, onTimeout)?.takeIf { SystemClock.elapsedRealtime() - it.elapsedMs <= 2_000 }
     }
 
     private fun readMaster(source: DataSource, url: String): ProbedPlaylists.Snapshot? {

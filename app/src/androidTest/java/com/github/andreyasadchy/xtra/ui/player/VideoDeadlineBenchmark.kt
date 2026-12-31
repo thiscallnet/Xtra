@@ -69,6 +69,8 @@ import org.junit.Test
  * startupBenchmark keeps the full buffer and compares AudioTrack start thresholds on API 31+.
  * With handoffLive, set thresholdMs to 0 (stock), 160, 100 or 60. earlyPlaylist starts the
  * selected playlist before ActivityScenario launch. resolveNs excludes chat fixture acquisition.
+ * playlistWaitMs selects 750 (stock) or 1500 for earlyPlaylist. restoreThreshold returns to
+ * stock on clock progress or underrun. Replay compares stock, fixed 160 and restored 160/100.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -88,6 +90,7 @@ class VideoDeadlineBenchmark {
         val schedule: FrameSchedule? = null,
         val pcmMs: Int? = null,
         val thresholdMs: Int? = null,
+        val restore: Boolean = false,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -128,6 +131,7 @@ class VideoDeadlineBenchmark {
     }
 
     private class QueueMetrics : AnalyticsListener {
+        var clock: StartupAudioClock? = null
         var video = "none"
         var audio = "none"
         var underruns = 0
@@ -157,6 +161,7 @@ class VideoDeadlineBenchmark {
             elapsedSinceLastFeedMs: Long,
         ) {
             underruns++
+            clock?.underrun()
         }
     }
 
@@ -201,6 +206,10 @@ class VideoDeadlineBenchmark {
         require(thresholdMs == null || thresholdMs in targets)
         val early = args.getString("earlyPlaylist") == "true"
         require(!early || startup && live)
+        val waitMs = args.getString("playlistWaitMs")?.toLong()
+        require(waitMs == null || early && waitMs in listOf(750L, 1500L))
+        val restore = args.getString("restoreThreshold") == "true"
+        require(!restore || startup && thresholdMs != 0)
         val livePcm = args.getString("pcmTargetMs")?.toInt()
         require((livePcm != null) == (audioClock && live))
         require(livePcm == null || livePcm in targets)
@@ -233,7 +242,7 @@ class VideoDeadlineBenchmark {
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         if (replay == null) check(File(dir, "video-benchmark.ts").isFile)
         val manifest = if (replay == null) File.createTempFile("bench", ".m3u8", dir) else null
-        val network = if (startup && live) LiveStartup(checkNotNull(replay), early) else null
+        val network = if (startup && live) LiveStartup(checkNotNull(replay), early, waitMs ?: 750) else null
         try {
             manifest?.writeText(
                 "#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXT-X-PLAYLIST-TYPE:VOD\n" +
@@ -251,7 +260,13 @@ class VideoDeadlineBenchmark {
                 }
                 val warmups = if (live) 0 else if (handoff || contention || pipeline) 4 else if (compareQueues) 3 else 2
                 val settings = when {
-                    thresholdMs != null -> listOf(Run(chat = true, thresholdMs = thresholdMs))
+                    thresholdMs != null -> listOf(Run(chat = true, thresholdMs = thresholdMs, restore = restore))
+                    restore -> balanced(listOf(
+                        Run(chat = true, thresholdMs = 0),
+                        Run(chat = true, thresholdMs = 160),
+                        Run(chat = true, thresholdMs = 160, restore = true),
+                        Run(chat = true, thresholdMs = 100, restore = true),
+                    ))
                     startup -> balanced(targets.map { Run(chat = true, thresholdMs = it) })
                     livePcm != null -> listOf(Run(chat = true, pcmMs = livePcm))
                     audioClock -> balanced(targets.map { Run(chat = true, pcmMs = it) })
@@ -284,11 +299,12 @@ class VideoDeadlineBenchmark {
                     val metrics = QueueMetrics()
                     val stages = if (pipeline) VideoPipelineProbe() else null
                     val clock = when {
-                        setting.thresholdMs != null -> StartupAudioClock(0, setting.thresholdMs)
+                        setting.thresholdMs != null -> StartupAudioClock(0, setting.thresholdMs, setting.restore)
                         setting.pcmMs != null -> StartupAudioClock(setting.pcmMs)
                         else -> null
                     }
                     val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages, setting.schedule) else null
+                    if (setting.restore) metrics.clock = clock
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
                     val firstFrame = CountDownLatch(1)
@@ -362,6 +378,7 @@ class VideoDeadlineBenchmark {
                                     out[i] = object : ForwardingRenderer(out[i]) {
                                         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
                                             calls.incrementAndGet()
+                                            stages?.render(System.nanoTime())
                                             decoder?.beforeRender()
                                             probe?.beforeRender()
                                             super.render(positionUs, elapsedRealtimeUs)
@@ -382,7 +399,9 @@ class VideoDeadlineBenchmark {
                             QueueMode.ASYNC -> factory.forceEnableMediaCodecAsynchronousQueueing()
                         }
                         val extractor = NativeHlsExtractorFactory(directPes = setting.directPes)
-                        val source = HlsMediaSource.Factory(network?.source ?: replay?.factory ?: DefaultDataSource.Factory(activity))
+                        val hls = if (network != null) HlsMediaSource.Factory(network.source)
+                            else HlsMediaSource.Factory(replay?.factory ?: DefaultDataSource.Factory(activity))
+                        val source = hls
                             .setExtractorFactory(stages?.observe(extractor) ?: extractor)
                             .createMediaSource(MediaItem.fromUri(replay?.uri ?: Uri.fromFile(checkNotNull(manifest))))
                         player = ExoPlayer.Builder(activity, factory).build()

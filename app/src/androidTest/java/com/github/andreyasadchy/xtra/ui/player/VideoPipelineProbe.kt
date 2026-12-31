@@ -22,6 +22,7 @@ internal class VideoPipelineProbe {
     private val inputs = Gaps()
     private val outputs = Gaps()
     private val releases = Gaps()
+    private val steady = SubmissionGaps()
     private var bytes = 0L
     private var readWait = 0L
     private var loaderCpu = 0L
@@ -146,16 +147,26 @@ internal class VideoPipelineProbe {
 
     fun output(pts: Long, now: Long) {
         if (!recording) return
+        steady.output(now)
         outputs.next(now)
         latency.dequeue(pts, now)
         Trace.setCounter("Xtra.outputUs", pts)
     }
 
-    fun submitted(now: Long) {
-        if (recording) releases.next(now)
+    fun render(now: Long) {
+        if (recording) steady.render(now)
     }
 
-    fun reset() = latency.clear()
+    fun submitted(now: Long) {
+        if (!recording) return
+        releases.next(now)
+        steady.submit(now)
+    }
+
+    fun reset() {
+        latency.clear()
+        steady.reset()
+    }
 
     fun report(): String {
         check(nativeExtractors > 0 && merged > 0 && samples.count > 0 && latency.matched > 0) {
@@ -167,7 +178,54 @@ internal class VideoPipelineProbe {
     }
 
     internal fun codecReport() =
-        inputs.report("input") + outputs.report("output") + releases.report("submit") + latency.report()
+        inputs.report("input") + outputs.report("output") + releases.report("submit") + latency.report() + steady.report()
+}
+
+/** Playback-thread observations between timed releases, excluding startup and flush boundaries.
+ * A dequeue can precede a drop. This does not identify a particular buffer or hardware-ready time.
+ */
+internal class SubmissionGaps {
+    private var submitted = 0
+    private var last = 0L
+    private var firstOutput = 0L
+    private var lastRender = 0L
+    private var renderGap = 0L
+    private var worst = 0L
+    private var start = 0L
+    private var untilOutput = -1L
+    private var betweenCalls = 0L
+
+    fun render(now: Long) {
+        if (submitted < 5) return
+        renderGap = maxOf(renderGap, now - lastRender)
+        lastRender = now
+    }
+
+    fun output(now: Long) {
+        if (firstOutput == 0L) firstOutput = now
+    }
+
+    fun submit(now: Long) {
+        if (submitted >= 5 && now - last > worst) {
+            worst = now - last
+            start = last
+            untilOutput = if (firstOutput == 0L) -1L else (firstOutput - last) / 1000
+            betweenCalls = maxOf(renderGap, now - lastRender)
+        }
+        submitted++
+        firstOutput = 0L
+        last = now
+        lastRender = now
+        renderGap = 0L
+    }
+
+    fun reset() {
+        submitted = 0
+        firstOutput = 0L
+    }
+
+    fun report() = " steadyStartNs=$start steadyGapUs=${worst / 1000} firstDequeueUs=$untilOutput" +
+        " maxRenderIntervalUs=${betweenCalls / 1000}"
 }
 
 /** Adapter input submission to output dequeue, including async queue and renderer scheduling.
