@@ -8,7 +8,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.github.andreyasadchy.xtra.db.AppDatabase
 import com.github.andreyasadchy.xtra.model.ui.OfflineVideo
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
@@ -64,6 +71,57 @@ class DownloadActionTest {
         val snapshot = requireNotNull(intent.resolveDownload { error("No ID in legacy notification") })
         assertEquals(0, snapshot.id)
         assertEquals("clip.mp4", snapshot.url)
+    }
+
+    @Test fun pendingTapSurvivesCollectorRecreationAndOpensOnce() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pending = PendingDownloadLaunch()
+        val loading = CompletableDeferred<Unit>()
+        val opened = mutableListOf<Int>()
+        val first = launch {
+            pending.collect({ loading.complete(Unit); awaitCancellation() }) { opened.add(it.id) }
+        }
+        pending.request(context.openDownloadIntent(42))
+        withTimeout(5000) { loading.await() }
+        first.cancelAndJoin()
+        val replacement = launch {
+            pending.collect({ key ->
+                OfflineVideo(url = "clip.mp4", status = OfflineVideo.STATUS_DOWNLOADED).apply { id = key }
+            }) { opened.add(it.id) }
+        }
+        withTimeout(5000) { pending.awaitResolution() }
+        replacement.cancelAndJoin()
+        assertEquals(listOf(42), opened)
+        assertEquals(false, pending.hasRequest)
+    }
+
+    @Test fun deletedDownloadReleasesSavedPlaybackAndNewerSelectionSupersedesLookup() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val pending = PendingDownloadLaunch()
+        val loading = CompletableDeferred<Unit>()
+        val lookup = CompletableDeferred<OfflineVideo?>()
+        val collector = launch {
+            pending.collect({ key ->
+                if (key == 42) null else {
+                    loading.complete(Unit)
+                    lookup.await()
+                }
+            }) { error("Unexpected playback") }
+        }
+        pending.request(context.openDownloadIntent(42))
+        val restore = async(start = CoroutineStart.UNDISPATCHED) {
+            pending.awaitResolution()
+            "saved-player"
+        }
+        assertEquals(false, restore.isCompleted)
+        assertEquals("saved-player", withTimeout(5000) { restore.await() })
+
+        pending.request(context.openDownloadIntent(43))
+        withTimeout(5000) { loading.await() }
+        pending.supersede()
+        lookup.complete(OfflineVideo(url = "other.mp4", status = OfflineVideo.STATUS_DOWNLOADED))
+        collector.cancelAndJoin()
+        assertEquals(false, pending.hasRequest)
     }
 
     @Test fun actionsAreUniquePerRecordingAndStableAcrossProgressUpdates() {
