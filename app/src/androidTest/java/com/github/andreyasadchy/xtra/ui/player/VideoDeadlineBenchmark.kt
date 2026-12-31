@@ -231,7 +231,11 @@ class VideoDeadlineBenchmark {
                 }
                 for ((index, setting) in settings.withIndex()) {
                     val (queueMode, deadlines, withChat, threshold) = setting
-                    val probe = setting.handoff?.let(::SurfaceHandoffProbe)
+                    val probe = setting.handoff?.let { mode ->
+                        var refreshHz = 0f
+                        scenario.onActivity { refreshHz = checkNotNull(surface.display).refreshRate }
+                        SurfaceHandoffProbe(mode, refreshHz)
+                    }
                     val metrics = QueueMetrics()
                     val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate) else null
                     val chat = workload?.takeIf { withChat }
@@ -296,6 +300,7 @@ class VideoDeadlineBenchmark {
                                             calls.incrementAndGet()
                                             probe?.beforeRender()
                                             super.render(positionUs, elapsedRealtimeUs)
+                                            probe?.afterRender()
                                         }
                                     }
                                 }
