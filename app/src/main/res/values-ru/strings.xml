@@ -1820,4 +1820,20 @@
     <string name="vod_preload_hint">Используется при совпадении качества. Качество в плеере не изменится. Приостановить или удалить его можно в загрузках.</string>
     <string name="settings_fast_rewind">Быстрая перемотка назад</string>
     <string name="settings_fast_rewind_summary">Сохраняет последние 12 секунд в памяти для быстрой перемотки назад. Видео и трансляции используют больше оперативной памяти. Чтобы применить изменение, заново откройте плеер.</string>
+    <string name="settings_hud_editor_choose_control">Выберите элемент управления</string>
+    <string name="settings_hud_choose">Выбрать…</string>
+    <string name="settings_hud_stream_info">Сведения о трансляции</string>
+    <string name="settings_hud_time">Время воспроизведения</string>
+    <string name="settings_hud_play_pause">Воспроизведение / пауза</string>
+    <string name="settings_hud_lock">Заблокировать управление</string>
+    <string name="settings_hud_playback_timeline">Шкала воспроизведения</string>
+    <string name="settings_hud_playback_timeline_fixed">Всегда закреплена внизу видео</string>
+    <string name="settings_hud_hide_title">Скрыть «%1$s»?</string>
+    <string name="settings_hud_hide_message">Этот элемент позволяет запустить или приостановить воспроизведение либо открыть параметры плеера. Здесь его всегда можно показать снова.</string>
+    <string name="settings_hud_center_with">Совместить центры с «%1$s»</string>
+    <string name="settings_hud_align">Выровнять «%1$s»</string>
+    <string name="settings_hud_swap">Поменять «%1$s» местами с</string>
+    <string name="settings_hud_overlaps">Перекрывает «%1$s»</string>
+    <string name="settings_hud_keep_clear">Разместите кнопки перемотки вне центральной области двойного касания для чата</string>
+    <string name="settings_hud_no_room">Нет места для «%1$s» рядом с закреплёнными элементами</string>
 </resources>

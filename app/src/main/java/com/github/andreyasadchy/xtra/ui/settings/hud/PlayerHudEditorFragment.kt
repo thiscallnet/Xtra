@@ -58,6 +58,7 @@ import com.github.andreyasadchy.xtra.ui.player.hud.HudScale
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudConfig
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudDefaults
 import com.github.andreyasadchy.xtra.ui.player.hud.PlayerHudLayout
+import com.github.andreyasadchy.xtra.ui.player.hud.editorLabel
 import com.github.andreyasadchy.xtra.ui.player.hud.hudPreviewWidth
 import com.github.andreyasadchy.xtra.ui.player.hud.profile
 import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
@@ -385,7 +386,7 @@ class PlayerHudEditorFragment : Fragment() {
             preview,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER),
         )
-        guideOverlay = HudGuideOverlayView(editorContext, preview).apply {
+        guideOverlay = HudGuideOverlayView(editorContext, preview, ::displayName).apply {
             isClickable = false
             isFocusable = false
         }
@@ -410,18 +411,19 @@ class PlayerHudEditorFragment : Fragment() {
             background = roundedBackground(0xFF29242F.toInt())
         }
         selectedText = TextView(editorContext).apply {
-            text = "Choose a control to edit"
+            setText(R.string.settings_hud_editor_choose_control)
             textSize = 16f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER_VERTICAL
             minHeight = dp(48)
-            setPadding(0, 0, dp(8), 0)
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
+            setPaddingRelative(0, 0, dp(8), 0)
         }
         val selectionRow = LinearLayout(editorContext).apply { gravity = Gravity.CENTER_VERTICAL }
         selectionRow.addView(selectedText, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        selectionRow.addView(alignmentButton("Choose...") { showControlPicker() }, LinearLayout.LayoutParams(dp(if (shortLandscape) 72 else 88), dp(48)))
+        selectionRow.addView(
+            alignmentButton(getString(R.string.settings_hud_choose)) { showControlPicker() },
+            LinearLayout.LayoutParams(dp(if (shortLandscape) 72 else 88), dp(48)),
+        )
         selectedPanel.addView(selectionRow)
 
         selectedControlsContainer = LinearLayout(editorContext).apply {
@@ -960,13 +962,10 @@ class PlayerHudEditorFragment : Fragment() {
         enabledSwitch.isChecked = true
         suppressPanelCallbacks = false
         MaterialAlertDialogBuilder(editorContext)
-            .setTitle("Hide ${displayName(id).lowercase()}?")
-            .setMessage(
-                "This control is how you play, pause or reach player options. " +
-                    "You can show it again here at any time.",
-            )
+            .setTitle(getString(R.string.settings_hud_hide_title, displayName(id)))
+            .setMessage(R.string.settings_hud_hide_message)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton("Hide") { _, _ ->
+            .setPositiveButton(R.string.hide) { _, _ ->
                 updateSelected(id, transform = { placement -> placement.copy(enabled = false) })
             }
             .show().also(::trackDialog)
@@ -1035,7 +1034,7 @@ class PlayerHudEditorFragment : Fragment() {
         val row = LinearLayout(editorContext).apply {
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = dp(56)
-            setPadding(dp(12), 0, dp(8), 0)
+            setPaddingRelative(dp(12), 0, dp(8), 0)
             background = roundedBackground(0x0029242F)
             setOnClickListener {
                 selectElement(id)
@@ -1047,12 +1046,10 @@ class PlayerHudEditorFragment : Fragment() {
             text = displayName(id)
             textSize = 14f
             setTextColor(Color.WHITE)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
             minWidth = 0
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         val toggle = MaterialSwitch(editorContext).apply {
-            contentDescription = "Show ${displayName(id)}"
+            contentDescription = getString(R.string.settings_show_item, displayName(id))
             minWidth = 0
             minimumWidth = dp(48)
             setOnCheckedChangeListener { _, value ->
@@ -1067,7 +1064,7 @@ class PlayerHudEditorFragment : Fragment() {
         elementSwitches[id] = toggle
         elementRows[id] = row
         row.addView(toggle, LinearLayout.LayoutParams(dp(56), dp(48)))
-        elementList.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
+        elementList.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private fun selectPlayback(value: HudPlayback) {
@@ -1200,7 +1197,7 @@ class PlayerHudEditorFragment : Fragment() {
         globalScaleValueText.text = "${globalScaleSlider.value.roundToInt()}%"
         suppressPanelCallbacks = false
         val id = selected ?: run {
-            selectedText.text = "Choose a control to edit"
+            selectedText.setText(R.string.settings_hud_editor_choose_control)
             setSelectedControlsVisible(false)
             return
         }
@@ -1338,7 +1335,7 @@ class PlayerHudEditorFragment : Fragment() {
             add("Center Y" to { alignSelected(vertical = HudEditorVerticalAlignment.CENTER) })
             add("Bottom edge" to { alignSelected(vertical = HudEditorVerticalAlignment.BOTTOM) })
             targetIds.forEach { targetId ->
-                add("Center with ${displayName(targetId)}" to {
+                add(getString(R.string.settings_hud_center_with, displayName(targetId)) to {
                     preview.editorPlacementAlignedTo(id, targetId)?.let { requested ->
                         updateSelected(id, transform = { requested })
                     }
@@ -1346,7 +1343,7 @@ class PlayerHudEditorFragment : Fragment() {
             }
         }
         MaterialAlertDialogBuilder(editorContext)
-            .setTitle("Align ${displayName(id)}")
+            .setTitle(getString(R.string.settings_hud_align, displayName(id)))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which -> actions[which].second() }
             .setNegativeButton(android.R.string.cancel, null)
             .show().also(::trackDialog)
@@ -1364,7 +1361,7 @@ class PlayerHudEditorFragment : Fragment() {
         }
         if (candidates.isEmpty()) return
         MaterialAlertDialogBuilder(editorContext)
-            .setTitle("Swap ${displayName(first)} with")
+            .setTitle(getString(R.string.settings_hud_swap, displayName(first)))
             .setItems(candidates.map(::displayName).toTypedArray()) { _, which ->
                 swapElements(first, candidates[which])
             }
@@ -1499,18 +1496,7 @@ class PlayerHudEditorFragment : Fragment() {
         commitAction(before)
     }
 
-    private fun displayName(id: HudElementId): String = when (id) {
-        HudElementId.STREAM_INFO -> "Stream information"
-        HudElementId.TIME_STATUS -> "Playback time"
-        HudElementId.PLAY_PAUSE -> "Play / pause"
-        HudElementId.SEEK_BACK -> "Seek backward"
-        HudElementId.SEEK_FORWARD -> "Seek forward"
-        HudElementId.MORE -> "More options"
-        HudElementId.INTERACTION_LOCK -> "Lock controls"
-        HudElementId.QUALITY -> "Video quality"
-        HudElementId.CAST -> getString(R.string.player_cast_to_device)
-        else -> id.name.replace('_', ' ').lowercase().replaceFirstChar(Char::uppercase)
-    }
+    private fun displayName(id: HudElementId): String = getString(id.editorLabel(playback))
 
     private fun bindSlider(slider: Slider, minimum: Int, maximum: Int, value: Int) {
         val min = minimum.coerceAtMost(maximum)
@@ -1608,11 +1594,12 @@ class PlayerHudEditorFragment : Fragment() {
     private class HudGuideOverlayView(
         context: Context,
         private val preview: PlayerHudLayout,
+        private val displayName: (HudElementId) -> String,
     ) : View(context) {
         private val paint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1f }
         private val dashedOutline = DashPathEffect(floatArrayOf(5f, 4f), 0f)
         var selected: HudElementId? = null
-        var collision: HudElementId? = null
+        private var collisionLabel: String? = null
         private var collisionIds: Set<HudElementId> = emptySet()
         private var dragging = false
         private var prospectiveGuides: List<com.github.andreyasadchy.xtra.ui.player.hud.HudEditorGuide> = emptyList()
@@ -1632,12 +1619,15 @@ class PlayerHudEditorFragment : Fragment() {
 
         fun setCollision(selectedId: HudElementId, blockers: Set<HudElementId>) {
             selected = selectedId
-            collision = selectedId.takeIf { blockers.isNotEmpty() }
-            collisionIds = if (collision == null) blockers else blockers + selectedId
+            collisionIds = if (blockers.isEmpty()) emptySet() else blockers + selectedId
+            collisionLabel = if (blockers.isEmpty()) null else {
+                val names = blockers.filter { it != selectedId }.joinToString(transform = displayName)
+                context.getString(R.string.settings_hud_overlaps, names)
+            }
         }
 
         fun clearCollision() {
-            collision = null
+            collisionLabel = null
             collisionIds = emptySet()
             feedbackText = null
             feedbackUntil = 0L
@@ -1661,7 +1651,7 @@ class PlayerHudEditorFragment : Fragment() {
 
         override fun onDraw(canvas: Canvas) {
             val safe = preview.safeHudRect()
-            val showGuides = dragging || collision != null || android.os.SystemClock.uptimeMillis() < feedbackUntil
+            val showGuides = dragging || collisionLabel != null || android.os.SystemClock.uptimeMillis() < feedbackUntil
             if (showGuides && preview.hudProfile().snapToGuides) {
                 val guides = prospectiveGuides + releaseGuides
                 guides.forEach { guide ->
@@ -1726,12 +1716,7 @@ class PlayerHudEditorFragment : Fragment() {
                     )
                 }
             }
-            val label = feedbackText ?: collision?.let { selectedId ->
-                val blockers = collisionIds
-                    .filter { it != selectedId }
-                    .joinToString { it.name.replace('_', ' ').lowercase() }
-                "Overlaps $blockers"
-            }
+            val label = feedbackText ?: collisionLabel
             if (showGuides && label != null) {
                 val density = resources.displayMetrics.density
                 paint.textSize = 12f * density

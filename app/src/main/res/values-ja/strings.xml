@@ -1814,4 +1814,20 @@
     <string name="vod_preload_hint">同じ画質で再生するときに使われます。再生画質は変わりません。ダウンロード画面で一時停止や削除ができます。</string>
     <string name="settings_fast_rewind">巻き戻しを高速化</string>
     <string name="settings_fast_rewind_summary">直前の12秒間をメモリに保持して巻き戻しを速くします。動画とライブ配信でメモリ使用量が増えます。プレーヤーを開き直すと反映されます。</string>
+    <string name="settings_hud_editor_choose_control">コントロールを選択</string>
+    <string name="settings_hud_choose">選択…</string>
+    <string name="settings_hud_stream_info">配信情報</string>
+    <string name="settings_hud_time">再生時間</string>
+    <string name="settings_hud_play_pause">再生 / 一時停止</string>
+    <string name="settings_hud_lock">操作をロック</string>
+    <string name="settings_hud_playback_timeline">再生タイムライン</string>
+    <string name="settings_hud_playback_timeline_fixed">動画の下端に常に固定</string>
+    <string name="settings_hud_hide_title">「%1$s」を非表示にしますか？</string>
+    <string name="settings_hud_hide_message">このコントロールで再生や一時停止をしたり、プレーヤーのオプションを開いたりできます。ここでいつでも再表示できます。</string>
+    <string name="settings_hud_center_with">「%1$s」と中心を揃える</string>
+    <string name="settings_hud_align">「%1$s」の位置揃え</string>
+    <string name="settings_hud_swap">「%1$s」と入れ替える項目</string>
+    <string name="settings_hud_overlaps">「%1$s」と重なっています</string>
+    <string name="settings_hud_keep_clear">スキップボタンは中央のチャット用ダブルタップ領域の外に配置してください</string>
+    <string name="settings_hud_no_room">固定コントロールのそばに「%1$s」を配置するスペースがありません</string>
 </resources>

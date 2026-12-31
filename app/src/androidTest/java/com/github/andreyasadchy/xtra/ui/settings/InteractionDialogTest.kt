@@ -33,6 +33,9 @@ import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
 import com.github.andreyasadchy.xtra.ui.following.overview.StreamShelfLifecycleTestActivity
 import com.github.andreyasadchy.xtra.ui.player.SleepTimerDialog
 import com.github.andreyasadchy.xtra.ui.player.captions.LiveCaptionOverlayView
+import com.github.andreyasadchy.xtra.ui.player.hud.HudElementId
+import com.github.andreyasadchy.xtra.ui.player.hud.HudPlayback
+import com.github.andreyasadchy.xtra.ui.player.hud.editorLabel
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import com.google.android.material.chip.Chip
@@ -47,10 +50,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class InteractionDialogTest {
+    @Test
+    fun hudPickerNamesAndSwitchesDistinguishControlsInEveryAppLanguage() {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        for (tag in base.resources.getStringArray(R.array.language).drop(1)) {
+            val local = base.createConfigurationContext(Configuration(base.resources.configuration).apply {
+                setLocale(Locale.forLanguageTag(tag))
+            })
+            for (playback in HudPlayback.entries) {
+                val labels = playback.controls.map { local.getString(it.editorLabel(playback)) }
+                assertEquals("$tag $playback $labels", labels.size, labels.toSet().size)
+                for (label in labels) {
+                    val description = local.getString(R.string.settings_show_item, label)
+                    assertTrue("$tag $description", label.isNotBlank() && description.contains(label))
+                }
+                val captions = if (playback == HudPlayback.LIVE) R.string.preview_caption_title else R.string.subtitles
+                assertEquals(captions, HudElementId.CAPTIONS.editorLabel(playback))
+            }
+        }
+    }
+
     @Test
     fun playbackSpeedEditorKeepsOneChoiceAndRepairsHiddenSpeedsOnlyOnSave() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->

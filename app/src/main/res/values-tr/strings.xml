@@ -1817,4 +1817,20 @@
     <string name="vod_preload_hint">Kalite eşleştiğinde kullanılır. Oynatıcı kalitesi değişmez. İndirilenler bölümünde duraklatabilir veya kaldırabilirsin.</string>
     <string name="settings_fast_rewind">Daha hızlı geri sarma</string>
     <string name="settings_fast_rewind_summary">Daha hızlı geri sarmak için son 12 saniyeyi bellekte tutar. Videolar ve canlı yayınlar daha fazla RAM kullanır. Değişikliği uygulamak için oynatıcıyı yeniden açın.</string>
+    <string name="settings_hud_editor_choose_control">Bir denetim seçin</string>
+    <string name="settings_hud_choose">Seç…</string>
+    <string name="settings_hud_stream_info">Yayın bilgileri</string>
+    <string name="settings_hud_time">Oynatma süresi</string>
+    <string name="settings_hud_play_pause">Oynat / duraklat</string>
+    <string name="settings_hud_lock">Denetimleri kilitle</string>
+    <string name="settings_hud_playback_timeline">Oynatma zaman çizelgesi</string>
+    <string name="settings_hud_playback_timeline_fixed">Her zaman videonun altına sabitlenir</string>
+    <string name="settings_hud_hide_title">“%1$s” gizlensin mi?</string>
+    <string name="settings_hud_hide_message">Bu denetim oynatmanızı, duraklatmanızı veya oynatıcı seçeneklerine erişmenizi sağlar. Buradan istediğiniz zaman tekrar gösterebilirsiniz.</string>
+    <string name="settings_hud_center_with">“%1$s” ile ortala</string>
+    <string name="settings_hud_align">“%1$s” denetimini hizala</string>
+    <string name="settings_hud_swap">“%1$s” ile yer değiştirecek denetim</string>
+    <string name="settings_hud_overlaps">“%1$s” ile çakışıyor</string>
+    <string name="settings_hud_keep_clear">Atlama düğmelerini ortadaki sohbet için çift dokunma alanının dışında tutun</string>
+    <string name="settings_hud_no_room">Sabit denetimlerin yanında “%1$s” için yer yok</string>
 </resources>

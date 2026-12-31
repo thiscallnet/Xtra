@@ -921,7 +921,7 @@ class PlayerHudLayout @JvmOverloads constructor(
                 kind = HudEditorDropKind.REJECTED,
                 guides = emptyList(),
                 blockers = emptySet(),
-                explanation = "Playback timeline is fixed to the bottom of the video",
+                explanation = context.getString(R.string.settings_hud_playback_timeline_fixed),
             )
         }
         val raw = clampEditorPlacement(id, requested)
@@ -969,9 +969,9 @@ class PlayerHudLayout @JvmOverloads constructor(
             explanation = if (editorElements(rawProfile).firstOrNull { it.id == id }
                     ?.let(::editorViolatesChatGesture) == true
             ) {
-                "Keep skip buttons outside the center double-tap chat area"
+                context.getString(R.string.settings_hud_keep_clear)
             } else {
-                "No legal position without moving ${elementLabel(id)} or a fixed control"
+                context.getString(R.string.settings_hud_no_room, context.getString(id.editorLabel(playback)))
             },
         )
     }
@@ -1109,11 +1109,6 @@ class PlayerHudLayout @JvmOverloads constructor(
             .filter { it.id != id && it.visualRect.overlaps(candidate.visualRect) }
             .mapTo(linkedSetOf()) { it.id }
     }
-
-    private fun elementLabel(id: HudElementId): String = id.name
-        .replace('_', ' ')
-        .lowercase()
-        .replaceFirstChar(Char::uppercase)
 
     private fun changedElements(before: HudProfile, after: HudProfile): Set<HudElementId> =
         HudElementRegistry.activeIds.filterTo(linkedSetOf()) { id ->
