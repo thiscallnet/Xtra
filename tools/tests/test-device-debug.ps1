@@ -67,6 +67,12 @@ try {
         }
         Set-Content -LiteralPath $tasks -Value 'not invoked'
         try {
+            & $build -Stage Device -Persistent
+            throw 'Accepted a persistent device build.'
+        } catch {
+            if ($_.Exception.Message -notlike 'Persistent builds support only*') { throw }
+        }
+        try {
             & $build -Stage Unit -Tests '--offline'
             throw 'Accepted a flag as a test filter.'
         } catch {

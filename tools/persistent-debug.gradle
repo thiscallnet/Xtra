@@ -1,0 +1,18 @@
+// A cache hit restores DEX files without the local state needed by the next edit.
+gradle.beforeProject { project ->
+    if (project.path == ':app') {
+        project.tasks.configureEach { task ->
+            if (task.name == 'dexBuilderDebug') {
+                task.outputs.doNotCacheIf('Keep incremental DEX state in this checkout') { true }
+            }
+        }
+    } else if (project.path == ':database') {
+        project.tasks.configureEach { task ->
+            if (task.name == 'kspDebugKotlin') {
+                // Invalidate any previous cache hit that omitted the external Room exports.
+                task.inputs.property('xtraLocalRoomExports', true)
+                task.outputs.doNotCacheIf('Room writes schemas outside the KSP outputs') { true }
+            }
+        }
+    }
+}
