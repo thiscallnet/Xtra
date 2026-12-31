@@ -492,6 +492,7 @@ class MainActivity : AppCompatActivity() {
                     && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                     && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             if (!isNetworkAvailable) {
+                viewModel.startupNetworkTasks.markOffline()
                 initialized = true
                 showNetworkFeedback(isNetworkAvailable = false)
             }
@@ -505,6 +506,7 @@ class MainActivity : AppCompatActivity() {
                         val isNetworkAvailable = networkCapabilities != null
                                 && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
                                 && networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                        if (!isNetworkAvailable) viewModel.startupNetworkTasks.markOffline()
                         if (viewModel.isNetworkAvailable.value != isNetworkAvailable) {
                             viewModel.isNetworkAvailable.value = isNetworkAvailable
                             if (initialized) {
@@ -1024,10 +1026,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun runStartupNetworkTasks(restorationPosted: Boolean) {
-        dispatchStartupNetworkTasks(
+        viewModel.startupNetworkTasks.dispatch(
             restorationPosted = restorationPosted,
             hasValidatedNetwork = ::hasValidatedNetwork,
-            onNetworkRestored = { (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.onNetworkRestored() },
+            refreshFeed = { recovered ->
+                (application as XtraApp).xtraModule.streamFeedRefreshCoordinator.onNetworkAvailable(recovered)
+            },
             validateSession = {
                 if (startupTasksReady) lifecycleScope.launch { authSessionMaintainer.validateIfDue() }
             },
