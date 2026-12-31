@@ -41,9 +41,14 @@ class PlayerButtonSettingsFragment : MaterialPreferenceFragment() {
         }
     }
 
-    private fun showSpeedOptionsDialog(items: MutableList<SettingsDragListItem> = readSpeedItems()) {
+    internal fun showSpeedOptionsDialog(items: MutableList<SettingsDragListItem> = readSpeedItems()): AlertDialog {
         val listAdapter = SettingsDragListAdapter().apply {
-            showVisibilityToggle = true
+            minimumVisibleItems = 1
+            onItemChanged = {
+                ensureMinimumVisibleItems(items, minimumVisibleItems)
+                // Only entering or leaving the last-choice state can affect other checkboxes.
+                if (items.count { it.enabled } <= 2) notifyItemRangeChanged(0, itemCount, Unit)
+            }
             onMoveItem = { from, to ->
                 Collections.rotate(items.subList(minOf(from, to), maxOf(from, to) + 1), if (from < to) -1 else 1)
             }
@@ -112,11 +117,13 @@ class PlayerButtonSettingsFragment : MaterialPreferenceFragment() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+        return dialog
     }
 
     private fun showCustomSpeedDialog(items: MutableList<SettingsDragListItem>) {
         val input = android.widget.EditText(requireContext()).apply {
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            keyListener = android.text.method.DigitsKeyListener.getInstance("0123456789.,")
+            setRawInputType(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL)
             hint = "> 0 and ≤ 16"
         }
         val dialog = requireActivity().getAlertDialogBuilder()
@@ -129,8 +136,8 @@ class PlayerButtonSettingsFragment : MaterialPreferenceFragment() {
             if (isResumed) showSpeedOptionsDialog(items)
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val value = input.text.toString().toFloatOrNull()
-            if (value == null || !value.isFinite() || value <= 0f || value > 16f) {
+            val value = parsePlaybackSpeed(input.text.toString())?.toFloat()
+            if (value == null) {
                 input.error = "Enter a speed greater than 0 and at most 16."
             } else {
                 if (items.none { it.key.toFloatOrNull() == value }) {
@@ -141,26 +148,9 @@ class PlayerButtonSettingsFragment : MaterialPreferenceFragment() {
         }
     }
 
-    private fun readSpeedItems(): MutableList<SettingsDragListItem> {
-        val serialized = requireContext().prefs().getString(C.SETTINGS_PLAYER_SPEED_OPTIONS, null)
-        val values = serialized?.split(',')?.mapNotNull { item ->
-            val parts = item.split(':')
-            val speed = parts.firstOrNull()?.toDoubleOrNull()?.takeIf {
-                it.toFloat().isFinite() && it.toFloat() > 0f && it <= 16.0
-            }
-            speed?.let {
-                SettingsDragListItem(
-                    key = it.toString(),
-                    text = "${it}×",
-                    default = false,
-                    enabled = parts.getOrNull(1)?.let { enabled -> enabled == "1" || enabled.equals("true", true) } ?: true,
-                )
-            }
-        }?.distinctBy { it.key }
-        return (values ?: listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 3.0, 4.0, 8.0).map {
-            SettingsDragListItem(it.toString(), "${it}×", default = false, enabled = true)
-        }).toMutableList()
-    }
+    private fun readSpeedItems() = speedOptionItems(
+        requireContext().prefs().getString(C.SETTINGS_PLAYER_SPEED_OPTIONS, null)
+    )
 
     private fun saveSpeeds(items: List<SettingsDragListItem>) {
         requireContext().prefs().edit {
