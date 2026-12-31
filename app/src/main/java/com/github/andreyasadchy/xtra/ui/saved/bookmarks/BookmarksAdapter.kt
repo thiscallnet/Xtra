@@ -20,6 +20,7 @@ import coil3.transform.CircleCropTransformation
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
+import com.github.andreyasadchy.xtra.ui.player.isVideoCompleted
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.BookmarkIgnoredUser
 import com.github.andreyasadchy.xtra.model.ui.Video
@@ -219,8 +220,7 @@ class BookmarksAdapter(
                     root.setOnClickListener {
                         if (selection.click(item.id.toString())) return@setOnClickListener
                         val position = item.videoId?.toLongOrNull()?.let { positions[it] }
-                        val startFromBeginning = position != null && durationSeconds != null &&
-                            durationSeconds > 0 && position >= durationSeconds * 1000L
+                        val startFromBeginning = isVideoCompleted(position, durationSeconds)
                         startVideo(
                             Video(
                                 id = item.videoId,

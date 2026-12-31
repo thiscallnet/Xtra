@@ -5218,7 +5218,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     if (id != null) {
                         val fallbackPosition = args.getLong(KEY_RESTORED_POSITION, -1L)
                             .takeIf { it >= 0L }
-                        viewModel.getVideoPosition(id, fallbackPosition)
+                        viewModel.getVideoPosition(id, args.getInt(KEY_DURATION_SECONDS), fallbackPosition)
                     } else {
                         playVideo(0)
                     }

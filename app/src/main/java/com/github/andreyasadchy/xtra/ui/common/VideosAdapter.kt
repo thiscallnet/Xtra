@@ -21,6 +21,7 @@ import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
+import com.github.andreyasadchy.xtra.ui.player.isVideoCompleted
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
@@ -405,10 +406,7 @@ class VideosAdapter(
         private fun openVideo(video: Video) {
             if (recordSearchHistory) SearchHistoryRecorder.video(fragment.requireContext(), video)
             val position = video.id?.toLongOrNull()?.let { positions[it] }
-            val startFromBeginning = position != null &&
-                    video.durationSeconds != null &&
-                    video.durationSeconds > 0 &&
-                    position >= video.durationSeconds * 1000
+            val startFromBeginning = isVideoCompleted(position, video.durationSeconds)
             (fragment.activity as? MainActivity)?.startVideo(
                 video,
                 if (startFromBeginning) 0 else position,
