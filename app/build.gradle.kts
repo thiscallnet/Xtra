@@ -280,6 +280,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 dependencies {
     implementation(project(":database"))
     implementation(project(":glide"))
+    implementation(project(":models"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
     testImplementation(libs.coroutines.test)

@@ -1664,8 +1664,7 @@ class ChatViewModel(
             .filter {
                 it.isEnabled != false &&
                     it.isPaused != true &&
-                    it.cost != null &&
-                    it.cost > 0 &&
+                    (it.cost ?: 0) > 0 &&
                     (it.pricingType.isNullOrBlank() || it.pricingType.equals("POINTS", true))
             }
             .mapNotNull { reward ->
@@ -5266,8 +5265,7 @@ class ChatViewModel(
                     ?: response.data?.errorMessage()
                     ?: response.data?.errorCode()
                 val success = response.errors.isNullOrEmpty() &&
-                        response.data?.hasPayload() == true &&
-                        response.data.hasError() == false
+                        response.data?.let { it.hasPayload() && !it.hasError() } == true
                 if (activeChannelLogin == channelLogin && _predictionBetState.value.predictionId == predictionId) {
                     _predictionBetState.value = if (success) {
                         val totalAmount = PredictionBetPolicy.totalAfterAdditionalBet(previousAmount, points)

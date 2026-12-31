@@ -193,11 +193,7 @@ class GameClipsDataSource(
                 viewCount = it.viewCount,
                 durationSeconds = it.duration?.toInt(),
                 videoId = it.videoId,
-                videoOffsetSeconds = if (it.vodOffset != null && it.duration != null) {
-                    max(it.vodOffset - it.duration.toInt(), 0)
-                } else {
-                    it.vodOffset
-                },
+                videoOffsetSeconds = it.videoOffsetSeconds(),
             )
         }
         offset = response.pagination?.cursor

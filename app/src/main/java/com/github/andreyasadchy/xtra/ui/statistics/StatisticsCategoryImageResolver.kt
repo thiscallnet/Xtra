@@ -39,8 +39,9 @@ class StatisticsCategoryImageResolver(
                     val image = game.boxArtURL?.takeIf(String::isNotBlank)
                         ?.let(TwitchApiHelper::getGameBoxArt)
                         ?.takeIf(String::isNotBlank)
-                    if (image != null && !game.id.isNullOrBlank()) {
-                        imageByCategoryId[game.id] = image
+                    val id = game.id
+                    if (image != null && !id.isNullOrBlank()) {
+                        imageByCategoryId[id] = image
                     }
                 }
             } catch (cancelled: CancellationException) {

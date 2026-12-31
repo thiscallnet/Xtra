@@ -246,8 +246,7 @@ internal class ChatPolls(
                     it.message ?: it.code()
                 } ?: response.data?.errorCode()
                 val success = response.errors.isNullOrEmpty() &&
-                        response.data?.hasPayload() == true &&
-                        response.data.hasError() == false
+                        response.data?.let { it.hasPayload() && !it.hasError() } == true
                 if (activeChannelId == channelId && _pollVoteState.value.pollId == pollId) {
                     _pollVoteState.value = if (success) {
                         channelId?.let { currentChannelId ->

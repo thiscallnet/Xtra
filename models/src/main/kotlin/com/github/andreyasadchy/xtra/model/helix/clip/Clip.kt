@@ -24,4 +24,10 @@ class Clip(
     val duration: Double? = null,
     @SerialName("vod_offset")
     val vodOffset: Int? = null,
-)
+) {
+    fun videoOffsetSeconds(): Int? = if (vodOffset != null && duration != null) {
+        (vodOffset - duration.toInt()).coerceAtLeast(0)
+    } else {
+        vodOffset
+    }
+}
