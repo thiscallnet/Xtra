@@ -15,6 +15,7 @@ MODULES = ("app", "database", "glide", "graphql", "models")
 ROOT_FILES = ("gradlew", "gradlew.bat", "gradle.properties", "local.properties",
               "settings.gradle.kts", "build.gradle.kts")
 APK = "app/build/outputs/apk/debug/app-debug.apk"
+SCHEMAS = "app/schemas"
 
 
 def workspace(source):
@@ -31,7 +32,7 @@ def check_path(path):
         raise RuntimeError(f"Linked paths are unsupported in persistent builds: {path}")
 
 
-def snapshot(root):
+def snapshot(root, paths=(*ROOT_FILES, "gradle", *MODULES, "tools/persistent-debug.gradle")):
     # Read actual files, including uncommitted changes. Never import another
     # checkout's generated state or depend on Git timestamps for correctness.
     files = {}
@@ -54,7 +55,7 @@ def snapshot(root):
                     raise RuntimeError(f"Unsupported build input: {name}")
 
     check_path(root / "tools")
-    for name in (*ROOT_FILES, "gradle", *MODULES, "tools/persistent-debug.gradle"):
+    for name in paths:
         path = root / name
         check_path(path)
         if path.is_dir():
@@ -64,8 +65,11 @@ def snapshot(root):
     return files
 
 
-def sync(mirror, files):
-    previous = snapshot(mirror)
+def schemas(files):
+    return {name: data for name, data in files.items() if name.startswith(SCHEMAS + "/")}
+
+
+def sync(mirror, files, previous):
     obsolete = previous.keys() - files.keys()
     for name in obsolete:
         target = mirror / name
@@ -117,12 +121,22 @@ def build(source, slot, abi, workers):
             mirror.mkdir()
             marker.touch()
         files = snapshot(source)
-        sync(mirror, files)
+        previous = snapshot(mirror)
+        # Room exports are outside the KSP task's normal outputs. If sync
+        # removes an export, a retry must not skip the generator as up-to-date.
+        tasks = []
+        if schemas(previous) != schemas(files):
+            tasks.extend([":database:kspDebugKotlin", "--rerun"])
+        sync(mirror, files, previous)
+        del previous
         subprocess.run(
-            [str(mirror / "gradlew.bat"), ":app:assembleDebug", "--init-script",
+            [str(mirror / "gradlew.bat"), *tasks, ":app:assembleDebug", "--init-script",
              "tools/persistent-debug.gradle", f"--max-workers={workers}", f"-PxtraDebugAbi={abi}"],
             cwd=mirror, check=True,
         )
+        if snapshot(mirror, (SCHEMAS,)) != schemas(files):
+            raise RuntimeError("Room schema exports changed. Run build-debug.ps1 without "
+                               "-Persistent to generate them in this worktree.")
         publish(source, mirror / APK, files)
     except KeyboardInterrupt:
         # Gradle may still be writing. Leave the marker for explicit recovery.

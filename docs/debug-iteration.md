@@ -80,6 +80,10 @@ recheck, use `build\persistent\app-debug.apk` in the calling worktree.
 A failed build leaves any previous APK in place. Normal APK paths and
 `device-debug.ps1` remain independent.
 
+Use the ordinary build for Room schema changes. If Room writes a different
+schema in the mirror, publication stops. Run `.\tools\build-debug.ps1`
+without `-Persistent` to generate and review the exports in your worktree.
+
 Only one caller can use the mirror at a time. If busy, retry later or build
 normally. After an interruption, confirm the build has stopped before
 removing the `busy` directory in the printed build directory. To reclaim
