@@ -43,6 +43,8 @@ internal class AnimatedChatWorkload(
     private val capture: ChatCapture? = null,
     private val stress: Boolean = false,
     private val live: Boolean = false,
+    private val textOnly: Boolean = false,
+    private val stationary: Boolean = false,
 ) {
     private val emotes = (0 until 12).associate { "https://example.invalid/$it.webp" to animatedFace(it) }
     private val handler = Handler(Looper.getMainLooper())
@@ -145,7 +147,7 @@ internal class AnimatedChatWorkload(
                 else leftMargin = display.widthPixels * 2 / 3
             })
             timeline.replaceAll(List(HISTORY) { row(it, capture?.history?.let { lines -> lines[it % lines.size] }) })
-            handler.postAtTime(this, due)
+            if (!stationary) handler.postAtTime(this, due)
         }
 
         override fun run() {
@@ -167,6 +169,10 @@ internal class AnimatedChatWorkload(
             id = ChatMessageId("line-$index"), channelId = "test", timestampText = null,
             pieces = buildList {
                 add(ChatPiece.Username("viewer${index % 37}", Color.CYAN))
+                if (textOnly) {
+                    add(ChatPiece.Text(" That was so close! Nice play."))
+                    return@buildList
+                }
                 if (line != null) {
                     val text = StringBuilder()
                     for (token in line.split(' ')) {
@@ -218,12 +224,12 @@ internal class AnimatedChatWorkload(
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +
                 "invalidations=${stats.animationInvalidations} stale=${stats.staleCallbacksDiscarded}"
-            check(appended > 0 && stats.draws > 0) { report }
+            check((stationary || appended > 0) && stats.draws > 0) { report }
             check(incoming == null || incoming.overflow == 0) { report }
             if (!animate) check(stats.animationStarts == 0L) { report }
             // A short real burst can fit entirely in the RecyclerView cache.
-            if (capture == null) check(recycledDuringRun > 0) { report }
-            if (capture == null || stress) {
+            if (capture == null && !stationary) check(recycledDuringRun > 0) { report }
+            if (!textOnly && (capture == null || stress)) {
                 if (animate) check(stats.animationStarts > 0) { report }
                 if (atlas && capture == null) check(drawableTypes == setOf("AtlasSprite")) { report }
                 if (atlas && capture != null) check("AtlasSprite" in drawableTypes) { report }
