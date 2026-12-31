@@ -36,6 +36,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 class VideosAdapter(
@@ -111,6 +113,10 @@ class VideosAdapter(
         imageLoadScheduler.clear(holder)
         holder.cancelImageWork()
         super.onViewRecycled(holder)
+    }
+
+    val positionIds = onPagesUpdatedFlow.onStart { emit(Unit) }.map {
+        snapshot().items.mapNotNullTo(linkedSetOf()) { it.id?.toLongOrNull() }
     }
 
     private var positions: Map<Long, Long> = emptyMap()

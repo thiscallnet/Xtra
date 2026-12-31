@@ -71,6 +71,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
@@ -2423,7 +2424,7 @@ class PlayerRepository(
         translatedChannelsDao.delete(item)
     }
 
-    fun loadVideoPositions() = videoPositions.getAll()
+    fun loadVideoPositions(ids: Flow<Set<Long>>) = videoPositions.observeLoadedPositions(ids)
 
     suspend fun getVideoPosition(id: Long) = withContext(Dispatchers.IO) {
         videoPositions.getById(id)

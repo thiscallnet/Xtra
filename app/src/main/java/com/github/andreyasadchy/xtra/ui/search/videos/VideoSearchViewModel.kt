@@ -19,6 +19,7 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -26,14 +27,15 @@ import kotlinx.coroutines.launch
 
 class VideoSearchViewModel(
     applicationContext: Context,
-    playerRepository: PlayerRepository,
+    private val playerRepository: PlayerRepository,
     private val videoBookmarks: VideoBookmarks,
     private val graphQLRepository: GraphQLRepository,
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
     val query: StateFlow<String> = _query
-    val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
+    fun positions(ids: Flow<Set<Long>>) =
+        graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions(ids))
     val bookmarkedVideoIds = videoBookmarks.videoIds()
 
     init {

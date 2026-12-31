@@ -11,7 +11,13 @@ import kotlinx.coroutines.flow.Flow
 interface VideoPositionsDao {
 
     @Query("SELECT * FROM video_positions")
-    fun getAll(): Flow<List<VideoPosition>>
+    suspend fun getAll(): List<VideoPosition>
+
+    @Query("SELECT * FROM video_positions WHERE id IN (:ids)")
+    suspend fun getByIds(ids: List<Long>): List<VideoPosition>
+
+    @Query("SELECT COUNT(*) FROM video_positions")
+    fun observeCount(): Flow<Int>
 
     @Query("SELECT * FROM video_positions WHERE id = :id")
     fun getById(id: Long): VideoPosition?
