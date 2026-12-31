@@ -69,6 +69,9 @@ class ChatFrameBenchmark {
         lateinit var view: PlayerView
         val frames = mutableListOf<FrameMetrics>()
         var lost = 0
+        var registered = false
+        var fromNanos = 0L
+        var endNanos = 0L
         val listener = Window.OnFrameMetricsAvailableListener { _, metrics, skipped ->
             frames.add(FrameMetrics(metrics))
             lost += skipped
@@ -119,16 +122,20 @@ class ChatFrameBenchmark {
                 drops = counters.droppedBufferCount
                 position = player.currentPosition
                 activity.window.addOnFrameMetricsAvailableListener(listener, collector)
+                registered = true
                 mainCpu = Debug.threadCpuTimeNanos()
                 cpu = Process.getElapsedCpuTime()
+                fromNanos = System.nanoTime()
                 elapsed = SystemClock.elapsedRealtime()
             }
             Thread.sleep(4000)
             scenario.onActivity { activity ->
+                endNanos = System.nanoTime()
                 elapsed = SystemClock.elapsedRealtime() - elapsed
                 cpu = Process.getElapsedCpuTime() - cpu
                 mainCpu = Debug.threadCpuTimeNanos() - mainCpu
                 activity.window.removeOnFrameMetricsAvailableListener(listener)
+                registered = false
                 val counters = checkNotNull(player.videoDecoderCounters)
                 counters.ensureUpdated()
                 rendered = counters.renderedOutputBufferCount - rendered
@@ -141,6 +148,7 @@ class ChatFrameBenchmark {
             }
         } finally {
             scenario.onActivity { activity ->
+                if (registered) activity.window.removeOnFrameMetricsAvailableListener(listener)
                 view.player = null
                 player.release()
                 activity.root.removeView(view)
@@ -150,14 +158,22 @@ class ChatFrameBenchmark {
         val drained = CountDownLatch(1)
         collector.post { drained.countDown() }
         check(drained.await(2, TimeUnit.SECONDS))
+        // Exclude callbacks for frames scheduled before the sample began.
+        val windowFrames = frames.filter {
+            it.getMetric(FrameMetrics.INTENDED_VSYNC_TIMESTAMP) in fromNanos until endNanos
+        }
         fun p95(metric: Int): Long {
-            val samples = frames.map { it.getMetric(metric) }.sorted()
+            val samples = windowFrames.map { it.getMetric(metric) }.filter { it >= 0L }.sorted()
             return if (samples.isEmpty()) -1 else samples[ceil(samples.size * .95).toInt() - 1] / 1000
         }
-        val late = frames.count { it.getMetric(FrameMetrics.TOTAL_DURATION) > it.getMetric(FrameMetrics.DEADLINE) }
+        val timed = windowFrames.filter {
+            it.getMetric(FrameMetrics.TOTAL_DURATION) >= 0L && it.getMetric(FrameMetrics.DEADLINE) >= 0L
+        }
+        val late = timed.count { it.getMetric(FrameMetrics.TOTAL_DURATION) > it.getMetric(FrameMetrics.DEADLINE) }
         Log.i("ChatFrames", "round=$round mode=$case atlas=$atlas hz=$refresh elapsedMs=$elapsed " +
             "processMs=$cpu uiUs=${mainCpu / 1000} mediaMs=$position rendered=$rendered drops=$drops " +
-            "frames=${frames.size} late=$late lost=$lost totalUs=${p95(FrameMetrics.TOTAL_DURATION)} " +
+            "frames=${windowFrames.size} timed=${timed.size} late=$late lost=$lost " +
+            "excluded=${frames.size - windowFrames.size} totalUs=${p95(FrameMetrics.TOTAL_DURATION)} " +
             "drawUs=${p95(FrameMetrics.DRAW_DURATION)} issueUs=${p95(FrameMetrics.COMMAND_ISSUE_DURATION)} " +
             "swapUs=${p95(FrameMetrics.SWAP_BUFFERS_DURATION)} $report")
     }
