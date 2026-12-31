@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">所有</string>
+    <string name="search_all_empty">找不到結果</string>
+    <string name="search_drops_filter">掉寶：%s</string>
+    <string name="search_drops_filter_apply">套用篩選條件</string>
+    <string name="search_drops_filter_button">依掉寶篩選</string>
+    <string name="search_drops_filter_empty">找不到符合的掉寶</string>
+    <string name="search_drops_filter_hint">搜尋活動和獎勵</string>
+    <string name="search_drops_filter_select">選擇掉寶篩選條件</string>
+    <string name="search_drops_filter_summary">選擇一或多項獎勵。只會顯示能累積這些獎勵進度的頻道。</string>
+    <string name="search_drops_filter_title">依掉寶篩選直播</string>
+    <string name="search_empty_try_all">這裡沒有結果。
+點按即可搜尋全部內容</string>
+    <string name="search_history_category">類別</string>
+    <string name="search_history_channel">頻道</string>
+    <string name="search_history_clear">清除</string>
+    <string name="search_history_cleared">已清除最近開啟的項目</string>
+    <string name="search_history_matches">最近</string>
+    <string name="search_history_removed">已移除 %s</string>
+    <string name="search_history_undo">復原</string>
+    <string name="search_history_video">影片</string>
+    <string name="search_landing_summary">搜尋直播、頻道、影片和遊戲。</string>
+    <string name="search_landing_title">探索 Twitch</string>
+    <string name="search_recent_searches">最近開啟</string>
+    <string name="search_section_categories">分類</string>
+    <string name="search_section_following">追隨中</string>
+    <string name="search_section_recent">最近</string>
+    <string name="search_section_streams">直播</string>
+    <string name="search_section_videos">影片</string>
+    <string name="search_see_all">查看全部</string>
+    <string name="search_show_categories">顯示搜尋分類</string>
+    <string name="search_show_categories_summary">在搜尋列下方顯示影片、直播、頻道和遊戲分頁。搜尋一律從「所有」開始。</string>
+
+    <string name="drops_search_hint">搜尋掉寶</string>
+    <string name="drops_search_no_matches">沒有符合搜尋條件的掉寶</string>
+
+    <string name="following_categories_empty">在「瀏覽」中追隨分類，即可在此查看。</string>
+
+    <string name="player_chat_rules">聊天室規則</string>
+    <string name="player_chat_rules_acknowledge">我知道了</string>
+    <string name="player_chat_rules_close">關閉聊天室規則</string>
+    <string name="player_chat_rules_empty">此頻道尚未設定聊天室規則。</string>
+    <string name="player_chat_rules_load_failed">無法載入聊天室規則。</string>
+    <string name="player_chat_rules_loading">正在載入聊天室規則…</string>
+    <string name="player_chat_rules_retry">再試一次</string>
+
+    <string name="chat_anonymous_mode_accessibility">已開啟匿名模式。無法傳送訊息。</string>
+    <string name="chat_anonymous_mode_hint">已開啟匿名模式</string>
+    <string name="chat_anonymous_send_blocked">關閉匿名模式即可傳送聊天訊息。</string>
+    <string name="chat_command_help_close">關閉</string>
+    <string name="chat_pinned_mentions_undo">復原</string>
+</resources>

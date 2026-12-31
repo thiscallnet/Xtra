@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Todos</string>
+    <string name="search_all_empty">Non se atopou nada</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Aplicar filtros</string>
+    <string name="search_drops_filter_button">Filtrar por Drops</string>
+    <string name="search_drops_filter_empty">Non se atoparon Drops coincidentes</string>
+    <string name="search_drops_filter_hint">Buscar campañas e recompensas</string>
+    <string name="search_drops_filter_select">Escoller filtro de Drops</string>
+    <string name="search_drops_filter_summary">Escolle unha ou varias recompensas. Só se amosarán canles nas que poidas avanzar para conseguilas.</string>
+    <string name="search_drops_filter_title">Filtrar directos por Drops</string>
+    <string name="search_empty_try_all">Sen resultados aquí.
+Toca para buscar en todas partes</string>
+    <string name="search_history_category">Categoría</string>
+    <string name="search_history_channel">Canle</string>
+    <string name="search_history_clear">Borrar</string>
+    <string name="search_history_cleared">Borráronse os elementos abertos recentemente</string>
+    <string name="search_history_matches">Recentes</string>
+    <string name="search_history_removed">Eliminouse %s</string>
+    <string name="search_history_undo">Desfacer</string>
+    <string name="search_history_video">Vídeo</string>
+    <string name="search_landing_summary">Busca directos, canles, vídeos e xogos.</string>
+    <string name="search_landing_title">Explora Twitch</string>
+    <string name="search_recent_searches">Abertos recentemente</string>
+    <string name="search_section_categories">Categorías</string>
+    <string name="search_section_following">Seguindo</string>
+    <string name="search_section_recent">Recentes</string>
+    <string name="search_section_streams">En directo</string>
+    <string name="search_section_videos">Vídeos</string>
+    <string name="search_see_all">Ver todo</string>
+    <string name="search_show_categories">Amosar categorías de busca</string>
+    <string name="search_show_categories_summary">Amosa as lapelas de vídeos, directos, canles e xogos baixo a barra de busca. A busca sempre comeza en Todos.</string>
+
+    <string name="drops_search_hint">Buscar Drops</string>
+    <string name="drops_search_no_matches">Ningún Drop coincide coa busca</string>
+
+    <string name="following_categories_empty">Segue categorías en Explorar para velas aquí.</string>
+
+    <string name="player_chat_rules">Regras do chat</string>
+    <string name="player_chat_rules_acknowledge">Entendido</string>
+    <string name="player_chat_rules_close">Pechar as regras do chat</string>
+    <string name="player_chat_rules_empty">Esta canle non definiu regras para o chat.</string>
+    <string name="player_chat_rules_load_failed">Non se puideron cargar as regras do chat.</string>
+    <string name="player_chat_rules_loading">Cargando as regras do chat…</string>
+    <string name="player_chat_rules_retry">Tentar de novo</string>
+
+    <string name="chat_anonymous_mode_accessibility">O modo anónimo está activado. O envío de mensaxes está desactivado.</string>
+    <string name="chat_anonymous_mode_hint">Modo anónimo activado</string>
+    <string name="chat_anonymous_send_blocked">Desactiva o modo anónimo para enviar unha mensaxe ao chat.</string>
+    <string name="chat_command_help_close">Pechar</string>
+    <string name="chat_pinned_mentions_undo">Desfacer</string>
+</resources>

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Tümü</string>
+    <string name="search_all_empty">Sonuç bulunamadı</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Filtreleri uygula</string>
+    <string name="search_drops_filter_button">Drops’a göre filtrele</string>
+    <string name="search_drops_filter_empty">Eşleşen Drops bulunamadı</string>
+    <string name="search_drops_filter_hint">Kampanya ve ödül ara</string>
+    <string name="search_drops_filter_select">Drops filtresi seç</string>
+    <string name="search_drops_filter_summary">Bir veya daha fazla ödül seç. Yalnızca bu ödüllerde ilerleme sağlayabileceğin kanallar gösterilir.</string>
+    <string name="search_drops_filter_title">Yayınları Drops’a göre filtrele</string>
+    <string name="search_empty_try_all">Burada sonuç bulunamadı.
+Her yerde aramak için dokun</string>
+    <string name="search_history_category">Kategori</string>
+    <string name="search_history_channel">Kanal</string>
+    <string name="search_history_clear">Temizle</string>
+    <string name="search_history_cleared">Son açılanlar temizlendi</string>
+    <string name="search_history_matches">Son kullanılanlar</string>
+    <string name="search_history_removed">%s kaldırıldı</string>
+    <string name="search_history_undo">Geri al</string>
+    <string name="search_history_video">Video</string>
+    <string name="search_landing_summary">Canlı yayınları, kanalları, videoları ve oyunları ara.</string>
+    <string name="search_landing_title">Twitch’i keşfet</string>
+    <string name="search_recent_searches">Son açılanlar</string>
+    <string name="search_section_categories">Kategoriler</string>
+    <string name="search_section_following">Takip Edilenler</string>
+    <string name="search_section_recent">Son kullanılanlar</string>
+    <string name="search_section_streams">Canlı yayınlar</string>
+    <string name="search_section_videos">Videolar</string>
+    <string name="search_see_all">Tümünü gör</string>
+    <string name="search_show_categories">Arama kategorilerini göster</string>
+    <string name="search_show_categories_summary">Arama çubuğunun altında videolar, yayınlar, kanallar ve oyunlar sekmelerini gösterir. Arama her zaman Tümü sekmesinde başlar.</string>
+
+    <string name="drops_search_hint">Drops ara</string>
+    <string name="drops_search_no_matches">Aramanla eşleşen Drops yok</string>
+
+    <string name="following_categories_empty">Kategorileri burada görmek için Göz At bölümünden takip et.</string>
+
+    <string name="player_chat_rules">Sohbet kuralları</string>
+    <string name="player_chat_rules_acknowledge">Anladım</string>
+    <string name="player_chat_rules_close">Sohbet kurallarını kapat</string>
+    <string name="player_chat_rules_empty">Bu kanal sohbet kuralları belirlememiş.</string>
+    <string name="player_chat_rules_load_failed">Sohbet kuralları yüklenemedi.</string>
+    <string name="player_chat_rules_loading">Sohbet kuralları yükleniyor…</string>
+    <string name="player_chat_rules_retry">Tekrar dene</string>
+
+    <string name="chat_anonymous_mode_accessibility">Anonim mod açık. Mesaj gönderme devre dışı.</string>
+    <string name="chat_anonymous_mode_hint">Anonim mod açık</string>
+    <string name="chat_anonymous_send_blocked">Sohbet mesajı göndermek için anonim modu kapat.</string>
+    <string name="chat_command_help_close">Kapat</string>
+    <string name="chat_pinned_mentions_undo">Geri al</string>
+</resources>

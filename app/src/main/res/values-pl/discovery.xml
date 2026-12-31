@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Wszystkie</string>
+    <string name="search_all_empty">Nic nie znaleziono</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Zastosuj filtry</string>
+    <string name="search_drops_filter_button">Filtruj według Drops</string>
+    <string name="search_drops_filter_empty">Brak pasujących Drops</string>
+    <string name="search_drops_filter_hint">Szukaj kampanii i nagród</string>
+    <string name="search_drops_filter_select">Wybierz filtr Drops</string>
+    <string name="search_drops_filter_summary">Wybierz co najmniej jedną nagrodę. Zobaczysz tylko kanały, na których możesz robić postępy w jej zdobywaniu.</string>
+    <string name="search_drops_filter_title">Filtruj transmisje według Drops</string>
+    <string name="search_empty_try_all">Brak wyników w tej kategorii.
+Dotknij, aby szukać wszędzie</string>
+    <string name="search_history_category">Kategoria</string>
+    <string name="search_history_channel">Kanał</string>
+    <string name="search_history_clear">Wyczyść</string>
+    <string name="search_history_cleared">Wyczyszczono ostatnio otwierane elementy</string>
+    <string name="search_history_matches">Ostatnie</string>
+    <string name="search_history_removed">Usunięto: %s</string>
+    <string name="search_history_undo">Cofnij</string>
+    <string name="search_history_video">Wideo</string>
+    <string name="search_landing_summary">Szukaj transmisji na żywo, kanałów, filmów i gier.</string>
+    <string name="search_landing_title">Odkrywaj Twitcha</string>
+    <string name="search_recent_searches">Ostatnio otwierane</string>
+    <string name="search_section_categories">Kategorie</string>
+    <string name="search_section_following">Obserwowanie</string>
+    <string name="search_section_recent">Ostatnie</string>
+    <string name="search_section_streams">Transmisje na żywo</string>
+    <string name="search_section_videos">Filmy</string>
+    <string name="search_see_all">Zobacz wszystkie</string>
+    <string name="search_show_categories">Pokaż kategorie wyszukiwania</string>
+    <string name="search_show_categories_summary">Pokaż karty filmów, transmisji, kanałów i gier pod paskiem wyszukiwania. Wyszukiwanie zawsze zaczyna się na karcie Wszystkie.</string>
+
+    <string name="drops_search_hint">Szukaj Drops</string>
+    <string name="drops_search_no_matches">Żadne Drops nie pasują do wyszukiwania</string>
+
+    <string name="following_categories_empty">Obserwuj kategorie w sekcji Przeglądaj, aby je tu zobaczyć.</string>
+
+    <string name="player_chat_rules">Zasady czatu</string>
+    <string name="player_chat_rules_acknowledge">Rozumiem</string>
+    <string name="player_chat_rules_close">Zamknij zasady czatu</string>
+    <string name="player_chat_rules_empty">Na tym kanale nie ustalono zasad czatu.</string>
+    <string name="player_chat_rules_load_failed">Nie udało się wczytać zasad czatu.</string>
+    <string name="player_chat_rules_loading">Wczytywanie zasad czatu…</string>
+    <string name="player_chat_rules_retry">Spróbuj ponownie</string>
+
+    <string name="chat_anonymous_mode_accessibility">Tryb anonimowy jest włączony. Wysyłanie wiadomości jest wyłączone.</string>
+    <string name="chat_anonymous_mode_hint">Tryb anonimowy jest włączony</string>
+    <string name="chat_anonymous_send_blocked">Wyłącz tryb anonimowy, aby wysłać wiadomość na czacie.</string>
+    <string name="chat_command_help_close">Zamknij</string>
+    <string name="chat_pinned_mentions_undo">Cofnij</string>
+</resources>

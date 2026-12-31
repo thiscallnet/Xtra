@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Все</string>
+    <string name="search_all_empty">Ничего не найдено</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Применить фильтры</string>
+    <string name="search_drops_filter_button">Фильтр по Drops</string>
+    <string name="search_drops_filter_empty">Подходящие Drops не найдены</string>
+    <string name="search_drops_filter_hint">Поиск кампаний и наград</string>
+    <string name="search_drops_filter_select">Выбрать фильтр Drops</string>
+    <string name="search_drops_filter_summary">Выберите одну или несколько наград. В результатах будут только каналы, на которых можно продвинуться к их получению.</string>
+    <string name="search_drops_filter_title">Фильтр трансляций по Drops</string>
+    <string name="search_empty_try_all">Здесь ничего не найдено.
+Нажмите, чтобы искать везде</string>
+    <string name="search_history_category">Категория</string>
+    <string name="search_history_channel">Канал</string>
+    <string name="search_history_clear">Очистить</string>
+    <string name="search_history_cleared">Список недавно открытых элементов очищен</string>
+    <string name="search_history_matches">Недавние</string>
+    <string name="search_history_removed">Удалено: %s</string>
+    <string name="search_history_undo">Отменить</string>
+    <string name="search_history_video">Видео</string>
+    <string name="search_landing_summary">Ищите прямые эфиры, каналы, видео и игры.</string>
+    <string name="search_landing_title">Откройте для себя Twitch</string>
+    <string name="search_recent_searches">Недавно открытые</string>
+    <string name="search_section_categories">Категории</string>
+    <string name="search_section_following">Отслеживания</string>
+    <string name="search_section_recent">Недавние</string>
+    <string name="search_section_streams">Прямые эфиры</string>
+    <string name="search_section_videos">Видео</string>
+    <string name="search_see_all">Показать все</string>
+    <string name="search_show_categories">Показывать категории поиска</string>
+    <string name="search_show_categories_summary">Под строкой поиска появятся вкладки видео, трансляций, каналов и игр. Поиск всегда начинается на вкладке «Все».</string>
+
+    <string name="drops_search_hint">Поиск Drops</string>
+    <string name="drops_search_no_matches">По вашему запросу нет Drops</string>
+
+    <string name="following_categories_empty">Подпишитесь на категории в разделе «Обзор», чтобы увидеть их здесь.</string>
+
+    <string name="player_chat_rules">Правила чата</string>
+    <string name="player_chat_rules_acknowledge">Понятно</string>
+    <string name="player_chat_rules_close">Закрыть правила чата</string>
+    <string name="player_chat_rules_empty">На этом канале нет правил чата.</string>
+    <string name="player_chat_rules_load_failed">Не удалось загрузить правила чата.</string>
+    <string name="player_chat_rules_loading">Загрузка правил чата…</string>
+    <string name="player_chat_rules_retry">Повторить</string>
+
+    <string name="chat_anonymous_mode_accessibility">Анонимный режим включён. Отправка сообщений отключена.</string>
+    <string name="chat_anonymous_mode_hint">Анонимный режим включён</string>
+    <string name="chat_anonymous_send_blocked">Отключите анонимный режим, чтобы отправить сообщение в чат.</string>
+    <string name="chat_command_help_close">Закрыть</string>
+    <string name="chat_pinned_mentions_undo">Отменить</string>
+</resources>
