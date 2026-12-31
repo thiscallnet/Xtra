@@ -4,11 +4,25 @@ $fixture = Join-Path ([IO.Path]::GetTempPath()) ("device-test-" + [guid]::NewGui
 $source = Join-Path $PSScriptRoot '..\device-debug.ps1'
 $script = Join-Path $fixture 'tools\device-debug.ps1'
 $artifact = Join-Path $fixture 'app\build\outputs\apk\debug\app-debug.apk'
+$persistentArtifact = Join-Path $fixture 'build\persistent\app-debug.apk'
+$previousThread = $env:T3CODE_THREAD_ID
+$persistentDefault = 'false'
 $revision = 'a' * 40
 
 function git {
     if ($args -contains 'rev-parse') { $revision }
+    if ($args -contains 'config') {
+        if ($args -notcontains '--local' -or $args -notcontains 'xtra.t3PersistentDebug') {
+            throw 'Unexpected config lookup.'
+        }
+        $persistentDefault
+    }
     $global:LASTEXITCODE = 0
+}
+function python {
+    if ($args[0] -ne '.\tools\persistent_debug.py') { throw 'Unexpected Python invocation.' }
+    $case.pythonArgs = $args[1..2] -join ' '
+    $global:LASTEXITCODE = $case.buildExit
 }
 function Get-ChildItem { [pscustomobject]@{ FullName = 'Get-TestBadging' } }
 function Get-TestBadging { "package: name='com.github.andreyasadchy.xtra.debug'" }
@@ -22,7 +36,7 @@ function Invoke-TestBridge {
         'shell pm path *' { 'package:/data/app/fixture/base.apk' }
         'shell sha256sum *' { "$($case.hash)  /data/app/fixture/base.apk" }
         'shell df -k /data' { "device 100 0 $($case.free) 10% /data" }
-        'install -r *' { $case.installs++; 'Success' }
+        'install -r *' { $case.installs++; $case.installed = $args[4]; 'Success' }
         default { throw "Unexpected operation $call" }
     }
 }
@@ -101,7 +115,11 @@ try {
     }
     Set-Content -LiteralPath $wrapper -Encoding Ascii -Value '@echo %* > tasks.txt'
     $global:LASTEXITCODE = 0
-    Set-Content -LiteralPath (Join-Path $fixture 'tools\verify-xtra-debug-target.ps1') -Value '$case.verified++'
+    Set-Content -LiteralPath (Join-Path $fixture 'tools\verify-xtra-debug-target.ps1') -Value @'
+param($Serial, $ExpectedHead, $AdbPath, $ApkPath)
+$case.verified++
+$case.checked = $ApkPath
+'@
     $case = @{ abi='x86_64'; present=$true; hash=(Get-FileHash $artifact).Hash; free=100; installs=0; verified=0 }
     $options = @{ Serial='emulator-1234'; ExpectedHead=$revision; AdbPath='Invoke-TestBridge' }
     & $script @options
@@ -136,8 +154,46 @@ try {
         if ($_.Exception.Message -notlike 'Cannot read installed*') { throw }
     }
     if ($case.installs -ne 3) { throw 'Unexpected installation.' }
+
+    New-Item -ItemType Directory -Path (Split-Path $persistentArtifact) -Force | Out-Null
+    Set-Content -LiteralPath $persistentArtifact -Value 'persistent'
+    $case.abi = 'arm64-v8a'
+    $case.free = 100
+    $case.buildExit = 0
+    $case.hash = (Get-FileHash $persistentArtifact).Hash
+    $persistentDefault = 'true'
+    $env:T3CODE_THREAD_ID = 'fixture'
+    & $script @options -MaxWorkers 2
+    if ($case.pythonArgs -ne 'arm64-v8a 2' -or $case.checked -ne $persistentArtifact -or $case.installs -ne 3) {
+        throw 'Expected the persistent APK to match and be verified.'
+    }
+    $case.hash = (Get-FileHash $artifact).Hash
+    & $script @options -Universal
+    if ($case.pythonArgs -ne 'universal 1' -or $case.installed -ne $persistentArtifact -or
+        $case.checked -ne $persistentArtifact -or $case.installs -ne 4) {
+        throw 'Expected installation and verification of the persistent APK.'
+    }
+    $case.buildExit = 1
+    try { & $script @options; throw 'Ignored persistent build failure.' } catch {
+        if ($_.Exception.Message -ne 'Debug build failed.') { throw }
+    }
+    if ($case.verified -ne 6 -or $case.installs -ne 4) { throw 'Stale APK used after failed build.' }
+    & $script @options -Worktree
+    if ($case.checked -ne $artifact) { throw 'Expected the worktree override.' }
+    & $build -Stage Compile
+    if ((Get-Content $tasks) -notmatch 'compileDebugKotlin') { throw 'Unexpected stage override.' }
+    $env:T3CODE_THREAD_ID = $null
+    & $script @options
+    if ($case.checked -ne $artifact) { throw 'Unexpected default outside a thread.' }
+    $case.buildExit = 0
+    & $script @options -Persistent
+    if ($case.checked -ne $persistentArtifact) { throw 'Explicit persistent mode ignored.' }
+    try { & $build -Persistent -Worktree; throw 'Conflicting modes accepted.' } catch {
+        if ($_.Exception.Message -notlike 'Choose either*') { throw }
+    }
     Write-Host 'Device debug tests passed.'
 } finally {
+    $env:T3CODE_THREAD_ID = $previousThread
     if ((Resolve-Path -LiteralPath $fixture).ProviderPath -eq [IO.Path]::GetFullPath($fixture) -and
         (Split-Path $fixture -Parent) -eq [IO.Path]::GetTempPath().TrimEnd('\')) {
         Remove-Item -LiteralPath $fixture -Recurse -Force

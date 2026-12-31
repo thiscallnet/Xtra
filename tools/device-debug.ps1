@@ -5,6 +5,7 @@
     Requires a clean checkout and full expected commit. Installs only when the
     selected device lacks the exact APK, unless -Reinstall is requested.
     Use -Universal for an artifact that must support more than one device.
+    Pass -Persistent for a shared build mirror or -Worktree for a local build.
 .EXAMPLE
     .\tools\device-debug.ps1 -Serial emulator-5554 -ExpectedHead (git rev-parse HEAD)
 .NOTES
@@ -18,12 +19,13 @@ param(
     [string]$AdbPath = (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe'),
     [ValidateRange(1, 2)][int]$MaxWorkers = 1,
     [switch]$Universal,
-    [switch]$Reinstall
+    [switch]$Reinstall,
+    [switch]$Persistent,
+    [switch]$Worktree
 )
 
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$apk = Join-Path $root 'app\build\outputs\apk\debug\app-debug.apk'
 $package = 'com.github.andreyasadchy.xtra.debug'
 
 function Assert-Revision {
@@ -51,7 +53,12 @@ $abi = Invoke-Target shell getprop ro.product.cpu.abi
 if ($Universal -or $abi -cnotin @('x86_64', 'x86', 'arm64-v8a', 'armeabi-v7a')) {
     $abi = 'universal'
 }
-& (Join-Path $PSScriptRoot 'build-debug.ps1') -Abi $abi -MaxWorkers $MaxWorkers
+$apk = $null
+$buildOptions = @{ Abi = $abi; MaxWorkers = $MaxWorkers; BuiltApk = [ref]$apk }
+foreach ($option in 'Persistent', 'Worktree') {
+    if ($PSBoundParameters.ContainsKey($option)) { $buildOptions[$option] = $PSBoundParameters[$option] }
+}
+& (Join-Path $PSScriptRoot 'build-debug.ps1') @buildOptions
 
 Assert-Revision
 if ((Get-EmulatorName) -cne $avd) { throw 'Emulator changed during the build.' }
@@ -92,4 +99,4 @@ if (!$match -or $Reinstall) {
 } else {
     Write-Host 'The installed APK already matches. Skipping transfer.'
 }
-& (Join-Path $PSScriptRoot 'verify-xtra-debug-target.ps1') -Serial $Serial -ExpectedHead $ExpectedHead -AdbPath $AdbPath
+& (Join-Path $PSScriptRoot 'verify-xtra-debug-target.ps1') -Serial $Serial -ExpectedHead $ExpectedHead -AdbPath $AdbPath -ApkPath $apk
