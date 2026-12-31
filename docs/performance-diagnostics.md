@@ -4,21 +4,40 @@ These commands collect diagnostics without clearing app data or changing the log
 
 ## Separate host contention from app timing
 
-For emulator benchmarks, optionally run the existing workload through the host sampler
-(Python 3.9+ with `psutil`). Supply a new file for each run. For example, to wrap a
-local replay harness, run the following from the repository root.
+For comparisons, run each workload through the host sampler in isolation mode
+(Python 3.9+ with `psutil`). Build, install, verify the APK, and warm the device first.
+Use a fresh JSONL path for every attempt. For a local replay harness, run
 
 ```powershell
-python tools/benchmark_host.py --out ../baseline-1.jsonl -- python ../replay.py
+python tools/benchmark_host.py --isolate --out ../baseline-1.jsonl -- python ../replay.py
 ```
 
-By default the command needs three consecutive one-second samples at or below 75% host
-CPU and at least 4096 MiB available. Change the thresholds with `--max-cpu` and
-`--min-mib`. After `--wait` samples (default 30), a busy host returns 75 without launching.
-Once launched, the workload runs to completion and its exit code is preserved. Use only
-successful runs whose final JSON line says `within-limits` for direct comparisons.
-Keep `contended` samples separately. A missing result means the sample is incomplete.
-Process counts include idle JVMs, and CPU includes the workload itself.
+- The sampler takes an exclusive OS lock shared by cooperating runs in the same temporary
+  directory, including other checkouts. It returns 75 immediately if another isolated
+  run holds the lock. The lock releases when the handle closes. Leave the file in place.
+- It waits for three consecutive one-second samples at or below 40% host CPU (or
+  `--max-cpu` if lower), with at least `--min-mib` available (default 4096).
+  The lower starting limit reserves room for the emulator. If `--wait` samples
+  (default 30) expire, it returns 75 without launching the command.
+- Isolation treats a sampled compiler or Ninja process as busy, even on a many-core
+  host. Java, Gradle and FFmpeg can stay open when idle, so the sampler checks their
+  combined CPU time instead. Using at least one logical core marks the interval busy.
+  Run the workload directly after building. These checks also count matching processes
+  started by the benchmark.
+- During the workload, CPU includes the benchmark itself. A sample above
+  `--max-cpu` (default 75%) or below the memory floor marks the run `contended`.
+  The child finishes normally. A successful but contended run returns 75.
+  A nonzero child status takes precedence. The JSON result retains the child exit code.
+- Without `--isolate`, the sampler uses the running CPU limit for preflight too,
+  skips the lock, and preserves the child status even on contention.
+
+Only compare successful runs ending in `within-limits`. Keep `deferred`, `contended`
+and incomplete runs separate. Review the final record before retrying, since a
+contended command has already run. The sampler never retries or stops other programs.
+Unrelated jobs do not honor this lock. Short-lived or inaccessible workers and
+spikes between samples may be missed. Keep builds, video encoding and
+installed-APK hashing outside timed windows. For startup measurements, verify the
+running process and installed hash after pausing.
 
 Alternate baseline and candidate in A/B/B/A order with identical input, device, refresh
 rate, playback quality and warm-up. Record the revision and APK identity alongside each
