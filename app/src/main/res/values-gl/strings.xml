@@ -1816,4 +1816,20 @@
     <string name="vod_preload_hint">Úsase se a calidade coincide. A calidade do reprodutor non cambia. Podes pausalo ou eliminalo en Descargas.</string>
     <string name="settings_fast_rewind">Retroceso rápido</string>
     <string name="settings_fast_rewind_summary">Mantén os últimos 12 segundos na memoria para retroceder máis rápido. Os vídeos e os directos usan máis RAM. Volve abrir o reprodutor para aplicar o cambio.</string>
+    <string name="settings_hud_editor_choose_control">Escolle un control</string>
+    <string name="settings_hud_choose">Escoller…</string>
+    <string name="settings_hud_stream_info">Información da emisión</string>
+    <string name="settings_hud_time">Tempo de reprodución</string>
+    <string name="settings_hud_play_pause">Reproducir / pausar</string>
+    <string name="settings_hud_lock">Bloquear controis</string>
+    <string name="settings_hud_playback_timeline">Liña de tempo</string>
+    <string name="settings_hud_playback_timeline_fixed">Sempre fixada na parte inferior do vídeo</string>
+    <string name="settings_hud_hide_title">Agochar «%1$s»?</string>
+    <string name="settings_hud_hide_message">Este control permite reproducir, pausar ou acceder ás opcións do reprodutor. Podes volver amosalo aquí en calquera momento.</string>
+    <string name="settings_hud_center_with">Centrar con «%1$s»</string>
+    <string name="settings_hud_align">Aliñar «%1$s»</string>
+    <string name="settings_hud_swap">Intercambiar «%1$s» con</string>
+    <string name="settings_hud_overlaps">Superponse a «%1$s»</string>
+    <string name="settings_hud_keep_clear">Deixa os botóns de salto fóra da zona central de dobre toque do chat</string>
+    <string name="settings_hud_no_room">Non hai espazo para «%1$s» xunto aos controis fixos</string>
 </resources>

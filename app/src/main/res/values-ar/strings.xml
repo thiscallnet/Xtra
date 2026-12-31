@@ -1824,4 +1824,20 @@
     <string name="vod_preload_hint">يُستخدم عند تطابق الجودة. لن تتغير جودة المشغّل. يمكنك إيقاف التحميل مؤقتًا أو إزالته من التنزيلات.</string>
     <string name="settings_fast_rewind">إرجاع أسرع</string>
     <string name="settings_fast_rewind_summary">يحتفظ بآخر 12 ثانية من الفيديو في الذاكرة لتسريع الإرجاع. يستهلك ذاكرة إضافية للفيديوهات والبث المباشر. أعد فتح المشغّل لتطبيق التغيير.</string>
+    <string name="settings_hud_editor_choose_control">اختر عنصر تحكم</string>
+    <string name="settings_hud_choose">اختر…</string>
+    <string name="settings_hud_stream_info">معلومات البث</string>
+    <string name="settings_hud_time">وقت التشغيل</string>
+    <string name="settings_hud_play_pause">تشغيل / إيقاف مؤقت</string>
+    <string name="settings_hud_lock">قفل عناصر التحكم</string>
+    <string name="settings_hud_playback_timeline">المخطط الزمني للتشغيل</string>
+    <string name="settings_hud_playback_timeline_fixed">مثبّت دائمًا أسفل الفيديو</string>
+    <string name="settings_hud_hide_title">هل تريد إخفاء «%1$s»؟</string>
+    <string name="settings_hud_hide_message">يتيح لك هذا العنصر التشغيل أو الإيقاف المؤقت أو الوصول إلى خيارات المشغّل. يمكنك إظهاره مجددًا من هنا في أي وقت.</string>
+    <string name="settings_hud_center_with">توسيط مع %1$s</string>
+    <string name="settings_hud_align">محاذاة %1$s</string>
+    <string name="settings_hud_swap">تبديل موضع %1$s مع</string>
+    <string name="settings_hud_overlaps">يتداخل مع %1$s</string>
+    <string name="settings_hud_keep_clear">أبقِ أزرار التخطي خارج منطقة النقر المزدوج للدردشة في الوسط</string>
+    <string name="settings_hud_no_room">لا توجد مساحة كافية لعنصر %1$s مع عناصر التحكم الثابتة</string>
 </resources>

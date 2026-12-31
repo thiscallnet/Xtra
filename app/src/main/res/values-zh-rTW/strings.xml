@@ -1814,4 +1814,20 @@
     <string name="vod_preload_hint">僅在畫質相符時使用。不會變更播放畫質。可在下載清單中暫停或移除。</string>
     <string name="settings_fast_rewind">加快倒轉</string>
     <string name="settings_fast_rewind_summary">將最近 12 秒的影片保留在記憶體中，方便快速倒轉。播放影片和直播時會使用更多記憶體。重新開啟播放器後生效。</string>
+    <string name="settings_hud_editor_choose_control">選擇控制項</string>
+    <string name="settings_hud_choose">選擇…</string>
+    <string name="settings_hud_stream_info">直播資訊</string>
+    <string name="settings_hud_time">播放時間</string>
+    <string name="settings_hud_play_pause">播放 / 暫停</string>
+    <string name="settings_hud_lock">鎖定控制項</string>
+    <string name="settings_hud_playback_timeline">播放時間軸</string>
+    <string name="settings_hud_playback_timeline_fixed">一律固定在影片底部</string>
+    <string name="settings_hud_hide_title">隱藏「%1$s」？</string>
+    <string name="settings_hud_hide_message">此控制項可用來播放、暫停或開啟播放器選項。你隨時都能在這裡重新顯示它。</string>
+    <string name="settings_hud_center_with">與「%1$s」置中對齊</string>
+    <string name="settings_hud_align">對齊「%1$s」</string>
+    <string name="settings_hud_swap">選擇與「%1$s」交換位置的控制項</string>
+    <string name="settings_hud_overlaps">與「%1$s」重疊</string>
+    <string name="settings_hud_keep_clear">請將快轉和倒轉按鈕放在中央的聊天室點兩下區域以外</string>
+    <string name="settings_hud_no_room">固定控制項旁沒有足夠空間放置「%1$s」</string>
 </resources>

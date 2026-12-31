@@ -1843,4 +1843,20 @@
     <string name="vod_preload_hint">Použije sa pri rovnakej kvalite. Kvalita prehrávania sa nezmení. Sťahovanie môžete pozastaviť alebo odstrániť v sekcii Stiahnuté.</string>
     <string name="settings_fast_rewind">Rýchlejšie pretáčanie dozadu</string>
     <string name="settings_fast_rewind_summary">V pamäti ponechá posledných 12 sekúnd na rýchlejšie pretáčanie dozadu. Videá aj živé vysielania využijú viac pamäte RAM. Zmena sa prejaví po opätovnom otvorení prehrávača.</string>
+    <string name="settings_hud_editor_choose_control">Vyberte ovládací prvok</string>
+    <string name="settings_hud_choose">Vybrať…</string>
+    <string name="settings_hud_stream_info">Informácie o vysielaní</string>
+    <string name="settings_hud_time">Čas prehrávania</string>
+    <string name="settings_hud_play_pause">Prehrať / pozastaviť</string>
+    <string name="settings_hud_lock">Zamknúť ovládanie</string>
+    <string name="settings_hud_playback_timeline">Časová os prehrávania</string>
+    <string name="settings_hud_playback_timeline_fixed">Vždy pripnutá k dolnému okraju videa</string>
+    <string name="settings_hud_hide_title">Skryť „%1$s“?</string>
+    <string name="settings_hud_hide_message">Tento prvok umožňuje spustiť alebo pozastaviť prehrávanie či otvoriť možnosti prehrávača. Tu ho môžete kedykoľvek znova zobraziť.</string>
+    <string name="settings_hud_center_with">Zarovnať na stred s prvkom %1$s</string>
+    <string name="settings_hud_align">Zarovnať prvok %1$s</string>
+    <string name="settings_hud_swap">Vymeniť pozíciu prvku %1$s s prvkom</string>
+    <string name="settings_hud_overlaps">Prekrýva prvok %1$s</string>
+    <string name="settings_hud_keep_clear">Tlačidlá posunu umiestnite mimo stredu, kde dvojité ťuknutie prepína čet</string>
+    <string name="settings_hud_no_room">Vedľa pevných prvkov nie je miesto pre prvok %1$s</string>
 </resources>

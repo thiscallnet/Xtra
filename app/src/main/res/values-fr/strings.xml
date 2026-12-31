@@ -1818,4 +1818,20 @@
     <string name="vod_preload_hint">Utilisé si la qualité correspond. La qualité du lecteur reste inchangée. Mettez le téléchargement en pause ou supprimez-le dans Téléchargements.</string>
     <string name="settings_fast_rewind">Retour arrière plus rapide</string>
     <string name="settings_fast_rewind_summary">Conserve les 12 dernières secondes en mémoire pour accélérer le retour arrière. Les vidéos et les directs utilisent plus de RAM. Rouvrez le lecteur pour appliquer le changement.</string>
+    <string name="settings_hud_editor_choose_control">Choisir une commande</string>
+    <string name="settings_hud_choose">Choisir…</string>
+    <string name="settings_hud_stream_info">Informations sur le direct</string>
+    <string name="settings_hud_time">Temps de lecture</string>
+    <string name="settings_hud_play_pause">Lecture / pause</string>
+    <string name="settings_hud_lock">Verrouiller les commandes</string>
+    <string name="settings_hud_playback_timeline">Barre de lecture</string>
+    <string name="settings_hud_playback_timeline_fixed">Toujours fixée en bas de la vidéo</string>
+    <string name="settings_hud_hide_title">Masquer « %1$s » ?</string>
+    <string name="settings_hud_hide_message">Cette commande permet de lancer ou de suspendre la lecture ou d’accéder aux options du lecteur. Vous pouvez la réafficher ici à tout moment.</string>
+    <string name="settings_hud_center_with">Centrer sur « %1$s »</string>
+    <string name="settings_hud_align">Aligner « %1$s »</string>
+    <string name="settings_hud_swap">Échanger « %1$s » avec</string>
+    <string name="settings_hud_overlaps">Chevauche « %1$s »</string>
+    <string name="settings_hud_keep_clear">Éloignez les boutons de saut de la zone centrale de double appui du chat</string>
+    <string name="settings_hud_no_room">Pas de place pour « %1$s » près des commandes fixes</string>
 </resources>
