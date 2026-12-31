@@ -1,11 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.player.hud
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Trace
 import android.util.AttributeSet
 import android.view.MotionEvent
@@ -127,9 +129,10 @@ class PlayerHudLayout @JvmOverloads constructor(
         // stay readable over a bright webcam or scene.
         findViewById<View>(R.id.timeStatusLayout)?.apply {
             background = HudMetadataBackgroundDrawable(density)
-            // The text rows already provide horizontal padding. Do not inherit
-            // the larger stream card's insets in the compact status group.
-            setPadding(0, 0, 0, 0)
+        }
+        findViewById<View>(R.id.quality)?.apply {
+            // Use the same feathered mask for the label and its press feedback.
+            background = RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), HudMetadataBackgroundDrawable(density), null)
         }
         findViewById<androidx.mediarouter.app.MediaRouteButton>(R.id.hudCastButton)?.setAlwaysVisible(true)
         frames.clear()

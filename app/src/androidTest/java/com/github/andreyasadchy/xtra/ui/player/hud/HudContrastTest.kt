@@ -19,6 +19,44 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HudContrastTest {
     @Test
+    fun timelineAndHandleShareTheHudColor() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false)
+                val bar = hud.findViewById<HudTimeBar>(R.id.progressBar)
+                val bitmap = Bitmap.createBitmap(320, 96, Bitmap.Config.ARGB_8888)
+                bar.layout(0, 0, bitmap.width, bitmap.height)
+                bar.setDuration(60_000)
+                bar.setPosition(30_000)
+                bar.draw(Canvas(bitmap))
+                val played = activity.getColor(R.color.hud_timeline_played)
+                assertEquals(played, bar.edgeMarkerColor())
+                assertEquals(played, bitmap.getPixel(80, bitmap.height - 1))
+                assertTrue(played != bitmap.getPixel(240, bitmap.height - 1))
+            }
+        }
+    }
+
+    @Test
+    fun qualityBackingFadesAtTheEdgesAndProtectsWhiteText() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val hud = activity.layoutInflater.inflate(R.layout.player_layout, activity.root, false)
+                val quality = hud.findViewById<View>(R.id.quality)
+                val width = quality.layoutParams.width
+                val height = quality.layoutParams.height
+                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                bitmap.eraseColor(Color.WHITE)
+                quality.background.setBounds(0, 0, width, height)
+                quality.background.draw(Canvas(bitmap))
+                val center = bitmap.getPixel(width / 2, height / 2)
+                assertTrue(ColorUtils.calculateContrast(Color.WHITE, center) >= 4.5)
+                assertTrue(Color.red(bitmap.getPixel(0, height / 2)) > Color.red(center) + 50)
+            }
+        }
+    }
+
+    @Test
     fun shadowFollowsTheIconWithoutPaintingTheWholeButton() {
         ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->

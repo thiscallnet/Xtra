@@ -1050,9 +1050,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (videoType == STREAM) {
                             binding.playerControls.liveCaptions.setImageResource(
                                 if (state.enabled) {
-                                    androidx.media3.ui.R.drawable.exo_ic_subtitle_on
+                                    R.drawable.ic_hud_captions_on
                                 } else {
-                                    androidx.media3.ui.R.drawable.exo_ic_subtitle_off
+                                    R.drawable.ic_hud_captions
                                 },
                             )
                             binding.playerControls.liveCaptions.contentDescription = getString(
@@ -4374,14 +4374,14 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     if (textTracks.isSelected) R.string.hide_subtitles else R.string.show_subtitles,
                 )
                 if (textTracks.isSelected) {
-                    subtitles.setImageResource(androidx.media3.ui.R.drawable.exo_ic_subtitle_on)
+                    subtitles.setImageResource(R.drawable.ic_hud_captions_on)
                     subtitles.setOnClickListener {
                         showController(force = true)
                         toggleSubtitles(false)
                         requireContext().prefs().edit { putBoolean(C.PLAYER_SUBTITLES_ENABLED, false) }
                     }
                 } else {
-                    subtitles.setImageResource(androidx.media3.ui.R.drawable.exo_ic_subtitle_off)
+                    subtitles.setImageResource(R.drawable.ic_hud_captions)
                     subtitles.setOnClickListener {
                         showController(force = true)
                         toggleSubtitles(true)

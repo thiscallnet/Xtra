@@ -4658,12 +4658,6 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         }
         setLiveRewindTimelineLayout(true)
         binding.playerControls.progressBar.visibility = View.VISIBLE
-        binding.playerControls.progressBar.setPlayedColor(
-            requireContext().getColor(R.color.channel_points_reward_default),
-        )
-        binding.playerControls.progressBar.setScrubberColor(
-            requireContext().getColor(R.color.channel_points_reward_default),
-        )
         updateLiveRewindProgress()
         refreshHudLayout()
     }
