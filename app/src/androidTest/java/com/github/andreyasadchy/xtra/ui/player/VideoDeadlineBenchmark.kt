@@ -19,6 +19,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.DefaultMediaCodecAdapterFactory
 import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
@@ -47,6 +50,9 @@ import org.junit.Test
  * Add -e codecQueueBenchmark true to compare queueing with deadlines off. Media3 applies the
  * queueing mode to both audio and video. Its default can already be asynchronous.
  * Alternatively specify videoChannel and videoHeight to capture Twitch segments in memory.
+ * rendererBenchmark compares stock scheduling with periodic work, a 2 ms cooperative
+ * audio render limit, and both. For live playback set handoffLive and rendererCase
+ * (CONTROL, PERIODIC, AUDIO, BOTH). schedulerStats optionally samples Linux run-queue wait.
  * pacingBenchmark compares video alone and animated chat at three scheduling thresholds.
  * Combine pacingBenchmark and codecQueueBenchmark to hold chat on and vary queueing instead.
  * wakeupBenchmark true compares stock scheduling with a 5 ms audio-only input retry guard.
@@ -85,6 +91,7 @@ class VideoDeadlineBenchmark {
         val contention: Contention? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
         val codecPriority: Int? = null,
+        val renderCase: RenderCase? = null,
         val directPes: Boolean = false,
         val share: Boolean = false,
         val schedule: FrameSchedule? = null,
@@ -191,6 +198,11 @@ class VideoDeadlineBenchmark {
         val adaptive = args.getString("adaptiveHandoff") == "true"
         val handoff = adaptive || args.getString("handoffBenchmark") == "true"
         val live = args.getString("handoffLive") == "true"
+        val renderer = args.getString("rendererBenchmark") == "true"
+        val renderCase = args.getString("rendererCase")?.let(RenderCase::valueOf)
+        val schedulerStats = args.getString("schedulerStats") == "true"
+        require((renderCase != null) == (renderer && live))
+        require(!schedulerStats || renderer)
         val wakeups = args.getString("wakeupBenchmark") == "true"
         val contention = args.getString("contentionBenchmark") == "true"
         require(!contention || !(wakeups || handoff || live))
@@ -199,7 +211,8 @@ class VideoDeadlineBenchmark {
         val startup = args.getString("startupBenchmark") == "true"
         val modes = listOf(schedulingTest, audioClock, startup, args.getString("pipelineBenchmark") == "true")
         require(modes.count { it } <= 1)
-        val pipeline = modes.any { it }
+        require(!renderer || modes.none { it } && args.getString("pipelineControl") != "true")
+        val pipeline = renderer || modes.any { it }
         val targets = listOf(0, 160, 100, 60)
         val thresholdMs = args.getString("thresholdMs")?.toInt()
         require((thresholdMs != null) == (startup && live))
@@ -269,6 +282,8 @@ class VideoDeadlineBenchmark {
                     ))
                     startup -> balanced(targets.map { Run(chat = true, thresholdMs = it) })
                     livePcm != null -> listOf(Run(chat = true, pcmMs = livePcm))
+                    renderCase != null -> listOf(Run(chat = true, renderCase = renderCase))
+                    renderer -> balanced(RenderCase.entries.map { Run(chat = true, renderCase = it) })
                     audioClock -> balanced(targets.map { Run(chat = true, pcmMs = it) })
                     liveCase != null -> listOf(Run(chat = true, schedule = liveCase))
                     schedulingTest -> balanced(FrameSchedule.entries.map { Run(chat = true, schedule = it) })
@@ -296,6 +311,7 @@ class VideoDeadlineBenchmark {
                 for ((index, setting) in settings.withIndex()) {
                     val (queueMode, deadlines, withChat, threshold) = setting
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
+                    val timing = setting.renderCase?.let { RenderIntervalProbe(it, schedulerStats) }
                     val metrics = QueueMetrics()
                     val stages = if (pipeline) VideoPipelineProbe() else null
                     val clock = when {
@@ -359,6 +375,35 @@ class VideoDeadlineBenchmark {
                                 return decoder?.wrap(factory) ?: probe?.wrap(factory) ?: factory
                             }
 
+                            override fun buildAudioRenderers(
+                                context: Context,
+                                extensionRendererMode: Int,
+                                mediaCodecSelector: MediaCodecSelector,
+                                enableDecoderFallback: Boolean,
+                                audioSink: AudioSink,
+                                eventHandler: Handler,
+                                eventListener: AudioRendererEventListener,
+                                out: ArrayList<Renderer>,
+                            ) {
+                                val first = out.size
+                                super.buildAudioRenderers(
+                                    context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback,
+                                    audioSink, eventHandler, eventListener, out,
+                                )
+                                if (timing == null) return
+                                for (i in first until out.size) {
+                                    val audio = out[i] as? MediaCodecAudioRenderer ?: continue
+                                    if (setting.renderCase.limitAudio) audio.setRenderTimeLimitMs(2L)
+                                    out[i] = object : ForwardingRenderer(audio) {
+                                        override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+                                            val start = System.nanoTime()
+                                            super.render(positionUs, elapsedRealtimeUs)
+                                            timing.audioEnd(start)
+                                        }
+                                    }
+                                }
+                            }
+
                             override fun buildVideoRenderers(
                                 context: Context,
                                 extensionRendererMode: Int,
@@ -381,7 +426,9 @@ class VideoDeadlineBenchmark {
                                             stages?.render(System.nanoTime())
                                             decoder?.beforeRender()
                                             probe?.beforeRender()
+                                            val measured = timing?.videoStart() == true
                                             super.render(positionUs, elapsedRealtimeUs)
+                                            if (measured) timing.videoEnd()
                                         }
                                     }
                                 }
@@ -404,13 +451,16 @@ class VideoDeadlineBenchmark {
                         val source = hls
                             .setExtractorFactory(stages?.observe(extractor) ?: extractor)
                             .createMediaSource(MediaItem.fromUri(replay?.uri ?: Uri.fromFile(checkNotNull(manifest))))
-                        player = ExoPlayer.Builder(activity, factory).build()
+                        player = ExoPlayer.Builder(activity, factory).apply {
+                            if (setting.renderCase?.periodic == true) experimentalSetDynamicSchedulingEnabled(false)
+                        }.build()
                         player.addAnalyticsListener(metrics)
                         player.setVideoSurfaceView(surface)
                         player.addListener(object : Player.Listener {
                             override fun onRenderedFirstFrame() {
                                 if (firstFrameNs == 0L) {
                                     firstFrameNs = System.nanoTime()
+                                    timing?.firstFrame(firstFrameNs)
                                     firstFrame.countDown()
                                 }
                             }
@@ -444,6 +494,7 @@ class VideoDeadlineBenchmark {
                         firstFrame.await(20, TimeUnit.SECONDS) && !done.await(15, TimeUnit.SECONDS)
                     } else done.await(30, TimeUnit.SECONDS)
                     val endNs = stages?.stop() ?: System.nanoTime()
+                    timing?.stop()
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
                     val readerStatus = chat?.joinLiveReader()
@@ -466,8 +517,13 @@ class VideoDeadlineBenchmark {
                                 "width=${player.videoSize.width} height=${player.videoSize.height} " +
                                 "startNs=$startNs endNs=$endNs$details"
                         } finally {
-                            player.release()
+                            try {
+                                player.release()
+                            } finally {
+                                timing?.close()
+                            }
                         }
+                        if (timing != null) Log.i("RenderBench", "run=${index - warmups} " + timing.report())
                         val result = playback + decoder?.report(
                             requireHardware, expectVideoCallbacks = setting.contention != Contention.SYNC_VIDEO,
                         ).orEmpty() +
