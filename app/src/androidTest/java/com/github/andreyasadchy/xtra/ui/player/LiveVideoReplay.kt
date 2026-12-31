@@ -18,6 +18,9 @@ import okhttp3.Request
 
 /** Freeze contiguous AVC segments in RAM unless explicitly testing network playback. Never log URLs. */
 internal class LiveVideoReplay(channel: String, height: Int, live: Boolean = false) {
+    val resolveNs = System.nanoTime()
+    val urlNs: Long
+    val variantNs: Long
     val uri: Uri
     private val files = mutableMapOf<String, ByteArray>()
     val factory = if (live) null else DataSource.Factory { ByteArrayDataSource { files.getValue(checkNotNull(it.lastPathSegment)) } }
@@ -30,6 +33,7 @@ internal class LiveVideoReplay(channel: String, height: Int, live: Boolean = fal
                 "site", "h264", false, null, null, null, null,
             )
         }
+        urlNs = System.nanoTime()
         val client = OkHttpClient()
         fun fetch(uri: String): ByteArray = client.newCall(Request.Builder().url(uri).build()).execute().use {
             check(it.isSuccessful) { "Capture unavailable (${it.code})" }
@@ -43,6 +47,7 @@ internal class LiveVideoReplay(channel: String, height: Int, live: Boolean = fal
             it.format.height == height && it.format.codecs?.contains("avc1") == true
         }.maxByOrNull { it.format.frameRate } ?: error("Available heights: ${master.variants.map { it.format.height }}")
         uri = if (live) variant.url else Uri.parse("memory:///stream.m3u8")
+        variantNs = System.nanoTime()
         if (live) {
             Log.i("VideoBench", "channel=$channel height=$height fps=${variant.format.frameRate} live=true")
         } else {
