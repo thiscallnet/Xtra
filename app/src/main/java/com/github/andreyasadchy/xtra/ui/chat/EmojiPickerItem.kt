@@ -53,6 +53,24 @@ internal object EmojiPickerCatalog {
         listOf(smileys, people, animals, food, travel, activities, objects, symbols, flags).flatten()
     }
 
+    // Use the same character folding as startsWith(ignoreCase = true).
+    // Visit items in picker order, even when two aliases share an initial.
+    private fun initial(char: Char) = char.uppercaseChar().lowercaseChar()
+
+    private val itemsByInitial by lazy {
+        val groups = mutableMapOf<Char, MutableList<EmojiPickerItem>>()
+        for (item in items) {
+            for (alias in item.aliases) {
+                val group = groups.getOrPut(initial(alias.first())) { mutableListOf() }
+                if (group.lastOrNull() !== item) group.add(item)
+            }
+        }
+        groups
+    }
+
+    fun candidatesForInitial(char: Char): List<EmojiPickerItem> =
+        itemsByInitial[initial(char)].orEmpty()
+
     private val itemsByCategory by lazy { items.groupBy(EmojiPickerItem::category) }
     private val byAlias by lazy {
         buildMap {

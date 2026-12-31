@@ -100,8 +100,16 @@ class EmoteRecommendationEngine(
         }
 
         fun materialize() = results.map { row ->
-            val match = row.emojiMatch ?: checkNotNull(matcher.matchNormalized(row.name, queryKey))
-            EmoteRecommendation(row.emote, match, row.useCount, row.lastUsedAt, row.emoji)
+            if (row.emoji != null) {
+                val alias = checkNotNull(row.alias)
+                EmoteRecommendation(
+                    emojiAsCatalogEmote(row.emoji), checkNotNull(matcher.match(alias, emojiSearchQuery)),
+                    0L, 0L, row.emoji.copy(matchedAlias = alias),
+                )
+            } else {
+                val match = checkNotNull(matcher.matchNormalized(row.name, queryKey))
+                EmoteRecommendation(checkNotNull(row.emote), match, row.useCount, row.lastUsedAt)
+            }
         }
 
         val names = catalog.searchNames
@@ -119,19 +127,24 @@ class EmoteRecommendationEngine(
             EmojiPickerCatalog.findByAlias(if (trimmedQuery.endsWith(":")) trimmedQuery else "$trimmedQuery:")
         } else null
         var pinned: RankedSuggestion? = null
-        for (emoji in catalog.emojis) {
-            var best: EmojiAliasRecommendation? = null
+        val emojiKey = emojiSearchQuery.lowercase(Locale.ROOT)
+        val candidates = if (catalog.emojis.isNotEmpty() && catalog.emojis === EmojiPickerCatalog.items) {
+            EmojiPickerCatalog.candidatesForInitial(emojiSearchQuery.first())
+        } else catalog.emojis
+        for (emoji in candidates) {
+            var bestAlias: String? = null
+            var bestScore = Int.MIN_VALUE
             for (alias in emoji.aliases) {
                 if (!alias.startsWith(emojiSearchQuery, ignoreCase = true)) continue
-                val match = matcher.match(alias, emojiSearchQuery) ?: continue
-                if (best == null || match.score > best.match.score ||
-                    (match.score == best.match.score && alias > best.alias)
-                ) best = EmojiAliasRecommendation(alias, match)
+                val score = matcher.scoreNormalized(alias.lowercase(Locale.ROOT), emojiKey)
+                if (score == Int.MIN_VALUE) continue
+                if (score > bestScore || (score == bestScore && bestAlias != null && alias > bestAlias)) {
+                    bestAlias = alias
+                    bestScore = score
+                }
             }
-            val winner = best ?: continue
             val candidate = RankedSuggestion(
-                emojiAsCatalogEmote(emoji), emoji.name.lowercase(Locale.ROOT), winner.match.score,
-                0L, 0L, emoji.copy(matchedAlias = winner.alias), winner.match,
+                null, emoji.name.lowercase(Locale.ROOT), bestScore, 0L, 0L, emoji, bestAlias ?: continue,
             )
             if (emoji.name == exact?.name && (pinned == null || candidate < pinned)) {
                 pinned?.let(::offer)
@@ -146,13 +159,13 @@ class EmoteRecommendationEngine(
     }
 
     private class RankedSuggestion(
-        val emote: ChatCatalogEmote,
+        val emote: ChatCatalogEmote?,
         val name: String,
         val score: Int,
         val useCount: Long,
         val lastUsedAt: Long,
         val emoji: EmojiPickerItem? = null,
-        val emojiMatch: FuzzyMatch? = null,
+        val alias: String? = null,
     ) : Comparable<RankedSuggestion> {
         private val group = when {
             emoji != null -> 1
@@ -166,8 +179,12 @@ class EmoteRecommendationEngine(
             if (score != other.score) return other.score.compareTo(score)
             if (lastUsedAt != other.lastUsedAt) return other.lastUsedAt.compareTo(lastUsedAt)
             if (name != other.name) return name.compareTo(other.name)
-            if (emote.provider != other.emote.provider) return emote.provider.name.compareTo(other.emote.provider.name)
-            return emote.id.compareTo(other.emote.id)
+            // All emoji share a provider and their IDs have the same "emoji:" prefix.
+            if (emoji != null) return emoji.name.compareTo(checkNotNull(other.emoji).name)
+            val left = checkNotNull(emote)
+            val right = checkNotNull(other.emote)
+            if (left.provider != right.provider) return left.provider.name.compareTo(right.provider.name)
+            return left.id.compareTo(right.id)
         }
     }
 
@@ -177,11 +194,6 @@ class EmoteRecommendationEngine(
         provider = ChatAssetProvider.UNICODE_EMOJI,
         animated = false,
         id = "emoji:${emoji.name}",
-    )
-
-    private data class EmojiAliasRecommendation(
-        val alias: String,
-        val match: FuzzyMatch,
     )
 
     /** Resolves exactly what a whitespace-delimited sent token can refer to in this catalog. */
