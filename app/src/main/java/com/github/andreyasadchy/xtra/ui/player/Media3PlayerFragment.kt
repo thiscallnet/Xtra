@@ -44,8 +44,8 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
-import androidx.activity.trackPipAnimationHintView
 import androidx.annotation.OptIn
+import androidx.annotation.RequiresApi
 import androidx.annotation.StringRes
 import androidx.core.content.edit
 import androidx.core.net.toUri
@@ -915,8 +915,11 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && requireActivity().packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
                 viewLifecycleOwner.lifecycleScope.launch {
-                    repeatOnLifecycle(Lifecycle.State.STARTED) {
-                        requireActivity().trackPipAnimationHintView(playerLayout)
+                    viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                        if (clipWindow == null) {
+                            val scratch = Rect()
+                            playerLayout.observePipBounds { updatePipSourceHint(scratch) }
+                        }
                     }
                 }
             }
@@ -4108,6 +4111,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         setPipActions(pipPlaying)
     }
 
+    @RequiresApi(Build.VERSION_CODES.O)
+    private fun updatePipSourceHint(scratch: Rect) {
+        val chat = pipChat == PipChat.VISIBLE
+        val source = if (chat) binding.slidingLayout else binding.playerLayout
+        val previous = if (chat) pipChatSourceRectHint else pipSourceRectHint
+        val bounds = source.changedPipHint(chat, previous, scratch) ?: return
+        if (isInPictureInPicture() || !requireContext().prefs().getBoolean(C.PLAYER_PICTURE_IN_PICTURE, true)) return
+        requireActivity().setPictureInPictureParams(
+            PictureInPictureParams.Builder().setSourceRectHint(bounds).build(),
+        )
+        if (chat) pipChatSourceRectHint = bounds else pipSourceRectHint = bounds
+    }
+
     private fun refreshPipParams() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isAdded && _binding != null && !isInPictureInPicture()) {
             setPipActions(pipPlaying)
@@ -4174,11 +4190,9 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 if (!isInPip && binding.playerLayout.width > 0 && binding.playerLayout.height > 0) {
                     val video = binding.playerLayout
                     pipAspectRatio = Rational(video.width, video.height).takeIf { it.toFloat() in 0.42f..2.39f }
-                    pipSourceRectHint = Rect().takeIf { video.getGlobalVisibleRect(it) && !it.isEmpty }
+                    pipSourceRectHint = video.pipHint(chat = false)
                     pipChatSourceRectHint = if (pipChat == PipChat.UNAVAILABLE) null else {
-                        Rect().takeIf { binding.slidingLayout.getGlobalVisibleRect(it) && !it.isEmpty }?.apply {
-                            bottom = minOf(bottom, top + width())
-                        }
+                        binding.slidingLayout.pipHint(chat = true)
                     }
                 }
                 if (pipChat == PipChat.VISIBLE) {
@@ -5912,6 +5926,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     override fun onDestroyView() {
         viewModel.vodRequests.detach()
         pipActions = null
+        pipSourceRectHint = null
+        pipChatSourceRectHint = null
         pipChatPreferenceListener?.let { context?.prefs()?.unregisterOnSharedPreferenceChangeListener(it) }
         pipChatPreferenceListener = null
         swipeGestureController?.release(restoreBrightness = activity?.isChangingConfigurations != true)
