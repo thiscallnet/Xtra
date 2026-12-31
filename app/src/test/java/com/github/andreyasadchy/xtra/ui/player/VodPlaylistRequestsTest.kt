@@ -86,8 +86,29 @@ class VodPlaylistRequestsTest {
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("saved", "auto"), null))
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("720p60", "source"), "auto"))
         assertNull(requests.selectPreview(qualities, preferredStartupQuality("720p60", "source"), "chat_only"))
-        assertNull(requests.selectPreview(qualities, preferredStartupQuality("1440p60", "source"), null))
+        assertNull(requests.selectPreview(qualities, preferredStartupQuality("unknown", "source"), null))
         assertFalse(requests.usingPreview)
+    }
+
+    @Test fun fixedRenditionsAreCalculatedLocallyForArchiveAndHighlight() {
+        val expected = listOf(
+            "chunked", "1440p60", "1440p30", "1080p60", "1080p30", "720p60", "720p30",
+            "480p60", "480p30", "360p30", "160p30", "144p30", "high", "medium", "low", "mobile", "audio_only",
+        )
+        for (type in listOf("archive", "highlight")) {
+            val requests = VodPlaylistRequests()
+            val root = "https://storyboards.example/channel_storyboards_123"
+            val catalog = requests.previewQualities(
+                requests.begin(0L, null), "$root/storyboards/123-preview.webm?size=small#frame", type,
+            )
+            val file = if (type == "archive") "index-dvr.m3u8" else "highlight-123.m3u8"
+            assertEquals(expected.map { "$root/$it/$file" }, catalog.map { it.url })
+            for (quality in expected) {
+                val selected = requireNotNull(requests.selectPreview(catalog, quality, null))
+                assertEquals(if (quality == "chunked") "source" else quality, selected.name)
+                assertEquals("$root/$quality/$file", selected.url)
+            }
+        }
     }
 
     @Test fun fixedQualityUsesMatchingPreviewIncludingRestoredSelection() {

@@ -34,7 +34,7 @@ internal class VodPlaylistRequests {
             return emptyList()
         }
         val clean = url.newBuilder().query(null).fragment(null).build().toString()
-        return TwitchApiHelper.getVideoUrlsFromPreview(clean, type, TwitchApiHelper.defaultQualityList)
+        return TwitchApiHelper.getVideoUrlsFromPreview(clean, type, TwitchApiHelper.previewQualityList)
             .map { (name, url) -> VideoQuality(name, url = url) }
     }
 
@@ -47,7 +47,11 @@ internal class VodPlaylistRequests {
     ): VideoQuality? {
         val name = restored ?: preferred
         val resolution = name.removeSuffix("p").toIntOrNull()
-        val rendition = if (resolution != null) "${resolution}p30" else name
+        val rendition = when {
+            name.equals("chunked", ignoreCase = true) -> PlaybackContract.SOURCE_QUALITY
+            resolution != null -> "${resolution}p30"
+            else -> name
+        }
         val selected = qualities.firstOrNull { it.name.equals(rendition, ignoreCase = true) }
         if (selected != null) usingPreview = true
         return selected

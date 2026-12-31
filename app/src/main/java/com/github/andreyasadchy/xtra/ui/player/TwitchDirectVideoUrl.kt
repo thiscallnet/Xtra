@@ -30,7 +30,7 @@ internal fun resolveTwitchDirectRendition(name: String?, frameRate: Float? = nul
             qualityName.equals(PlaybackContract.SOURCE_QUALITY, ignoreCase = true) -> return "chunked"
         qualityName.equals(PlaybackContract.AUDIO_ONLY_QUALITY, ignoreCase = true) -> return "audio_only"
     }
-    TwitchApiHelper.defaultQualityList.firstOrNull { it.equals(qualityName, ignoreCase = true) }
+    TwitchApiHelper.previewQualityList.firstOrNull { it.equals(qualityName, ignoreCase = true) }
         ?.let { return it }
 
     val resolution = plainResolutionQualityName.matchEntire(qualityName)?.groupValues?.getOrNull(1) ?: return null
@@ -40,7 +40,7 @@ internal fun resolveTwitchDirectRendition(name: String?, frameRate: Float? = nul
         else -> return null
     }
     return "${resolution}p$frameRateSuffix"
-        .takeIf { it in TwitchApiHelper.defaultQualityList }
+        .takeIf { it in TwitchApiHelper.previewQualityList }
 }
 
 internal fun parseTwitchDirectVideoUrl(url: String): TwitchDirectVideoUrl? {
@@ -54,7 +54,7 @@ internal fun parseTwitchDirectVideoUrl(url: String): TwitchDirectVideoUrl? {
     val renditionStart = url.lastIndexOf('/', manifestStart - 1)
     if (renditionStart < 0) return null
     val rendition = url.substring(renditionStart + 1, manifestStart)
-    if (rendition !in TwitchApiHelper.defaultQualityList) return null
+    if (rendition !in TwitchApiHelper.previewQualityList) return null
 
     return TwitchDirectVideoUrl(
         template = url.substring(0, renditionStart),

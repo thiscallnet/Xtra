@@ -30,7 +30,14 @@ object TwitchApiHelper {
     private val imageSizeRegex = Regex("-\\d+x\\d+\\.")
     var checkedValidation = false
     var checkedUpdates = false
-    val defaultQualityList = listOf("chunked", "1080p60", "1080p30", "720p60", "720p30", "480p30", "360p30", "160p30", "audio_only")
+    // A storyboard identifies the archive. The actual set of available qualities varies.
+    val previewQualityList = listOf(
+        "chunked", "1440p60", "1440p30", "1080p60", "1080p30", "720p60", "720p30",
+        "480p60", "480p30", "360p30", "160p30", "144p30", "high", "medium", "low", "mobile", "audio_only",
+    )
+    // Keep the existing download and direct-link fallback menus unchanged.
+    private val legacyQualityList = previewQualityList - setOf("1440p60", "1440p30", "480p60")
+    val defaultQualityList = legacyQualityList - setOf("144p30", "high", "medium", "low", "mobile")
     val vodDomains = listOf(
         "https://vod-secure.twitch.tv",
         "https://vod-metro.twitch.tv",
@@ -441,7 +448,7 @@ object TwitchApiHelper {
     private const val SESSION_VALIDATION_INTERVAL_MILLIS = 60 * 60 * 1_000L
 
     fun getVideoUrlsFromPreview(url: String, type: String?, list: List<String>?): Map<String, String> {
-        val qualityList = list ?: listOf("chunked", "1080p60", "1080p30", "720p60", "720p30", "480p30", "360p30", "160p30", "144p30", "high", "medium", "low", "mobile", "audio_only")
+        val qualityList = list ?: legacyQualityList
         return qualityList.associate { quality ->
             val name = if (quality == "chunked") {
                 "source"
@@ -449,7 +456,7 @@ object TwitchApiHelper {
                 quality
             }
             val url = url
-                .replace("storyboards", quality)
+                .replace("/storyboards/", "/$quality/")
                 .replaceAfterLast("/",
                     if (type?.lowercase() == "highlight") {
                         "highlight-${url.substringAfterLast("/").substringBefore("-")}.m3u8"
