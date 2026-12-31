@@ -63,6 +63,8 @@ import org.junit.Test
  * handoffLive selects a single combined smoke test. Use pipelineControl for the live baseline.
  * scheduleBenchmark runs a balanced four-way replay with constant TS and sprite settings.
  * With handoffLive, specify scheduleCase as CONTROL, LEAD, INPUT or PREPARE.
+ * audioClockBenchmark compares stock PCM sizing with 160, 100 and 60 ms targets.
+ * With handoffLive, specify pcmTargetMs (0 for stock). Android may clamp the result.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -80,6 +82,7 @@ class VideoDeadlineBenchmark {
         val directPes: Boolean = false,
         val share: Boolean = false,
         val schedule: FrameSchedule? = null,
+        val pcmMs: Int? = null,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -182,12 +185,18 @@ class VideoDeadlineBenchmark {
         val contention = args.getString("contentionBenchmark") == "true"
         require(!contention || !(wakeups || handoff || live))
         val schedulingTest = args.getString("scheduleBenchmark") == "true"
-        val pipeline = schedulingTest || args.getString("pipelineBenchmark") == "true"
-        require(!schedulingTest || args.getString("pipelineBenchmark") != "true")
+        val audioClock = args.getString("audioClockBenchmark") == "true"
+        val modes = listOf(schedulingTest, audioClock, args.getString("pipelineBenchmark") == "true")
+        require(modes.count { it } <= 1)
+        val pipeline = modes.any { it }
+        val targets = listOf(0, 160, 100, 60)
+        val livePcm = args.getString("pcmTargetMs")?.toInt()
+        require((livePcm != null) == (audioClock && live))
+        require(livePcm == null || livePcm in targets)
         val liveCase = args.getString("scheduleCase")?.let(FrameSchedule::valueOf)
         require((liveCase != null) == (schedulingTest && live))
         val control = args.getString("pipelineControl") == "true"
-        require(!control || pipeline && live && !schedulingTest)
+        require(!control || pipeline && live && !schedulingTest && !audioClock)
         require(!pipeline || !(wakeups || contention || priority || handoff))
         val observeCodec = wakeups || contention || priority || pipeline
         val requireHardware = args.getString("requireHardware") == "true"
@@ -230,6 +239,8 @@ class VideoDeadlineBenchmark {
                 }
                 val warmups = if (live) 0 else if (handoff || contention || pipeline) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    livePcm != null -> listOf(Run(chat = true, pcmMs = livePcm))
+                    audioClock -> balanced(targets.map { Run(chat = true, pcmMs = it) })
                     liveCase != null -> listOf(Run(chat = true, schedule = liveCase))
                     schedulingTest -> balanced(FrameSchedule.entries.map { Run(chat = true, schedule = it) })
                     pipeline && live -> listOf(Run(chat = true, directPes = !control, share = !control))
@@ -258,6 +269,7 @@ class VideoDeadlineBenchmark {
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
                     val stages = if (pipeline) VideoPipelineProbe() else null
+                    val clock = setting.pcmMs?.let(::StartupAudioClock)
                     val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages, setting.schedule) else null
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
@@ -276,6 +288,16 @@ class VideoDeadlineBenchmark {
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
                         val factory = object : PlaybackRenderersFactory(activity) {
+                            override fun audioSinkBuilder(context: Context) =
+                                super.audioSinkBuilder(context).also { clock?.configure(it) }
+
+                            override fun buildAudioSink(
+                                context: Context,
+                                enableFloatOutput: Boolean,
+                                enableAudioOutputPlaybackParams: Boolean,
+                            ) = super.buildAudioSink(context, enableFloatOutput, enableAudioOutputPlaybackParams)
+                                .let { clock?.observe(it) ?: it }
+
                             private fun thread(name: String, priority: Int, observed: AtomicInteger) =
                                 object : HandlerThread(name, priority) {
                                     override fun onLooperPrepared() {
@@ -420,7 +442,7 @@ class VideoDeadlineBenchmark {
                         val stagesReport = stages?.let {
                             " pes=${setting.directPes} share=${setting.share} pipelineUntil=endNs decoderUntil=release" + it.report()
                         }.orEmpty()
-                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling + stagesReport +
+                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling + stagesReport + clock?.report().orEmpty() +
                             " capturedChat=${capture != null} extraEmotes=$stress")
                     }
                 }
