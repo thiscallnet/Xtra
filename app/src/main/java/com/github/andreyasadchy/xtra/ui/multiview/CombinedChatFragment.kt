@@ -28,6 +28,8 @@ import com.github.andreyasadchy.xtra.databinding.FragmentCombinedChatBinding
 import com.github.andreyasadchy.xtra.model.chat.ChatMessage as LegacyChatMessage
 import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.ui.chat.ChatStripes
+import com.github.andreyasadchy.xtra.ui.chat.ChatRenderStyle
+import com.github.andreyasadchy.xtra.ui.chat.resolveChatRenderStyle
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterConfiguration
 import com.github.andreyasadchy.xtra.ui.chat.ChatInteractionAdapterFactory
 import com.github.andreyasadchy.xtra.ui.chat.messageDialogHistory
@@ -154,7 +156,7 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
         super.onResume()
         if (::adapter.isInitialized) {
             adapter.stripes.refresh()
-            adapter.refreshChatHighlightSettings()
+            adapter.refreshChatSettings()
         }
     }
 
@@ -515,6 +517,13 @@ class CombinedChatFragment : Fragment(R.layout.fragment_combined_chat),
     }
 }
 
+internal fun ChatMessageTextView.applyCombinedChatStyle(style: ChatRenderStyle) {
+    setEdgePaddingDp(style.edgePaddingDp)
+    timelineLineHeightPx = style.emoteHeightPx
+    setMessageTextSizeSp(style.textSizeSp)
+    setAnimateGifs(style.animateGifs)
+}
+
 private class CombinedChatAdapter(
     private val fragment: CombinedChatFragment,
     private val viewModel: CombinedChatViewModel,
@@ -541,8 +550,10 @@ private class CombinedChatAdapter(
             }
     }
 
-    fun refreshChatHighlightSettings() {
-        if (!renderers.values.map { it.refreshChatHighlightSettings() }.any { it }) return
+    fun refreshChatSettings() {
+        if (renderers.isEmpty()) return
+        val style = resolveChatRenderStyle(fragment.requireContext())
+        if (!renderers.values.map { it.refreshChatSettings(style) }.any { it }) return
         if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
     }
 
@@ -606,6 +617,7 @@ private class CombinedChatAdapter(
                     interaction.id.takeIf { interaction.provider == ChatAssetProvider.TWITCH },
                 )
             }
+            binding.messageText.applyCombinedChatStyle(renderer.style)
             binding.messageText.useGesturePreferences = true
             binding.messageText.setInteractionCallbacks(
                 onMessageLongClick = openProfile,
@@ -638,7 +650,8 @@ private class CombinedChatAdapter(
     ) {
         private val context = fragment.requireContext()
         private val preferences = context.prefs()
-        private val style = com.github.andreyasadchy.xtra.ui.chat.resolveChatRenderStyle(context)
+        var style = resolveChatRenderStyle(context)
+            private set
         private val surface = MaterialColors.getColor(fragment.requireView(), com.google.android.material.R.attr.colorSurface)
         private var highlightSettings = resolveChatHighlightSettings(context)
         private var translationAppearance = resolveChatTranslationAppearance(context)
@@ -724,10 +737,11 @@ private class CombinedChatAdapter(
         )
         private val presentation = ChatPresentationResolver(createCompiler())
 
-        fun refreshChatHighlightSettings(): Boolean {
+        fun refreshChatSettings(nextStyle: ChatRenderStyle): Boolean {
             val next = resolveChatHighlightSettings(context)
             val nextTranslationAppearance = resolveChatTranslationAppearance(context)
-            if (next == highlightSettings && nextTranslationAppearance == translationAppearance) return false
+            if (nextStyle == style && next == highlightSettings && nextTranslationAppearance == translationAppearance) return false
+            style = nextStyle
             highlightSettings = next
             translationAppearance = nextTranslationAppearance
             presentation.replaceCompiler(createCompiler())

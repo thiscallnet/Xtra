@@ -342,6 +342,8 @@ open class ChatMessageTextView private constructor(
         stagedRow = row
         stagedBindAssets = bindAssets
         stagedBindGeneration = externalBindGeneration
+        // Shared assets keep their visible observer. Its completion must reach this bind too.
+        nextKeys.forEach { key -> assetObservers[key]?.rebind(externalBindGeneration) }
         stagedObservedAssetKeys = nextKeys - keys
         stagedObservedAssetKeys
             .filter(previousObservedKeys::contains)
