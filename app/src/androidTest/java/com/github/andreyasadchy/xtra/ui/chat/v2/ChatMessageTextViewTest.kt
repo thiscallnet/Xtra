@@ -85,7 +85,11 @@ import com.github.andreyasadchy.xtra.util.IsolatedPreferencesContext
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.prefs
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import android.util.TypedValue
 import androidx.test.core.app.ActivityScenario
+import com.github.andreyasadchy.xtra.databinding.CombinedChatListItemBinding
+import com.github.andreyasadchy.xtra.ui.chat.resolveChatRenderStyle
+import com.github.andreyasadchy.xtra.ui.multiview.applyCombinedChatStyle
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.core.view.doOnPreDraw
 import kotlinx.coroutines.CoroutineScope
@@ -569,6 +573,67 @@ class ChatMessageTextViewTest {
         sameIdRebindStagesPendingEmoteSpamUntilAllAssetsAreReady()
         sameIdRebindStagesComposedOverlayUntilTheOverlayIsReady()
         stagedRowAppliesTextFallbackAfterTerminalAssetFailure()
+    }
+
+    @Test
+    fun combinedChatReappliesStyleToTheSameMessage() {
+        ActivityScenario.launch(ChatMessageTextViewTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val binding = CombinedChatListItemBinding.inflate(activity.layoutInflater, activity.root, false)
+                val view = binding.messageText
+                val metrics = activity.resources.displayMetrics
+                val row = textRow("A message in multiview")
+                val defaults = resolveChatRenderStyle(activity)
+                val animation = ChatMessageTextView::class.java.getDeclaredField("animateGifs").apply { isAccessible = true }
+                for (style in listOf(
+                    defaults.copy(textSizeSp = 24f, emoteHeightPx = 78, edgePaddingDp = 12, animateGifs = false),
+                    defaults.copy(textSizeSp = 12f, emoteHeightPx = 42, edgePaddingDp = 0, animateGifs = true),
+                )) {
+                    view.applyCombinedChatStyle(style)
+                    view.bind(row)
+                    assertEquals(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, style.textSizeSp, metrics), view.textSize, 0.01f)
+                    assertEquals(style.emoteHeightPx, view.timelineLineHeightPx)
+                    assertEquals((style.edgePaddingDp * metrics.density).roundToInt(), view.paddingStart)
+                    assertEquals(style.animateGifs, animation.getBoolean(view))
+                }
+            }
+        }
+    }
+
+    @Test
+    fun sharedPendingEmoteCommitsNewestSameIdRowWithoutReloading() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val asset = CompletableDeferred<ChatImageHandle?>()
+        val loads = AtomicInteger()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader {
+            loads.incrementAndGet()
+            asset.await()
+        })
+        val attached = attachView(repository)
+        val view = attached.view
+        val spec = ChatAssetSpec(ChatAssetKey("shared-pending"), 16, 16, 24)
+        try {
+            runOnMain { view.bind(row(spec, username = "original")) }
+            awaitAssetRequested(repository, spec.key)
+            awaitPreDraw(view)
+            runOnMain {
+                view.bind(row(spec, username = "intermediate"))
+                view.bind(row(spec, username = "latest"))
+                assertTrue(view.text.toString().contains("original"))
+                assertEquals(1, repository.observerCount(spec.key))
+            }
+            asset.complete(ChatImageHandle { SolidDrawable(Color.BLUE) })
+            awaitSettled(repository, listOf(spec.key))
+            repeat(3) { awaitPreDraw(view) }
+            runOnMain {
+                assertEquals(1, loads.get())
+                assertEquals(1, repository.observerCount(spec.key))
+                assertTrue(view.text.toString(), view.text.toString().contains("latest"))
+            }
+        } finally {
+            attached.close()
+            scope.cancel()
+        }
     }
 
     private fun sameIdRebindShowsPreviewWhileAnimationIsPending() = runBlocking {
