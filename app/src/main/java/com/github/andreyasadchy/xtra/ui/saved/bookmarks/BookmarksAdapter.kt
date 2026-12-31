@@ -20,6 +20,7 @@ import coil3.transform.CircleCropTransformation
 import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
+import com.github.andreyasadchy.xtra.ui.player.isVideoCompleted
 import com.github.andreyasadchy.xtra.model.ui.Bookmark
 import com.github.andreyasadchy.xtra.model.ui.BookmarkIgnoredUser
 import com.github.andreyasadchy.xtra.model.ui.Video
@@ -37,6 +38,7 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper.getDurationFromSeconds
 import com.github.andreyasadchy.xtra.util.prefs
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
@@ -66,10 +68,13 @@ class BookmarksAdapter(
     private val startVideo: (Video, Long?, Boolean) -> Unit,
 ) : ListAdapter<Bookmark, BookmarksAdapter.PagingViewHolder>(BookmarkDiff) {
 
+    val positionIds = MutableStateFlow<Set<Long>>(emptySet())
+
     private var selectionPositions: Map<Int, Int> = emptyMap()
 
     override fun onCurrentListChanged(previousList: MutableList<Bookmark>, currentList: MutableList<Bookmark>) {
         super.onCurrentListChanged(previousList, currentList)
+        positionIds.value = currentList.mapNotNullTo(linkedSetOf()) { it.videoId?.toLongOrNull() }
         selectionPositions = currentList.mapIndexed { index, item -> item.id to index }.toMap()
         selection.refreshLoadedItems()
     }
@@ -215,8 +220,7 @@ class BookmarksAdapter(
                     root.setOnClickListener {
                         if (selection.click(item.id.toString())) return@setOnClickListener
                         val position = item.videoId?.toLongOrNull()?.let { positions[it] }
-                        val startFromBeginning = position != null && durationSeconds != null &&
-                            durationSeconds > 0 && position >= durationSeconds * 1000L
+                        val startFromBeginning = isVideoCompleted(position, durationSeconds)
                         startVideo(
                             Video(
                                 id = item.videoId,

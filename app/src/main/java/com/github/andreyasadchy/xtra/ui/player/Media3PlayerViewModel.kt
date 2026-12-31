@@ -732,7 +732,7 @@ class Media3PlayerViewModel(
         }
     }
 
-    fun getVideoPosition(id: Long, fallbackPosition: Long? = null) {
+    fun getVideoPosition(id: Long, durationSeconds: Int, fallbackPosition: Long?) {
         viewModelScope.launch {
             val localPosition = playerRepository.getVideoPosition(id)?.position?.takeIf { it > 0L }
             val twitchPosition = graphQLRepository.loadVideoViewingHistoryPosition(
@@ -740,7 +740,7 @@ class Media3PlayerViewModel(
                 TwitchApiHelper.getGQLHeaders(applicationContext, includeToken = true),
                 id.toString(),
             )
-            savedPosition.value = twitchPosition ?: localPosition ?: fallbackPosition ?: 0L
+            savedPosition.value = resolveVideoResumePosition(twitchPosition, localPosition, fallbackPosition, durationSeconds)
         }
     }
 

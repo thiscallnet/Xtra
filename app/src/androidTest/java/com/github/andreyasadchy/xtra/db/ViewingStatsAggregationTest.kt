@@ -4,9 +4,11 @@ import androidx.paging.PagingSource
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.stats.ViewingInterval
 import com.github.andreyasadchy.xtra.model.stats.ViewingSession
 import com.github.andreyasadchy.xtra.repository.ViewingStatsRepository
+import com.github.andreyasadchy.xtra.repository.observeLoadedPositions
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsMath
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRange
 import com.github.andreyasadchy.xtra.util.viewingstats.ViewingStatsRanges
@@ -20,6 +22,7 @@ import com.github.andreyasadchy.xtra.ui.common.StreamsSortDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
@@ -568,6 +571,55 @@ class ViewingStatsAggregationTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun loadedPositionsTrackPageChangesReplacementsAndClears() = runBlocking {
+        val dao = database.videoPositions()
+        val sql = database.openHelper.writableDatabase
+        sql.beginTransaction()
+        try {
+            for (id in 1..1100) {
+                sql.execSQL("INSERT INTO video_positions(id, position) VALUES (?, ?)", arrayOf(id, id * 1000))
+            }
+            sql.setTransactionSuccessful()
+        } finally {
+            sql.endTransaction()
+        }
+        val ids = MutableStateFlow(setOf(7L, 1200L))
+        val updates = dao.observeLoadedPositions(ids).produceIn(this)
+        try {
+            withTimeout(10_000) {
+                assertEquals(7L, updates.receive().single().id)
+                ids.value = (1L..1101L).toSet()
+                assertEquals(1100, updates.receive().size)
+                ids.value = setOf(42L, 1200L)
+                assertEquals(42L, updates.receive().single().id)
+                dao.insert(VideoPosition(42, 0))
+                assertEquals(0L, updates.receive().single().position)
+                dao.insert(VideoPosition(1200, 100))
+                assertEquals(setOf(42L, 1200L), updates.receive().map { it.id }.toSet())
+                dao.deleteAll()
+                assertTrue(updates.receive().isEmpty())
+                dao.insert(VideoPosition(42, 12))
+                assertEquals(12L, updates.receive().single().position)
+            }
+        } finally {
+            updates.cancel()
+        }
+    }
+
+    @Test
+    fun equalWatchTimesUseTheSameTopGroupWithAndWithoutALimit() = runBlocking {
+        val dao = database.viewingStats()
+        for (key in listOf("b", "a")) {
+            val session = insertSession(key, 0, 100, 100)
+            dao.insertInterval(interval(session, 0, 100, key).copy(channelId = key, categoryId = key))
+        }
+        assertEquals("a", dao.getChannelTotals(0, 100, 1).single().channelId)
+        assertEquals("a", dao.getCategoryTotals(0, 100, 1).single().categoryKey)
+        assertEquals(listOf("a", "b"), dao.getChannelTotals(0, 100, 2).map { it.channelId })
+        assertEquals(listOf("a", "b"), dao.getCategoryTotals(0, 100, 2).map { it.categoryKey })
     }
 
     private suspend fun insertSession(

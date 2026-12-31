@@ -226,9 +226,8 @@ class BookmarksFragment : BaseNetworkFragment(), Scrollable, Sortable, Bookmarks
         if (requireContext().prefs().getBoolean(C.PLAYER_USE_VIDEO_POSITIONS, true)) {
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    viewModel.positions.collectLatest {
-                        (adapter as BookmarksAdapter).setVideoPositions(it)
-                    }
+                    val videos = adapter as BookmarksAdapter
+                    viewModel.positions(videos.positionIds).collectLatest { videos.setVideoPositions(it) }
                 }
             }
         }

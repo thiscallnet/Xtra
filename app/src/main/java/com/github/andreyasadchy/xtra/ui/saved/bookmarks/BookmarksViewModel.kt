@@ -32,6 +32,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
@@ -50,13 +51,14 @@ class BookmarksViewModel(
     private val helixRepository: HelixRepository,
     private val bookmarksRepository: BookmarksRepository,
     private val channelSortRepository: ChannelSortRepository,
-    playerRepository: PlayerRepository,
+    private val playerRepository: PlayerRepository,
     private val httpEngine: Lazy<HttpEngine?>,
     private val httpExecutor: Lazy<ExecutorService>,
     private val okHttpClient: Lazy<OkHttpClient>,
 ) : ViewModel() {
 
-    val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
+    fun positions(ids: Flow<Set<Long>>) =
+        graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions(ids))
     val ignoredUsers = bookmarksRepository.getIgnoredUsersFlow()
     private var updatedUsers = false
     private var updatedVideos = false

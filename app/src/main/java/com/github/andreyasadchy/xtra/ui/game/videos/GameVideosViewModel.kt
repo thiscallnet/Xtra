@@ -28,6 +28,7 @@ import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.prefs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
 class GameVideosViewModel(
     private val applicationContext: Context,
     private val gameSortRepository: GameSortRepository,
-    playerRepository: PlayerRepository,
+    private val playerRepository: PlayerRepository,
     private val videoBookmarks: VideoBookmarks,
     private val graphQLRepository: GraphQLRepository,
     private val helixRepository: HelixRepository,
@@ -45,7 +46,8 @@ class GameVideosViewModel(
     private val args = GamePagerFragmentArgs.fromSavedStateHandle(savedStateHandle)
     val filter = MutableStateFlow<Filter?>(null)
     val sortText = MutableStateFlow<CharSequence?>(null)
-    val positions = graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions())
+    fun positions(ids: Flow<Set<Long>>) =
+        graphQLRepository.observeVideoPositions(playerRepository.loadVideoPositions(ids))
     val bookmarkedVideoIds = videoBookmarks.videoIds()
 
     init {

@@ -289,9 +289,6 @@ interface ViewingStatsDao {
                 id,
                 session_id,
                 channel_id,
-                channel_login,
-                channel_name,
-                channel_image,
                 end_at,
                 CASE
                     WHEN end_at <= start_at THEN watched_ms
@@ -321,23 +318,23 @@ interface ViewingStatsDao {
                 COUNT(DISTINCT session_id) AS session_count
             FROM filtered
             GROUP BY channel_id
+            ORDER BY watched_ms DESC, channel_id ASC
+            LIMIT :limit
         )
         SELECT
             totals.channel_id,
-            (SELECT f.channel_login FROM filtered f
-                WHERE f.channel_id = totals.channel_id
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS channel_login,
-            (SELECT f.channel_name FROM filtered f
-                WHERE f.channel_id = totals.channel_id
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS channel_name,
-            (SELECT f.channel_image FROM filtered f
-                WHERE f.channel_id = totals.channel_id
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS channel_image,
+            latest.channel_login,
+            latest.channel_name,
+            latest.channel_image,
             totals.watched_ms,
             totals.session_count
         FROM totals
-        ORDER BY totals.watched_ms DESC
-        LIMIT :limit
+        JOIN viewing_intervals latest ON latest.id = (
+            SELECT f.id FROM filtered f
+            WHERE f.channel_id = totals.channel_id
+            ORDER BY f.end_at DESC, f.id DESC LIMIT 1
+        )
+        ORDER BY totals.watched_ms DESC, totals.channel_id ASC
         """
     )
     suspend fun getChannelTotals(
@@ -364,9 +361,6 @@ interface ViewingStatsDao {
                         THEN 'name:' || LOWER(TRIM(category_name))
                     END
                 ) AS category_key,
-                category_id,
-                category_name,
-                category_image,
                 end_at,
                 CASE
                     WHEN end_at <= start_at THEN watched_ms
@@ -398,23 +392,23 @@ interface ViewingStatsDao {
             FROM filtered
             WHERE category_key IS NOT NULL
             GROUP BY category_key
+            ORDER BY watched_ms DESC, category_key ASC
+            LIMIT :limit
         )
         SELECT
             totals.category_key,
-            (SELECT f.category_id FROM filtered f
-                WHERE f.category_key = totals.category_key
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS category_id,
-            (SELECT f.category_name FROM filtered f
-                WHERE f.category_key = totals.category_key
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS category_name,
-            (SELECT f.category_image FROM filtered f
-                WHERE f.category_key = totals.category_key
-                ORDER BY f.end_at DESC, f.id DESC LIMIT 1) AS category_image,
+            latest.category_id,
+            latest.category_name,
+            latest.category_image,
             totals.watched_ms,
             totals.session_count
         FROM totals
-        ORDER BY totals.watched_ms DESC
-        LIMIT :limit
+        JOIN viewing_intervals latest ON latest.id = (
+            SELECT f.id FROM filtered f
+            WHERE f.category_key = totals.category_key
+            ORDER BY f.end_at DESC, f.id DESC LIMIT 1
+        )
+        ORDER BY totals.watched_ms DESC, totals.category_key ASC
         """
     )
     suspend fun getCategoryTotals(

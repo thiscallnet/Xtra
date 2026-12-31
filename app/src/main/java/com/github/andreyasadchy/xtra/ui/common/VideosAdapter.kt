@@ -21,6 +21,7 @@ import com.github.andreyasadchy.xtra.R
 import com.github.andreyasadchy.xtra.XtraApp
 import com.github.andreyasadchy.xtra.databinding.FragmentVideosListItemBinding
 import com.github.andreyasadchy.xtra.model.VideoPosition
+import com.github.andreyasadchy.xtra.ui.player.isVideoCompleted
 import com.github.andreyasadchy.xtra.model.ui.Video
 import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.download.DownloadDialog
@@ -36,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 
 class VideosAdapter(
@@ -111,6 +114,10 @@ class VideosAdapter(
         imageLoadScheduler.clear(holder)
         holder.cancelImageWork()
         super.onViewRecycled(holder)
+    }
+
+    val positionIds = onPagesUpdatedFlow.onStart { emit(Unit) }.map {
+        snapshot().items.mapNotNullTo(linkedSetOf()) { it.id?.toLongOrNull() }
     }
 
     private var positions: Map<Long, Long> = emptyMap()
@@ -399,10 +406,7 @@ class VideosAdapter(
         private fun openVideo(video: Video) {
             if (recordSearchHistory) SearchHistoryRecorder.video(fragment.requireContext(), video)
             val position = video.id?.toLongOrNull()?.let { positions[it] }
-            val startFromBeginning = position != null &&
-                    video.durationSeconds != null &&
-                    video.durationSeconds > 0 &&
-                    position >= video.durationSeconds * 1000
+            val startFromBeginning = isVideoCompleted(position, video.durationSeconds)
             (fragment.activity as? MainActivity)?.startVideo(
                 video,
                 if (startFromBeginning) 0 else position,

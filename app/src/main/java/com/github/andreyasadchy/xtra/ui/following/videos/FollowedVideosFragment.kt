@@ -119,9 +119,8 @@ class FollowedVideosFragment : PagedListFragment(), Scrollable, Sortable, PagerS
         if (requireContext().prefs().getBoolean(C.PLAYER_USE_VIDEO_POSITIONS, true)) {
             viewLifecycleOwner.lifecycleScope.launch {
                 repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                    viewModel.positions.collectLatest {
-                        (pagingAdapter as VideosAdapter).setVideoPositions(it)
-                    }
+                    val videos = pagingAdapter as VideosAdapter
+                    viewModel.positions(videos.positionIds).collectLatest { videos.setVideoPositions(it) }
                 }
             }
         }
