@@ -11,7 +11,11 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.LongSupplier
 
 /** Playback-thread state. Only the two availability counters cross codec callback threads. */
-internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: LongSupplier = LongSupplier(System::nanoTime)) {
+internal class DecoderWakeupProbe(
+    private val gate: Boolean,
+    private val pipeline: VideoPipelineProbe? = null,
+    private val clock: LongSupplier = LongSupplier(System::nanoTime),
+) {
     private val audio = AtomicInteger()
     private val video = AtomicInteger()
     private var videoInstances = 0
@@ -58,6 +62,7 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
 
         init {
             if (isVideo) {
+                pipeline?.reset()
                 videoInstances++
                 videoRegistered = null
             } else {
@@ -111,7 +116,23 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
             return index
         }
 
+        override fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {
+            if (isVideo && pipeline != null && size > 0 && flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                pipeline.queued(presentationTimeUs, clock.asLong)
+            }
+            codec.queueInputBuffer(index, offset, size, presentationTimeUs, flags)
+        }
+
+        override fun dequeueOutputBufferIndex(info: MediaCodec.BufferInfo): Int {
+            val index = codec.dequeueOutputBufferIndex(info)
+            if (isVideo && pipeline != null && index >= 0 && info.size > 0) {
+                pipeline.output(info.presentationTimeUs, clock.asLong)
+            }
+            return index
+        }
+
         override fun flush() {
+            if (isVideo) pipeline?.reset()
             retry.clear()
             codec.flush()
         }
@@ -122,6 +143,7 @@ internal class DecoderWakeupProbe(private val gate: Boolean, private val clock: 
             try {
                 val cpu = Debug.threadCpuTimeNanos()
                 val start = System.nanoTime()
+                pipeline?.submitted(start)
                 codec.releaseOutputBuffer(index, renderTimeStampNs)
                 val end = System.nanoTime()
                 val used = Debug.threadCpuTimeNanos() - cpu

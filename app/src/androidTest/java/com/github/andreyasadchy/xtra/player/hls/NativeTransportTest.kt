@@ -29,14 +29,15 @@ class NativeTransportTest {
         val data = ByteArray(188 * packets + 17) { 42 }
         repeat(packets) { i ->
             byteArrayOf(0x47, 1, 1, 0x10).copyInto(data, i * 188)
-            data.fill(i.toByte(), i * 188 + 4, (i + 1) * 188)
+            // Avoid an accidental Annex B prefix between packets zero and one.
+            data.fill((i + 2).toByte(), i * 188 + 4, (i + 1) * 188)
         }
         val runs = ByteArray(packets)
         assertTrue(NativeTransport.available)
         assertEquals(175, NativeTransport.compactBytes(data, packets, 257, runs))
         assertEquals(176, runs[0].toInt() and 0xff)
         repeat(packets) { i ->
-            assertArrayEquals(ByteArray(184) { i.toByte() }, data.copyOfRange(4 + i * 184, 4 + (i + 1) * 184))
+            assertArrayEquals(ByteArray(184) { (i + 2).toByte() }, data.copyOfRange(4 + i * 184, 4 + (i + 1) * 184))
         }
         assertArrayEquals(ByteArray(17) { 42 }, data.copyOfRange(packets * 188, data.size))
     }
@@ -59,11 +60,29 @@ class NativeTransportTest {
         val bytes = fixture()
         val reference = extract(DefaultHlsExtractorFactory(), bytes)
         assertTrue(reference.first.events.isNotEmpty())
-        for (limit in listOf(7, 188, 379, 4096, 32768)) {
-            val (output, merged) = extract(NativeHlsExtractorFactory(), bytes, limit)
+        for (direct in listOf(false, true)) for (limit in listOf(7, 188, 379, 4096, 32768)) {
+            val (output, merged) = extract(NativeHlsExtractorFactory(directPes = direct), bytes, limit)
             assertEquals(reference.first.events, output.events)
             assertArrayEquals(reference.first.data.toByteArray(), output.data.toByteArray())
             if (limit >= 4096) assertTrue(merged > 0)
+        }
+    }
+
+    @Test
+    fun splitAnnexBPrefixesKeepTheSameSampleBoundariesAsStock() {
+        val nal = "0000000109f000000001419a203682300000010c".chunked(2).map { it.toInt(16).toByte() }
+        for (split in 1..4) {
+            val ts = fixture()
+            // The first five packets are sniffed before the PID is known.
+            val at = 7 * 188
+            nal.take(split).toByteArray().copyInto(ts, at - split)
+            nal.drop(split).toByteArray().copyInto(ts, at + 4)
+            val stock = extract(DefaultHlsExtractorFactory(), ts).first
+            for (direct in listOf(false, true)) {
+                val native = extract(NativeHlsExtractorFactory(directPes = direct), ts, 7 * 188).first
+                assertArrayEquals(stock.data.toByteArray(), native.data.toByteArray())
+                assertEquals("split=$split direct=$direct", stock.events, native.events)
+            }
         }
     }
 
@@ -72,10 +91,62 @@ class NativeTransportTest {
         val ts = fixture()
         val split = 20 * 188
         val shifted = ts.copyOfRange(0, split) + byteArrayOf(0) + ts.copyOfRange(split, ts.size)
-        for (input in listOf(shifted, ts.copyOf(ts.size - 21))) {
+        for (direct in listOf(false, true)) for (input in listOf(shifted, ts.copyOf(ts.size - 21))) {
             val (stock, _) = extract(DefaultHlsExtractorFactory(), input)
-            val (native, merged) = extract(NativeHlsExtractorFactory(), input, limit = 7 * 188)
+            val (native, merged) = extract(NativeHlsExtractorFactory(directPes = direct), input, limit = 7 * 188)
             assertTrue(merged > 0)
+            assertEquals(stock.events, native.events)
+            assertArrayEquals(stock.data.toByteArray(), native.data.toByteArray())
+        }
+    }
+
+    @Test
+    fun directPesKeepsStartFlagsAndNeverConsumesAdaptationsOrErrors() {
+        val data = ByteArray(188 * 10)
+        val flags = listOf(1, 0x41, 1, 0x41, 0x81, 0x21, 1, 1, 0x41, 1)
+        for ((i, flag) in flags.withIndex()) {
+            val control = when (i) {
+                6 -> 0x30
+                7 -> 0x90
+                else -> 0x10
+            }
+            byteArrayOf(0x47, flag.toByte(), 1, control.toByte()).copyInto(data, i * 188)
+            data.fill(i.toByte(), i * 188 + 4, (i + 1) * 188)
+        }
+        val original = data.copyOf()
+        val runs = ByteArray(10)
+        assertTrue(NativeTransport.available)
+        assertEquals(2, NativeTransport.compactBytes(data, 10, 257, runs, true))
+        assertArrayEquals(byteArrayOf(1, 2, 0, 1, 0, 0, 0, 0, 2, 0), runs)
+        assertArrayEquals(original.copyOfRange(3 * 188, 8 * 188), data.copyOfRange(3 * 188, 8 * 188))
+        for (i in listOf(1, 8)) {
+            assertEquals(0x41.toByte(), data[i * 188 + 1])
+            assertArrayEquals(ByteArray(184) { (i + 1).toByte() }, data.copyOfRange((i + 1) * 188, (i + 2) * 188 - 4))
+        }
+    }
+
+    @Test
+    fun adaptedPesKeepsItsHeaderAndRejectsBadLengthsAndDiscontinuities() {
+        val data = ByteArray(7 * 188)
+        for ((i, length) in listOf(7, 0, 0, 183, 255, 7, 182).withIndex()) {
+            val header = if (i == 1) byteArrayOf(0x47, 1, 1, 0x10) else
+                byteArrayOf(0x47, 0x41, 1, 0x30, length.toByte(), if (i == 5) 0x80.toByte() else 0x40)
+            header.copyInto(data, i * 188)
+        }
+        val prefix = data.copyOf(12)
+        val runs = ByteArray(7)
+        assertTrue(NativeTransport.available)
+        assertEquals(1, NativeTransport.compactBytes(data, 7, 257, runs, true))
+        assertArrayEquals(prefix, data.copyOf(12))
+        assertArrayEquals(byteArrayOf(2, 0, 0, 0, 0, 0, 1), runs)
+
+        val ts = fixture()
+        val start = 33 * 188
+        ts.copyInto(ts, start + 12, start + 4, start + 180)
+        byteArrayOf(0x3f, 7, 0x50, 0, 0, 0, 0, 0x7e, 0).copyInto(ts, start + 3)
+        val stock = extract(DefaultHlsExtractorFactory(), ts).first
+        for (limit in listOf(188, 379, 4096)) {
+            val native = extract(NativeHlsExtractorFactory(directPes = true), ts, limit).first
             assertEquals(stock.events, native.events)
             assertArrayEquals(stock.data.toByteArray(), native.data.toByteArray())
         }
@@ -90,7 +161,7 @@ class NativeTransportTest {
             data[start + 1] = 1
             data[start + 2] = if (i == 3) 2 else 1
             data[start + 3] = if (i == 7) 0x30 else 0x10
-            data.fill(i.toByte(), start + 4, start + 188)
+            data.fill((i + 2).toByte(), start + 4, start + 188)
         }
         data[10 * 188 + 1] = 0x41
         val original = data.copyOf()

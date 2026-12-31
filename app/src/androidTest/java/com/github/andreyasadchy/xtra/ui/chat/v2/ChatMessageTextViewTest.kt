@@ -15,6 +15,7 @@ import android.graphics.Rect
 import android.graphics.drawable.Animatable
 import android.graphics.drawable.Drawable
 import com.github.andreyasadchy.xtra.ui.chat.v2.ui.AnimatedChatWorkload
+import com.github.andreyasadchy.xtra.ui.chat.v2.ui.SharedSpriteFrames
 import java.nio.ByteBuffer
 import android.os.Build
 import android.os.Handler
@@ -1634,13 +1635,21 @@ class ChatMessageTextViewTest {
     }
 
     @Test
-    fun standaloneSpriteFramesReuseParentDisplayList() = runBlocking {
+    fun standaloneSpriteFramesReuseParentDisplayList() = verifySpriteUpdates(false)
+
+    @Test
+    fun sharedFramesUpdateEveryOccurrenceWithoutRedrawingParent() = verifySpriteUpdates(true)
+
+    private fun verifySpriteUpdates(share: Boolean) = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+        val frames = if (share) SharedSpriteFrames() else null
         val sheet = Bitmap.createBitmap(6, 3, Bitmap.Config.ARGB_8888)
         sheet.eraseColor(Color.RED)
         Canvas(sheet).drawRect(3f, 0f, 6f, 3f, Paint().apply { color = Color.BLUE })
         val atlas = FrameAtlas(sheet, intArrayOf(1, 1, 2, 30_000, 30_000))
         val spec = ChatAssetSpec(ChatAssetKey("standalone"), 1, 1, 32)
+        // Distinct drawables on the same sheet. Identical adjacent drawables use a mesh instead.
+        val other = if (share) ChatAssetSpec(ChatAssetKey("duplicate"), 1, 1, 32) else spec
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { atlas.newDrawable() } })
         val attached = attachView(repository)
@@ -1648,6 +1657,7 @@ class ChatMessageTextViewTest {
         var parentDraws = 0
         try {
             runOnMain {
+                view.sharedSpriteFrames = frames
                 val root = view.parent as FrameLayout
                 val container = object : FrameLayout(view.context) {
                     override fun dispatchDraw(canvas: Canvas) {
@@ -1660,10 +1670,10 @@ class ChatMessageTextViewTest {
                 container.addView(view)
                 view.bind(row(spec).copy(pieces = listOf(
                     ChatPiece.Text("  "), ChatPiece.Emote(spec, "first"),
-                    ChatPiece.Text("\n     "), ChatPiece.Emote(spec, "second"),
+                    ChatPiece.Text("\n     "), ChatPiece.Emote(other, "second"),
                 )))
             }
-            awaitSettled(repository, listOf(spec.key))
+            awaitSettled(repository, listOf(spec.key, other.key).distinct())
             awaitPreDraw(view)
             var red = emptyList<Int>()
             awaitAtlasFrame(view) { pixels ->
@@ -1677,7 +1687,13 @@ class ChatMessageTextViewTest {
                 assertFalse(view.isDirty)
             }
             awaitAtlasFrame(view) { pixels -> red.all { pixels[it] == Color.BLUE } }
-            runOnMain { assertEquals(0, parentDraws) }
+            runOnMain {
+                assertEquals(0, parentDraws)
+                if (frames != null) {
+                    assertEquals(2, frames.recordings)
+                    assertTrue(frames.hits >= 2)
+                }
+            }
         } finally {
             attached.close()
             scope.cancel()

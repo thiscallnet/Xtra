@@ -213,6 +213,16 @@ class NativeIngestionTest {
         val (format, sample) = runBlocking { capture(requireNotNull(channel)) }
         withSources { sources ->
             val reference = NativeTransportTest().extract(DefaultHlsExtractorFactory(), sample, codecs = format.codecs).first
+            for (limit in listOf(188, 379, 4096, 32768)) {
+                val (output, _) = NativeTransportTest().extract(
+                    NativeHlsExtractorFactory(directPes = true), sample, limit, format.codecs,
+                )
+                assertArrayEquals(reference.data.toByteArray(), output.data.toByteArray())
+                assertEquals("limit=$limit", reference.events.size, output.events.size)
+                reference.events.forEachIndexed { index, event ->
+                    assertEquals("limit=$limit sample=$index", event, output.events[index])
+                }
+            }
             val order = listOf(0, 1, 2, 2, 1, 0, 1, 0, 2, 2, 0, 1, 0, 2, 1, 1, 2, 0)
             for ((pass, index) in (listOf(0, 1, 2) + order).withIndex()) {
                 val source = sources[index]

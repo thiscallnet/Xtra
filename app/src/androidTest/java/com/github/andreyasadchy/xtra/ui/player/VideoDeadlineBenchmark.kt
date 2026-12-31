@@ -59,6 +59,8 @@ import org.junit.Test
  * captureChat replays public chat text and a bounded subset of channel 7TV emotes from videoChannel.
  * With handoffLive the sample seeds history and assets, then new messages arrive over live IRC.
  * extraEmotes adds synthetic animations to that replay. Feed previews are off during the benchmark.
+ * pipelineBenchmark compares direct PES delivery and shared sprite nodes separately and together.
+ * handoffLive selects a single combined smoke test. Use pipelineControl for the live baseline.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -73,6 +75,8 @@ class VideoDeadlineBenchmark {
         val contention: Contention? = null,
         val handoff: SurfaceHandoffProbe.Mode? = null,
         val codecPriority: Int? = null,
+        val directPes: Boolean = false,
+        val share: Boolean = false,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -174,11 +178,15 @@ class VideoDeadlineBenchmark {
         val wakeups = args.getString("wakeupBenchmark") == "true"
         val contention = args.getString("contentionBenchmark") == "true"
         require(!contention || !(wakeups || handoff || live))
-        val observeCodec = wakeups || contention || priority
+        val pipeline = args.getString("pipelineBenchmark") == "true"
+        val control = args.getString("pipelineControl") == "true"
+        require(!control || pipeline && live)
+        require(!pipeline || !(wakeups || contention || priority || handoff))
+        val observeCodec = wakeups || contention || priority || pipeline
         val requireHardware = args.getString("requireHardware") == "true"
         require(!requireHardware || observeCodec)
         require(!wakeups || !handoff)
-        require(!live || ((handoff || wakeups) && !args.getString("videoChannel").isNullOrBlank()))
+        require(!live || ((handoff || wakeups || pipeline) && !args.getString("videoChannel").isNullOrBlank()))
         val pacing = observeCodec || handoff || args.getString("pacingBenchmark") == "true"
         val compareQueues = args.getString("codecQueueBenchmark") == "true"
         require(!(handoff || observeCodec) || !compareQueues)
@@ -191,7 +199,7 @@ class VideoDeadlineBenchmark {
             require(pacing)
             ChatCapture.read(app, requireNotNull(args.getString("videoChannel")))
         } else null
-        val workload = if (pacing) AnimatedChatWorkload(args.getString("chatAtlas") == "true", capture, stress, live) else null
+        val workload = if (pacing) AnimatedChatWorkload(pipeline || args.getString("chatAtlas") == "true", capture, stress, live) else null
         val replay = args.getString("videoChannel")?.let {
             LiveVideoReplay(it, (args.getString("videoHeight") ?: "1080").toInt(), live)
         }
@@ -213,8 +221,15 @@ class VideoDeadlineBenchmark {
                     } else display.widthPixels
                     it.root.addView(surface, width, width * 9 / 16)
                 }
-                val warmups = if (live) 0 else if (handoff || contention) 4 else if (compareQueues) 3 else 2
+                val warmups = if (live) 0 else if (handoff || contention || pipeline) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    pipeline && live -> listOf(Run(chat = true, directPes = !control, share = !control))
+                    pipeline -> balanced(listOf(
+                        Run(chat = true),
+                        Run(chat = true, directPes = true),
+                        Run(chat = true, share = true),
+                        Run(chat = true, directPes = true, share = true),
+                    ))
                     contention -> balanced(Contention.entries.map {
                         Run(chat = it != Contention.VIDEO_ONLY, contention = it)
                     })
@@ -233,7 +248,8 @@ class VideoDeadlineBenchmark {
                     val (queueMode, deadlines, withChat, threshold) = setting
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
-                    val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate) else null
+                    val stages = if (pipeline) VideoPipelineProbe() else null
+                    val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages) else null
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
                     val firstFrame = CountDownLatch(1)
@@ -312,8 +328,9 @@ class VideoDeadlineBenchmark {
                             QueueMode.SYNC -> factory.forceDisableMediaCodecAsynchronousQueueing()
                             QueueMode.ASYNC -> factory.forceEnableMediaCodecAsynchronousQueueing()
                         }
+                        val extractor = NativeHlsExtractorFactory(directPes = setting.directPes)
                         val source = HlsMediaSource.Factory(replay?.factory ?: DefaultDataSource.Factory(activity))
-                            .setExtractorFactory(NativeHlsExtractorFactory())
+                            .setExtractorFactory(stages?.observe(extractor) ?: extractor)
                             .createMediaSource(MediaItem.fromUri(replay?.uri ?: Uri.fromFile(checkNotNull(manifest))))
                         player = ExoPlayer.Builder(activity, factory).build()
                         player.addAnalyticsListener(metrics)
@@ -341,14 +358,14 @@ class VideoDeadlineBenchmark {
                             }
                         })
                         player.setMediaSource(source)
-                        chat?.start(activity, animate = setting.contention != Contention.STATIC_EMOTES)
+                        chat?.start(activity, animate = setting.contention != Contention.STATIC_EMOTES, share = setting.share)
                         player.prepare()
                         player.play()
                     }
                     val completed = if (live) {
                         firstFrame.await(20, TimeUnit.SECONDS) && !done.await(15, TimeUnit.SECONDS)
                     } else done.await(30, TimeUnit.SECONDS)
-                    val endNs = System.nanoTime()
+                    val endNs = stages?.stop() ?: System.nanoTime()
                     val elapsed = SystemClock.elapsedRealtime() - start
                     val used = Process.getElapsedCpuTime() - cpu
                     val readerStatus = chat?.joinLiveReader()
@@ -384,7 +401,10 @@ class VideoDeadlineBenchmark {
                             }
                             " callbackPriority=$callbackPriority queuePriority=$queuePriority"
                         }.orEmpty()
-                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling +
+                        val stagesReport = stages?.let {
+                            " pes=${setting.directPes} share=${setting.share} pipelineUntil=endNs decoderUntil=release" + it.report()
+                        }.orEmpty()
+                        Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling + stagesReport +
                             " capturedChat=${capture != null} extraEmotes=$stress")
                     }
                 }
