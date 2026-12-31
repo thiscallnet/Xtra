@@ -413,7 +413,7 @@ internal class StreamCards(
                     imageView = binding.thumbnail,
                     stream = stream,
                     scheduleFreshRequest = { freshRequest ->
-                        thumbnailLoadScheduler.runOrDefer(this@Holder, binding.thumbnail, freshRequest)
+                        thumbnailLoadScheduler.scheduleFresh(this@Holder, binding.thumbnail, freshRequest)
                     },
                 )
                     ?.let { imageRequests.replace(binding.thumbnail, it) }

@@ -189,7 +189,7 @@ class StreamsCompactAdapter(
                     imageView = binding.thumbnail,
                     stream = stream,
                     scheduleFreshRequest = { freshRequest ->
-                        thumbnailLoadScheduler.runOrDefer(this@PagingViewHolder, binding.thumbnail, freshRequest)
+                        thumbnailLoadScheduler.scheduleFresh(this@PagingViewHolder, binding.thumbnail, freshRequest)
                     },
                 )
                     ?.let { imageRequests.replace(binding.thumbnail, it) }

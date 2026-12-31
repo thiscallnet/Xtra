@@ -54,9 +54,11 @@ internal class StreamThumbnailIdleScheduler {
     private var recyclerView: RecyclerView? = null
 
     private class ScheduledWork(
-        var work: () -> Unit,
-        var scheduled: Boolean = false,
-    )
+        var bind: () -> Unit,
+        var pending: (() -> Unit)? = null,
+    ) {
+        val scheduled get() = pending != null
+    }
 
     /**
      * Keep only the newest request recipe for each currently bound owner/slot.
@@ -94,7 +96,7 @@ internal class StreamThumbnailIdleScheduler {
             // only attach later. Start its newest registered image work as
             // soon as it becomes relevant to the viewport, even if a fling
             // is still in progress.
-            latestWork[owner]?.values?.forEach { it.scheduled = true }
+            latestWork[owner]?.values?.forEach { it.pending = it.bind }
 
             recyclerView?.let { rv ->
                 if (latestWork[owner]?.values?.any(ScheduledWork::scheduled) == true) {
@@ -111,7 +113,7 @@ internal class StreamThumbnailIdleScheduler {
                 // A detached holder may stay in RecyclerView's cache. Keep
                 // its latest bind recipe for a future reattach, but never
                 // leave executable work scheduled for it.
-                latestWork[owner]?.values?.forEach { it.scheduled = false }
+                latestWork[owner]?.values?.forEach { it.pending = null }
             }
         }
     }
@@ -130,7 +132,7 @@ internal class StreamThumbnailIdleScheduler {
             ) as? FeedImageRequestOwner ?: continue
 
             attachedOwners.add(owner)
-            latestWork[owner]?.values?.forEach { it.scheduled = true }
+            latestWork[owner]?.values?.forEach { it.pending = it.bind }
         }
 
         if (hasScheduledWork()) {
@@ -159,7 +161,7 @@ internal class StreamThumbnailIdleScheduler {
         val recyclerView = recyclerView
         val ownerWork = latestWork.getOrPut(owner) { IdentityHashMap() }
         val scheduledWork = ownerWork[slot]
-            ?.also { it.work = work }
+            ?.also { it.bind = work }
             ?: ScheduledWork(work).also { ownerWork[slot] = it }
         // RecyclerView prefetch can bind a holder before it is attached. Keep
         // only the newest recipe and let onChildViewAttachedToWindow activate
@@ -169,7 +171,17 @@ internal class StreamThumbnailIdleScheduler {
         }
 
         // Visible work is frame-budgeted, not idle-gated.
-        scheduledWork.scheduled = true
+        scheduledWork.pending = work
+        scheduleDrain(recyclerView)
+    }
+
+    // A fresh request belongs to one cancellable load. Never replay it in place
+    // of the bind that creates a new handle when a cached holder reattaches.
+    fun scheduleFresh(owner: Any, slot: Any, work: () -> Unit) {
+        val recyclerView = recyclerView ?: return
+        if (owner !in attachedOwners) return
+        val slotWork = latestWork[owner]?.get(slot) ?: return
+        slotWork.pending = work
         scheduleDrain(recyclerView)
     }
 
@@ -204,7 +216,7 @@ internal class StreamThumbnailIdleScheduler {
 
             while (slotIterator.hasNext()) {
                 val scheduledWork = slotIterator.next()
-                if (!scheduledWork.scheduled) continue
+                val work = scheduledWork.pending ?: continue
 
                 // Shared process-wide frame budget. This works during
                 // interaction as well. The governor supplies a smaller
@@ -214,8 +226,8 @@ internal class StreamThumbnailIdleScheduler {
                     return
                 }
 
-                scheduledWork.scheduled = false
-                scheduledWork.work()
+                scheduledWork.pending = null
+                work()
             }
         }
 
@@ -859,8 +871,10 @@ internal fun loadStreamThumbnail(
         return null
     }
     imageView.setTag(R.id.stream_thumbnail_request_key, requestKey)
+    // Detaching after a failed fetch must not bypass the retry interval on every scroll.
+    var freshInFlight = false
     val requestHandle = StreamThumbnailRequestHandle {
-        streamThumbnailFetchGate.clearAttempt(identity, bucket, forceEpoch)
+        if (freshInFlight) streamThumbnailFetchGate.clearAttempt(identity, bucket, forceEpoch)
     }
 
     fun enqueueFreshRequest() {
@@ -868,6 +882,7 @@ internal fun loadStreamThumbnail(
         val nowMs = System.currentTimeMillis()
         if (!streamThumbnailFetchGate.shouldFetch(identity, bucket, forceEpoch, nowMs)) return
         streamThumbnailFetchGate.markAttempt(identity, bucket, forceEpoch, nowMs)
+        freshInFlight = true
         if (requestHandle.isCancelled()) {
             streamThumbnailFetchGate.clearAttempt(identity, bucket, forceEpoch)
             return
@@ -897,8 +912,10 @@ internal fun loadStreamThumbnail(
                     // holder was recycled before the target callback. Keep
                     // freshness bookkeeping independent from view ownership
                     // so a successful request is not retried on every bind.
+                    freshInFlight = false
                     streamThumbnailFetchGate.markSuccess(identity, bucket, forceEpoch)
                 },
+                onError = { freshInFlight = false },
             )
             target(
                 StreamImageTarget(
