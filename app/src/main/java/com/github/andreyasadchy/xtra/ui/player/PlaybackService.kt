@@ -6238,7 +6238,8 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             .build()
-        val preloaded = channelLogin?.let { runtime.getPreloadedMediaSource(it, uri) }
+        val directTest = extras.getBoolean(DIRECT_CONNECTION_TEST)
+        val preloaded = if (directTest) null else channelLogin?.let { runtime.getPreloadedMediaSource(it, uri) }
         val urlWarm = extras.getBoolean(URL_WARM, false) || preloaded != null
         proxyMediaPlaylist = false
         runtime.setProxyMediaPlaylist(mediaItem.mediaId, false)
@@ -6277,7 +6278,7 @@ class PlaybackService : MediaSessionService() {
             mediaId = playbackMediaItem.mediaId,
             continuityStore = liveTimelineContinuityStore,
         )
-        val playbackSource = preloaded?.mediaSource ?: runtime.createLiveMediaSource(mediaItem, desired)
+        val playbackSource = preloaded?.mediaSource ?: runtime.createLiveMediaSource(mediaItem, desired, directTest)
         updateLiveClipSource(playbackMediaItem)
         val activePlayer = setPlaybackSource(player, playbackSource, extras.getBoolean(PLAY_WHEN_READY, true))
         runtime.setVaftEvidenceAlternateSource(playbackMediaItem, isAlternate = false)
@@ -7891,6 +7892,7 @@ class PlaybackService : MediaSessionService() {
         private const val VIDEO_VIEWING_PROGRESS_INTERVAL_MS = 20_000L
         private const val LIVE_VIEWING_PROGRESS_INTERVAL_MS = 600_000L
         private const val VOD_COMPLETION_RESET_THRESHOLD_MS = 120_000L
+        const val DIRECT_CONNECTION_TEST = "directConnectionTest"
         const val START_STREAM = "startStream"
         const val START_LIVE_REWIND = "startLiveRewind"
         const val LIVE_REWIND_MEDIA_ID_PREFIX = "xtra-live-rewind:"

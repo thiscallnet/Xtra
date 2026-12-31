@@ -144,6 +144,23 @@ class ControlledVaftPlaylistInstrumentedTest {
         }
     }
 
+    @Test fun standaloneProxyAcceptsCleanMediaButNeverPublishesMarkedSegments() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as XtraApp
+        val controlled = ControlledVaftPlaylist(
+            app, app.xtraModule, Network(), "fixture", ConcurrentHashMap(), true, customProxy = true,
+        )
+        try {
+            val clean = parse(media(0..2))
+            assertSame(clean, controlled.transform(uri, clean))
+            val mixed = parse(media(0..2, setOf(1)))
+            assertThrows(java.io.IOException::class.java) { controlled.transform(uri, mixed) }
+            controlled.transform(uri, parse("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nother.m3u8\n"))
+            assertThrows(java.io.IOException::class.java) { controlled.transform(uri, clean) }
+        } finally {
+            controlled.close()
+        }
+    }
+
     private fun controlled(
         network: Network,
         includeRequestedRung: Boolean = false,
