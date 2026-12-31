@@ -309,7 +309,7 @@ class StreamShelfAdapter(
                     imageView = binding.thumbnail,
                     stream = item,
                     scheduleFreshRequest = { freshRequest ->
-                        thumbnailLoadScheduler.runOrDefer(this@ViewHolder, binding.thumbnail, freshRequest)
+                        thumbnailLoadScheduler.scheduleFresh(this@ViewHolder, binding.thumbnail, freshRequest)
                     },
                 )
                     ?.let { imageRequests.replace(binding.thumbnail, it) }

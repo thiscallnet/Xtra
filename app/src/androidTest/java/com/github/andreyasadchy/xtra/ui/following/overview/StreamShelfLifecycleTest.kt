@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.commitNow
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -19,6 +20,7 @@ import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamThumbnailRefreshSignal
 import com.github.andreyasadchy.xtra.ui.common.OverviewStreamsAdapter
 import com.github.andreyasadchy.xtra.ui.common.StreamLiveStatsPayload
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertNotNull
@@ -90,6 +92,55 @@ class StreamShelfLifecycleTest {
                     assertTrue(list.adapter == null)
                 }
             }
+        }
+    }
+
+    @Test
+    fun cachedOverviewCardRetriesItsThumbnailWithoutRebinding() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val directory = File(context.cacheDir, "live-clips").apply { mkdirs() }
+        val image = File.createTempFile("thumbnail-", ".png", directory)
+        try {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", image)
+            val first = Stream(id = image.name, channelId = "first", thumbnailURL = uri.toString())
+            ActivityScenario.launch(StreamShelfLifecycleTestActivity::class.java).use { scenario ->
+                lateinit var list: RecyclerView
+                scenario.onActivity { activity ->
+                    val host = TestHostFragment()
+                    activity.supportFragmentManager.commitNow { add(activity.root.id, host) }
+                    val cards = OverviewStreamsAdapter(host, {})
+                    list = RecyclerView(activity).apply {
+                        layoutManager = LinearLayoutManager(activity, RecyclerView.HORIZONTAL, false)
+                        setItemViewCacheSize(8)
+                        adapter = cards
+                    }
+                    (host.requireView() as FrameLayout).addView(list)
+                    cards.submitList(listOf(first) + (1..6).map { Stream(id = "filler-$it", channelId = "other-$it") })
+                }
+
+                val holder = awaitFirstHolder(list)
+                val thumbnail = holder.itemView.findViewById<ImageView>(R.id.thumbnail)
+                // The initially empty file fails both stages, leaving the fresh request as the last scheduled work.
+                awaitCondition { thumbnail.getTag(R.id.stream_thumbnail_display_state)?.toString() == "ERROR" }
+                val bindToken = requireNotNull(thumbnail.getTag(R.id.stream_image_bind_token))
+                scenario.onActivity { list.scrollToPosition(6) }
+                awaitCondition { !holder.itemView.isAttachedToWindow }
+
+                context.resources.openRawResource(R.drawable.baseline_arrow_back_black_24).use { input ->
+                    image.outputStream().use { input.copyTo(it) }
+                }
+                StreamThumbnailRefreshSignal.requestForceRefresh()
+                scenario.onActivity { list.scrollToPosition(0) }
+                awaitCondition { holder.itemView.isAttachedToWindow }
+                scenario.onActivity {
+                    assertSame(holder, list.findViewHolderForAdapterPosition(0))
+                    assertEquals(bindToken, thumbnail.getTag(R.id.stream_image_bind_token))
+                }
+                awaitSuccessfulRequest(thumbnail, generation = 0L)
+            }
+        } finally {
+            image.delete()
         }
     }
 
