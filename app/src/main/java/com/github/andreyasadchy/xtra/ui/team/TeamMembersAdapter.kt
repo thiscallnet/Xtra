@@ -133,11 +133,13 @@ class TeamMembersAdapter(
                         username.visibility = View.GONE
                         username.setVerifiedPartnerName(null, null)
                     }
-                    if (item.viewerCount != null) {
+                    val viewerCount = item.viewerCount
+                    if (viewerCount != null) {
                         viewers.visibility = View.VISIBLE
-                        viewers.text = context.getString(
-                            R.string.live_notification_viewers,
-                            TwitchApiHelper.formatCount(item.viewerCount ?: 0, context.prefs().getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true)),
+                        viewers.text = context.resources.getQuantityString(
+                            R.plurals.viewers,
+                            viewerCount,
+                            TwitchApiHelper.formatCount(viewerCount, context.prefs().getBoolean(C.UI_TRUNCATE_VIEW_COUNT, true)),
                         )
                         root.setOnClickListener {
                             (fragment.activity as MainActivity).startStream(item)

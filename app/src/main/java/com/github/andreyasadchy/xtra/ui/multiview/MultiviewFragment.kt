@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updatePadding
@@ -91,6 +92,9 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
             insets
         }
 
+        binding.controlsOverlay.addOnLayoutChangeListener { controls, _, _, _, _, _, _, _, _ ->
+            if (controls.isVisible) binding.videoGrid.updatePadding(top = controls.height + dp(16))
+        }
         binding.backButton.setOnClickListener { requireActivity().onBackPressedDispatcher.onBackPressed() }
         binding.addStreamButton.setOnClickListener { showAddStreamSheet() }
         binding.chatButton.setOnClickListener { toggleChat() }
@@ -149,6 +153,27 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
                 }
             }
         )
+    }
+
+    private var previousLightStatusBars = false
+    private var previousLightNavigationBars = false
+
+    override fun onResume() {
+        super.onResume()
+        with(WindowCompat.getInsetsController(requireActivity().window, binding.root)) {
+            previousLightStatusBars = isAppearanceLightStatusBars
+            previousLightNavigationBars = isAppearanceLightNavigationBars
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+    }
+
+    override fun onPause() {
+        with(WindowCompat.getInsetsController(requireActivity().window, binding.root)) {
+            isAppearanceLightStatusBars = previousLightStatusBars
+            isAppearanceLightNavigationBars = previousLightNavigationBars
+        }
+        super.onPause()
     }
 
     override fun onStart() {
@@ -464,7 +489,10 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
         }
         revealControls()
         lockControls()
-        AddMultiviewStreamsSheet.newInstance(latestState.identities, freeSlots)
+        val excluded = latestState.identities + latestState.streams.mapNotNull { stream ->
+            stream.channelLogin?.trim()?.lowercase()?.let { "login:$it" }
+        }
+        AddMultiviewStreamsSheet.newInstance(excluded, freeSlots)
             .show(childFragmentManager, AddMultiviewStreamsSheet.TAG)
     }
 
@@ -857,7 +885,7 @@ class MultiviewFragment : Fragment(R.layout.fragment_multiview) {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    suspend fun resolveManualStream(login: String): Stream? = viewModel.resolveLiveStream(login)
+    suspend fun resolveManualStream(login: String): Result<Stream?> = viewModel.resolveLiveStream(login)
 
     fun updateViewingMetadata(
         channelId: String?,

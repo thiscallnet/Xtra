@@ -60,4 +60,9 @@
         <item quantity="many">Inscrição anterior de %d meses</item>
         <item quantity="other">Inscrição anterior de %d meses</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s presenteou a comunidade com %2$d inscrição de %3$s.</item>
+        <item quantity="many">%1$s presenteou a comunidade com %2$d inscrições de %3$s.</item>
+        <item quantity="other">%1$s presenteou a comunidade com %2$d inscrições de %3$s.</item>
+    </plurals>
 </resources>

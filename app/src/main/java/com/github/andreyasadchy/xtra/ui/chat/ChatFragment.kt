@@ -1071,6 +1071,9 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                                     count?.let { resources.getQuantityString(R.plurals.chat_subscription_community_gift, it, it, tier) }
                                         ?: getString(R.string.chat_subscription_community_gift_unknown, tier)
                                 },
+                                communityGiftAccessibility = { actor, count, tier ->
+                                    resources.getQuantityString(R.plurals.chat_accessibility_community_gift, count, actor, count, tier)
+                                },
                                 subscriptionMonths = { months -> resources.getQuantityString(R.plurals.chat_subscription_months, months, months) },
                                 subscriptionStreak = { months -> resources.getQuantityString(R.plurals.chat_subscription_streak, months, months) },
                                 subscriptionAccessibilityMonths = { months -> resources.getQuantityString(R.plurals.chat_subscription_accessibility_months, months, months) },

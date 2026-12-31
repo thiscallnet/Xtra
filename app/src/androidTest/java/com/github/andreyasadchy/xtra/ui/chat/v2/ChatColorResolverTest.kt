@@ -13,6 +13,26 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class ChatColorResolverTest {
     @Test
+    fun readableNamesMeetTextContrastOnPlainAndHighlightedRows() {
+        val resolver = ChatColorResolver(readable = true)
+        val light = Color.parseColor("#F8F5FC")
+        val backgrounds = listOf(light, Color.parseColor("#19161F"), Color.parseColor("#766C81"), Color.GRAY)
+        for (background in backgrounds) {
+            for (raw in listOf("#FF3F9F", "#FF5213", "#00A452", "#727272", "#FFFFFF", null)) {
+                val name = resolver.resolve(raw, "user", background)
+                assertTrue("$raw on $background", ColorUtils.calculateContrast(name, background) >= 4.5)
+            }
+        }
+        val original = Color.parseColor("#FF3F9F")
+        assertEquals(original, ChatColorResolver(readable = false).resolve("#FF3F9F", "user", light))
+        val before = FloatArray(3)
+        val after = FloatArray(3)
+        ColorUtils.colorToHSL(original, before)
+        ColorUtils.colorToHSL(resolver.resolve("#FF3F9F", "user", light), after)
+        assertEquals(before[0], after[0], 1f)
+    }
+
+    @Test
     fun midToneBackgroundUsesBlackDirectionWhenWhiteCannotMeetContrast() {
         val background = Color.rgb(0xA0, 0xA0, 0xA0)
         val original = Color.rgb(0x00, 0x80, 0x80)
@@ -23,7 +43,7 @@ class ChatColorResolverTest {
         assertTrue(Color.red(resolved) <= 8)
         assertTrue(Color.green(resolved) < Color.green(original))
         assertTrue(Color.blue(resolved) < Color.blue(original))
-        assertTrue(ColorUtils.calculateContrast(resolved, background) >= 3.0)
+        assertTrue(ColorUtils.calculateContrast(resolved, background) >= 4.5)
     }
 
     @Test
@@ -34,7 +54,7 @@ class ChatColorResolverTest {
         val resolved = ChatColorResolver(readable = true).resolve("#A0A0A0", "white", background)
 
         assertNotEquals(original, resolved)
-        assertTrue(ColorUtils.calculateContrast(resolved, background) >= 3.0)
+        assertTrue(ColorUtils.calculateContrast(resolved, background) >= 4.5)
     }
 
     @Test

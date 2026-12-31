@@ -48,4 +48,8 @@
         <item quantity="one">Früher abonniert für %d Monat</item>
         <item quantity="other">Früher abonniert für %d Monate</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s hat der Community %2$d Abonnement der Stufe %3$s geschenkt.</item>
+        <item quantity="other">%1$s hat der Community %2$d Abonnements der Stufe %3$s geschenkt.</item>
+    </plurals>
 </resources>

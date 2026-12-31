@@ -116,7 +116,7 @@ class MultiviewViewModel(
                     stream.channelLogin
                         ?.trim()
                         ?.takeIf { it.isNotBlank() }
-                        ?.let { resolveLiveStream(it)?.channelId }
+                        ?.let { resolveLiveStream(it).getOrNull()?.channelId }
                 },
                 onRaid = { identity, raid ->
                     if (raidMonitoringGeneration === generation) {
@@ -272,20 +272,22 @@ class MultiviewViewModel(
     fun onStop(allowBackground: Boolean = true, inPictureInPicture: Boolean = false) =
         playbackCoordinator.onStop(allowBackground, inPictureInPicture)
 
-    suspend fun resolveLiveStream(channelLogin: String): Stream? {
+    suspend fun resolveLiveStream(channelLogin: String): Result<Stream?> {
         val preferences = applicationContext.prefs()
         val networkLibrary = preferences.getString(C.NETWORK_LIBRARY, C.OKHTTP)
-        val gqlHeaders = TwitchApiHelper.getGQLHeaders(applicationContext, true)
-        val helixHeaders = TwitchApiHelper.getHelixHeaders(applicationContext)
-
-        try {
-            graphQLRepository.loadQueryUsersStream(
+        return resolveMultiviewStream(primary = {
+            val response = graphQLRepository.loadQueryUsersStream(
                 networkLibrary = networkLibrary,
-                headers = gqlHeaders,
+                headers = TwitchApiHelper.getGQLHeaders(applicationContext, true),
                 logins = listOf(channelLogin),
-            ).data?.users?.firstOrNull()?.let { user ->
+            )
+            val users = response.data?.users
+            if (users == null || (!response.errors.isNullOrEmpty() && users.firstOrNull()?.stream == null)) {
+                error("Incomplete stream lookup")
+            }
+            users.firstOrNull()?.let { user ->
                 user.stream?.let { stream ->
-                    return Stream(
+                    Stream(
                         id = stream.id,
                         channelId = user.id,
                         channelLogin = user.login,
@@ -302,15 +304,10 @@ class MultiviewViewModel(
                     )
                 }
             }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            // Helix below is a useful fallback when the persisted GraphQL query is unavailable.
-        }
-
-        return runCatching {
+        }, fallback = {
             helixRepository.getStreams(
                 networkLibrary = networkLibrary,
-                headers = helixHeaders,
+                headers = TwitchApiHelper.getHelixHeaders(applicationContext),
                 logins = listOf(channelLogin),
             ).data.firstOrNull()?.let { stream ->
                 Stream(
@@ -327,7 +324,7 @@ class MultiviewViewModel(
                     tags = stream.tags,
                 )
             }
-        }.getOrNull()
+        })
     }
 
     suspend fun loadStreamPlaylist(
@@ -551,4 +548,23 @@ class MultiviewViewModel(
             }
         }
     }
+}
+
+/** A successful empty response is distinct from two failed transports. */
+internal suspend fun resolveMultiviewStream(
+    primary: suspend () -> Stream?,
+    fallback: suspend () -> Stream?,
+): Result<Stream?> {
+    suspend fun attempt(request: suspend () -> Stream?): Result<Stream?> = try {
+        Result.success(request())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    val first = attempt(primary)
+    if (first.getOrNull() != null) return first
+    val second = attempt(fallback)
+    return if (second.isFailure && first.isSuccess) first else second
 }

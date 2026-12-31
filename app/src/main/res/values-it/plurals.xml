@@ -60,4 +60,9 @@
         <item quantity="many">Abbonamento precedente di %d mesi</item>
         <item quantity="other">Abbonamento precedente di %d mesi</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s ha regalato %2$d abbonamento di livello %3$s alla comunità.</item>
+        <item quantity="many">%1$s ha regalato %2$d abbonamenti di livello %3$s alla comunità.</item>
+        <item quantity="other">%1$s ha regalato %2$d abbonamenti di livello %3$s alla comunità.</item>
+    </plurals>
 </resources>

@@ -17,6 +17,20 @@ class CompactChatEventTest {
         noticeType = "resub", subscription = ChatSubscription(tier = "1000", months = 6),
     )
 
+    @Test fun communityGiftSpeechKeepsCountsAndUsesSingularOnlyForOne() {
+        fun speech(count: Int?) = compiler.compile(message.copy(
+            noticeType = "submysterygift",
+            subscription = ChatSubscription(tier = "1000", giftCount = count, months = count),
+        ), catalog).accessibilityText
+
+        assertTrue(speech(1).contains("Reed gifted 1 Tier 1 subscription to the community."))
+        assertTrue(speech(1).contains("for 1 month."))
+        assertTrue(speech(2).contains("2 Tier 1 subscriptions to the community."))
+        assertTrue(speech(2).contains("for 2 months."))
+        assertTrue(speech(null).contains("gifted Tier 1 subscriptions"))
+        assertTrue(speech(0).contains("gifted Tier 1 subscriptions"))
+    }
+
     @Test fun resubKeepsOneInteractiveAuthorAndASeparateBody() {
         val row = compiler.compile(message, catalog)
         assertEquals("Reed", row.pieces.filterIsInstance<ChatPiece.Username>().single().value)

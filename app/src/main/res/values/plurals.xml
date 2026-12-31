@@ -44,4 +44,8 @@
         <item quantity="one">Previously subbed for %d month</item>
         <item quantity="other">Previously subbed for %d months</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s gifted %2$d %3$s subscription to the community.</item>
+        <item quantity="other">%1$s gifted %2$d %3$s subscriptions to the community.</item>
+    </plurals>
 </resources>
