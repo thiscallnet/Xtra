@@ -98,6 +98,8 @@ open class PlaybackRenderersFactory(
     }
 
     internal open fun audioSinkBuilder(context: Context) = DefaultAudioSink.Builder(context)
+    @androidx.annotation.VisibleForTesting
+    internal open fun audioTrackProvider(provider: DefaultAudioSink.AudioTrackProvider) = provider
     internal open fun audioProcessors(sync: AudioProcessor) = arrayOf(sync)
 
     override fun buildAudioSink(
@@ -110,7 +112,7 @@ open class PlaybackRenderersFactory(
         val processors = audioProcessors(audioDelay)
         val captions = processors.firstOrNull { it is CaptionPresentationDelayAudioProcessor } as? CaptionPresentationDelayAudioProcessor
         val sink = audioSinkBuilder(context)
-            .setAudioTrackProvider(delay.trackProvider)
+            .setAudioTrackProvider(audioTrackProvider(delay.trackProvider))
             .setEnableFloatOutput(false)
             .setEnableAudioOutputPlaybackParameters(false)
             .setAudioProcessors(processors)

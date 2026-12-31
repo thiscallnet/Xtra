@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.SurfaceView
 import androidx.media3.common.MediaItem
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -65,6 +66,9 @@ import org.junit.Test
  * With handoffLive, specify scheduleCase as CONTROL, LEAD, INPUT or PREPARE.
  * audioClockBenchmark compares stock PCM sizing with 160, 100 and 60 ms targets.
  * With handoffLive, specify pcmTargetMs (0 for stock). Android may clamp the result.
+ * startupBenchmark keeps the full buffer and compares AudioTrack start thresholds on API 31+.
+ * With handoffLive, set thresholdMs to 0 (stock), 160, 100 or 60. earlyPlaylist starts the
+ * selected playlist before ActivityScenario launch. resolveNs excludes chat fixture acquisition.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -83,6 +87,7 @@ class VideoDeadlineBenchmark {
         val share: Boolean = false,
         val schedule: FrameSchedule? = null,
         val pcmMs: Int? = null,
+        val thresholdMs: Int? = null,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -186,17 +191,23 @@ class VideoDeadlineBenchmark {
         require(!contention || !(wakeups || handoff || live))
         val schedulingTest = args.getString("scheduleBenchmark") == "true"
         val audioClock = args.getString("audioClockBenchmark") == "true"
-        val modes = listOf(schedulingTest, audioClock, args.getString("pipelineBenchmark") == "true")
+        val startup = args.getString("startupBenchmark") == "true"
+        val modes = listOf(schedulingTest, audioClock, startup, args.getString("pipelineBenchmark") == "true")
         require(modes.count { it } <= 1)
         val pipeline = modes.any { it }
         val targets = listOf(0, 160, 100, 60)
+        val thresholdMs = args.getString("thresholdMs")?.toInt()
+        require((thresholdMs != null) == (startup && live))
+        require(thresholdMs == null || thresholdMs in targets)
+        val early = args.getString("earlyPlaylist") == "true"
+        require(!early || startup && live)
         val livePcm = args.getString("pcmTargetMs")?.toInt()
         require((livePcm != null) == (audioClock && live))
         require(livePcm == null || livePcm in targets)
         val liveCase = args.getString("scheduleCase")?.let(FrameSchedule::valueOf)
         require((liveCase != null) == (schedulingTest && live))
         val control = args.getString("pipelineControl") == "true"
-        require(!control || pipeline && live && !schedulingTest && !audioClock)
+        require(!control || pipeline && live && !schedulingTest && !audioClock && !startup)
         require(!pipeline || !(wakeups || contention || priority || handoff))
         val observeCodec = wakeups || contention || priority || pipeline
         val requireHardware = args.getString("requireHardware") == "true"
@@ -222,6 +233,7 @@ class VideoDeadlineBenchmark {
         val dir = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         if (replay == null) check(File(dir, "video-benchmark.ts").isFile)
         val manifest = if (replay == null) File.createTempFile("bench", ".m3u8", dir) else null
+        val network = if (startup && live) LiveStartup(checkNotNull(replay), early) else null
         try {
             manifest?.writeText(
                 "#EXTM3U\n#EXT-X-TARGETDURATION:8\n#EXT-X-PLAYLIST-TYPE:VOD\n" +
@@ -239,6 +251,8 @@ class VideoDeadlineBenchmark {
                 }
                 val warmups = if (live) 0 else if (handoff || contention || pipeline) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    thresholdMs != null -> listOf(Run(chat = true, thresholdMs = thresholdMs))
+                    startup -> balanced(targets.map { Run(chat = true, thresholdMs = it) })
                     livePcm != null -> listOf(Run(chat = true, pcmMs = livePcm))
                     audioClock -> balanced(targets.map { Run(chat = true, pcmMs = it) })
                     liveCase != null -> listOf(Run(chat = true, schedule = liveCase))
@@ -269,7 +283,11 @@ class VideoDeadlineBenchmark {
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
                     val stages = if (pipeline) VideoPipelineProbe() else null
-                    val clock = setting.pcmMs?.let(::StartupAudioClock)
+                    val clock = when {
+                        setting.thresholdMs != null -> StartupAudioClock(0, setting.thresholdMs)
+                        setting.pcmMs != null -> StartupAudioClock(setting.pcmMs)
+                        else -> null
+                    }
                     val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages, setting.schedule) else null
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
@@ -288,6 +306,9 @@ class VideoDeadlineBenchmark {
                     val cpu = Process.getElapsedCpuTime()
                     scenario.onActivity { activity ->
                         val factory = object : PlaybackRenderersFactory(activity) {
+                            override fun audioTrackProvider(provider: DefaultAudioSink.AudioTrackProvider) =
+                                if (Build.VERSION.SDK_INT >= 31) clock?.wrap(provider) ?: provider else provider
+
                             override fun audioSinkBuilder(context: Context) =
                                 super.audioSinkBuilder(context).also { clock?.configure(it) }
 
@@ -361,7 +382,7 @@ class VideoDeadlineBenchmark {
                             QueueMode.ASYNC -> factory.forceEnableMediaCodecAsynchronousQueueing()
                         }
                         val extractor = NativeHlsExtractorFactory(directPes = setting.directPes)
-                        val source = HlsMediaSource.Factory(replay?.factory ?: DefaultDataSource.Factory(activity))
+                        val source = HlsMediaSource.Factory(network?.source ?: replay?.factory ?: DefaultDataSource.Factory(activity))
                             .setExtractorFactory(stages?.observe(extractor) ?: extractor)
                             .createMediaSource(MediaItem.fromUri(replay?.uri ?: Uri.fromFile(checkNotNull(manifest))))
                         player = ExoPlayer.Builder(activity, factory).build()
@@ -443,11 +464,12 @@ class VideoDeadlineBenchmark {
                             " pes=${setting.directPes} share=${setting.share} pipelineUntil=endNs decoderUntil=release" + it.report()
                         }.orEmpty()
                         Log.i("VideoBench", result + probe?.report().orEmpty() + scheduling + stagesReport + clock?.report().orEmpty() +
-                            " capturedChat=${capture != null} extraEmotes=$stress")
+                            network?.report().orEmpty() + " capturedChat=${capture != null} extraEmotes=$stress")
                     }
                 }
             }
         } finally {
+            network?.close()
             manifest?.delete()
         }
     }
