@@ -639,6 +639,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         // pick up a changed edge padding until the player is reopened.
         chatPreferenceListener?.let { requireContext().prefs().unregisterOnSharedPreferenceChangeListener(it) }
         chatPreferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == C.PAUSE_REPLAY_ANIMATIONS) refreshReplayAnimations()
             if (key == C.CHAT_TRANSLATE_TARGET && isAdded) updateTranslationTarget()
             if (key == C.CHAT_THREAD_DOCK) threadDockController?.close()
             if (key == C.CHAT_BELOW_COUNT) {
@@ -650,7 +651,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             }
             if (key == C.CHAT_SEND_ON_ENTER && isAdded) updateChatEditorImeAction()
             if ((key == C.CHAT_EDGE_PADDING || key == C.CHAT_TRANSLATION_ITALIC ||
-                    key == C.CHAT_TRANSLATION_TEXT_COLOR) && isAdded
+                    key == C.CHAT_TRANSLATION_TEXT_COLOR || key == C.ANIMATED_EMOTES) && isAdded
             ) {
                 chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
             }
@@ -1141,6 +1142,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
                             it.stripes.bindBackground(binding.chatBackgroundImage)
                             it.attach(viewLifecycleOwner)
                         }
+                        refreshReplayAnimations()
                     }
                     recyclerView.let {
                         it.itemAnimator = null
@@ -2403,6 +2405,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         applyChatBackgroundAppearance()
         chatV2Renderer?.stripes?.refresh()
         chatV2Renderer?.refreshStyle(resolveCurrentChatRenderStyle())
+        refreshReplayAnimations()
         if (chatLayoutVisible) chatV2Renderer?.setVisible(true)
         val args = requireArguments()
         val channelId = args.getString(KEY_CHANNEL_ID)
@@ -2623,6 +2626,16 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
         viewModel.streamId = id
     }
 
+    internal fun refreshReplayAnimations() {
+        val renderer = chatV2Renderer ?: return
+        val inReplay = arguments?.getBoolean(KEY_IS_LIVE) == false ||
+            viewModel.activeChatMode is ChatViewModel.ActiveChatMode.VideoReplay
+        renderer.setReplayAnimationsPaused(
+            inReplay && requireContext().prefs().getBoolean(C.PAUSE_REPLAY_ANIMATIONS, false) &&
+                (parentFragment as? Media3PlayerFragment)?.isPlaybackRequested() == false,
+        )
+    }
+
     fun enterVideoReplay(videoId: String, createdAt: String?, positionMs: Long) {
         val args = requireArguments()
         val alreadyInReplay = !shouldCaptureReplayComposerState(viewModel.activeChatMode)
@@ -2644,6 +2657,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             channelId = args.getString(KEY_CHANNEL_ID),
             channelLogin = args.getString(KEY_CHANNEL_LOGIN),
         )
+        refreshReplayAnimations()
         viewModel.updatePosition(positionMs)
     }
 
@@ -2654,6 +2668,7 @@ class ChatFragment : BaseNetworkFragment(), MessageClickedDialog.OnButtonClickLi
             channelLogin = args.getString(KEY_CHANNEL_LOGIN),
             streamId = currentLiveStreamId(),
         )
+        refreshReplayAnimations()
         if (useChatV2) {
             val channelId = args.getString(KEY_CHANNEL_ID)
             val channelLogin = args.getString(KEY_CHANNEL_LOGIN)

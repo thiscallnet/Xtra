@@ -9,12 +9,14 @@ import androidx.annotation.RequiresApi
 import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.AtlasSprite
 import com.github.andreyasadchy.xtra.ui.chat.v2.assets.FrameAtlas
-import java.util.IdentityHashMap
+import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /** Main-thread, scoped to one timeline. Only unmodified, running sprites can share a recording. */
 @RequiresApi(31)
 internal class SharedSpriteFrames {
-    private val frames = IdentityHashMap<FrameAtlas, Frame>()
+    // Only currently bound runs should keep a recording (and its bitmap) alive.
+    private val frames = WeakHashMap<FrameAtlas, WeakReference<Frame>>()
     var recordings = 0
         private set
     var hits = 0
@@ -47,10 +49,13 @@ internal class SharedSpriteFrames {
         val h = sprite.bounds.height()
         val atlas = sprite.getConstantState()
         // Keep only one size per sheet. Fall back for mixed sizes and large working sets.
-        val cached = frames[atlas]
+        val cached = frames[atlas]?.get()
         if (cached != null) return cached.takeIf { it.width == w && it.height == h }
-        if (frames.size >= 64) return null
-        return Frame(w, h).also { frames[atlas] = it }
+        if (frames.size >= 64) {
+            frames.values.removeAll { it.get() == null }
+            if (frames.size >= 64) return null
+        }
+        return Frame(w, h).also { frames[atlas] = WeakReference(it) }
     }
 }
 

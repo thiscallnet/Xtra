@@ -1204,6 +1204,7 @@ Tap to search everywhere</string>
     <string name="select_media_tab">Select media tab</string>
     <string name="select_storage">Select storage</string>
     <string name="animated_emotes">Animated emotes</string>
+    <string name="pause_replay_animations">Pause chat animations when replay is paused</string>
     <string name="native_animated_emotes">Native animated emotes (experimental)</string>
     <string name="sleep_timer">Sleep timer</string>
     <string name="start">Start</string>

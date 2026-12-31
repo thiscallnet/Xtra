@@ -127,6 +127,7 @@
     <string name="channels">Canali</string>
     <string name="watch_video">Guarda il video completo</string>
     <string name="animated_emotes">Emote animate</string>
+    <string name="pause_replay_animations">Sospendi le animazioni della chat quando la replica è in pausa</string>
     <string name="native_animated_emotes">Emote animate native (sperimentale)</string>
     <string name="sleep_timer">Timer di spegnimento</string>
     <string name="start">Inizia</string>

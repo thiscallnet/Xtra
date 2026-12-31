@@ -51,11 +51,11 @@ internal class AnimatedChatWorkload(
     private var running: Run? = null
 
     private var allowReuse = true
-    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true, share: Boolean = false) {
+    fun start(activity: ChatMessageTextViewTestActivity, reuse: Boolean = true, animate: Boolean = true, share: Boolean? = false) {
         check(running == null)
         allowReuse = reuse
         ChatRenderDiagnostics.snapshotAndReset()
-        running = Run(activity, animate, if (share) SharedSpriteFrames() else null)
+        running = Run(activity, animate, share)
     }
 
     // Called by the instrumentation thread between the two ActivityScenario callbacks.
@@ -64,13 +64,15 @@ internal class AnimatedChatWorkload(
         runCatching { runBlocking { it.reader.finish() } }
     }
 
+    fun setReplayAnimationsPaused(paused: Boolean) = checkNotNull(running).setPaused(paused)
+
     fun stop(readerStatus: Result<String>? = null): String =
         checkNotNull(running).also { running = null }.finish(readerStatus)
 
     private inner class Run(
         private val activity: ChatMessageTextViewTestActivity,
         private val animate: Boolean,
-        private val frames: SharedSpriteFrames?,
+        share: Boolean?,
     ) : Runnable {
         private val mainStartNs = Debug.threadCpuTimeNanos()
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -109,6 +111,12 @@ internal class AnimatedChatWorkload(
             ChatAssetSpec(ChatAssetKey(it), SIZE, SIZE, (28 * activity.resources.displayMetrics.density).toInt())
         }
         private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = animate, messageTextColor = Color.WHITE)
+        // null keeps the production timeline policy. Explicit controls preserve the older A/B tests.
+        private val frames = when (share) {
+            null -> timeline.spriteFrames
+            true -> SharedSpriteFrames()
+            false -> null
+        }
         private var recycled = 0
         private var parentDraws = 0
         private var firstRowsNs = 0L
@@ -132,6 +140,8 @@ internal class AnimatedChatWorkload(
             adapter = timeline
             addRecyclerListener { recycled++ }
         }
+        fun setPaused(paused: Boolean) = timeline.setReplayAnimationsPaused(list, paused)
+
         private val bursts = intArrayOf(1, 2, 1, 8)
         private var batch = 0
         private var appended = 0

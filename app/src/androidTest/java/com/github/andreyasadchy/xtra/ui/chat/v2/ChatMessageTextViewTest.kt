@@ -2402,6 +2402,67 @@ class ChatMessageTextViewTest {
     }
 
     @Test
+    fun replayPauseKeepsRowsBoundAndRespectsAnimationPreferenceOnResume() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        val drawable = RecordingAnimatedDrawable()
+        val repository = ChatAssetRepository(scope, ChatAssetLoader { ChatImageHandle { drawable } })
+        val adapter = ChatTimelineAdapter(repository, 14f, animateGifs = true)
+        val spec = ChatAssetSpec(ChatAssetKey("pause-replay"), 16, 16, 24)
+        val attached = attachView(repository)
+        lateinit var list: RecyclerView
+        try {
+            runOnMain {
+                val host = attached.view.parent as FrameLayout
+                list = RecyclerView(host.context).apply {
+                    itemAnimator = null
+                    layoutManager = LinearLayoutManager(context)
+                }
+                list.adapter = adapter
+                host.addView(list, FrameLayout.LayoutParams(600, 300))
+                adapter.replaceAll(List(60) { row(spec, id = ChatMessageId("message-$it")) })
+            }
+            awaitPreDraw(list)
+            awaitPreDraw(list)
+            runOnMain {
+                assertTrue(drawable.isRunning)
+                val first = list.getChildAt(0) as ChatMessageTextView
+                val text = first.text
+                adapter.setReplayAnimationsPaused(list, true)
+                adapter.setReplayAnimationsPaused(list, true)
+                assertFalse(drawable.isRunning)
+                assertEquals(null, drawable.callback)
+                assertTrue(first.text === text)
+                assertFalse(list.hasPendingAdapterUpdates())
+                list.scrollToPosition(59)
+            }
+            awaitPreDraw(list)
+            runOnMain {
+                assertTrue(list.findViewHolderForAdapterPosition(59) != null)
+                assertFalse(drawable.isRunning)
+                list.scrollToPosition(0)
+            }
+            awaitPreDraw(list)
+            runOnMain {
+                assertFalse(drawable.isRunning)
+                adapter.setReplayAnimationsPaused(list, false)
+                assertTrue(drawable.isRunning)
+                adapter.setReplayAnimationsPaused(list, true)
+                adapter.setAnimateGifs(false)
+                adapter.setReplayAnimationsPaused(list, false)
+                assertFalse(drawable.isRunning)
+                assertEquals(60, adapter.itemCount)
+            }
+        } finally {
+            runOnMain {
+                list.adapter = null
+                (list.parent as? FrameLayout)?.removeView(list)
+            }
+            attached.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun adapterAppliesRuntimeAnimationSettingToReboundRows() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

@@ -438,6 +438,10 @@ class ChatV2RendererController(
         }
     }
 
+    internal fun setReplayAnimationsPaused(paused: Boolean) {
+        adapter.setReplayAnimationsPaused(recyclerView, paused)
+    }
+
     private fun updateRenderingActive(active: Boolean) {
         adapter.renderingActive = active
         for (index in 0 until recyclerView.childCount) {
@@ -507,7 +511,7 @@ class ChatV2RendererController(
                 timelineLineHeightPx = style.emoteHeightPx
                 setEdgePaddingDp(style.edgePaddingDp)
                 setMessageTextSizeSp(style.textSizeSp)
-                setAnimateGifs(style.animateGifs)
+                setAnimateGifs(adapter.animationsEnabled)
             }
         }
         if (latestPublication == null || lifecycleOwner == null) return

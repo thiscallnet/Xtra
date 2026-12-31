@@ -61,6 +61,9 @@ class ChatFrameBenchmark {
     ) {
         val paused = case in setOf(Case.PAUSED_VIDEO, Case.PAUSED, Case.PAUSED_STILL)
         val animate = case == Case.ANIMATED || case == Case.CONTROLS || case == Case.PAUSED
+        val args = InstrumentationRegistry.getArguments()
+        val share = args.getString("chatSharedFrames")?.toBooleanStrict()
+        val pauseAnimations = paused && args.getString("chatPauseAnimations") == "true"
         val chat = if (case == Case.VIDEO || case == Case.PAUSED_VIDEO) null else AnimatedChatWorkload(
             atlas = atlas, textOnly = case == Case.TEXT, stationary = paused,
         )
@@ -94,7 +97,7 @@ class ChatFrameBenchmark {
             })
             player.setMediaItem(MediaItem.fromUri(Uri.fromFile(clip)), 1000)
             player.prepare()
-            chat?.start(activity, animate = animate)
+            chat?.start(activity, animate = animate, share = share)
         }
         lateinit var report: String
         var mainCpu = 0L
@@ -109,6 +112,7 @@ class ChatFrameBenchmark {
             // eat into the fixed playback sample or leave too little media for the controls case.
             check(ready.await(30, TimeUnit.SECONDS)) { "No video frame for $case" }
             if (!paused) scenario.onActivity { player.play() }
+            if (pauseAnimations) scenario.onActivity { chat?.setReplayAnimationsPaused(true) }
             Thread.sleep(1500)
             scenario.onActivity { activity ->
                 check(player.playbackState == Player.STATE_READY && player.isPlaying == !paused) {
@@ -170,7 +174,7 @@ class ChatFrameBenchmark {
             it.getMetric(FrameMetrics.TOTAL_DURATION) >= 0L && it.getMetric(FrameMetrics.DEADLINE) >= 0L
         }
         val late = timed.count { it.getMetric(FrameMetrics.TOTAL_DURATION) > it.getMetric(FrameMetrics.DEADLINE) }
-        Log.i("ChatFrames", "round=$round mode=$case atlas=$atlas hz=$refresh elapsedMs=$elapsed " +
+        Log.i("ChatFrames", "round=$round mode=$case atlas=$atlas share=$share pauseAnimations=$pauseAnimations hz=$refresh elapsedMs=$elapsed " +
             "processMs=$cpu uiUs=${mainCpu / 1000} mediaMs=$position rendered=$rendered drops=$drops " +
             "frames=${windowFrames.size} timed=${timed.size} late=$late lost=$lost " +
             "excluded=${frames.size - windowFrames.size} totalUs=${p95(FrameMetrics.TOTAL_DURATION)} " +

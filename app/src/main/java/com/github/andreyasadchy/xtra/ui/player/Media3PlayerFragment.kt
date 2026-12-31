@@ -599,7 +599,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     override fun getCurrentPosition(): Long? = null
     open fun getCurrentSpeed(): Float? = null
     open fun getCurrentVolume(): Float? = null
-    protected open fun isPlaybackRequested(): Boolean = true
+    internal open fun isPlaybackRequested(): Boolean = true
     open fun playPause() {}
     open fun rewind() {}
     open fun fastForward() {}
