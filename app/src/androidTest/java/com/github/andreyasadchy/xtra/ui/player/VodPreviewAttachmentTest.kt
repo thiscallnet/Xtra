@@ -65,6 +65,9 @@ class VodPreviewAttachmentTest {
                     sourceId = controller.currentMediaItem?.mediaId
                     before > 5_000 && original.vodRequests.usingPreview && controller.isPlaying && sourceId != null
                 }
+                scenario.onActivity {
+                    assertTrue(original.qualities?.singleOrNull()?.url == requireNotNull(original.quality?.url))
+                }
                 val state = runBlocking {
                     (context.applicationContext as XtraApp).xtraModule.playbackPersistence
                         .getPlaybackStatesAndWait().first { it.videoId == id }
@@ -75,7 +78,8 @@ class VodPreviewAttachmentTest {
                 }
                 awaitPlayer("existing session") { player ->
                     assertNotSame(original, model(player))
-                    model(player).vodRequests.usingPreview && controller.currentMediaItem?.mediaId == sourceId &&
+                    model(player).vodRequests.usingPreview && model(player).qualities?.size == 1 &&
+                        controller.currentMediaItem?.mediaId == sourceId &&
                         (player.getCurrentPosition() ?: 0) >= before - 1_000
                 }
                 scenario.onActivity {

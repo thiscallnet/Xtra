@@ -2576,11 +2576,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         refreshOpenQualityDialog()
                         return@launch
                     }
-                    if (catalog != null) {
-                        viewModel.playlistUrl = catalog.first
-                        viewModel.qualities = catalog.second
+                    if (catalog == null) {
+                        // A storyboard cannot tell us which other renditions are playable.
+                        showQualityCatalogError()
+                        return@launch
                     }
-                    // Keep the playable direct options if the master is unavailable.
+                    viewModel.playlistUrl = catalog.first
+                    viewModel.qualities = catalog.second
                     refreshOpenQualityDialog()
                 }
                 return
@@ -5289,8 +5291,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                         source,
                         decodePlaybackQualities(xtraModule.json, requireArguments().getString(KEY_RESTORED_QUALITIES)),
                     ) ?: return
-                    viewModel.qualities = attached.first
-                    viewModel.quality = attached.second
+                    viewModel.qualities = listOf(attached)
+                    viewModel.quality = attached
                     viewModel.updateQualities = false
                     viewModel.restoredQualityBootstrapConsumed = true
                 }
@@ -5376,7 +5378,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 if (selected != null) {
                     viewModel.shouldRetry = true
                     viewModel.playlistUrl = null
-                    viewModel.qualities = qualities
+                    // Only expose the active selection until the picker obtains a real catalog.
+                    viewModel.qualities = listOf(selected)
                     viewModel.updateQualities = false
                     restorePlaybackQuality(qualities)
                     viewModel.quality = selected

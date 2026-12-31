@@ -64,17 +64,16 @@ internal class VodPlaylistRequests {
         type: String?,
         source: String,
         saved: List<VideoQuality>?,
-    ): Pair<List<VideoQuality>, VideoQuality>? {
+    ): VideoQuality? {
         if (current != null) return null
         val inferred = storyboardQualities(preview, type)
         val direct = inferred.firstOrNull { it.url == source }
-        val options = if (direct != null) inferred else saved.orEmpty().filter {
-            it.name != PlaybackContract.AUTO_QUALITY && !it.url.isNullOrBlank()
-        }
-        val selected = direct ?: options.firstOrNull { it.url == source } ?: return null
+        val selected = direct ?: saved.orEmpty().firstOrNull {
+            it.name != PlaybackContract.AUTO_QUALITY && !it.url.isNullOrBlank() && it.url == source
+        } ?: return null
         begin(null, null)
         usingPreview = true
-        return options to selected
+        return selected
     }
 
     fun pickerRequest(): Request? = current?.takeIf { usingPreview && !it.refresh }

@@ -21,7 +21,8 @@ class VodPlaylistRequestsTest {
         assertNull(requests.attachPreview(preview, "archive", "other", null))
         assertNull(requests.pickerRequest())
         val attached = requireNotNull(requests.attachPreview(preview, "archive", source, null))
-        assertEquals("720p60", attached.second.name)
+        assertEquals("720p60", attached.name)
+        assertEquals(source, attached.url)
         assertTrue(requests.usingPreview)
         val picker = requireNotNull(requests.pickerRequest())
         requests.begin(1234) { true }
@@ -39,6 +40,7 @@ class VodPlaylistRequestsTest {
         assertTrue(requests.usingPreview)
         val fallback = requests.begin(initial.position) { true }
         assertTrue(requests.previewQualities(fallback, preview, "archive").isEmpty())
+        assertNull(requests.pickerRequest())
         requests.load(fallback) { error("offline") }
         val retry = requests.begin(fallback.position, requests.retryGuard(fallback))
         assertTrue(requests.previewQualities(retry, preview, "archive").isEmpty())
@@ -46,6 +48,20 @@ class VodPlaylistRequestsTest {
         assertEquals(initial.position, retry.position)
         requests.masterStarted(null)
         assertFalse(requests.usingPreview)
+    }
+
+    @Test fun restoringAnOlderCatalogOnlyAdoptsTheExactPlayingRendition() {
+        val saved = listOf(
+            VideoQuality("auto", url = "master"),
+            VideoQuality("720p60", url = "current"),
+            VideoQuality("1440p60", url = "unavailable"),
+        )
+        val requests = VodPlaylistRequests()
+        assertNull(requests.attachPreview(null, null, "master", saved))
+        assertNull(requests.attachPreview(null, null, "unknown", saved))
+        assertSame(saved[1], requests.attachPreview(null, null, "current", saved))
+        assertTrue(requests.usingPreview)
+        assertTrue(requests.pickerRequest() != null)
     }
 
     @Test fun previewPickerCanSwitchToAutoAndRejectsLateCatalogAfterRefresh() {
