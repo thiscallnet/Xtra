@@ -48,4 +48,8 @@
         <item quantity="one">Önceki abonelik süresi: %d ay</item>
         <item quantity="other">Önceki abonelik süresi: %d ay</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s topluluğa %2$d adet %3$s aboneliği hediye etti.</item>
+        <item quantity="other">%1$s topluluğa %2$d adet %3$s aboneliği hediye etti.</item>
+    </plurals>
 </resources>

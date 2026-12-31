@@ -36,4 +36,7 @@
     <plurals name="user_card_previously_subbed_months">
         <item quantity="other">Pernah berlangganan selama %d bulan</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="other">%1$s menghadiahkan %2$d langganan %3$s kepada komunitas.</item>
+    </plurals>
 </resources>

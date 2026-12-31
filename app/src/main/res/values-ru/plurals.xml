@@ -72,4 +72,10 @@
         <item quantity="many">Прежняя подписка: %d месяцев</item>
         <item quantity="other">Прежняя подписка: %d месяца</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s дарит сообществу %2$d подписку уровня %3$s.</item>
+        <item quantity="few">%1$s дарит сообществу %2$d подписки уровня %3$s.</item>
+        <item quantity="many">%1$s дарит сообществу %2$d подписок уровня %3$s.</item>
+        <item quantity="other">%1$s дарит сообществу %2$d подписок уровня %3$s.</item>
+    </plurals>
 </resources>

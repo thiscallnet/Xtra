@@ -48,4 +48,8 @@
         <item quantity="one">Subscrición anterior de %d mes</item>
         <item quantity="other">Subscrición anterior de %d meses</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s regalou %2$d subscrición de %3$s á comunidade.</item>
+        <item quantity="other">%1$s regalou %2$d subscricións de %3$s á comunidade.</item>
+    </plurals>
 </resources>

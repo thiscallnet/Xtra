@@ -36,4 +36,7 @@
     <plurals name="user_card_previously_subbed_months">
         <item quantity="other">曾訂閱 %d個月</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="other">%1$s 送給社群 %2$d 份 %3$s 訂閱。</item>
+    </plurals>
 </resources>

@@ -72,4 +72,10 @@
         <item quantity="many">Poprzednia subskrypcja: %d miesięcy</item>
         <item quantity="other">Poprzednia subskrypcja: %d miesiąca</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s przekazuje społeczności %2$d subskrypcję na poziomie %3$s.</item>
+        <item quantity="few">%1$s przekazuje społeczności %2$d subskrypcje na poziomie %3$s.</item>
+        <item quantity="many">%1$s przekazuje społeczności %2$d subskrypcji na poziomie %3$s.</item>
+        <item quantity="other">%1$s przekazuje społeczności %2$d subskrypcji na poziomie %3$s.</item>
+    </plurals>
 </resources>

@@ -18,7 +18,7 @@ class ChatColorResolver(
     @ColorInt private val customSecondaryTextColor: Int? = null,
 ) {
     private companion object {
-        const val SECONDARY_TEXT_MIN_CONTRAST = 4.5
+        const val TEXT_MIN_CONTRAST = 4.5
         val HEX_COLOR = Regex("#[0-9a-fA-F]{6}")
         // The input is an eight-bit channel. Reuse the exact same gamma calculation
         // across readability searches instead of evaluating pow for every candidate.
@@ -43,11 +43,11 @@ class ChatColorResolver(
         val key = "${raw.orEmpty()}|${identity.orEmpty()}|$readable|$randomFallback|$neutralFallback|$rowBackground"
         return cache.getOrPut(key) {
             val color = parseColor(raw)?.takeUnless(::isNearWhite) ?: fallbackColor(identity, rowBackground)
-            val readableColor = if (readable) makeReadable(color, rowBackground) else color
-            if (hasContrast(readableColor, rowBackground) && !isNearWhite(readableColor)) {
-                readableColor
+            if (readable) {
+                // A mid-tone background may require an almost white adjusted color.
+                makeReadable(color, rowBackground)
             } else {
-                fallbackColor(identity, rowBackground)
+                color.takeIf { !isNearWhite(it) && hasContrast(it, rowBackground) } ?: fallbackColor(identity, rowBackground)
             }
         }
     }
@@ -118,7 +118,7 @@ class ChatColorResolver(
     }
 
     private fun hasContrast(@ColorInt color: Int, @ColorInt rowBackground: Int): Boolean {
-        return contrastRatio(color, rowBackground) >= 3.0
+        return contrastRatio(color, rowBackground) >= (if (readable) TEXT_MIN_CONTRAST else 3.0)
     }
 
     private fun useDarkText(@ColorInt rowBackground: Int, @ColorInt darkText: Int, @ColorInt lightText: Int): Boolean =
@@ -127,13 +127,13 @@ class ChatColorResolver(
     @ColorInt
     private fun readableSecondaryText(@ColorInt rowBackground: Int, @ColorInt darkText: Int, @ColorInt lightText: Int): Int {
         val preferred = if (useDarkText(rowBackground, darkText, lightText)) darkText else lightText
-        val readable = raiseContrast(preferred, rowBackground, SECONDARY_TEXT_MIN_CONTRAST)
-        if (contrastRatio(readable, rowBackground) >= SECONDARY_TEXT_MIN_CONTRAST) return readable
+        val readable = raiseContrast(preferred, rowBackground, TEXT_MIN_CONTRAST)
+        if (contrastRatio(readable, rowBackground) >= TEXT_MIN_CONTRAST) return readable
 
         val alternative = raiseContrast(
             if (preferred == darkText) lightText else darkText,
             rowBackground,
-            SECONDARY_TEXT_MIN_CONTRAST,
+            TEXT_MIN_CONTRAST,
         )
         return if (contrastRatio(readable, rowBackground) >= contrastRatio(alternative, rowBackground)) readable else alternative
     }

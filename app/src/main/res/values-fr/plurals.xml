@@ -60,4 +60,9 @@
         <item quantity="many">Ancien abonnement de %d mois</item>
         <item quantity="other">Ancien abonnement de %d mois</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s a offert %2$d abonnement de niveau %3$s à la communauté.</item>
+        <item quantity="many">%1$s a offert %2$d abonnements de niveau %3$s à la communauté.</item>
+        <item quantity="other">%1$s a offert %2$d abonnements de niveau %3$s à la communauté.</item>
+    </plurals>
 </resources>

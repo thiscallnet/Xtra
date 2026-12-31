@@ -66,6 +66,9 @@ data class ChatPresentationLabels(
         count?.takeIf { it > 0 }?.let { "gifted $it $tier ${if (it == 1) "Sub" else "Subs"} to the community" }
             ?: "gifted $tier subscriptions to the community"
     },
+    val communityGiftAccessibility: (String, Int, String) -> String = { actor, count, tier ->
+        "$actor gifted $count $tier ${if (count == 1) "subscription" else "subscriptions"} to the community."
+    },
     val subscriptionMonths: (Int) -> String = { months ->
         "$months ${if (months == 1) "month" else "months"}"
     },
@@ -559,8 +562,8 @@ class ChatRowCompiler(
                 val actorAccessibility = if (anonymous) labels.anonymous else legacyActor ?: labels.viewer
                 val semanticAccessibility = when {
                     communityGift && tier != null -> details?.giftCount?.takeIf { it > 0 }?.let {
-                        "$actorAccessibility gifted $it $tier subscriptions to the community."
-                    } ?: "$actorAccessibility gifted $tier subscriptions to the community."
+                        labels.communityGiftAccessibility(actorAccessibility, it, tier)
+                    } ?: "$actorAccessibility ${labels.subscriptionCommunityGift(null, tier)}."
                     gift && tier != null && details?.recipientName != null -> "$actorAccessibility gifted a $tier subscription to ${details.recipientName}."
                     upgrade && tier != null -> "$actorAccessibility upgraded to a paid $tier subscription."
                     primeVisual -> "$actorAccessibility ${labels.subscriptionPrime}."

@@ -33,93 +33,102 @@
             android:background="@drawable/bg_stream_overlay"
             android:gravity="center_vertical"
             android:minHeight="48dp"
-            android:orientation="horizontal"
+            android:orientation="vertical"
             android:paddingStart="4dp"
             android:paddingEnd="4dp"
             android:visibility="visible">
 
-            <ImageButton
-                android:id="@+id/backButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_close"
-                android:padding="12dp"
-                android:src="@drawable/baseline_arrow_back_black_24"
-                app:tint="@android:color/white" />
-
-            <TextView
-                android:id="@+id/multiviewTitle"
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="@string/multiview"
-                android:textAppearance="?attr/textAppearanceTitleSmall"
-                android:textColor="@android:color/white" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/backButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_close"
+                    android:padding="12dp"
+                    android:src="@drawable/baseline_arrow_back_black_24"
+                    app:tint="@android:color/white" />
+
+                <TextView
+                    android:id="@+id/multiviewTitle"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="@string/multiview"
+                    android:textAppearance="?attr/textAppearanceTitleSmall"
+                    android:textColor="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/pipButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_minimize"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_picture_in_picture"
+                    android:visibility="gone"
+                    app:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/chatButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_chat"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_settings_chat"
+                    app:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/addStreamButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_add_stream"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_add"
+                    app:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/layoutButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_layout"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_multiview"
+                    app:tint="@android:color/white" />
+
+                <ImageButton
+                    android:id="@+id/moreButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/multiview_more_options"
+                    android:padding="12dp"
+                    android:src="@drawable/baseline_more_vert_black_24"
+                    app:tint="@android:color/white" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/activeAudio"
-                android:layout_width="0dp"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="8dp"
-                android:layout_weight="1"
+                android:layout_marginHorizontal="12dp"
+                android:paddingBottom="8dp"
+                android:visibility="gone"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:textAppearance="?attr/textAppearanceBodySmall"
                 android:textColor="@android:color/white"
                 tools:text="Audio: channel" />
-
-            <ImageButton
-                android:id="@+id/pipButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_minimize"
-                android:padding="12dp"
-                android:src="@drawable/ic_picture_in_picture"
-                android:visibility="gone"
-                app:tint="@android:color/white" />
-
-            <ImageButton
-                android:id="@+id/chatButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_chat"
-                android:padding="12dp"
-                android:src="@drawable/ic_settings_chat"
-                app:tint="@android:color/white" />
-
-            <ImageButton
-                android:id="@+id/addStreamButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_add_stream"
-                android:padding="12dp"
-                android:src="@drawable/ic_add"
-                app:tint="@android:color/white" />
-
-            <ImageButton
-                android:id="@+id/layoutButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_layout"
-                android:padding="12dp"
-                android:src="@drawable/ic_multiview"
-                app:tint="@android:color/white" />
-
-            <ImageButton
-                android:id="@+id/moreButton"
-                android:layout_width="48dp"
-                android:layout_height="48dp"
-                android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="@string/multiview_more_options"
-                android:padding="12dp"
-                android:src="@drawable/baseline_more_vert_black_24"
-                app:tint="@android:color/white" />
         </LinearLayout>
     </FrameLayout>
 

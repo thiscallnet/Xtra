@@ -96,4 +96,12 @@
         <item quantity="many">مدة الاشتراك السابقة: %d شهرًا</item>
         <item quantity="other">مدة الاشتراك السابقة: %d شهر</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="zero">أهدى %1$s للمجتمع %2$d اشتراك من فئة %3$s.</item>
+        <item quantity="one">أهدى %1$s للمجتمع %2$d اشتراك من فئة %3$s.</item>
+        <item quantity="two">أهدى %1$s للمجتمع %2$d اشتراك من فئة %3$s.</item>
+        <item quantity="few">أهدى %1$s للمجتمع %2$d اشتراكات من فئة %3$s.</item>
+        <item quantity="many">أهدى %1$s للمجتمع %2$d اشتراك من فئة %3$s.</item>
+        <item quantity="other">أهدى %1$s للمجتمع %2$d اشتراك من فئة %3$s.</item>
+    </plurals>
 </resources>

@@ -38,7 +38,7 @@
                 app:iconifiedByDefault="false"
                 app:queryBackground="@android:color/transparent"
                 app:queryHint="@string/search"
-                app:searchIcon="@drawable/baseline_search_black_24" />
+                app:searchIcon="@drawable/ic_search_field" />
         </com.google.android.material.appbar.MaterialToolbar>
 
         <com.google.android.material.tabs.TabLayout

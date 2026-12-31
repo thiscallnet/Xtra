@@ -72,4 +72,10 @@
         <item quantity="many">Dřívější předplatné: %d měsíce</item>
         <item quantity="other">Dřívější předplatné: %d měsíců</item>
     </plurals>
+    <plurals name="chat_accessibility_community_gift">
+        <item quantity="one">%1$s daruje komunitě %2$d předplatné úrovně %3$s.</item>
+        <item quantity="few">%1$s daruje komunitě %2$d předplatná úrovně %3$s.</item>
+        <item quantity="many">%1$s daruje komunitě %2$d předplatných úrovně %3$s.</item>
+        <item quantity="other">%1$s daruje komunitě %2$d předplatných úrovně %3$s.</item>
+    </plurals>
 </resources>
