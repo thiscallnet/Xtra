@@ -6,6 +6,7 @@ import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatCatalogSnapshot
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ChatEmoteScope
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.ScopedEmoteCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.catalog.viewerSendableValues
+import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationCatalog
 import com.github.andreyasadchy.xtra.ui.chat.v2.recommendations.EmoteRecommendationEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,6 +16,33 @@ import org.junit.Test
 class ChatLookupTest {
     private val engine = EmoteRecommendationEngine()
     private val emote = ChatCatalogEmote("Wave", EmojiPickerCatalog.items.first().artwork, ChatAssetProvider.SEVEN_TV, false)
+
+    @Test
+    fun initialLookupPreservesOrderAliasesAndExactPins() {
+        val items = EmojiPickerCatalog.items
+        val mixed = EmoteRecommendationCatalog(listOf(emote.copy(name = "Smile")), items)
+        val scanned = mixed.copy(emojis = items.toList())
+        for (query in listOf(":s", ":SM", ":smile:", ":satisfied", ":+1", ":-1", ":\u017F", ":xyzzy")) {
+            assertEquals(
+                query, engine.recommend(query, "1", scanned, emptyList(), "2"),
+                engine.recommend(query, "1", mixed, emptyList(), "2"),
+            )
+        }
+        val exact = engine.recommend(":SMILE:", "1", mixed, emptyList(), "2").first()
+        assertEquals("smile", exact.emoji?.matchedAlias)
+        assertEquals((0..4).toList(), exact.match.matchedIndexes)
+    }
+
+    @Test
+    fun customCatalogKeepsBestAliasAndStableTies() {
+        val item = EmojiPickerCatalog.items.first().copy(aliases = listOf("foo", "food", "fool"))
+        val other = item.copy(value = EmojiPickerCatalog.items.last().value)
+        val catalog = EmoteRecommendationCatalog(emptyList(), listOf(item, other))
+        val matches = engine.recommend(":fo", "1", catalog, emptyList(), "2")
+        assertEquals(listOf(item.value, other.value), matches.map { it.emoji?.value })
+        assertEquals(listOf("fool", "fool"), matches.map { it.emoji?.matchedAlias })
+        assertEquals("foo", engine.recommend(":foo", "1", catalog, emptyList(), "2").first().emoji?.matchedAlias)
+    }
 
     @Test
     fun sentWordsKeepProviderPriorityCaseCountsAndFirstSeenOrder() {
