@@ -51,9 +51,6 @@ import com.google.android.material.appbar.AppBarLayout
 import kotlinx.coroutines.launch
 import java.util.Collections
 
-internal fun serializeSpeedOptions(items: List<SettingsDragListItem>): String =
-    items.joinToString(",") { "${it.key}:${if (it.enabled) "1" else "0"}" }
-
 internal fun isSettingsAccountConnected(health: AuthHealth): Boolean =
     health == AuthHealth.HEALTHY ||
         health == AuthHealth.UNKNOWN

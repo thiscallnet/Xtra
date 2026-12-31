@@ -8,6 +8,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.NumberPicker
 import android.widget.TextView
@@ -16,6 +17,7 @@ import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.navigation.fragment.NavHostFragment
 import androidx.preference.Preference
+import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import com.github.andreyasadchy.xtra.R
@@ -49,6 +51,63 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class InteractionDialogTest {
+    @Test
+    fun playbackSpeedEditorKeepsOneChoiceAndRepairsHiddenSpeedsOnlyOnSave() {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            lateinit var settings: PlayerButtonSettingsFragment
+            lateinit var dialog: AlertDialog
+            scenario.onActivity { activity ->
+                val host = activity.supportFragmentManager.findFragmentById(R.id.navHostFragment) as NavHostFragment
+                host.navController.navigate(R.id.playerButtonSettingsFragment)
+                host.childFragmentManager.executePendingTransactions()
+                settings = host.childFragmentManager.primaryNavigationFragment as PlayerButtonSettingsFragment
+            }
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val prefs = instrumentation.targetContext.prefs()
+            val originalOptions = prefs.getString(C.SETTINGS_PLAYER_SPEED_OPTIONS, null)
+            val originalList = prefs.getString(C.PLAYER_SPEED_LIST, null)
+            fun checkbox(position: Int): CheckBox {
+                val list = (dialog.window!!.decorView as ViewGroup).descendants.filterIsInstance<RecyclerView>().single()
+                return requireNotNull(list.findViewHolderForAdapterPosition(position)).itemView.findViewById(R.id.checkBox)
+            }
+            try {
+                prefs.edit().putString(C.SETTINGS_PLAYER_SPEED_OPTIONS, "1.375:0,1.0:0")
+                    .putString(C.PLAYER_SPEED_LIST, "").commit()
+                scenario.onActivity { dialog = settings.showSpeedOptionsDialog() }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity {
+                    val custom = checkbox(0)
+                    val normal = checkbox(1)
+                    assertTrue(normal.isChecked)
+                    assertFalse(normal.isEnabled)
+                    assertTrue(custom.isEnabled)
+                    dialog.cancel()
+                    assertEquals("", prefs.getString(C.PLAYER_SPEED_LIST, null))
+                    assertEquals("1.375:0,1.0:0", prefs.getString(C.SETTINGS_PLAYER_SPEED_OPTIONS, null))
+                    dialog = settings.showSpeedOptionsDialog()
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity { checkbox(0).performClick() }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity {
+                    assertTrue(checkbox(1).isEnabled)
+                    checkbox(1).performClick()
+                }
+                instrumentation.waitForIdleSync()
+                scenario.onActivity {
+                    assertFalse(checkbox(0).isEnabled)
+                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                }
+                instrumentation.waitForIdleSync()
+                assertEquals("1.375:1,1.0:0", prefs.getString(C.SETTINGS_PLAYER_SPEED_OPTIONS, null))
+                assertEquals("1.375", prefs.getString(C.PLAYER_SPEED_LIST, null))
+            } finally {
+                prefs.edit().putString(C.SETTINGS_PLAYER_SPEED_OPTIONS, originalOptions)
+                    .putString(C.PLAYER_SPEED_LIST, originalList).commit()
+            }
+        }
+    }
+
     @Test
     fun seekEditorTriesBothDirectionsAndRejectsInvalidCustomValues() {
         ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->

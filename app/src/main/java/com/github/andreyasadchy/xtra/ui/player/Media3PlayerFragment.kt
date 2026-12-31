@@ -121,6 +121,9 @@ import com.github.andreyasadchy.xtra.ui.settings.EXTRA_SETTINGS_HIGHLIGHT_PREFER
 import com.github.andreyasadchy.xtra.ui.settings.SETTINGS_SCREEN_LIVE_CAPTIONS
 import com.github.andreyasadchy.xtra.ui.settings.SETTINGS_SCREEN_PLAYER
 import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
+import com.github.andreyasadchy.xtra.ui.settings.indexOfPlaybackSpeed
+import com.github.andreyasadchy.xtra.ui.settings.parsePlaybackSpeed
+import com.github.andreyasadchy.xtra.ui.settings.playbackSpeedLabels
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import com.github.andreyasadchy.xtra.util.getAlertDialogBuilder
@@ -1575,8 +1578,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     PlayerSettingsDialog.newInstance(
                         type = videoType,
                         speedText = getCurrentSpeed()?.let { speed ->
-                            requireContext().prefs().getString(C.PLAYER_SPEED_LIST, "0.25\n0.5\n0.75\n1.0\n1.25\n1.5\n1.75\n2.0\n3.0\n4.0\n8.0")
-                                ?.split("\n")?.find { it == speed.toString() }
+                            val speeds = speedOptions()
+                            speeds.getOrNull(speeds.indexOfPlaybackSpeed(speed))
                         },
                         vodGames = !viewModel.gamesList.value.isNullOrEmpty()
                     ).show(childFragmentManager, "closeOnPip")
@@ -2649,18 +2652,16 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         onReady()
     }
 
+    private fun speedOptions() = playbackSpeedLabels(requireContext().prefs().getString(C.PLAYER_SPEED_LIST, null))
+
     fun showSpeedDialog() {
-        val speed = getCurrentSpeed()
-        if (speed != null) {
-            val speedList = requireContext().prefs().getString(C.PLAYER_SPEED_LIST, "0.25\n0.5\n0.75\n1.0\n1.25\n1.5\n1.75\n2.0\n3.0\n4.0\n8.0")?.split("\n")
-            if (speedList != null) {
-                RadioButtonDialogFragment.newInstance(
-                    REQUEST_CODE_SPEED,
-                    speedList,
-                    checkedIndex = speedList.indexOf(speed.toString())
-                ).show(childFragmentManager, "closeOnPip")
-            }
-        }
+        val speed = getCurrentSpeed() ?: return
+        val speeds = speedOptions()
+        RadioButtonDialogFragment.newInstance(
+            REQUEST_CODE_SPEED,
+            speeds,
+            checkedIndex = speeds.indexOfPlaybackSpeed(speed)
+        ).show(childFragmentManager, "closeOnPip")
     }
 
     fun showVolumeDialog() {
@@ -5809,13 +5810,10 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 setQualityText()
             }
             REQUEST_CODE_SPEED -> {
-                requireContext().prefs().getString(C.PLAYER_SPEED_LIST, "0.25\n0.5\n0.75\n1.0\n1.25\n1.5\n1.75\n2.0\n3.0\n4.0\n8.0")?.split("\n")?.let { speeds ->
-                    speeds.getOrNull(index)?.toFloatOrNull()?.let { speed ->
-                        setPlaybackSpeed(speed)
-                        requireContext().prefs().edit { putFloat(C.PLAYER_SPEED, speed) }
-                        (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog?)?.setSpeed(speed.toString())
-                    }
-                }
+                val speed = parsePlaybackSpeed(text.toString())?.toFloat() ?: return
+                setPlaybackSpeed(speed)
+                requireContext().prefs().edit { putFloat(C.PLAYER_SPEED, speed) }
+                (childFragmentManager.findFragmentByTag("closeOnPip") as? PlayerSettingsDialog)?.setSpeed(speed.toString())
             }
         }
     }
