@@ -9,6 +9,7 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Trace
+import android.text.Layout
 import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
@@ -1783,7 +1784,7 @@ class PlayerHudLayout @JvmOverloads constructor(
     }
 
     private fun applyMetadataWidth(safe: HudRect) {
-        val compositionWidth = HudLayoutEngine(
+        val widthBudget = HudLayoutEngine(
             density = density,
             rtl = layoutDirection == View.LAYOUT_DIRECTION_RTL,
             television = context.isTelevision(),
@@ -1800,6 +1801,16 @@ class PlayerHudLayout @JvmOverloads constructor(
         } else {
             (avatarParams?.width ?: (40f * density).roundToInt()).toFloat() +
                 (avatarParams?.rightMargin ?: (10f * density).roundToInt())
+        }
+        // Grow only for a title that needs the extra space. Keep the existing
+        // background and tap area for short titles, even on a wide display.
+        val normalWidth = HudDefaultLayout.metadataWidth(orientation) * density
+        val title = findViewById<TextView>(R.id.title)
+        val compositionWidth = if (widthBudget > normalWidth && title.visibility == VISIBLE) {
+            val titleWidth = kotlin.math.ceil(Layout.getDesiredWidth(title.text, title.paint))
+            (titleWidth + horizontalBackgroundPadding + avatarWidth).coerceIn(normalWidth, widthBudget)
+        } else {
+            minOf(normalWidth, widthBudget)
         }
         val textWidth = (compositionWidth - horizontalBackgroundPadding - avatarWidth)
             .coerceAtLeast(40f * density)

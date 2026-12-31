@@ -454,6 +454,23 @@ class HudLayoutEngineTest {
     }
 
     @Test
+    fun `wide titles can use the full row up to the nearest action in either direction`() {
+        for (rtl in listOf(false, true)) {
+            for ((orientation, width) in listOf(HudOrientation.PORTRAIT to 480f, HudOrientation.LANDSCAPE to 780f)) {
+                val safe = HudRect(0f, 0f, width, 340f)
+                val measured = sizes(width, safe.height) + (HudElementId.STREAM_INFO to HudSize(width, 70f))
+                val result = engine(rtl).resolve(safe, orientation, defaultProfile(), measured, live = true)
+                val info = result.first { it.id == HudElementId.STREAM_INFO }.visualRect
+                val actions = result.filter { it.id != HudElementId.STREAM_INFO && it.visualRect.top < info.bottom }
+                val gap = if (rtl) info.left - actions.maxOf { it.visualRect.right }
+                    else actions.minOf { it.visualRect.left } - info.right
+                assertEquals(HudDefaultLayout.SPACING, gap, .01f)
+                assertTrue(info.width > HudDefaultLayout.metadataWidth(orientation))
+            }
+        }
+    }
+
+    @Test
     fun `compact metadata stays clear of packed top end visuals in both directions`() {
         val safe = HudRect(0f, 0f, 360f, 203f)
         val measured = sizes(safe.width, safe.height) +

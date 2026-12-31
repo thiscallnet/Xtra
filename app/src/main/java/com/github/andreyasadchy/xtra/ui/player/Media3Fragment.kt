@@ -498,7 +498,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var renderedDurationMs = Long.MIN_VALUE
     private var renderedPlaybackChrome: PlaybackChromeState? = null
     private val bufferHealth = LiveBufferHealthDisplay(
-        isRewinding = ::isLiveRewindActiveOrSwitching,
         alternate = { viewModel.controlledVaftActive },
     )
     private var playbackTroubleshooterJob: Job? = null
@@ -4235,7 +4234,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     override fun updateProgress() {
         val currentPlayer = player
-        bufferHealth.update(currentPlayer, binding.playerControls, live = videoType == STREAM)
+        bufferHealth.update(
+            currentPlayer, binding.playerControls,
+            live = canShowLiveBufferHealth(),
+            recording = liveBufferRecording(),
+        )
         if (isLiveRewindAvailable()) {
             updateLiveRewindProgress()
             return
@@ -4251,6 +4254,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                 progressBar.setBufferedPosition(currentPlayer?.bufferedPosition ?: 0L)
             }
             root.removeCallbacks(updateProgressAction)
+            // Without the rewind ticker, a paused stream still falls farther behind live.
+            if (videoType == STREAM && currentPlayer != null && !currentPlayer.playWhenReady &&
+                currentPlayer.playbackState == Player.STATE_READY
+            ) {
+                root.postDelayed(updateProgressAction, 1_000L)
+                return
+            }
             if (currentPlayer?.playWhenReady != true ||
                 (!currentPlayer.isPlaying && currentPlayer.playbackState != Player.STATE_BUFFERING)
             ) return

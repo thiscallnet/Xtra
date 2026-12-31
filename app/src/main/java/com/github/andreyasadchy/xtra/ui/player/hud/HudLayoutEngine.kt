@@ -109,7 +109,7 @@ class HudLayoutEngine(
         availability: Set<HudElementId>,
         live: Boolean = false,
     ): Float {
-        val maxWidth = (if (orientation == HudOrientation.PORTRAIT) 280f else 420f) * density
+        val normalWidth = HudDefaultLayout.metadataWidth(orientation) * density
         // A sparse CUSTOM profile still inherits the current responsive
         // placement for metadata. Only a profile that explicitly moved or
         // resized metadata may opt out of the top-end reservation; otherwise
@@ -117,7 +117,7 @@ class HudLayoutEngine(
         // packed Quality/Captions/More row.
         val metadataExplicitlyCustomized = profile.mode == HudProfileMode.CUSTOM &&
             profile.placements[HudElementId.STREAM_INFO]?.useDefaultMetadataWidth == false
-        if (metadataExplicitlyCustomized) return maxWidth.coerceAtMost(safeRect.width)
+        if (metadataExplicitlyCustomized) return normalWidth.coerceAtMost(safeRect.width)
 
         val compact = safeRect.height < 260f * density
         val edge = if (television) {
@@ -162,7 +162,7 @@ class HudLayoutEngine(
             .coerceAtLeast(0f)
         // The measured composition is scaled again when the frame is placed.
         val scale = HudScale.effective(profile.globalScale, 1f).coerceAtLeast(1f)
-        return maxWidth.coerceAtMost(widthBudget / scale).coerceAtMost(safeRect.width)
+        return (widthBudget / scale).coerceAtMost(safeRect.width)
     }
 
     fun resolve(

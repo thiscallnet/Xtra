@@ -4,6 +4,9 @@ object HudDefaultLayout {
     const val NORMAL_EDGE_PADDING = 12f
     const val TV_EDGE_PADDING = 48f
     const val SPACING = 4f
+    fun metadataWidth(orientation: HudOrientation): Float =
+        if (orientation == HudOrientation.PORTRAIT) 280f else 420f
+
     const val COMPACT_HORIZONTAL_PADDING = 4f
     const val COMPACT_VERTICAL_PADDING = 4f
     const val COMPACT_BOTTOM_VISUAL_CLEARANCE = 8f

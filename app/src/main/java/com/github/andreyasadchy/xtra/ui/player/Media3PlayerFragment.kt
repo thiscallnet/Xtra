@@ -447,6 +447,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
     protected fun isLiveRewindSourceTransitioning(): Boolean =
         liveRewindSwitchJob?.isActive == true || liveRewindSwitching || liveRewindStateSyncPending
 
+    protected fun canShowLiveBufferHealth(): Boolean =
+        videoType == STREAM && !liveRewindStreamOffline && !liveRewindReturningLive &&
+            !isLiveRewindSourceTransitioning()
+
+    protected fun liveBufferRecording(): LiveRewindVod? =
+        liveRewindVod?.takeIf { isLiveRewindRecording() }
+
     protected open fun onLiveRewindSourceSettled() {}
 
     protected fun onExplicitQualitySelection() {
@@ -4338,7 +4345,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         liveRewindTickerJob = viewLifecycleOwner.lifecycleScope.launch {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (isActive) {
-                    updateLiveRewindProgress()
+                    // Refresh both the clock and the buffer / delay reading while the HUD is visible.
+                    updateProgress()
                     delay(500L)
                 }
             }
@@ -4414,19 +4422,19 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
 
     private fun setLiveIndicatorVisible(visible: Boolean, atLiveEdge: Boolean = true) {
         val timeView: TextView = _binding?.playerControls?.liveTimeGroup ?: return
-        val muted = visible && !atLiveEdge
+        val behindLive = visible && !atLiveEdge
         if ((timeView.compoundDrawablesRelative[0] != null) == visible &&
-            (timeView.tag == LIVE_DOT_MUTED_TAG) == muted
+            (timeView.tag == LIVE_DOT_BEHIND_TAG) == behindLive
         ) return
 
         val indicator = if (visible) {
             timeView.context.getDrawable(R.drawable.bg_game_viewer_dot)?.mutate()?.also {
-                if (muted) it.setTint(0x99FFFFFF.toInt())
+                if (behindLive) it.setTint(Color.WHITE)
             }
         } else {
             null
         }
-        timeView.tag = if (muted) LIVE_DOT_MUTED_TAG else null
+        timeView.tag = if (behindLive) LIVE_DOT_BEHIND_TAG else null
         timeView.setCompoundDrawablesRelativeWithIntrinsicBounds(indicator, null, null, null)
         timeView.compoundDrawablePadding = if (visible) {
             (4f * timeView.resources.displayMetrics.density).roundToInt()
@@ -4452,7 +4460,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         val timeView = binding.playerControls.liveTimeGroup
         val wasVisible = timeView.isVisible
         val timeText = getString(R.string.player_live_position, uptime, getString(R.string.player_live))
-        setLiveIndicatorVisible(isPlaybackRequested())
+        setLiveIndicatorVisible(visible = true, atLiveEdge = isPlaybackRequested())
         timeView.visibility = View.VISIBLE
         timeView.text = timeText
         timeView.contentDescription = getString(R.string.player_uptime, timeText)
@@ -4587,7 +4595,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
             timeDescription = timeDescription,
             timeActionable = timeActionable,
             // The dot marks a live stream. It is red at the live edge and
-            // muted while paused or behind live.
+            // white while paused or behind live.
             liveIndicatorVisible = !liveRewindStreamOffline &&
                 !liveRewindSwitching &&
                 !liveRewindReturningLive,
@@ -5951,7 +5959,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
 
     companion object {
         private const val CHAT_RULES_DIALOG_TAG = "playerChatRules"
-        private const val LIVE_DOT_MUTED_TAG = "live_dot_muted"
+        private const val LIVE_DOT_BEHIND_TAG = "live_dot_behind"
         // A 16:9 video takes 56% of this window, leaving the rest for compact chat.
         private val PIP_CHAT_ASPECT_RATIO = Rational(1, 1)
         private const val CONTROLLER_ANIMATION_DURATION_MS = 250L
