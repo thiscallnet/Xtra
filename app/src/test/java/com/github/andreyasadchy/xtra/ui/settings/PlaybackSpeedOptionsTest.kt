@@ -29,6 +29,16 @@ class PlaybackSpeedOptionsTest {
     }
 
     @Test
+    fun currentSpeedMatchesMedia3PrecisionWithoutChangingLegacyLabels() {
+        val speeds = playbackSpeedLabels("0.75\n1.3333333333333333")
+        val current = (4.0 / 3.0).toFloat()
+        assertEquals(1, speeds.indexOfPlaybackSpeed(current))
+        assertEquals("1.3333333333333333", speeds[1])
+        assertEquals(-1, speeds.indexOfPlaybackSpeed(1f))
+        assertEquals(2, (speeds + current.toString()).indexOfPlaybackSpeed(current))
+    }
+
+    @Test
     fun acceptsDecimalCommaButRejectsUnplayableSpeeds() {
         assertEquals(1.375, parsePlaybackSpeed("1,375")!!, 0.0)
         for (invalid in listOf("", "0", "1e-100", "-1", "16.000001", "NaN", "Infinity", "1,5.0")) {

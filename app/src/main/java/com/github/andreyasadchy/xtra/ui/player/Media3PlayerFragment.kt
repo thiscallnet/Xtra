@@ -121,6 +121,7 @@ import com.github.andreyasadchy.xtra.ui.settings.EXTRA_SETTINGS_HIGHLIGHT_PREFER
 import com.github.andreyasadchy.xtra.ui.settings.SETTINGS_SCREEN_LIVE_CAPTIONS
 import com.github.andreyasadchy.xtra.ui.settings.SETTINGS_SCREEN_PLAYER
 import com.github.andreyasadchy.xtra.ui.settings.SettingsActivity
+import com.github.andreyasadchy.xtra.ui.settings.indexOfPlaybackSpeed
 import com.github.andreyasadchy.xtra.ui.settings.parsePlaybackSpeed
 import com.github.andreyasadchy.xtra.ui.settings.playbackSpeedLabels
 import com.github.andreyasadchy.xtra.util.C
@@ -1577,7 +1578,8 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                     PlayerSettingsDialog.newInstance(
                         type = videoType,
                         speedText = getCurrentSpeed()?.let { speed ->
-                            speedOptions().find { it == speed.toString() }
+                            val speeds = speedOptions()
+                            speeds.getOrNull(speeds.indexOfPlaybackSpeed(speed))
                         },
                         vodGames = !viewModel.gamesList.value.isNullOrEmpty()
                     ).show(childFragmentManager, "closeOnPip")
@@ -2658,7 +2660,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         RadioButtonDialogFragment.newInstance(
             REQUEST_CODE_SPEED,
             speeds,
-            checkedIndex = speeds.indexOf(speed.toString())
+            checkedIndex = speeds.indexOfPlaybackSpeed(speed)
         ).show(childFragmentManager, "closeOnPip")
     }
 

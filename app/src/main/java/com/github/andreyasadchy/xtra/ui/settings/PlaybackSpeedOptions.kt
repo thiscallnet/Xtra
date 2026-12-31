@@ -13,6 +13,12 @@ internal fun playbackSpeedLabels(stored: String?): List<String> {
         .toList().ifEmpty { listOf("1.0") }
 }
 
+internal fun List<String>.indexOfPlaybackSpeed(speed: Float): Int {
+    // Older settings can store more precision than Media3. Prefer an exact label if two rows round alike.
+    val exact = indexOf(speed.toString())
+    return if (exact >= 0) exact else indexOfFirst { parsePlaybackSpeed(it)?.toFloat() == speed }
+}
+
 internal fun speedOptionItems(stored: String?): MutableList<SettingsDragListItem> {
     val items = (stored ?: DEFAULT_SPEEDS).split(',').mapNotNull { entry ->
         val speed = parsePlaybackSpeed(entry.substringBefore(':')) ?: return@mapNotNull null
