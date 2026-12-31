@@ -24,11 +24,12 @@ internal class PlaylistRequest<T>(load: ((Call) -> Unit) -> T) {
         if (task.cancel(true)) call?.cancel()
     }
 
-    fun await(): T? = try {
-        task.get(750, TimeUnit.MILLISECONDS)
+    fun await(timeoutMs: Long = 750, onTimeout: (() -> Unit)? = null): T? = try {
+        task.get(timeoutMs, TimeUnit.MILLISECONDS)
     } catch (_: InterruptedException) {
         throw InterruptedIOException()
     } catch (_: TimeoutException) {
+        onTimeout?.invoke()
         null
     } catch (_: ExecutionException) {
         null

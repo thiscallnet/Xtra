@@ -8,6 +8,21 @@ import org.junit.Test
 @SdkSuppress(minSdkVersion = 31)
 class VideoPipelineProbeTest {
     @Test
+    fun submissionGapKeepsFirstDequeueAndIgnoresStartupAndFlush() {
+        val gaps = SubmissionGaps()
+        gaps.submit(1)
+        repeat(4) { gaps.submit(100_000_000L + it * 1_000_000L) }
+        gaps.output(104_000_000)
+        gaps.render(109_000_000)
+        gaps.output(110_000_000)
+        gaps.render(121_000_000)
+        gaps.submit(124_000_000)
+        gaps.reset()
+        gaps.submit(999_000_000)
+        assertTrue(gaps.report(), gaps.report().contains("steadyGapUs=21000 firstDequeueUs=1000 maxRenderIntervalUs=12000"))
+    }
+
+    @Test
     fun teardownCannotCompletePendingInputsOrExtendStageCounters() {
         val probe = VideoPipelineProbe()
         probe.queued(10, 1_000_000)

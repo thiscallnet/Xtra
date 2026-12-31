@@ -1,5 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import android.media.AudioTrack
+import android.os.Build
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
@@ -7,7 +9,31 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
 
 /** Playback-thread observations only. Never poll the sink outside the player's own calls. */
-internal class StartupAudioClock(private val targetMs: Int, private val thresholdMs: Int? = null) {
+internal class StartupAudioClock(
+    private val targetMs: Int,
+    private val thresholdMs: Int? = null,
+    private val restore: Boolean = false,
+) {
+    @Volatile private var pending: AudioTrack? = null
+    @Volatile private var underrun = false
+    private var restoredNs = 0L
+    private var restoredFrames = 0
+    private var reason = "none"
+
+    // Analytics runs on the application thread. Only touch the track on the playback thread.
+    fun underrun() { underrun = true }
+
+    private fun restoreOnce() {
+        val track = pending ?: return
+        if (Build.VERSION.SDK_INT < 31 || (movingNs == 0L && !underrun)) return
+        pending = null
+        reason = if (underrun) "underrun" else "moving"
+        track.setStartThresholdInFrames(initial)
+        restoredNs = System.nanoTime()
+        restoredFrames = track.startThresholdInFrames
+        check(restoredFrames == initial && track.bufferCapacityInFrames == capacity && track.bufferSizeInFrames == size)
+    }
+
     private var playNs = 0L
     private var writeNs = 0L
     private var positionUs = AudioSink.CURRENT_POSITION_NOT_SET
@@ -36,6 +62,7 @@ internal class StartupAudioClock(private val targetMs: Int, private val threshol
                 }
                 actual = track.startThresholdInFrames
                 check(track.bufferCapacityInFrames == capacity && track.bufferSizeInFrames == size)
+                if (restore && actual != initial) pending = track
                 track
             } catch (failure: Throwable) {
                 track.release()
@@ -60,6 +87,7 @@ internal class StartupAudioClock(private val targetMs: Int, private val threshol
         }
 
         override fun handleBuffer(buffer: ByteBuffer, presentationTimeUs: Long, encodedAccessUnitCount: Int): Boolean {
+            if (restore && underrun) restoreOnce()
             val before = buffer.position()
             val result = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
             if (writeNs == 0L && buffer.position() > before) {
@@ -75,7 +103,13 @@ internal class StartupAudioClock(private val targetMs: Int, private val threshol
                 if (positionUs == AudioSink.CURRENT_POSITION_NOT_SET) positionUs = value
                 else if (value > positionUs) movingNs = System.nanoTime()
             }
+            if (restore) restoreOnce()
             return value
+        }
+
+        override fun flush() {
+            pending = null
+            super.flush()
         }
     }
 
@@ -84,7 +118,9 @@ internal class StartupAudioClock(private val targetMs: Int, private val threshol
         " audioConsumedNs=$writeNs audioMovingNs=$movingNs" +
         (thresholdMs?.let {
             check(tracks == 1 && actual > 0 && movingNs > 0L) { "Unconfirmed audio startup" }
+            check(!restore || actual == initial || restoredNs != 0L) { "Unconfirmed threshold restore" }
             " thresholdMs=$it capacityFrames=$capacity sizeFrames=$size rate=$rate" +
-                " initialFrames=$initial startFrames=$actual"
+                " initialFrames=$initial startFrames=$actual restore=$restore restoredNs=$restoredNs" +
+                " restoredFrames=$restoredFrames restoreReason=$reason"
         } ?: "")
 }
