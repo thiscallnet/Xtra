@@ -76,6 +76,11 @@ generated outputs. Use a normal build for linked inputs, new modules,
 custom relative dependencies or changes to the build layout. The mirror
 is a local copy of those inputs, so use it only on a trusted machine.
 
+Until a worktree has a persistent APK, its initial scan overlaps up to four
+file reads before Gradle starts. Subsequent builds, the mirror scan and the
+final source check read files serially. Every scan still compares file
+contents. Use `-MaxWorkers 1` to keep all reads serial.
+
 Only the Apk stage supports this option. After a successful build and input
 recheck, use `build\persistent\app-debug.apk` in the calling worktree.
 A failed build leaves any previous APK in place. Normal APK paths and
