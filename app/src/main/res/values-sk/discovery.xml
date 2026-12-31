@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Všetky</string>
+    <string name="search_all_empty">Nič sa nenašlo</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Použiť filtre</string>
+    <string name="search_drops_filter_button">Filtrovať podľa Drops</string>
+    <string name="search_drops_filter_empty">Nenašli sa žiadne zodpovedajúce Drops</string>
+    <string name="search_drops_filter_hint">Hľadať kampane a odmeny</string>
+    <string name="search_drops_filter_select">Vybrať filter Drops</string>
+    <string name="search_drops_filter_summary">Vyberte jednu alebo viac odmien. Zobrazia sa iba kanály, na ktorých môžete pokročiť v ich získavaní.</string>
+    <string name="search_drops_filter_title">Filtrovať streamy podľa Drops</string>
+    <string name="search_empty_try_all">Tu sa nič nenašlo.
+Ťuknutím vyhľadáte všade</string>
+    <string name="search_history_category">Kategória</string>
+    <string name="search_history_channel">Kanál</string>
+    <string name="search_history_clear">Vymazať</string>
+    <string name="search_history_cleared">Nedávno otvorené položky boli vymazané</string>
+    <string name="search_history_matches">Nedávne</string>
+    <string name="search_history_removed">Odstránené: %s</string>
+    <string name="search_history_undo">Vrátiť späť</string>
+    <string name="search_history_video">Video</string>
+    <string name="search_landing_summary">Vyhľadajte živé vysielania, kanály, videá a hry.</string>
+    <string name="search_landing_title">Objavujte Twitch</string>
+    <string name="search_recent_searches">Nedávno otvorené</string>
+    <string name="search_section_categories">Kategórie</string>
+    <string name="search_section_following">Sledované</string>
+    <string name="search_section_recent">Nedávne</string>
+    <string name="search_section_streams">Živé vysielania</string>
+    <string name="search_section_videos">Videá</string>
+    <string name="search_see_all">Zobraziť všetky</string>
+    <string name="search_show_categories">Zobraziť kategórie vyhľadávania</string>
+    <string name="search_show_categories_summary">Pod vyhľadávacím poľom sa zobrazia karty videí, streamov, kanálov a hier. Vyhľadávanie sa vždy začína na karte Všetky.</string>
+
+    <string name="drops_search_hint">Hľadať Drops</string>
+    <string name="drops_search_no_matches">Vyhľadávaniu nezodpovedajú žiadne Drops</string>
+
+    <string name="following_categories_empty">Začnite sledovať kategórie v časti Prehľadávať a uvidíte ich tu.</string>
+
+    <string name="player_chat_rules">Pravidlá chatu</string>
+    <string name="player_chat_rules_acknowledge">Rozumiem</string>
+    <string name="player_chat_rules_close">Zavrieť pravidlá chatu</string>
+    <string name="player_chat_rules_empty">Tento kanál nemá nastavené pravidlá chatu.</string>
+    <string name="player_chat_rules_load_failed">Pravidlá chatu sa nepodarilo načítať.</string>
+    <string name="player_chat_rules_loading">Načítavajú sa pravidlá chatu…</string>
+    <string name="player_chat_rules_retry">Skúsiť znova</string>
+
+    <string name="chat_anonymous_mode_accessibility">Anonymný režim je zapnutý. Odosielanie správ je vypnuté.</string>
+    <string name="chat_anonymous_mode_hint">Anonymný režim je zapnutý</string>
+    <string name="chat_anonymous_send_blocked">Ak chcete odoslať správu do chatu, vypnite anonymný režim.</string>
+    <string name="chat_command_help_close">Zavrieť</string>
+    <string name="chat_pinned_mentions_undo">Vrátiť späť</string>
+</resources>

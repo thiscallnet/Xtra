@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">所有</string>
+    <string name="search_all_empty">未找到结果</string>
+    <string name="search_drops_filter">掉宝：%s</string>
+    <string name="search_drops_filter_apply">应用筛选条件</string>
+    <string name="search_drops_filter_button">按掉宝筛选</string>
+    <string name="search_drops_filter_empty">未找到匹配的掉宝</string>
+    <string name="search_drops_filter_hint">搜索活动和奖励</string>
+    <string name="search_drops_filter_select">选择掉宝筛选条件</string>
+    <string name="search_drops_filter_summary">选择一项或多项奖励。仅显示可推进相应奖励进度的频道。</string>
+    <string name="search_drops_filter_title">按掉宝筛选直播</string>
+    <string name="search_empty_try_all">这里没有结果。
+点按以搜索全部内容</string>
+    <string name="search_history_category">类别</string>
+    <string name="search_history_channel">频道</string>
+    <string name="search_history_clear">清空</string>
+    <string name="search_history_cleared">已清空最近打开的项目</string>
+    <string name="search_history_matches">最近</string>
+    <string name="search_history_removed">已移除 %s</string>
+    <string name="search_history_undo">撤销</string>
+    <string name="search_history_video">视频</string>
+    <string name="search_landing_summary">搜索直播、频道、视频和游戏。</string>
+    <string name="search_landing_title">探索 Twitch</string>
+    <string name="search_recent_searches">最近打开</string>
+    <string name="search_section_categories">分类</string>
+    <string name="search_section_following">关注</string>
+    <string name="search_section_recent">最近</string>
+    <string name="search_section_streams">直播</string>
+    <string name="search_section_videos">视频</string>
+    <string name="search_see_all">查看全部</string>
+    <string name="search_show_categories">显示搜索分类</string>
+    <string name="search_show_categories_summary">在搜索栏下方显示视频、直播、频道和游戏标签页。搜索始终从“所有”开始。</string>
+
+    <string name="drops_search_hint">搜索掉宝</string>
+    <string name="drops_search_no_matches">没有符合搜索条件的掉宝</string>
+
+    <string name="following_categories_empty">在“浏览”中关注分类，即可在此查看。</string>
+
+    <string name="player_chat_rules">聊天规则</string>
+    <string name="player_chat_rules_acknowledge">知道了</string>
+    <string name="player_chat_rules_close">关闭聊天规则</string>
+    <string name="player_chat_rules_empty">此频道尚未设置聊天规则。</string>
+    <string name="player_chat_rules_load_failed">无法加载聊天规则。</string>
+    <string name="player_chat_rules_loading">正在加载聊天规则…</string>
+    <string name="player_chat_rules_retry">重试</string>
+
+    <string name="chat_anonymous_mode_accessibility">已开启匿名模式。无法发送消息。</string>
+    <string name="chat_anonymous_mode_hint">已开启匿名模式</string>
+    <string name="chat_anonymous_send_blocked">关闭匿名模式即可发送聊天消息。</string>
+    <string name="chat_command_help_close">关闭</string>
+    <string name="chat_pinned_mentions_undo">撤销</string>
+</resources>

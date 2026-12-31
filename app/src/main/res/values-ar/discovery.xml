@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">الكل</string>
+    <string name="search_all_empty">لم يتم العثور على نتائج</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">تطبيق الفلاتر</string>
+    <string name="search_drops_filter_button">تصفية حسب Drops</string>
+    <string name="search_drops_filter_empty">لم يتم العثور على Drops مطابقة</string>
+    <string name="search_drops_filter_hint">ابحث في الحملات والمكافآت</string>
+    <string name="search_drops_filter_select">اختر فلتر Drops</string>
+    <string name="search_drops_filter_summary">اختر مكافأة واحدة أو أكثر. ستظهر فقط القنوات التي تتيح لك إحراز تقدم نحو هذه المكافآت.</string>
+    <string name="search_drops_filter_title">تصفية البث حسب Drops</string>
+    <string name="search_empty_try_all">لا نتائج هنا.
+اضغط للبحث في كل الأقسام</string>
+    <string name="search_history_category">الفئة</string>
+    <string name="search_history_channel">قناة</string>
+    <string name="search_history_clear">مسح</string>
+    <string name="search_history_cleared">تم مسح العناصر المفتوحة مؤخرًا</string>
+    <string name="search_history_matches">الأخيرة</string>
+    <string name="search_history_removed">تمت إزالة %s</string>
+    <string name="search_history_undo">تراجع</string>
+    <string name="search_history_video">فيديو</string>
+    <string name="search_landing_summary">ابحث عن بث مباشر وقنوات وفيديوهات وألعاب.</string>
+    <string name="search_landing_title">استكشف Twitch</string>
+    <string name="search_recent_searches">المفتوحة مؤخرًا</string>
+    <string name="search_section_categories">الفئات</string>
+    <string name="search_section_following">المُتابَعين</string>
+    <string name="search_section_recent">الأخيرة</string>
+    <string name="search_section_streams">البث المباشر</string>
+    <string name="search_section_videos">الفيديوهات</string>
+    <string name="search_see_all">عرض الكل</string>
+    <string name="search_show_categories">إظهار فئات البحث</string>
+    <string name="search_show_categories_summary">اعرض علامات تبويب الفيديوهات والبث والقنوات والألعاب أسفل شريط البحث. يبدأ البحث دائمًا من «الكل».</string>
+
+    <string name="drops_search_hint">البحث في Drops</string>
+    <string name="drops_search_no_matches">لا توجد Drops تطابق بحثك</string>
+
+    <string name="following_categories_empty">تابع الفئات في قسم التصفح لتظهر هنا.</string>
+
+    <string name="player_chat_rules">قواعد الدردشة</string>
+    <string name="player_chat_rules_acknowledge">حسنًا، فهمت</string>
+    <string name="player_chat_rules_close">إغلاق قواعد الدردشة</string>
+    <string name="player_chat_rules_empty">لم تحدد هذه القناة قواعد للدردشة.</string>
+    <string name="player_chat_rules_load_failed">تعذّر تحميل قواعد الدردشة.</string>
+    <string name="player_chat_rules_loading">جارٍ تحميل قواعد الدردشة…</string>
+    <string name="player_chat_rules_retry">إعادة المحاولة</string>
+
+    <string name="chat_anonymous_mode_accessibility">وضع التخفي مفعّل. إرسال الرسائل معطّل.</string>
+    <string name="chat_anonymous_mode_hint">وضع التخفي مفعّل</string>
+    <string name="chat_anonymous_send_blocked">أوقف وضع التخفي لإرسال رسالة في الدردشة.</string>
+    <string name="chat_command_help_close">إغلاق</string>
+    <string name="chat_pinned_mentions_undo">تراجع</string>
+</resources>

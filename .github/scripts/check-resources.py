@@ -85,11 +85,7 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_http_proxy_route_token_summary",
     "settings_http_proxy_route_multivariant_summary",
     "settings_http_proxy_route_media_summary",
-    # Anonymous chat mode currently ships with English copy until its new
-    # settings and chat labels are reviewed and localized.
-    "chat_anonymous_mode_hint",
-    "chat_anonymous_mode_accessibility",
-    "chat_anonymous_send_blocked",
+    # Anonymous mode settings and profile copy still use the English fallback.
     "anonymous_mode",
     "anonymous_mode_summary",
     "anonymous_mode_profile_description",
@@ -180,11 +176,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_ui_style",
     "settings_ui_style_classic",
     "settings_ui_style_expressive",
-    # Search landing copy ships in English until the new unified entry screen
-    # is reviewed and localized.
-    "search_landing_title",
-    "search_landing_summary",
-    "search_recent_searches",
     "add_emoji_to_favorites",
     "remove_emoji_from_favorites",
     "added_emoji_to_favorites",
@@ -201,8 +192,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     # Drops progress settings ship with the default English wording until their
     # translations are reviewed by native speakers.
     "drops_show_summary",
-    # Following categories empty-state copy uses the default English wording until translated.
-    "following_categories_empty",
     # Saved page empty-state copy ships with the default English wording until translated.
     "bookmarks_empty",
     "downloads_empty",
@@ -302,36 +291,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "diagnostics_entry_expand",
     "diagnostics_entry_collapse",
     "diagnostics_copied",
-    # Search overhaul copy stays English until native speakers review it.
-    "search_history_channel",
-    "search_history_video",
-    "search_all",
-    "search_show_categories",
-    "search_show_categories_summary",
-    "search_section_streams",
-    "search_section_videos",
-    "search_section_recent",
-    "search_section_following",
-    "search_section_categories",
-    "search_see_all",
-    "search_empty_try_all",
-    "search_all_empty",
-    "search_history_category",
-    "search_history_clear",
-    "search_history_cleared",
-    "search_history_removed",
-    "search_history_undo",
-    "search_history_matches",
-    "search_drops_filter",
-    "search_drops_filter_button",
-    "search_drops_filter_title",
-    "search_drops_filter_summary",
-    "search_drops_filter_hint",
-    "search_drops_filter_empty",
-    "search_drops_filter_select",
-    "search_drops_filter_apply",
-    "drops_search_hint",
-    "drops_search_no_matches",
     "stream_drops_available_summary",
     "stream_drops_campaign_image",
     "stream_drops_filter",
@@ -825,15 +784,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "settings_diagnostics_page_summary",
     "settings_help_about",
     "settings_help_about_summary",
-    # Player chat rules use default English copy until the dialog is reviewed
-    # by native speakers.
-    "player_chat_rules",
-    "player_chat_rules_loading",
-    "player_chat_rules_empty",
-    "player_chat_rules_load_failed",
-    "player_chat_rules_retry",
-    "player_chat_rules_close",
-    "player_chat_rules_acknowledge",
     "settings_network_proxy",
     "settings_network_proxy_summary",
     "settings_section_advanced_tools",
@@ -871,7 +821,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "chat_command_help_unavailable_note",
     "chat_command_moderator_required",
     "chat_command_moderator_confirmation_required",
-    "chat_command_help_close",
     "chat_command_help_use_composer",
     "chat_mod_action_ban",
     "chat_mod_action_timeout",
@@ -959,7 +908,6 @@ INTENTIONAL_FALLBACK_RESOURCES = {
     "chat_pinned_mention_dismiss_from",
     "chat_pinned_mention_dismissed",
     "chat_pinned_mentions_seen",
-    "chat_pinned_mentions_undo",
 }
 
 

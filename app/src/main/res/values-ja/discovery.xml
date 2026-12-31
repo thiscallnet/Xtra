@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">すべて</string>
+    <string name="search_all_empty">見つかりませんでした</string>
+    <string name="search_drops_filter">Drops：%s</string>
+    <string name="search_drops_filter_apply">フィルターを適用</string>
+    <string name="search_drops_filter_button">Dropsで絞り込む</string>
+    <string name="search_drops_filter_empty">該当するDropsはありません</string>
+    <string name="search_drops_filter_hint">キャンペーンと報酬を検索</string>
+    <string name="search_drops_filter_select">Dropsフィルターを選択</string>
+    <string name="search_drops_filter_summary">報酬を1つ以上選択してください。その報酬の獲得に向けて進行度を上げられるチャンネルのみ表示されます。</string>
+    <string name="search_drops_filter_title">Dropsで配信を絞り込む</string>
+    <string name="search_empty_try_all">ここには結果がありません。
+タップしてすべてを検索</string>
+    <string name="search_history_category">カテゴリ</string>
+    <string name="search_history_channel">チャンネル</string>
+    <string name="search_history_clear">消去</string>
+    <string name="search_history_cleared">最近開いた項目を消去しました</string>
+    <string name="search_history_matches">最近</string>
+    <string name="search_history_removed">%sを削除しました</string>
+    <string name="search_history_undo">元に戻す</string>
+    <string name="search_history_video">動画</string>
+    <string name="search_landing_summary">ライブ配信、チャンネル、動画、ゲームを検索できます。</string>
+    <string name="search_landing_title">Twitchを探索</string>
+    <string name="search_recent_searches">最近開いた項目</string>
+    <string name="search_section_categories">カテゴリ</string>
+    <string name="search_section_following">フォロー中</string>
+    <string name="search_section_recent">最近</string>
+    <string name="search_section_streams">ライブ配信</string>
+    <string name="search_section_videos">動画</string>
+    <string name="search_see_all">すべて表示</string>
+    <string name="search_show_categories">検索カテゴリーを表示</string>
+    <string name="search_show_categories_summary">検索バーの下に動画、配信、チャンネル、ゲームのタブを表示します。検索は常に「すべて」から始まります。</string>
+
+    <string name="drops_search_hint">Dropsを検索</string>
+    <string name="drops_search_no_matches">検索に一致するDropsはありません</string>
+
+    <string name="following_categories_empty">「見つける」でカテゴリーをフォローすると、ここに表示されます。</string>
+
+    <string name="player_chat_rules">チャットルール</string>
+    <string name="player_chat_rules_acknowledge">了解しました</string>
+    <string name="player_chat_rules_close">チャットルールを閉じる</string>
+    <string name="player_chat_rules_empty">このチャンネルにはチャットルールが設定されていません。</string>
+    <string name="player_chat_rules_load_failed">チャットルールを読み込めませんでした。</string>
+    <string name="player_chat_rules_loading">チャットルールを読み込んでいます…</string>
+    <string name="player_chat_rules_retry">再試行</string>
+
+    <string name="chat_anonymous_mode_accessibility">匿名モードがオンです。メッセージは送信できません。</string>
+    <string name="chat_anonymous_mode_hint">匿名モードがオンです</string>
+    <string name="chat_anonymous_send_blocked">チャットでメッセージを送信するには匿名モードをオフにしてください。</string>
+    <string name="chat_command_help_close">閉じる</string>
+    <string name="chat_pinned_mentions_undo">元に戻す</string>
+</resources>

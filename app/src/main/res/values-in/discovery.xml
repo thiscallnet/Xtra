@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_all">Semua</string>
+    <string name="search_all_empty">Tidak ada hasil</string>
+    <string name="search_drops_filter">Drops: %s</string>
+    <string name="search_drops_filter_apply">Terapkan filter</string>
+    <string name="search_drops_filter_button">Filter menurut Drops</string>
+    <string name="search_drops_filter_empty">Tidak ada Drops yang cocok</string>
+    <string name="search_drops_filter_hint">Cari kampanye dan hadiah</string>
+    <string name="search_drops_filter_select">Pilih filter Drops</string>
+    <string name="search_drops_filter_summary">Pilih satu atau beberapa hadiah. Hanya saluran yang memungkinkanmu membuat progres untuk hadiah tersebut yang ditampilkan.</string>
+    <string name="search_drops_filter_title">Filter stream menurut Drops</string>
+    <string name="search_empty_try_all">Tidak ada hasil di sini.
+Ketuk untuk mencari di semua kategori</string>
+    <string name="search_history_category">Kategori</string>
+    <string name="search_history_channel">Saluran</string>
+    <string name="search_history_clear">Hapus</string>
+    <string name="search_history_cleared">Daftar yang baru dibuka telah dihapus</string>
+    <string name="search_history_matches">Terbaru</string>
+    <string name="search_history_removed">%s dihapus</string>
+    <string name="search_history_undo">Urungkan</string>
+    <string name="search_history_video">Video</string>
+    <string name="search_landing_summary">Cari siaran langsung, saluran, video, dan game.</string>
+    <string name="search_landing_title">Jelajahi Twitch</string>
+    <string name="search_recent_searches">Baru dibuka</string>
+    <string name="search_section_categories">Kategori</string>
+    <string name="search_section_following">Mengikuti</string>
+    <string name="search_section_recent">Terbaru</string>
+    <string name="search_section_streams">Siaran langsung</string>
+    <string name="search_section_videos">Video</string>
+    <string name="search_see_all">Lihat semua</string>
+    <string name="search_show_categories">Tampilkan kategori pencarian</string>
+    <string name="search_show_categories_summary">Tampilkan tab video, stream, saluran, dan game di bawah kolom pencarian. Pencarian selalu dimulai di Semua.</string>
+
+    <string name="drops_search_hint">Cari Drops</string>
+    <string name="drops_search_no_matches">Tidak ada Drops yang cocok dengan pencarian</string>
+
+    <string name="following_categories_empty">Ikuti kategori di Jelajahi untuk melihatnya di sini.</string>
+
+    <string name="player_chat_rules">Aturan obrolan</string>
+    <string name="player_chat_rules_acknowledge">Mengerti</string>
+    <string name="player_chat_rules_close">Tutup aturan obrolan</string>
+    <string name="player_chat_rules_empty">Saluran ini belum menetapkan aturan obrolan.</string>
+    <string name="player_chat_rules_load_failed">Aturan obrolan gagal dimuat.</string>
+    <string name="player_chat_rules_loading">Memuat aturan obrolan…</string>
+    <string name="player_chat_rules_retry">Coba lagi</string>
+
+    <string name="chat_anonymous_mode_accessibility">Mode anonim aktif. Pengiriman pesan dinonaktifkan.</string>
+    <string name="chat_anonymous_mode_hint">Mode anonim aktif</string>
+    <string name="chat_anonymous_send_blocked">Nonaktifkan mode anonim untuk mengirim pesan obrolan.</string>
+    <string name="chat_command_help_close">Tutup</string>
+    <string name="chat_pinned_mentions_undo">Urungkan</string>
+</resources>
