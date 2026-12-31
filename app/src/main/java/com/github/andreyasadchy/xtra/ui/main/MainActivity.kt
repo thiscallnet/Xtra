@@ -752,8 +752,19 @@ class MainActivity : AppCompatActivity() {
             ContextCompat.RECEIVER_NOT_EXPORTED
         )
         pipActionReceiver = pipReceiver
+        val downloads = viewModel.pendingDownloadLaunch
+        // Register explicit playback before starting a possibly synchronous restore.
+        val openingDownload = downloads.hasRequest || intent?.action == INTENT_OPEN_DOWNLOADED_VIDEO
+        if (openingDownload && !downloads.hasRequest) handleIntent(intent)
         restorePlayerFragment()
-        handleIntent(intent)
+        if (!openingDownload) handleIntent(intent)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                downloads.collect(viewModel::getOfflineVideoForPlaybackRestore) { video ->
+                    startOfflineVideo(video)
+                }
+            }
+        }
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.videoUrl.collectLatest { videoUrl ->
@@ -1527,14 +1538,8 @@ class MainActivity : AppCompatActivity() {
                 rootNavigationView().selectedItemId = R.id.savedPagerFragment
             }
             INTENT_OPEN_DOWNLOADED_VIDEO -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(KEY_VIDEO, OfflineVideo::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(KEY_VIDEO)
-                }?.let {
-                    startOfflineVideo(it)
-                }
+                viewModel.pendingDownloadLaunch.request(intent)
+                intent.action = null
             }
             INTENT_OPEN_PLAYER -> {
                 if (playerFragment != null) {
@@ -1622,6 +1627,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startPlayer(fragment: Fragment) {
         playbackRestoreGeneration++
+        viewModel.pendingDownloadLaunch.supersede()
         // A second tap can supersede an asynchronous commit before onCreate takes ownership.
         (playerFragment as? Media3PlayerFragment)?.pendingStreamUrl?.request?.cancel()
         val backend = backendForPlayerFragment(fragment)
@@ -1670,6 +1676,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         playbackRestoreGeneration++
+        viewModel.pendingDownloadLaunch.supersede()
         val player = playerFragment ?: supportFragmentManager.findFragmentById(R.id.playerContainer)
         (player as? Media3PlayerFragment)?.close()
         val playbackPersistence = (application as XtraApp).xtraModule.playbackPersistence
@@ -1768,6 +1775,9 @@ class MainActivity : AppCompatActivity() {
                         }
                         return@launch
                     }
+                    // A rejected notification must leave the saved player eligible for restoration.
+                    viewModel.pendingDownloadLaunch.awaitResolution()
+                    if (restoreGeneration != playbackRestoreGeneration) return@launch
                     val restoredFragment = Media3Fragment.newInstance(savedState, offlineVideo)
                     if (restoredFragment == null) {
                         Log.w("MainActivity", "Saved playback state cannot be restored; clearing stale state")

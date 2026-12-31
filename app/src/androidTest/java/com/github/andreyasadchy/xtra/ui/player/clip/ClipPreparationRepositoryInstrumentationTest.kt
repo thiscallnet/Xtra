@@ -7,6 +7,11 @@ import androidx.media3.datasource.TransferListener
 import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParser
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -50,6 +55,8 @@ class ClipPreparationRepositoryInstrumentationTest {
             "memory://segment-a" to "012345".toByteArray(),
             "memory://segment-b" to "abcdef".toByteArray(),
         )
+        var cancel = false
+        var cancelOnLastClose: Job? = null
         val requests = mutableListOf<DataSpec>()
         val factory = object : DataSource.Factory {
             override fun createDataSource(): DataSource = object : DataSource {
@@ -60,6 +67,7 @@ class ClipPreparationRepositoryInstrumentationTest {
                 override fun addTransferListener(transferListener: TransferListener) = Unit
 
                 override fun open(dataSpec: DataSpec): Long {
+                    if (cancel && dataSpec.uri.toString() == "memory://segment-b") throw CancellationException()
                     requests += dataSpec
                     uri = dataSpec.uri
                     val source = resources[dataSpec.uri.toString()] ?: error("Unknown resource")
@@ -84,7 +92,9 @@ class ClipPreparationRepositoryInstrumentationTest {
 
                 override fun getUri() = uri
 
-                override fun close() = Unit
+                override fun close() {
+                    if (uri.toString() == "memory://segment-b") cancelOnLastClose?.cancel()
+                }
             }
         }
         try {
@@ -136,6 +146,29 @@ class ClipPreparationRepositoryInstrumentationTest {
             assertArrayEquals("123".toByteArray(), File(prepared.directory, "segment_0000.bin").readBytes())
             assertArrayEquals("cdef".toByteArray(), File(prepared.directory, "segment_0001.bin").readBytes())
             assertTrue(File(prepared.directory, "init_000.bin").isFile)
+
+            cancel = true
+            try {
+                ClipPreparationRepository(factory, root).prepare(ClipSnapshot(1L, "memory", segments))
+                error("Expected cancellation")
+            } catch (_: CancellationException) {
+                val abandoned = root.listFiles().orEmpty().filterNot { it == prepared.directory }
+                val bytes = abandoned.sumOf { dir -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } }
+                assertEquals(0L, bytes)
+                assertEquals(listOf(prepared.directory), root.listFiles().orEmpty().toList())
+                assertTrue(prepared.playlist.isFile)
+            }
+
+            // The service already runs on IO, so returning from withContext need not dispatch.
+            cancel = false
+            val late = async(Dispatchers.IO) {
+                cancelOnLastClose = coroutineContext.job
+                ClipPreparationRepository(factory, root).prepare(ClipSnapshot(1L, "memory", segments))
+            }
+            late.join()
+            assertTrue(late.isCancelled)
+            assertEquals(listOf(prepared.directory), root.listFiles().orEmpty().toList())
+            assertTrue(prepared.playlist.isFile)
         } finally {
             root.deleteRecursively()
         }

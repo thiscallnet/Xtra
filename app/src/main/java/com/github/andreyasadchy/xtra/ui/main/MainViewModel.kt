@@ -12,6 +12,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.github.andreyasadchy.xtra.XtraApp
+import com.github.andreyasadchy.xtra.ui.download.PendingDownloadLaunch
 import com.github.andreyasadchy.xtra.model.PlaybackState
 import com.github.andreyasadchy.xtra.model.VideoPosition
 import com.github.andreyasadchy.xtra.model.VideoHistory
@@ -76,6 +77,7 @@ class MainViewModel(
     val checkCellularStatus = MutableStateFlow(false)
     val isNetworkAvailable = MutableStateFlow<Boolean?>(null)
 
+    internal val pendingDownloadLaunch = PendingDownloadLaunch()
     var isPlayerOpened = false
     val playbackStates = MutableSharedFlow<List<PlaybackState>>()
     var loadingPlaybackStates = false
