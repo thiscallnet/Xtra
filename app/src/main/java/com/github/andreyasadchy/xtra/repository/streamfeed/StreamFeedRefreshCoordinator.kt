@@ -359,10 +359,13 @@ class StreamFeedRefreshCoordinator(
         }
     }
 
-    fun onNetworkRestored() {
+    fun onNetworkAvailable(recovered: Boolean) {
         val spec = visibleFeed ?: return
         scope.launch {
-            runCatching { forceRefresh(spec, RefreshReason.NETWORK_RESTORED) }
+            runCatching {
+                if (recovered) forceRefresh(spec, RefreshReason.NETWORK_RESTORED)
+                else maybeRefresh(spec, RefreshReason.INITIAL)
+            }
         }
     }
 

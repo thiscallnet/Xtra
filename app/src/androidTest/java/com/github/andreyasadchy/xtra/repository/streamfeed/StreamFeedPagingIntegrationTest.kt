@@ -12,6 +12,7 @@ import com.github.andreyasadchy.xtra.model.ui.Stream
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedCursor
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPage
 import com.github.andreyasadchy.xtra.repository.datasource.StreamFeedPageLoader
+import com.github.andreyasadchy.xtra.ui.main.StartupNetworkTasks
 import com.github.andreyasadchy.xtra.util.C
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,48 @@ class StreamFeedPagingIntegrationTest {
     @After
     fun closeDatabase() {
         database.close()
+    }
+
+    @Test
+    fun startupRespectsFreshnessButReconnectStillForcesRefresh() = runBlocking {
+        val cache = StreamFeedCache(database)
+        val owner = SupervisorJob()
+        val scope = CoroutineScope(owner + Dispatchers.IO)
+        val maintenance = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        var now = 1_000_000L
+        val coordinator = StreamFeedRefreshCoordinator(cache, scope, { now }, { now }, false, maintenance)
+        val loads = mutableListOf<String>()
+        val page = StreamFeedPage(listOf(Stream(channelId = "live")), null)
+        suspend fun simulate(name: String, fresh: Boolean, visible: Boolean, restored: Boolean): Int {
+            val key = StreamFeedKey("top:$name")
+            val spec = StreamFeedSpec(key, object : StreamFeedPageLoader {
+                override suspend fun load(cursor: StreamFeedCursor?): StreamFeedPage {
+                    loads.add(name)
+                    return page
+                }
+            })
+            if (fresh) cache.replaceAfterRefresh(key, page, now)
+            coordinator.setVisibleFeed(spec)
+            if (visible) coordinator.maybeRefresh(spec, RefreshReason.SCREEN_VISIBLE)
+            now += 250L
+            val startup = StartupNetworkTasks()
+            if (restored) startup.markOffline()
+            startup.dispatch(restored, { true }, coordinator::onNetworkAvailable, {}, {})
+            withTimeout(5000L) { owner.children.toList().forEach { it.join() } }
+            return loads.count { it == name }
+        }
+        try {
+            val counts = listOf(
+                simulate("fast", fresh = false, visible = true, restored = false),
+                simulate("cached", fresh = true, visible = true, restored = false),
+                simulate("cold", fresh = false, visible = false, restored = false),
+                simulate("reconnect", fresh = true, visible = true, restored = true),
+            )
+            assertEquals(listOf(1, 0, 1, 1), counts)
+        } finally {
+            scope.cancel()
+            maintenance.cancel()
+        }
     }
 
     @Test

@@ -73,6 +73,7 @@ class MainViewModel(
     private val offlineVideosRepository by lazy(offlineVideosRepositoryProvider)
     private val localChannelFollowsRepository by lazy(localChannelFollowsRepositoryProvider)
 
+    internal val startupNetworkTasks = StartupNetworkTasks()
     val checkNetworkStatus = MutableStateFlow(false)
     val checkCellularStatus = MutableStateFlow(false)
     val isNetworkAvailable = MutableStateFlow<Boolean?>(null)
