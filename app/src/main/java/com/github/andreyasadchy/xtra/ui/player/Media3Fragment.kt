@@ -507,7 +507,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private var playbackTroubleshooterMediaId: String? = null
     private var playbackTroubleshooterEpisodeActive = false
     private var playbackTroubleshooterHasReachedReady = false
-    private var playbackTroubleshooterProxyBypassActive = false
     private var playbackTroubleshooterBufferingSinceMs: Long? = null
     private var playbackTroubleshooterFailureSinceMs: Long? = null
     private val playbackTroubleshooterRebufferTimesMs = mutableListOf<Long>()
@@ -1478,7 +1477,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         if (playbackState == Player.STATE_READY) {
                             if (fallbackTracksChanged(controller)) requestQualities()
                             clearPlaybackTroubleshooterRecovery()
-                            playbackTroubleshooterFailureTimesMs.clear()
                             if (
                                 liveRewindFallbackVod != null &&
                                 player?.currentMediaItem?.localConfiguration?.uri?.toString() ==
@@ -1591,6 +1589,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         if (isPlaying && viewModel.quality?.name == AUDIO_ONLY_QUALITY) clearOfflineStream()
                         if (isPlaying && videoType == STREAM && !isLiveRewindActiveOrSwitching()) {
+                            playbackTroubleshooterFailureTimesMs.clear()
+                            dismissPlaybackTroubleshooter()
                             liveRecoveryState.onPlaybackStarted(
                                 liveRecoveryState.currentGeneration(),
                                 nowMs = SystemClock.elapsedRealtime(),
@@ -1768,6 +1768,11 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                         when (videoType) {
                             STREAM -> {
                                 clearPlayerError()
+                                // A failed proxy playlist (including 404) says nothing about channel status.
+                                if (viewModel.useCustomProxy && isProxySourceFailure(error.errorCode)) {
+                                    scheduleStreamRecovery(trigger = "proxy_source_failure")
+                                    return
+                                }
                                 val result = player?.sendCustomCommand(
                                     SessionCommand(PlaybackService.GET_ERROR_CODE, Bundle.EMPTY),
                                     Bundle.EMPTY
@@ -1776,7 +1781,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                     scheduleStreamRecovery(trigger = "player_error", decoderFailure = decoderFailure)
                                 } else {
                                     result.addListener({
-                                        if (!isAdded || view == null) return@addListener
+                                        if (!isAdded || view == null || player !== controller ||
+                                            generation != errorGeneration || controller.playerError == null
+                                        ) return@addListener
                                         val response = runCatching { result.get() }.getOrNull()
                                         if (response?.resultCode != SessionResult.RESULT_SUCCESS) {
                                             scheduleStreamRecovery(
@@ -1786,9 +1793,6 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                             return@addListener
                                         }
                                         val responseCode = response.extras.getInt(PlaybackService.RESULT)
-                                        if (viewModel.useCustomProxy && responseCode >= 400 && hasValidatedInternet()) {
-                                            viewModel.useCustomProxy = false
-                                        }
                                         if (responseCode == 404 && hasValidatedInternet()) {
                                             verifyEndedLivePlayback(trigger = "player_error_404")
                                         } else {
@@ -2036,6 +2040,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         if (!isStreamRecoveryWanted() || streamRecoveryJob?.isActive == true) return
         liveStallWatchdogJob?.cancel()
         liveStallWatchdogJob = null
+        customStreamProxyFallbackJob?.cancel()
+        customStreamProxyInspectionJob?.cancel()
         val requestId = streamRecoveryRequestId
         streamRecoveryJob = viewLifecycleOwner.lifecycleScope.launch {
             var nextAttempt = attempt
@@ -2270,27 +2276,29 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     private fun resetPlaybackTroubleshooterForMedia(mediaId: String?) {
         if (playbackTroubleshooterMediaId == mediaId) return
         playbackTroubleshooterMediaId = mediaId
-        playbackTroubleshooterProxyBypassActive = false
+        // New source IDs are allocated for every retry. Keep the outage history
+        // until playback succeeds, pauses, or a new user selection starts.
         playbackTroubleshooterGeneration++
         playbackTroubleshooterJob?.cancel()
         playbackTroubleshooterJob = null
-        playbackTroubleshooterDialog?.dismiss()
-        playbackTroubleshooterDialog = null
         playbackTroubleshooterEpisodeActive = false
         playbackTroubleshooterHasReachedReady = false
         playbackTroubleshooterBufferingSinceMs = null
         clearPlaybackTroubleshooterRecovery()
         playbackTroubleshooterRebufferTimesMs.clear()
-        playbackTroubleshooterFailureTimesMs.clear()
-        playbackTroubleshooterLastPromptAtMs = null
+    }
+
+    private fun dismissPlaybackTroubleshooter() {
+        // Also invalidate a pending video-info response for the recovered source.
+        playbackTroubleshooterGeneration++
+        playbackTroubleshooterDialog?.dismiss()
+        playbackTroubleshooterDialog = null
     }
 
     private fun clearPlaybackTroubleshooter() {
-        playbackTroubleshooterGeneration++
+        dismissPlaybackTroubleshooter()
         playbackTroubleshooterJob?.cancel()
         playbackTroubleshooterJob = null
-        playbackTroubleshooterDialog?.dismiss()
-        playbackTroubleshooterDialog = null
         playbackTroubleshooterEpisodeActive = false
         playbackTroubleshooterHasReachedReady = false
         playbackTroubleshooterBufferingSinceMs = null
@@ -2566,8 +2574,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val httpProxyEnabled = preferences.httpProxyEnabled()
         val streamProxyEnabled = preferences.getBoolean(C.PLAYER_STREAM_PROXY, false)
         val tokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
-        val proxySettingsEnabled = viewModel.useCustomProxy || viewModel.usingProxy ||
-            httpProxyEnabled || streamProxyEnabled || tokenProxyEnabled
+        val proxySettingsEnabled = !viewModel.directConnectionTest && (viewModel.useCustomProxy ||
+            viewModel.usingProxy || httpProxyEnabled || streamProxyEnabled || tokenProxyEnabled)
         val routeLabel = requireContext().playbackTroubleshooterRouteLabel(info?.appProxyRoute)
         val routeSnapshot = if (proxySettingsEnabled) {
             getString(
@@ -2681,49 +2689,19 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private fun testPlaybackWithoutProxy() {
-        val preferences = requireContext().prefs()
-        val previousHttpProxyEnabled = preferences.httpProxyEnabled()
-        val previousStreamProxyEnabled = preferences.getBoolean(C.PLAYER_STREAM_PROXY, false)
-        val previousTokenProxyEnabled = preferences.getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
+        cancelLiveStallRecovery(resetBudget = true)
+        customStreamProxyFallbackJob?.cancel()
+        customStreamProxyInspectionJob?.cancel()
         val previousCustomStreamProxy = viewModel.useCustomProxy
-        val previousUsingProxy = viewModel.usingProxy
-
-        preferences.edit {
-            putBoolean(C.SETTINGS_HTTP_PROXY_ENABLED, false)
-            putBoolean(C.PLAYER_STREAM_PROXY, false)
-            putBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false)
-        }
-        playbackTroubleshooterProxyBypassActive = true
+        viewModel.directConnectionTest = true
         viewModel.useCustomProxy = false
-        if (previousUsingProxy) {
-            player?.sendCustomCommand(
-                SessionCommand(PlaybackService.TOGGLE_PROXY, Bundle().apply {
-                    putBoolean(PlaybackService.USING_PROXY, false)
-                }),
-                Bundle.EMPTY,
-            )
-            viewModel.usingProxy = false
-        }
+        viewModel.usingProxy = false
         restartPlayer("troubleshooter_direct_connection")
-
         Snackbar.make(binding.playerBackground, R.string.playback_troubleshoot_proxy_disabled, Snackbar.LENGTH_LONG)
             .setAction(R.string.playback_troubleshoot_undo) {
-                preferences.edit {
-                    putBoolean(C.SETTINGS_HTTP_PROXY_ENABLED, previousHttpProxyEnabled)
-                    putBoolean(C.PLAYER_STREAM_PROXY, previousStreamProxyEnabled)
-                    putBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, previousTokenProxyEnabled)
-                }
-                playbackTroubleshooterProxyBypassActive = false
+                cancelLiveStallRecovery(resetBudget = true)
+                viewModel.directConnectionTest = false
                 viewModel.useCustomProxy = previousCustomStreamProxy
-                if (previousUsingProxy) {
-                    player?.sendCustomCommand(
-                        SessionCommand(PlaybackService.TOGGLE_PROXY, Bundle().apply {
-                            putBoolean(PlaybackService.USING_PROXY, true)
-                        }),
-                        Bundle.EMPTY,
-                    )
-                }
-                viewModel.usingProxy = previousUsingProxy
                 restartPlayer("troubleshooter_proxy_undo")
             }
             .show()
@@ -2857,7 +2835,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             return
         }
         val playlist = viewModel.quality?.url
-        if (!viewModel.stopProxy && !playbackTroubleshooterProxyBypassActive &&
+        if (!viewModel.stopProxy && !viewModel.directConnectionTest &&
             !playlist.isNullOrBlank() && useProxy
         ) {
             player?.sendCustomCommand(
@@ -2890,7 +2868,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     }
 
     private fun tryNextCustomStreamProxy() {
-        if (customStreamProxyFallbackJob?.isActive == true) return
+        if (customStreamProxyFallbackJob?.isActive == true || streamRecoveryJob?.isActive == true) return
         val login = requireArguments().getString(KEY_CHANNEL_LOGIN)?.trim().orEmpty()
         if (login.isBlank()) return
         val templates = StreamPreloadPolicy.customStreamProxyTemplates(
@@ -3087,6 +3065,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         automaticRecovery: Boolean = false,
         sourceStartReasonOverride: String? = null,
     ): ListenableFuture<SessionResult>? {
+        customStreamProxyFallbackJob?.cancel()
+        customStreamProxyInspectionJob?.cancel()
         val sourceStartReason = pendingStreamStartReason
             ?: sourceStartReasonOverride
             ?: when {
@@ -3112,9 +3092,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             if (automaticRecovery) {
                 liveRecoveryState.beginRecoveryGeneration()
             } else {
-                streamRecoveryRequestId++
+                cancelLiveStallRecovery(resetBudget = true)
+                clearPlaybackTroubleshooter()
                 cancelEndedLiveRecovery(reason = "user_source_start")
-                liveRecoveryState.beginUserGeneration()
             }
         }
         clearPlayerError()
@@ -3175,9 +3155,17 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val proxyUrls = StreamPreloadPolicy.customStreamProxyUrls(
             requireContext().prefs().getString(C.PLAYER_PROXY_URL, ""), login,
         )
-        val url = if (viewModel.useCustomProxy && proxyUrls.isNotEmpty()) {
-            proxyUrls.getOrNull(viewModel.customStreamProxyIndex) ?: proxyUrls.first()
+        val index = recoveryProxyIndex(
+            proxyUrls, viewModel.customStreamProxyIndex, viewModel.useCustomProxy,
+            advance = trigger == "proxy_source_failure" || trigger == "stall_watchdog" ||
+                controller.playerError?.let { isProxySourceFailure(it.errorCode) } == true,
+        )
+        val url = if (index != null) {
+            viewModel.customStreamProxyIndex = index
+            proxyUrls[index]
         } else {
+            // The ordinary Twitch resolver still honors the independent HTTP proxy settings.
+            viewModel.useCustomProxy = false
             try {
                 viewModel.loadFreshStreamPlaylistUrl(login)
             } catch (e: CancellationException) {
@@ -3300,6 +3288,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                     putString(PlaybackService.CHANNEL_LOGO, requireArguments().getString(KEY_CHANNEL_IMAGE))
                     putString(PlaybackService.THUMBNAIL, requireArguments().getString(KEY_THUMBNAIL))
                     putBoolean(PlaybackService.URL_WARM, viewModel.streamUrlWarm.value)
+                    putBoolean(PlaybackService.DIRECT_CONNECTION_TEST, viewModel.directConnectionTest)
                     putString(PlaybackService.SOURCE_START_REASON, sourceStartReason)
                     requireArguments().getLong(KEY_TAP_ELAPSED_MS, -1L).takeIf { it > 0L }?.let {
                         putLong(PlaybackService.TAP_ELAPSED_MS, it)

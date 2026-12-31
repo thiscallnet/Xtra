@@ -178,6 +178,7 @@ internal fun Context.playbackTroubleshootingReport(
     appendLine("playerError=${playerError?.errorCodeName ?: "unknown"} causeChain=${playerErrorCauses.ifBlank { "unknown" }}")
     appendLine("app=${environment.appVersion} build=${environment.appBuild} Android API=${environment.androidApi}")
     appendLine("device=${environment.deviceModel}")
+    appendLine("directConnectionTest=${viewModel.directConnectionTest}")
     appendLine("httpProxyEnabled=${prefs().httpProxyEnabled()}")
     appendLine("streamProxyConfigured=${prefs().getBoolean(C.PLAYER_STREAM_PROXY, false)}")
     appendLine("customStreamProxyEnabled=${viewModel.useCustomProxy}")

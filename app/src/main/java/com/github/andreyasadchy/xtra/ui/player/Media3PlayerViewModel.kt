@@ -209,6 +209,7 @@ class Media3PlayerViewModel(
     }
     private val streamStatusRequestGeneration = AtomicLong()
     private var streamJob: Job? = null
+    var directConnectionTest = false
     var useCustomProxy = false
     var customStreamProxyIndex = 0
     var vaftRequired = false
@@ -445,7 +446,12 @@ class Media3PlayerViewModel(
             try {
                 val config = streamPreloadCoordinator.playbackConfiguration
                 val pending = selectedUrl
-                val (url, warm) = if (pending != null &&
+                val (url, warm) = if (directConnectionTest || config.customStreamProxyEnabled) {
+                    // A preview cache may still hold the failed custom URL.
+                    pending?.request?.cancel()
+                    selectedUrl = null
+                    requireNotNull(loadFreshStreamPlaylistUrl(channelLogin)) to false
+                } else if (pending != null &&
                     pending.matches(channelLogin, config.fingerprint, SystemClock.elapsedRealtime())
                 ) {
                     try {
@@ -692,7 +698,7 @@ class Media3PlayerViewModel(
             xDeviceId = applicationContext.prefs().getString(C.TOKEN_X_DEVICE_ID, "twitch-web-wall-mason"),
             playerType = applicationContext.prefs().getString(C.TOKEN_PLAYER_TYPE, "site"),
             supportedCodecs = applicationContext.prefs().getString(C.TOKEN_SUPPORTED_CODECS, "av1,h265,h264"),
-            proxyPlaybackAccessToken = applicationContext.prefs().getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false),
+            proxyPlaybackAccessToken = !directConnectionTest && applicationContext.prefs().getBoolean(C.PROXY_PLAYBACK_ACCESS_TOKEN, false),
             proxyHost = applicationContext.prefs().httpProxyHost(),
             proxyPort = applicationContext.prefs().httpProxyPort(),
             proxyUser = applicationContext.prefs().getString(C.PROXY_USER, null),

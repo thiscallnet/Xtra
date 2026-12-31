@@ -638,9 +638,13 @@ class StreamMedia3Runtime(
     }
 
     @Synchronized
-    fun createLiveMediaSource(mediaItem: MediaItem, initialQuality: DesiredHlsQuality? = null): MediaSource {
+    fun createLiveMediaSource(
+        mediaItem: MediaItem,
+        initialQuality: DesiredHlsQuality? = null,
+        directTest: Boolean = false,
+    ): MediaSource {
         check(Looper.myLooper() == Looper.getMainLooper()) { "Media3 live source creation must run on the main looper" }
-        return ensureGeneration().hlsFactory.createMediaSource(mediaItem, initialQuality)
+        return ensureGeneration().hlsFactory.createMediaSource(mediaItem, initialQuality, directTest = directTest)
     }
 
     @Synchronized

@@ -1,12 +1,33 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import androidx.media3.common.PlaybackException
 import com.github.andreyasadchy.xtra.model.VideoQuality
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LivePlaybackStallRecoveryStateTest {
+    @Test
+    fun terminalProxyFailuresAdvanceInOrderAndExhaustWithoutWrapping() {
+        val urls = StreamPreloadPolicy.customStreamProxyUrls("a\na\nb\nc", "fixture")
+        for (error in listOf(
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+        )) {
+            val advance = isProxySourceFailure(error)
+            assertEquals(1, recoveryProxyIndex(urls, 0, true, advance))
+            assertEquals(2, recoveryProxyIndex(urls, 1, true, advance))
+            assertNull(recoveryProxyIndex(urls, 2, true, advance))
+            assertNull(recoveryProxyIndex(urls, 0, false, advance))
+        }
+        assertEquals(1, recoveryProxyIndex(urls, 1, true, isProxySourceFailure(PlaybackException.ERROR_CODE_DECODING_FAILED)))
+        assertNull(recoveryProxyIndex(emptyList(), 0, true, true))
+    }
+
     @Test
     fun resumeSeekRearmsStallTimeoutWithoutAnotherBufferingTransition() {
         val state = LivePlaybackStallRecoveryState(stallTimeoutMs = 30_000L)

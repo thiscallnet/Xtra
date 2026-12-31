@@ -60,7 +60,17 @@ class ChatSwipeComposerTest {
                 val renderer = field("chatV2Renderer").get(chat) as ChatV2RendererController
                 renderer.replaceExternalMessages(listOf(message))
             }
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            // The main queue can be idle while the renderer is still preparing the row.
+            val deadline = SystemClock.uptimeMillis() + 5_000L
+            var rowReady = false
+            while (!rowReady && SystemClock.uptimeMillis() < deadline) {
+                scenario.onActivity {
+                    val list = chat.requireView().findViewById<RecyclerView>(R.id.recyclerView)
+                    rowReady = list.findViewHolderForAdapterPosition(0)?.itemView?.isLaidOut == true
+                }
+                if (!rowReady) SystemClock.sleep(16)
+            }
+            assertTrue("The fixture chat row was never laid out", rowReady)
             scenario.onActivity {
                 val root = chat.requireView()
                 val input = root.findViewById<EditText>(R.id.editText)

@@ -1,6 +1,29 @@
 package com.github.andreyasadchy.xtra.ui.player
 
+import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.delay
+
+internal fun isProxySourceFailure(code: Int): Boolean = when (code) {
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+    PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE,
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+    PlaybackException.ERROR_CODE_IO_CLEARTEXT_NOT_PERMITTED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> true
+    else -> false
+}
+
+// Null hands control to the normal Twitch path, including any configured HTTP proxy.
+internal fun recoveryProxyIndex(urls: List<String>, current: Int, enabled: Boolean, advance: Boolean): Int? {
+    if (!enabled || urls.isEmpty()) return null
+    if (current !in urls.indices) return 0
+    return (if (advance) current + 1 else current).takeIf { it in urls.indices }
+}
 
 /** Tracks retry and buffering state for an active live source. */
 internal class LivePlaybackStallRecoveryState(
