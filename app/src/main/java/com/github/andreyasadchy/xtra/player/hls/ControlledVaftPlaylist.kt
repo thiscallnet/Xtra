@@ -70,6 +70,7 @@ class ControlledVaftPlaylist(
     private val lowLatency: Boolean,
     private val resolutionTimeoutMs: Long = 8_000L,
     private val elapsedRealtime: () -> Long = SystemClock::elapsedRealtime,
+    private val customProxy: Boolean = false,
 ) {
     class WaitingForVerifiedMediaException : IOException("Verified live media is being resolved")
     private data class Published(
@@ -341,8 +342,11 @@ class ControlledVaftPlaylist(
         return null
     }
 
+    @Volatile private var hasMaster = false
+
     fun transform(uri: Uri, playlist: HlsPlaylist): HlsPlaylist {
         if (playlist is HlsMultivariantPlaylist) {
+            hasMaster = true
             if (module.diagnosticsLogger.isEnabled) {
                 val empty = playlist.variants.isEmpty()
                 module.diagnosticsLogger.event(
@@ -365,6 +369,14 @@ class ControlledVaftPlaylist(
             return playlist
         }
         if (playlist !is HlsMediaPlaylist) return playlist
+        // A proxy can return a media playlist directly. It has no parent format
+        // and cannot safely be spliced with a replacement of unknown quality.
+        if (customProxy && !hasMaster) {
+            if (marked(playlist).any { it } || TwitchVaftDetector.requiresVaft(playlist)) {
+                throw IOException("Standalone proxy playlist requires a different source")
+            }
+            return playlist
+        }
         if (route(uri) in subtitleRoutes) return playlist
         val format = formats[route(uri)] ?: run {
             if (module.diagnosticsLogger.isEnabled) {

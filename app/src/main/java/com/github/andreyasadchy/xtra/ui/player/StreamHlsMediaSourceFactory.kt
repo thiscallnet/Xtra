@@ -51,6 +51,7 @@ import com.github.andreyasadchy.xtra.player.lowlatency.StreamRequestObservation
 import com.github.andreyasadchy.xtra.player.lowlatency.StreamRequestRouteTracker
 import com.github.andreyasadchy.xtra.player.lowlatency.TwitchHlsRequestRules.MEDIA_PLAYLIST_REGEX
 import com.github.andreyasadchy.xtra.player.lowlatency.TwitchHlsRequestRules.MULTIVARIANT_PLAYLIST_REGEX
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.repository.preload.StreamPlaybackConfiguration
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.HttpProxyAddress
@@ -207,6 +208,7 @@ class StreamHlsMediaSourceFactory(
         mediaItem: MediaItem,
         initialQuality: DesiredHlsQuality?,
         inferredVodPlaylist: Boolean = false,
+        directTest: Boolean = false,
     ): MediaSource {
         if (!StreamMediaSourceRouting.isHls(
                 mimeType = mediaItem.localConfiguration?.mimeType,
@@ -218,20 +220,28 @@ class StreamHlsMediaSourceFactory(
         val state = proxyStates.getOrPut(mediaItem.mediaId) {
             StreamProxyState { observation -> onProxyPlaylistObservation(mediaItem.mediaId, observation) }
         }
-        state.proxyMediaPlaylist = configuration.proxyMediaPlaylist
+        state.proxyMediaPlaylist = !directTest && configuration.proxyMediaPlaylist
         val timelineContinuityStore = timelineContinuityStoresByMediaId.getOrPut(mediaItem.mediaId) {
             TwitchHlsPlaylistContinuityStore()
         }
         val streamSource = mediaItem.liveConfiguration.targetOffsetMs != androidx.media3.common.C.TIME_UNSET
+        val initialPlaylistParsed = java.util.concurrent.atomic.AtomicBoolean()
         val previewPolicy = if (inferredVodPlaylist && !streamSource) {
             mediaItem.localConfiguration?.uri?.let { VodPreviewLoadErrorPolicy(loadErrorHandlingPolicy, it) }
         } else null
-        val networkFactory = dataSourceFactory(state, streamSource)
+        val networkFactory = StreamPlaybackNetwork(context, xtraModule, configuration).factory(state, streamSource, directTest)
         val hiddenAudio = if (streamSource) HiddenStreamAudioPlaylist(networkFactory) else null
         state.hiddenAudioPlaylist = hiddenAudio
         val channel = mediaItem.mediaId.takeIf { it.startsWith("xtra-live:") }?.split(':')?.getOrNull(2)
+        val sourceUri = mediaItem.localConfiguration?.uri
+        val custom = streamSource && !directTest && configuration.customStreamProxyEnabled &&
+            channel != null && sourceUri != null && sourceUri.toString() in StreamPreloadPolicy.customStreamProxyUrls(
+                configuration.customStreamProxyUrl, channel,
+            )
         val controlled = if (streamSource && context.prefs().isVaftEnabled() && !channel.isNullOrBlank()) {
-            ControlledVaftPlaylist(context, xtraModule, networkFactory, channel, renditionFormats, configuration.lowLatency)
+            ControlledVaftPlaylist(
+                context, xtraModule, networkFactory, channel, renditionFormats, configuration.lowLatency, customProxy = custom,
+            )
         } else null
         state.controlledPlaylist = controlled
         val preview = mediaItem.localConfiguration?.tag === LivePreview
@@ -240,7 +250,7 @@ class StreamHlsMediaSourceFactory(
         }
         val handoffFactory = if (mediaItem.mediaId.startsWith("vaft-source:")) {
             DataSource.Factory { ProbedPlaylistDataSource(networkFactory.createDataSource()) }
-        } else if (preview) {
+        } else if (preview || directTest) {
             networkFactory
         } else if (streamSource && channel != null) {
             val selected = xtraModule.streamMedia3Runtime.selectedPlaylist.forSource(
@@ -285,7 +295,9 @@ class StreamHlsMediaSourceFactory(
                     } else null,
                     transform = { uri, parsed ->
                         previewPolicy?.onPlaylistParsed()
-                        controlled?.transform(uri, parsed) ?: parsed
+                        val result = controlled?.transform(uri, parsed) ?: parsed
+                        initialPlaylistParsed.set(true)
+                        result
                     },
                     diagnostics = TwitchHlsDiagnosticsSink { diagnostics, parsed ->
                         val programDateTimeShiftMs = diagnostics.programDateTimeShiftMs
@@ -359,7 +371,18 @@ class StreamHlsMediaSourceFactory(
                     else if (info.errorCount > loadErrorHandlingPolicy.getMinimumLoadableRetryCount(info.mediaLoadData.dataType)) androidx.media3.common.C.TIME_UNSET
                     else loadErrorHandlingPolicy.getRetryDelayMsFor(info)
             }
-            setLoadErrorHandlingPolicy(controlledPolicy ?: previewPolicy ?: loadErrorHandlingPolicy)
+            val policy = controlledPolicy ?: previewPolicy ?: loadErrorHandlingPolicy
+            // Only shortcut the first custom manifest. Preserve normal retries for
+            // live reloads, child playlists, segments and verified-media waits.
+            setLoadErrorHandlingPolicy(if (custom && !preview) object : LoadErrorHandlingPolicy by policy {
+                override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+                    if (!initialPlaylistParsed.get() && info.mediaLoadData.dataType == Media3C.DATA_TYPE_MANIFEST &&
+                        info.loadEventInfo.dataSpec.uri == sourceUri &&
+                        info.exception !is ControlledVaftPlaylist.WaitingForVerifiedMediaException
+                    ) return Media3C.TIME_UNSET
+                    return policy.getRetryDelayMsFor(info)
+                }
+            } else policy)
             drmSessionManagerProvider?.let(::setDrmSessionManagerProvider)
         }.createMediaSource(mediaItem)
     }
@@ -471,7 +494,7 @@ internal class StreamPlaybackNetwork(
     private val configuration: StreamPlaybackConfiguration,
     private val registerCall: ((Call) -> Unit)? = null,
 ) {
-    fun factory(state: StreamProxyState, streamSource: Boolean): DataSource.Factory {
+    fun factory(state: StreamProxyState, streamSource: Boolean, directTest: Boolean = false): DataSource.Factory {
         val useHttpEngine = configuration.networkLibrary == C.HTTP_ENGINE && xtraModule.httpEngine.value != null
         val observedRequestRoutes = if (BuildConfig.DEBUG) ConcurrentHashMap.newKeySet<String>() else null
         val observeRequest = java.util.function.Consumer<StreamRequestObservation> { observation ->
@@ -481,7 +504,7 @@ internal class StreamPlaybackNetwork(
                 Log.i("PlaybackNetwork", "source_backend=$backend stream=$streamSource request_type=${observation.requestType} route=${observation.route}")
             }
         }
-        val proxyServers = configuration.httpProxyServers.takeIf { streamSource }.orEmpty()
+        val proxyServers = configuration.httpProxyServers.takeIf { streamSource && !directTest }.orEmpty()
         val proxyUser = configuration.proxyUser.takeIf { streamSource && proxyServers.isNotEmpty() }
         val proxyPassword = configuration.proxyPassword.takeIf { streamSource && proxyServers.isNotEmpty() }
         val proxyMultivariantPlaylist = streamSource && configuration.proxyMultivariantPlaylist &&

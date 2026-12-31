@@ -5256,7 +5256,13 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
         viewModel.started = true
         when (videoType) {
             STREAM -> {
-                viewModel.useCustomProxy = requireContext().prefs().getBoolean(C.PLAYER_STREAM_PROXY, false)
+                val currentUrl = controller.currentMediaItem?.localConfiguration?.uri?.toString()
+                val prefs = requireContext().prefs()
+                val index = StreamPreloadPolicy.customStreamProxyUrls(
+                    prefs.getString(C.PLAYER_PROXY_URL, null), requireArguments().getString(KEY_CHANNEL_LOGIN).orEmpty(),
+                ).indexOfFirst { it == currentUrl }
+                viewModel.useCustomProxy = !viewModel.directConnectionTest && index >= 0 && prefs.getBoolean(C.PLAYER_STREAM_PROXY, false)
+                viewModel.customStreamProxyIndex = index.coerceAtLeast(0)
                 viewModel.loadStreamInfo(
                     channelId = requireArguments().getString(KEY_CHANNEL_ID),
                     channelLogin = requireArguments().getString(KEY_CHANNEL_LOGIN),
@@ -5326,6 +5332,7 @@ abstract class Media3PlayerFragment : BaseNetworkFragment(), VodMomentsHost, Rad
                 requireContext().prefs().getString(C.PLAYER_PROXY_URL, ""), channelLogin,
             )
             if (viewModel.useCustomProxy && proxyUrls.isNotEmpty()) {
+                viewModel.customStreamProxyIndex = 0
                 startStream(proxyUrls.first())
             } else {
                 if (viewModel.useCustomProxy) {
