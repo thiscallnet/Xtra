@@ -298,11 +298,7 @@ class VideoDownloadService : LifecycleService() {
                             PendingIntent.getActivity(
                                 this@VideoDownloadService,
                                 -offlineVideo.id,
-                                Intent(this@VideoDownloadService, MainActivity::class.java).apply {
-                                    flags = Intent.FLAG_ACTIVITY_CLEAR_TOP
-                                    action = MainActivity.INTENT_OPEN_DOWNLOADED_VIDEO
-                                    putExtra(MainActivity.KEY_VIDEO, offlineVideo)
-                                },
+                                this@VideoDownloadService.openDownloadIntent(offlineVideo.id),
                                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
                             )
                         )

@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
@@ -25,61 +26,73 @@ class ClipPreparationRepository(
     private val rootDirectory: File,
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
 ) {
-    suspend fun prepare(snapshot: ClipSnapshot): PreparedLiveClip = withContext(Dispatchers.IO) {
+    suspend fun prepare(snapshot: ClipSnapshot): PreparedLiveClip {
         require(snapshot.segments.isNotEmpty()) { "No complete HLS segments are available" }
         check(!snapshot.drmInitDataPresent) { "DRM-protected live clips are not supported" }
         val directory = File(rootDirectory, UUID.randomUUID().toString())
-        check(directory.mkdirs()) { "Unable to create temporary clip directory" }
-        val byteCounter = ByteCounter()
+        var created = false
         try {
-            val initFiles = linkedMapOf<ClipResourceRef, String>()
-            val keyFiles = linkedMapOf<String, String>()
-            val preparedSegments = mutableListOf<PreparedClipSegment>()
-
-            snapshot.segments.forEachIndexed { index, segment ->
+            return withContext(Dispatchers.IO) {
+                check(directory.mkdirs()) { "Unable to create temporary clip directory" }
+                created = true
+                val prepared = prepareInDirectory(snapshot, directory)
                 currentCoroutineContext().ensureActive()
-                val initFile = segment.initSegment?.let { init ->
-                    initFiles.getOrPut(init) {
-                        val name = "init_${initFiles.size.toString().padStart(3, '0')}.bin"
-                        download(init, File(directory, name), byteCounter)
-                        name
-                    }
-                }
-                val keyFile = segment.encryptionKeyUri?.let { keyUri ->
-                    keyFiles.getOrPut(keyUri) {
-                        val name = "key_${keyFiles.size.toString().padStart(3, '0')}.bin"
-                        download(ClipResourceRef(keyUri), File(directory, name), byteCounter)
-                        name
-                    }
-                }
-                val name = "segment_${index.toString().padStart(4, '0')}${sourceSuffix(segment.absoluteUri)}"
-                download(segment.resource, File(directory, name), byteCounter)
-                preparedSegments += PreparedClipSegment(
-                    mediaSequence = segment.mediaSequence,
-                    durationUs = segment.durationUs,
-                    discontinuitySequence = segment.discontinuitySequence,
-                    segmentFile = name,
-                    initFile = initFile,
-                    keyFile = keyFile,
-                    encryptionIv = segment.encryptionIv,
-                )
+                prepared
             }
-
-            val playlist = LocalHlsPlaylistWriter.write(
-                directory = directory,
-                segments = preparedSegments,
-            )
-            PreparedLiveClip(
-                directory = directory,
-                playlist = playlist,
-                segments = preparedSegments,
-                downloadedBytes = byteCounter.value,
-            ).also { it.writeMetadata() }
         } catch (error: Throwable) {
-            if (error is CancellationException) throw error
-            directory.deleteRecursively()
+            // Cancellation can also discard the result on the dispatch back to the caller.
+            if (created) withContext(NonCancellable + Dispatchers.IO) {
+                directory.deleteRecursively()
+            }
             throw error
         }
+    }
+
+    private suspend fun prepareInDirectory(snapshot: ClipSnapshot, directory: File): PreparedLiveClip {
+        val byteCounter = ByteCounter()
+        val initFiles = linkedMapOf<ClipResourceRef, String>()
+        val keyFiles = linkedMapOf<String, String>()
+        val preparedSegments = mutableListOf<PreparedClipSegment>()
+
+        snapshot.segments.forEachIndexed { index, segment ->
+            currentCoroutineContext().ensureActive()
+            val initFile = segment.initSegment?.let { init ->
+                initFiles.getOrPut(init) {
+                    val name = "init_${initFiles.size.toString().padStart(3, '0')}.bin"
+                    download(init, File(directory, name), byteCounter)
+                    name
+                }
+            }
+            val keyFile = segment.encryptionKeyUri?.let { keyUri ->
+                keyFiles.getOrPut(keyUri) {
+                    val name = "key_${keyFiles.size.toString().padStart(3, '0')}.bin"
+                    download(ClipResourceRef(keyUri), File(directory, name), byteCounter)
+                    name
+                }
+            }
+            val name = "segment_${index.toString().padStart(4, '0')}${sourceSuffix(segment.absoluteUri)}"
+            download(segment.resource, File(directory, name), byteCounter)
+            preparedSegments += PreparedClipSegment(
+                mediaSequence = segment.mediaSequence,
+                durationUs = segment.durationUs,
+                discontinuitySequence = segment.discontinuitySequence,
+                segmentFile = name,
+                initFile = initFile,
+                keyFile = keyFile,
+                encryptionIv = segment.encryptionIv,
+            )
+        }
+
+        val playlist = LocalHlsPlaylistWriter.write(
+            directory = directory,
+            segments = preparedSegments,
+        )
+        return PreparedLiveClip(
+            directory = directory,
+            playlist = playlist,
+            segments = preparedSegments,
+            downloadedBytes = byteCounter.value,
+        ).also { it.writeMetadata() }
     }
 
     private suspend fun download(

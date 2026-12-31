@@ -77,6 +77,7 @@ import com.github.andreyasadchy.xtra.ui.channel.ChannelPagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.common.Scrollable
 import com.github.andreyasadchy.xtra.ui.download.StreamDownloadService
 import com.github.andreyasadchy.xtra.ui.download.VideoDownloadService
+import com.github.andreyasadchy.xtra.ui.download.resolveDownload
 import com.github.andreyasadchy.xtra.ui.game.GamePagerFragmentDirections
 import com.github.andreyasadchy.xtra.ui.games.GamesFragmentDirections
 import com.github.andreyasadchy.xtra.ui.login.TwitchWebLoginActivity
@@ -1527,13 +1528,21 @@ class MainActivity : AppCompatActivity() {
                 rootNavigationView().selectedItemId = R.id.savedPagerFragment
             }
             INTENT_OPEN_DOWNLOADED_VIDEO -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    intent.getParcelableExtra(KEY_VIDEO, OfflineVideo::class.java)
-                } else {
-                    @Suppress("DEPRECATION")
-                    intent.getParcelableExtra(KEY_VIDEO)
-                }?.let {
-                    startOfflineVideo(it)
+                val generation = ++playbackRestoreGeneration
+                lifecycleScope.launch {
+                    val video = try {
+                        intent.resolveDownload(viewModel::getOfflineVideoForPlaybackRestore)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        Log.w("MainActivity", "Unable to load completed download", error)
+                        return@launch
+                    } ?: return@launch
+                    lifecycle.withStarted {
+                        if (generation == playbackRestoreGeneration && !isFinishing && !supportFragmentManager.isStateSaved) {
+                            startOfflineVideo(video)
+                        }
+                    }
                 }
             }
             INTENT_OPEN_PLAYER -> {
