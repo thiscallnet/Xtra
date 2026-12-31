@@ -109,6 +109,7 @@ internal class AnimatedChatWorkload(
         private val timeline = ChatTimelineAdapter(assets, 14f, animateGifs = animate, messageTextColor = Color.WHITE)
         private var recycled = 0
         private var parentDraws = 0
+        private var firstRowsNs = 0L
         private val list = object : RecyclerView(activity) {
             override fun onChildAttachedToWindow(child: android.view.View) {
                 super.onChildAttachedToWindow(child)
@@ -119,6 +120,7 @@ internal class AnimatedChatWorkload(
             override fun dispatchDraw(canvas: Canvas) {
                 parentDraws++
                 super.dispatchDraw(canvas)
+                if (firstRowsNs == 0L && childCount > 0) firstRowsNs = System.nanoTime()
             }
         }.apply {
             setBackgroundColor(Color.rgb(20, 20, 24))
@@ -211,7 +213,7 @@ internal class AnimatedChatWorkload(
                     val status = if (it.hits == 0) "noHits" else "reused"
                     "sharedRecords=${it.recordings} sharedHits=${it.hits} sharedStatus=$status "
                 } ?: "") +
-                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
+                "mainCpuMs=$mainCpuMs parentDraws=$parentDraws firstRowsNs=$firstRowsNs liveChat=${incoming != null} overflow=${incoming?.overflow ?: 0} " +
                 "drawableRequests=$drawableRequests repeatedInstances=$repeatedInstances " +
                 "maxBatchLagMs=$maxLag binds=${stats.binds} draws=${stats.draws} " +
                 "starts=${stats.animationStarts} stops=${stats.animationStops} active=${stats.activeAnimations} " +

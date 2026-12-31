@@ -10,14 +10,20 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecAdapter
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.function.LongSupplier
 
-/** Playback-thread state. Only the two availability counters cross codec callback threads. */
+/** Playback-thread state, with atomic counters and a pending input signal shared with callbacks. */
 internal class DecoderWakeupProbe(
     private val gate: Boolean,
     private val pipeline: VideoPipelineProbe? = null,
+    private val schedule: FrameSchedule? = null,
     private val clock: LongSupplier = LongSupplier(System::nanoTime),
 ) {
     private val audio = AtomicInteger()
     private val video = AtomicInteger()
+    private val burst = if (schedule == FrameSchedule.INPUT) InputBurst() else null
+    private val combined = AtomicInteger()
+    private var yields = 0
+    private var fifthReleaseNs = 0L
+    fun beforeRender() = burst?.clear()
     private var videoInstances = 0
     private var audioInstances = 0
     private val replaced get() = videoInstances > 1 || audioInstances > 1
@@ -59,6 +65,7 @@ internal class DecoderWakeupProbe(
     ) : MediaCodecAdapter by codec {
         private val events = if (isVideo) video else audio
         private val retry = InputRetry()
+        private val lead = if (isVideo && schedule == FrameSchedule.LEAD) SurfaceLead() else null
 
         init {
             if (isVideo) {
@@ -77,6 +84,10 @@ internal class DecoderWakeupProbe(
             val registered = codec.registerOnBufferAvailableListener(object : MediaCodecAdapter.OnBufferAvailableListener {
                 override fun onInputBufferAvailable() {
                     events.incrementAndGet()
+                    if (isVideo && burst != null && !burst.forward(clock.asLong)) {
+                        combined.incrementAndGet()
+                        return
+                    }
                     listener.onInputBufferAvailable()
                 }
 
@@ -124,6 +135,10 @@ internal class DecoderWakeupProbe(
         }
 
         override fun dequeueOutputBufferIndex(info: MediaCodec.BufferInfo): Int {
+            if (lead != null && !replaced && videoRegistered == true && lead.yieldOnce(clock.asLong)) {
+                yields++
+                return MediaCodec.INFO_TRY_AGAIN_LATER
+            }
             val index = codec.dequeueOutputBufferIndex(info)
             if (isVideo && pipeline != null && index >= 0 && info.size > 0) {
                 pipeline.output(info.presentationTimeUs, clock.asLong)
@@ -132,6 +147,8 @@ internal class DecoderWakeupProbe(
         }
 
         override fun flush() {
+            lead?.clear()
+            if (isVideo) burst?.clear()
             if (isVideo) pipeline?.reset()
             retry.clear()
             codec.flush()
@@ -147,10 +164,12 @@ internal class DecoderWakeupProbe(
                 codec.releaseOutputBuffer(index, renderTimeStampNs)
                 val end = System.nanoTime()
                 val used = Debug.threadCpuTimeNanos() - cpu
+                lead?.submit(renderTimeStampNs, end)
                 val elapsed = end - start
                 // Codec submission times and requested presentation times are distinct from
                 // actual presentation. Correlate with SurfaceFlinger on the monotonic clock.
                 when (releases) {
+                    4 -> fifthReleaseNs = start
                     0 -> {
                         firstReleaseNs = start
                         firstTargetNs = renderTimeStampNs
@@ -203,7 +222,8 @@ internal class DecoderWakeupProbe(
             "timed=$releases releaseUs=${wallNs / 1000} releaseCpuUs=${cpuNs / 1000} crossedTarget=$crossedTarget " +
             "firstReleaseNs=$firstReleaseNs secondReleaseNs=$secondReleaseNs " +
             "firstTargetNs=$firstTargetNs secondTargetNs=$secondTargetNs " +
-            "peakUs=${peakNs / 1000} peakCpuUs=${peakCpuNs / 1000} peakStartNs=$peakStartNs"
+            "peakUs=${peakNs / 1000} peakCpuUs=${peakCpuNs / 1000} peakStartNs=$peakStartNs" +
+            (schedule?.let { " schedule=$it fifthReleaseNs=$fifthReleaseNs leadYields=$yields inputCombined=$combined" } ?: "")
     }
 }
 

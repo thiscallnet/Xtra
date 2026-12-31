@@ -61,6 +61,8 @@ import org.junit.Test
  * extraEmotes adds synthetic animations to that replay. Feed previews are off during the benchmark.
  * pipelineBenchmark compares direct PES delivery and shared sprite nodes separately and together.
  * handoffLive selects a single combined smoke test. Use pipelineControl for the live baseline.
+ * scheduleBenchmark runs a balanced four-way replay with constant TS and sprite settings.
+ * With handoffLive, specify scheduleCase as CONTROL, LEAD, INPUT or PREPARE.
  */
 class VideoDeadlineBenchmark {
     private enum class QueueMode { DEFAULT, SYNC, ASYNC }
@@ -77,6 +79,7 @@ class VideoDeadlineBenchmark {
         val codecPriority: Int? = null,
         val directPes: Boolean = false,
         val share: Boolean = false,
+        val schedule: FrameSchedule? = null,
     )
 
     private fun handoffRuns(adaptive: Boolean): List<Run> {
@@ -178,9 +181,13 @@ class VideoDeadlineBenchmark {
         val wakeups = args.getString("wakeupBenchmark") == "true"
         val contention = args.getString("contentionBenchmark") == "true"
         require(!contention || !(wakeups || handoff || live))
-        val pipeline = args.getString("pipelineBenchmark") == "true"
+        val schedulingTest = args.getString("scheduleBenchmark") == "true"
+        val pipeline = schedulingTest || args.getString("pipelineBenchmark") == "true"
+        require(!schedulingTest || args.getString("pipelineBenchmark") != "true")
+        val liveCase = args.getString("scheduleCase")?.let(FrameSchedule::valueOf)
+        require((liveCase != null) == (schedulingTest && live))
         val control = args.getString("pipelineControl") == "true"
-        require(!control || pipeline && live)
+        require(!control || pipeline && live && !schedulingTest)
         require(!pipeline || !(wakeups || contention || priority || handoff))
         val observeCodec = wakeups || contention || priority || pipeline
         val requireHardware = args.getString("requireHardware") == "true"
@@ -223,6 +230,8 @@ class VideoDeadlineBenchmark {
                 }
                 val warmups = if (live) 0 else if (handoff || contention || pipeline) 4 else if (compareQueues) 3 else 2
                 val settings = when {
+                    liveCase != null -> listOf(Run(chat = true, schedule = liveCase))
+                    schedulingTest -> balanced(FrameSchedule.entries.map { Run(chat = true, schedule = it) })
                     pipeline && live -> listOf(Run(chat = true, directPes = !control, share = !control))
                     pipeline -> balanced(listOf(
                         Run(chat = true),
@@ -249,7 +258,7 @@ class VideoDeadlineBenchmark {
                     val probe = setting.handoff?.let(::SurfaceHandoffProbe)
                     val metrics = QueueMetrics()
                     val stages = if (pipeline) VideoPipelineProbe() else null
-                    val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages) else null
+                    val decoder = if (observeCodec) DecoderWakeupProbe(setting.gate, stages, setting.schedule) else null
                     val chat = workload?.takeIf { withChat }
                     val done = CountDownLatch(1)
                     val firstFrame = CountDownLatch(1)
@@ -310,6 +319,7 @@ class VideoDeadlineBenchmark {
                                     out[i] = object : ForwardingRenderer(out[i]) {
                                         override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
                                             calls.incrementAndGet()
+                                            decoder?.beforeRender()
                                             probe?.beforeRender()
                                             super.render(positionUs, elapsedRealtimeUs)
                                         }
@@ -358,9 +368,15 @@ class VideoDeadlineBenchmark {
                             }
                         })
                         player.setMediaSource(source)
+                        // Let the player thread resolve HLS and start decoding while the UI
+                        // constructs the initial chat list. Do not defer chat to first frame.
+                        fun prepare() {
+                            player.prepare()
+                            player.play()
+                        }
+                        if (setting.schedule == FrameSchedule.PREPARE) prepare()
                         chat?.start(activity, animate = setting.contention != Contention.STATIC_EMOTES, share = setting.share)
-                        player.prepare()
-                        player.play()
+                        if (setting.schedule != FrameSchedule.PREPARE) prepare()
                     }
                     val completed = if (live) {
                         firstFrame.await(20, TimeUnit.SECONDS) && !done.await(15, TimeUnit.SECONDS)
