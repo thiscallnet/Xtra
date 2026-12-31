@@ -1,12 +1,34 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackVideoDiagnosticsBundleTest {
+    @Test
+    fun copiedReportDistinguishesProcessFromDeviceWithoutExposingEndpoints() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val report = PlaybackVideoInfo(
+            currentPlaybackUrl = "https://private.example/stream.m3u8?token=private-value",
+            appProxyRoute = "PROXY", appProxyServer = "private.example:8080",
+            videoDecoderName = "fixture.decoder", videoDecoderHardwareAccelerated = true,
+        ).toSanitizedText(PlaybackVideoViewMetrics(), context)
+        val bits = if (android.os.Process.is64Bit()) 64 else 32
+        assertTrue(report.contains("processBits=$bits "))
+        assertTrue(report.contains("devicePreferredAbi=${android.os.Build.SUPPORTED_ABIS.first()}"))
+        assertTrue(report.contains("processArch="))
+        assertTrue(report.contains("nativeHlsRequested="))
+        assertTrue(report.contains("javaHeapLimitMiB="))
+        assertTrue(report.contains("nativeHeapAllocatedMiB="))
+        assertTrue(report.contains("fixture.decoder"))
+        assertFalse(report.contains("private.example"))
+        assertFalse(report.contains("private-value"))
+    }
 
     @Test
     fun videoInfoBundleRoundTripPreservesNullableAndScalarFields() {
