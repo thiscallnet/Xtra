@@ -20,13 +20,12 @@ class LoadedVideoPositionsTest {
         val release = CompletableDeferred<Unit>()
         val completed = VideoPosition(42, 60_000)
         val dao = object : VideoPositionsDao {
-            override fun observeCount() = flowOf(10000)
+            override fun observeSample(limit: Int) = flowOf(List(limit) { VideoPosition(it.toLong(), 0) })
             override suspend fun getByIds(ids: List<Long>): List<VideoPosition> {
                 started.complete(Unit)
                 release.await()
                 return listOf(completed)
             }
-            override suspend fun getAll() = error("Unexpected full history scan")
             override fun getById(id: Long) = completed
             override fun insert(position: VideoPosition) = error("Unexpected write")
             override fun deleteAll() = error("Unexpected delete")
@@ -65,12 +64,11 @@ class LoadedVideoPositionsTest {
     fun appendQueriesOnlyNewIdsAndKeepsMissesUntilDropped() = runBlocking {
         val batches = mutableListOf<List<Long>>()
         val dao = object : VideoPositionsDao {
-            override fun observeCount() = flowOf(10000)
+            override fun observeSample(limit: Int) = flowOf(List(limit) { VideoPosition(it.toLong(), 0) })
             override suspend fun getByIds(ids: List<Long>): List<VideoPosition> {
                 batches.add(ids)
                 return ids.filter { it != 2L }.map { VideoPosition(it, 0) }
             }
-            override suspend fun getAll() = error("Unexpected full history scan")
             override fun getById(id: Long) = error("Unexpected individual lookup")
             override fun insert(position: VideoPosition) = error("Unexpected write")
             override fun deleteAll() = error("Unexpected delete")
