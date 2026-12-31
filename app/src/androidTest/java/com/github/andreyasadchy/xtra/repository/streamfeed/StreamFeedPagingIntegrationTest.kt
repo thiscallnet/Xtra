@@ -22,6 +22,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -103,7 +104,6 @@ class StreamFeedPagingIntegrationTest {
         )
 
         val cursors = mutableListOf<StreamFeedCursor?>()
-        val secondPageLoaded = kotlinx.coroutines.CompletableDeferred<Unit>()
         val loader = object : StreamFeedPageLoader {
             override suspend fun load(cursor: StreamFeedCursor?): StreamFeedPage {
                 cursors += cursor
@@ -114,7 +114,6 @@ class StreamFeedPagingIntegrationTest {
                     )
                 } else {
                     assertEquals(StreamFeedCursor(C.GQL, "fresh-page-2"), cursor)
-                    secondPageLoaded.complete(Unit)
                     StreamFeedPage(
                         (30 until 60).map { Stream(channelId = "fresh-$it") },
                         nextCursor = null,
@@ -126,6 +125,7 @@ class StreamFeedPagingIntegrationTest {
         val coordinator = StreamFeedRefreshCoordinator(
             cache = cache,
             scope = coordinatorScope,
+            maintenanceScope = coordinatorScope,
             wallClockMs = { 1_000_000L },
             elapsedRealtimeMs = { 1_000L },
             debugLoggingEnabled = false,
@@ -145,31 +145,37 @@ class StreamFeedPagingIntegrationTest {
             mainDispatcher = Dispatchers.Main,
             workerDispatcher = Dispatchers.Default,
         )
-        val collectionScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-        val collectionJob = collectionScope.launch {
+        val collectionJob = launch(Dispatchers.Default) {
             pager.flow(
                 spec = StreamFeedSpec(feedKey, loader),
                 config = PagingConfig(pageSize = 30, initialLoadSize = 30, prefetchDistance = 3),
             ).collectLatest { differ.submitData(it) }
         }
 
-        withTimeout(5_000L) {
-            while (differ.itemCount == 0) delay(20L)
-            differ.getItem(0)
-            secondPageLoaded.await()
+        try {
+            val ids = withContext(Dispatchers.Main) {
+                withTimeout(5_000L) {
+                    while (differ.itemCount == 0) delay(20L)
+                    differ.getItem(0)
+                    // The loader returns before Room invalidates and Paging presents the new rows.
+                    while (differ.itemCount != 60) delay(20L)
+                    // Room can report all 60 positions with the second page still represented by placeholders.
+                    differ.getItem(59)
+                    while (differ.snapshot().items.size != 60) delay(20L)
+                    assertEquals(60, differ.itemCount)
+                    differ.snapshot().items.map { it.channelId }
+                }
+            }
+            assertEquals((0 until 60).map { "fresh-$it" }, ids)
+            assertEquals(
+                listOf(null, StreamFeedCursor(C.GQL, "fresh-page-2")),
+                cursors,
+            )
+            assertEquals(null, database.streamFeedDao().state(feedKey.value)?.nextCursor)
+        } finally {
+            collectionJob.cancel()
+            coordinatorScope.cancel()
         }
-        delay(100L)
-
-        assertEquals(
-            listOf(null, StreamFeedCursor(C.GQL, "fresh-page-2")),
-            cursors,
-        )
-        assertEquals(60, differ.itemCount)
-        assertEquals(null, database.streamFeedDao().state(feedKey.value)?.nextCursor)
-
-        collectionJob.cancel()
-        collectionScope.cancel()
-        coordinatorScope.cancel()
     }
 
     private object NoOpListUpdateCallback : ListUpdateCallback {
