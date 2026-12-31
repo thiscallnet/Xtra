@@ -45,6 +45,10 @@ def sample(start, previous=None):
     current = {}
     worker_cores = 0.0
     names = Counter()
+    # psutil 6+ caches Process objects without checking for PID reuse.
+    # Refresh before reading names as well as worker creation times.
+    if previous is not None and hasattr(psutil.process_iter, "cache_clear"):
+        psutil.process_iter.cache_clear()
     for process in psutil.process_iter(["name"]):
         name = (process.info["name"] or "").lower().removesuffix(".exe")
         if name in COMPILERS or name in WORKERS:

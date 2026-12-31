@@ -1,5 +1,6 @@
 import io
 import json
+from functools import cache
 import sys
 import tempfile
 import unittest
@@ -47,6 +48,26 @@ class BenchmarkHostTest(unittest.TestCase):
                 patch.object(host.psutil, "cpu_percent"), \
                 patch.object(host.psutil, "virtual_memory", return_value=Mock(available=0)):
             self.assertEqual([0, 1.5, 0], [host.sample(0, previous)["worker_cores"] for _ in range(3)])
+
+    def test_isolation_refreshes_cached_process_when_a_compiler_reuses_a_pid(self):
+        # Model a process iterator that keeps the name and creation time until eviction.
+        @cache
+        def lookup(pid):
+            return Mock(pid=pid, info={"name": name}, create_time=Mock(return_value=created),
+                        cpu_times=Mock(return_value=Mock(user=1, system=0)))
+
+        def processes(attrs):
+            return [lookup(13)]
+
+        processes.cache_clear = lookup.cache_clear
+        previous = {}
+        with patch.object(host.psutil, "process_iter", processes):
+            name, created = "java.exe", 1
+            host.sample(0, previous)
+            self.assertIn((13, 1), previous)
+            name, created = "rustc.exe", 2
+            self.assertEqual({"rustc": 1}, host.sample(0, previous)["processes"])
+            self.assertEqual({}, previous)
 
     def test_isolation_requires_headroom_only_before_launch(self):
         quiet = (40, 4096)
