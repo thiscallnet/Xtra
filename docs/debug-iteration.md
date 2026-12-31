@@ -63,8 +63,9 @@ each checkout with Python 3.12+ on PATH.
 
 The first build pays for a full local DEX pass. Subsequent builds reuse one
 private project under `%LOCALAPPDATA%\XtraBuild`, even after the JVM exits.
-Only `:app:dexBuilderDebug` opts out of Gradle's build cache. Other tasks
-can still restore cached outputs. Keep the same ABI for best results.
+`:app:dexBuilderDebug` and `:database:kspDebugKotlin` skip Gradle's build
+cache to retain incremental DEX state and generate Room exports locally.
+Both can stay up-to-date between edits. Keep the same ABI for best results.
 For a single build or repeated edits in just one checkout the normal helper
 avoids copying files and may be faster.
 

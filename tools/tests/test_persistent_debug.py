@@ -90,20 +90,34 @@ class PersistentDebugTest(unittest.TestCase):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(b"new schema")
 
+        def fail_before_ksp(cmd, cwd, check):
+            self.assertEqual(cmd[1:3], [":database:kspDebugKotlin", "--rerun"])
+            self.assertFalse((cwd / schema).exists())
+            raise subprocess.CalledProcessError(1, cmd)
+
         def retry(cmd, cwd, check):
             self.assertEqual(cmd[1:3], [":database:kspDebugKotlin", "--rerun"])
             export(cmd, cwd, check)
 
-        for gradle in (export, retry):
-            with self.assertRaisesRegex(RuntimeError, "Room schema exports changed"):
-                self.run_build(gradle)
-            self.assertFalse((self.source / schema).exists())
-            self.assertEqual(self.output.read_bytes(), b"first")
+        with self.assertRaisesRegex(RuntimeError, "Room schema exports changed"):
+            self.run_build(export)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_build(fail_before_ksp)
+        with self.assertRaisesRegex(RuntimeError, "Room schema exports changed"):
+            self.run_build(retry)
+        self.assertFalse((self.source / schema).exists())
+        self.assertEqual(self.output.read_bytes(), b"first")
 
         (self.source / schema).parent.mkdir(parents=True)
         (self.source / schema).write_bytes(b"new schema")
-        self.run_build(self.assemble)
+        self.run_build(retry)
         self.assertEqual(self.output.read_bytes(), b"edited")
+
+        def normal(cmd, cwd, check):
+            self.assertNotIn("--rerun", cmd)
+            self.assemble(cmd, cwd, check)
+
+        self.run_build(normal)
 
     def test_failed_or_changed_build_keeps_previous_apk(self):
         self.run_build(self.assemble)

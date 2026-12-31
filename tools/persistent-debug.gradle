@@ -6,5 +6,13 @@ gradle.beforeProject { project ->
                 task.outputs.doNotCacheIf('Keep incremental DEX state in this checkout') { true }
             }
         }
+    } else if (project.path == ':database') {
+        project.tasks.configureEach { task ->
+            if (task.name == 'kspDebugKotlin') {
+                // Invalidate any previous cache hit that omitted the external Room exports.
+                task.inputs.property('xtraLocalRoomExports', true)
+                task.outputs.doNotCacheIf('Room writes schemas outside the KSP outputs') { true }
+            }
+        }
     }
 }

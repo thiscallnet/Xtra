@@ -122,11 +122,13 @@ def build(source, slot, abi, workers):
             marker.touch()
         files = snapshot(source)
         previous = snapshot(mirror)
-        # Room exports are outside the KSP task's normal outputs. If sync
-        # removes an export, a retry must not skip the generator as up-to-date.
-        tasks = []
+        # Room exports are outside KSP's declared outputs. Remember the need
+        # to regenerate them even if Gradle fails between sync and KSP.
+        pending = slot / "rerun-room"
+        check_path(pending)
         if schemas(previous) != schemas(files):
-            tasks.extend([":database:kspDebugKotlin", "--rerun"])
+            pending.touch()
+        tasks = [":database:kspDebugKotlin", "--rerun"] if pending.exists() else []
         sync(mirror, files, previous)
         del previous
         subprocess.run(
@@ -137,6 +139,7 @@ def build(source, slot, abi, workers):
         if snapshot(mirror, (SCHEMAS,)) != schemas(files):
             raise RuntimeError("Room schema exports changed. Run build-debug.ps1 without "
                                "-Persistent to generate them in this worktree.")
+        pending.unlink(missing_ok=True)
         publish(source, mirror / APK, files)
     except KeyboardInterrupt:
         # Gradle may still be writing. Leave the marker for explicit recovery.
