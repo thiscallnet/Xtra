@@ -4314,6 +4314,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     private fun renderPlaybackChrome() {
         val player = player ?: return
+        chatFragment?.refreshReplayAnimations()
         val showPlayButton = shouldShowPlaybackPlayButton(player)
         val buffering = !viewModel.waitingForLiveStream.value && player.playbackState == Player.STATE_BUFFERING &&
             (videoType != STREAM || !viewModel.liveFirstFrameRendered)

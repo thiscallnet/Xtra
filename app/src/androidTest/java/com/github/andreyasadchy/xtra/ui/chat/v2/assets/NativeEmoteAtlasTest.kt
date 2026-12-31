@@ -33,6 +33,34 @@ class NativeEmoteAtlasTest {
         ).chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     @Test
+    fun sharedRecordingRequiresRunningUnmodifiedSpritesOfTheSameSize() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= 31)
+        val first = requireNotNull(NativeEmoteAtlas.decode(gif))
+        val second = first.getConstantState().newDrawable()
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            val shared = com.github.andreyasadchy.xtra.ui.chat.v2.ui.SharedSpriteFrames()
+            first.setBounds(0, 0, 20, 20)
+            second.setBounds(0, 0, 20, 20)
+            assertTrue(shared.find(first) == null)
+            first.start()
+            second.start()
+            try {
+                val frame = requireNotNull(shared.find(first))
+                assertTrue(frame === shared.find(second))
+                second.setBounds(0, 0, 12, 12)
+                assertTrue(shared.find(second) == null)
+                second.setBounds(0, 0, 20, 20)
+                second.alpha = 128
+                assertTrue(shared.find(second) == null)
+                assertTrue(frame === shared.find(first))
+            } finally {
+                first.stop()
+                second.stop()
+            }
+        }
+    }
+
+    @Test
     fun reuseRequiresTheSameClipGeometryPaintAndFrame() = runBlocking {
         assumeTrue(Build.VERSION.SDK_INT >= 31)
         val sprite = requireNotNull(NativeEmoteAtlas.decode(gif))

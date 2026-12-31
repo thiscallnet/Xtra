@@ -32,6 +32,19 @@ class ChatTimelineAdapter(
     private val rows = ArrayDeque<ChatRowUiModel>()
     internal var stripes: ChatStripes? = null
     var renderingActive = true
+    internal val spriteFrames = if (android.os.Build.VERSION.SDK_INT >= 31) SharedSpriteFrames() else null
+    private var replayPaused = false
+    internal val animationsEnabled get() = animateGifs && !replayPaused
+
+    // Keep bound content, image observers and scroll anchors. Cached holders also
+    // pick up the latest state on attachment, even when RecyclerView skips binding.
+    internal fun setReplayAnimationsPaused(list: RecyclerView, paused: Boolean) {
+        if (replayPaused == paused) return
+        replayPaused = paused
+        for (index in 0 until list.childCount) {
+            (list.getChildAt(index) as? ChatMessageTextView)?.setAnimateGifs(animationsEnabled)
+        }
+    }
 
     val currentList: List<ChatRowUiModel>
         get() = rows
@@ -44,6 +57,7 @@ class ChatTimelineAdapter(
     }
 
     override fun onViewAttachedToWindow(holder: Holder) {
+        holder.view.setAnimateGifs(animationsEnabled)
         holder.view.setRenderingActive(renderingActive)
     }
 
@@ -51,12 +65,13 @@ class ChatTimelineAdapter(
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder = Holder(
         ChatMessageTextView(parent.context, assets).also {
+            it.sharedSpriteFrames = spriteFrames
             it.timelineSurface = timelineSurface
             it.useGesturePreferences = useGesturePreferences
             it.swipeReplyAction = swipeReplyAction
             edgePaddingDp?.let(it::setEdgePaddingDp)
             it.setMessageTextSizeSp(textSizeSp)
-            it.setAnimateGifs(animateGifs)
+            it.setAnimateGifs(animationsEnabled)
             it.setInteractionCallbacks(
                 onMessageLongClick = onMessageLongClick,
                 onEmoteClick = onEmoteClick,
@@ -80,7 +95,7 @@ class ChatTimelineAdapter(
         holder.view.alternatingRows = stripes?.attached == true
         holder.view.timelineLineHeightPx = lineHeightPx
         holder.view.setMessageTextSizeSp(textSizeSp)
-        holder.view.setAnimateGifs(animateGifs)
+        holder.view.setAnimateGifs(animationsEnabled)
         holder.bind(rows[position])
     }
 
