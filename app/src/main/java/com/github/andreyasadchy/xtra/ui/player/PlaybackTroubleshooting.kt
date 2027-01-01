@@ -176,7 +176,6 @@ internal fun Context.playbackTroubleshootingReport(
     appendLine("trigger=$trigger")
     appendLine("assessment=${assessment.message}")
     appendLine("playerError=${playerError?.errorCodeName ?: "unknown"} causeChain=${playerErrorCauses.ifBlank { "unknown" }}")
-    appendLine("app=${environment.appVersion} build=${environment.appBuild} Android API=${environment.androidApi}")
     appendLine("device=${environment.deviceModel}")
     appendLine("directConnectionTest=${viewModel.directConnectionTest}")
     appendLine("httpProxyEnabled=${prefs().httpProxyEnabled()}")
@@ -192,7 +191,7 @@ internal fun Context.playbackTroubleshootingReport(
         "lastPlaylistRequestRoute=${info?.appProxyRoute ?: "unknown"} " +
             "requestType=${info?.lastStreamRequestType ?: "unknown"}",
     )
-    appendLine(info?.toSanitizedText(viewMetrics, this@playbackTroubleshootingReport) ?: getString(R.string.playback_troubleshoot_details_unavailable))
+    appendLine(info.toSanitizedText(viewMetrics, this@playbackTroubleshootingReport))
     appendLine()
     appendLine(getString(R.string.playback_troubleshoot_recent_logs))
     val playbackLogs = diagnosticsLogger.snapshot(

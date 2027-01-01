@@ -1,7 +1,13 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import android.content.Context
+import android.os.Build
+import com.github.andreyasadchy.xtra.BuildConfig
 import com.github.andreyasadchy.xtra.R
+import com.github.andreyasadchy.xtra.diagnostics.processArchitecture
+import com.github.andreyasadchy.xtra.util.BuildMetadata
+import com.github.andreyasadchy.xtra.util.C
+import com.github.andreyasadchy.xtra.util.prefs
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -173,12 +179,30 @@ internal fun twitchPrefetchState(info: PlaybackVideoInfo, context: Context): Str
     else -> UNKNOWN_VALUE
 }
 
-internal fun PlaybackVideoInfo.toSanitizedText(
+internal fun PlaybackVideoInfo?.toSanitizedText(
     viewMetrics: PlaybackVideoViewMetrics,
     context: Context,
-): String = videoInfoRows(this, viewMetrics, context).joinToString("\n") { row ->
-    val value = row.copyValue ?: row.value
-    "${row.name}: ${sanitizeVideoInfoValue(value)}"
+): String = buildString {
+    if (this@toSanitizedText == null) {
+        appendLine(context.getString(R.string.playback_troubleshoot_details_unavailable))
+    } else {
+        for (row in videoInfoRows(this@toSanitizedText, viewMetrics, context)) {
+            appendLine("${row.name}: ${sanitizeVideoInfoValue(row.copyValue ?: row.value)}")
+        }
+    }
+    append(context.playbackRuntimeDetails())
+}
+
+// Collect only when a report is copied. A 64-bit phone may run the 32-bit APK.
+private fun Context.playbackRuntimeDetails(): String {
+    val runtime = Runtime.getRuntime()
+    val used = runtime.totalMemory() - runtime.freeMemory()
+    val mib = 1024L * 1024L
+    return "app=${BuildConfig.VERSION_NAME} build=${BuildMetadata.ciBuildNumber} Android API=${Build.VERSION.SDK_INT}\n" +
+        "${processArchitecture()}\n" +
+        "nativeHlsRequested=${prefs().getBoolean(C.PLAYER_NATIVE_HLS, false)} " +
+        "javaHeapUsedMiB=${used / mib} javaHeapLimitMiB=${runtime.maxMemory() / mib} " +
+        "nativeHeapAllocatedMiB=${android.os.Debug.getNativeHeapAllocatedSize() / mib}"
 }
 
 internal fun sanitizeVideoInfoValue(value: String): String {
