@@ -31,6 +31,10 @@ internal class LivePlaybackStallRecoveryState(
 ) {
     private var generation = 0L
     private var bufferingSinceMs: Long? = null
+    private val interruptions = ArrayDeque<LongRange>()
+    private var played = false
+    private var customProxy = false
+    private var hasBackup = false
     private var attempts = 0
     private var recoveryInFlight = false
     private var endedRecoveryAttempts = 0
@@ -43,6 +47,8 @@ internal class LivePlaybackStallRecoveryState(
     @Synchronized
     fun beginUserGeneration(): Long {
         generation++
+        played = false
+        interruptions.clear()
         bufferingSinceMs = null
         attempts = 0
         recoveryInFlight = false
@@ -55,6 +61,8 @@ internal class LivePlaybackStallRecoveryState(
     @Synchronized
     fun beginRecoveryGeneration(): Long {
         generation++
+        played = false
+        interruptions.clear()
         bufferingSinceMs = null
         recoveryInFlight = true
         return generation
@@ -65,6 +73,7 @@ internal class LivePlaybackStallRecoveryState(
     fun onPlaybackStarted(sourceGeneration: Long, nowMs: Long? = null): Boolean {
         if (sourceGeneration != generation) return false
         bufferingSinceMs = null
+        played = true
         playbackStartedAtMs = nowMs
         recoveryInFlight = false
         return true
@@ -82,14 +91,49 @@ internal class LivePlaybackStallRecoveryState(
         sourceGeneration: Long,
         isBuffering: Boolean,
         nowMs: Long,
+        proxy: Boolean = false,
+        backupAvailable: Boolean = false,
     ): Boolean {
         if (sourceGeneration != generation) return false
         if (isBuffering) {
-            if (bufferingSinceMs == null) bufferingSinceMs = nowMs
+            if (bufferingSinceMs == null) {
+                bufferingSinceMs = nowMs
+                customProxy = proxy
+                hasBackup = backupAvailable
+                interruptions.removeAll { it.last <= nowMs - WINDOW_MS }
+            }
             return true
+        }
+        val start = bufferingSinceMs
+        if (customProxy && played && start != null && nowMs > start) {
+            interruptions.addLast(start..nowMs)
         }
         bufferingSinceMs = null
         return false
+    }
+
+    // As the current stall grows, at most one millisecond leaves the window per
+    // millisecond added. Find the first cumulative deadline even across partial expiry.
+    private fun timeoutMs(start: Long): Long {
+        if (!customProxy) return stallTimeoutMs
+        if (!played) return if (hasBackup) PROXY_STARTUP_MS else stallTimeoutMs
+        if (interruptions.isEmpty()) return PROXY_STALL_MS
+        val cutoff = start + SIGNIFICANT_MS - WINDOW_MS
+        val third = interruptions.count { it.last - maxOf(it.first, cutoff) >= SIGNIFICANT_MS } >= 2
+        var low = 0L
+        var high = if (third) SIGNIFICANT_MS else PROXY_STALL_MS
+        while (low < high) {
+            val duration = (low + high) / 2
+            val windowStart = start + duration - WINDOW_MS
+            val previous = interruptions.sumOf { (it.last - maxOf(it.first, windowStart)).coerceAtLeast(0L) }
+            if (previous + duration >= PROXY_STALL_MS) high = duration else low = duration + 1
+        }
+        return low
+    }
+
+    @Synchronized
+    fun remainingMs(nowMs: Long): Long? = bufferingSinceMs?.let {
+        (timeoutMs(it) - (nowMs - it)).coerceAtLeast(0L)
     }
 
     /** Returns the attempt number once per continuous buffering episode. */
@@ -97,7 +141,7 @@ internal class LivePlaybackStallRecoveryState(
     fun claimStalledRecovery(sourceGeneration: Long, nowMs: Long): Int? {
         val startedAt = bufferingSinceMs ?: return null
         if (sourceGeneration != generation || recoveryInFlight ||
-            nowMs - startedAt < stallTimeoutMs
+            nowMs - startedAt < timeoutMs(startedAt)
         ) {
             return null
         }
@@ -157,6 +201,10 @@ internal class LivePlaybackStallRecoveryState(
     fun endedRecoveryAttempts(): Int = endedRecoveryAttempts
 
     companion object {
+        private const val PROXY_STARTUP_MS = 8_000L
+        private const val PROXY_STALL_MS = 12_000L
+        private const val SIGNIFICANT_MS = 2_000L
+        private const val WINDOW_MS = 60_000L
         const val DEFAULT_STALL_TIMEOUT_MS = 30_000L
         const val ENDED_RECOVERY_STABILITY_MS = 120_000L
         const val STABLE_PLAYBACK_RESET_MS = 120_000L
