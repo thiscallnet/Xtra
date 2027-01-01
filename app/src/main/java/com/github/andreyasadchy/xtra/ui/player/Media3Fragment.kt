@@ -112,6 +112,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -2044,7 +2045,9 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             var useDecoderFailureDelay = decoderFailure
             try {
                 while (isStreamRecoveryWanted(requestId)) {
-                    val delayMs = LivePlaybackStallRecoveryState.recoveryDelayMs(
+                    val rotateImmediately = trigger == "stall_watchdog" && viewModel.useCustomProxy &&
+                        nextAttempt == attempt
+                    val delayMs = if (rotateImmediately) 0L else LivePlaybackStallRecoveryState.recoveryDelayMs(
                         nextAttempt,
                         decoderFailure = useDecoderFailureDelay,
                     )
@@ -2057,7 +2060,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
                                 "itemToken=${diagnosticToken(player?.currentMediaItem?.mediaId)}",
                         )
                     }
-                    delay(delayMs)
+                    // Let the job assignment complete before replacing a source synchronously.
+                    if (rotateImmediately) yield() else delay(delayMs)
                     var lastOfflineLogAtMs = 0L
                     while (isStreamRecoveryWanted(requestId) && !hasValidatedInternet()) {
                         val nowMs = SystemClock.elapsedRealtime()
@@ -2246,8 +2250,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
 
     private fun updateLiveStallWatchdog(isBuffering: Boolean) {
         val sourceGeneration = liveRecoveryState.currentGeneration()
+        val proxy = isBuffering && videoType == STREAM && viewModel.useCustomProxy
+        val hasBackup = proxy && viewModel.customStreamProxyIndex + 1 <
+            viewModel.orderedProxyTemplates(requireContext().prefs().getString(C.PLAYER_PROXY_URL, null)).size
         val shouldWatch = liveRecoveryState.onBufferingChanged(
-            sourceGeneration,
+            proxy = proxy,
+            backupAvailable = hasBackup,
+            sourceGeneration = sourceGeneration,
             isBuffering = isBuffering && videoType == STREAM && player?.playWhenReady == true &&
                 !isLiveRewindActiveOrSwitching(),
             nowMs = SystemClock.elapsedRealtime(),
@@ -2259,7 +2268,8 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         }
         if (liveStallWatchdogJob?.isActive == true) return
         liveStallWatchdogJob = viewLifecycleOwner.lifecycleScope.launch {
-            delay(LivePlaybackStallRecoveryState.DEFAULT_STALL_TIMEOUT_MS)
+            val remaining = liveRecoveryState.remainingMs(SystemClock.elapsedRealtime()) ?: return@launch
+            if (remaining == 0L) yield() else delay(remaining)
             liveStallWatchdogJob = null
             val attempt = liveRecoveryState.claimStalledRecovery(
                 sourceGeneration,
@@ -2867,9 +2877,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         if (customStreamProxyFallbackJob?.isActive == true || streamRecoveryJob?.isActive == true) return
         val login = requireArguments().getString(KEY_CHANNEL_LOGIN)?.trim().orEmpty()
         if (login.isBlank()) return
-        val templates = StreamPreloadPolicy.customStreamProxyTemplates(
-            requireContext().prefs().getString(C.PLAYER_PROXY_URL, null),
-        )
+        val templates = viewModel.orderedProxyTemplates(requireContext().prefs().getString(C.PLAYER_PROXY_URL, null))
         val startIndex = viewModel.customStreamProxyIndex + 1
         if (startIndex >= templates.size) return
         val sourceMediaId = player?.currentMediaItem?.mediaId ?: return
@@ -2901,9 +2909,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         customStreamProxyInspectionJob?.cancel()
         if (!viewModel.useCustomProxy || url.isNullOrBlank()) return
         val selectedIndex = viewModel.customStreamProxyIndex
-        val templates = StreamPreloadPolicy.customStreamProxyTemplates(
-            requireContext().prefs().getString(C.PLAYER_PROXY_URL, null),
-        )
+        val templates = viewModel.orderedProxyTemplates(requireContext().prefs().getString(C.PLAYER_PROXY_URL, null))
         if (selectedIndex + 1 >= templates.size) return
         customStreamProxyInspectionJob = viewLifecycleOwner.lifecycleScope.launch {
             val sourceMediaId = withTimeoutOrNull(5_000L) {
@@ -3133,6 +3139,28 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     ): AutomaticLiveRecoveryResult {
         if (!isStreamRecoveryWanted(requestId)) return AutomaticLiveRecoveryResult.CANCELLED
         val controller = player ?: return AutomaticLiveRecoveryResult.CANCELLED
+        // MediaController does not preserve the HTTP exception. Check the service before
+        // any route change, including recovery from a reattached or resumed controller.
+        if (viewModel.useCustomProxy &&
+            controller.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        ) {
+            val status = try {
+                controller.sendCustomCommand(SessionCommand(PlaybackService.GET_ERROR_CODE, Bundle.EMPTY), Bundle.EMPTY)
+                    .awaitFuture().takeIf { it.resultCode == SessionResult.RESULT_SUCCESS }
+                    ?.extras?.getInt(PlaybackService.RESULT) ?: 0
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                0
+            }
+            if (!isStreamRecoveryWanted(requestId) || player !== controller) return AutomaticLiveRecoveryResult.CANCELLED
+            if (!isProxyAvailabilityStatus(status)) {
+                controller.pause()
+                clearPlaybackTroubleshooter()
+                showPlayerError(R.string.player_error)
+                return AutomaticLiveRecoveryResult.CANCELLED
+            }
+        }
         if (BuildConfig.DEBUG) {
             Log.d(
                 "PlaybackRecovery",
@@ -3149,12 +3177,13 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
         val oldQuality = viewModel.quality
         val oldUpdateQualities = viewModel.updateQualities
         val proxyUrls = StreamPreloadPolicy.customStreamProxyUrls(
-            requireContext().prefs().getString(C.PLAYER_PROXY_URL, ""), login,
+            viewModel.orderedProxyTemplates(requireContext().prefs().getString(C.PLAYER_PROXY_URL, "")), login,
         )
+        val advance = trigger == "proxy_source_failure" || trigger == "stall_watchdog" ||
+            controller.playerError?.let { isProxySourceFailure(it.errorCode) } == true
+        if (advance && viewModel.useCustomProxy) viewModel.recordProxyFailure()
         val index = recoveryProxyIndex(
-            proxyUrls, viewModel.customStreamProxyIndex, viewModel.useCustomProxy,
-            advance = trigger == "proxy_source_failure" || trigger == "stall_watchdog" ||
-                controller.playerError?.let { isProxySourceFailure(it.errorCode) } == true,
+            proxyUrls, viewModel.customStreamProxyIndex, viewModel.useCustomProxy, advance,
         )
         val url = if (index != null) {
             viewModel.customStreamProxyIndex = index
@@ -3964,7 +3993,7 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
             return false
         }
         val proxyUrls = StreamPreloadPolicy.customStreamProxyUrls(
-            requireContext().prefs().getString(C.PLAYER_PROXY_URL, ""), login,
+            viewModel.orderedProxyTemplates(requireContext().prefs().getString(C.PLAYER_PROXY_URL, "")), login,
         )
         val url = if (viewModel.useCustomProxy && proxyUrls.isNotEmpty()) {
             proxyUrls.getOrNull(viewModel.customStreamProxyIndex) ?: proxyUrls.first()

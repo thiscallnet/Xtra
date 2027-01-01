@@ -35,6 +35,7 @@ import com.github.andreyasadchy.xtra.repository.OfflineVideosRepository
 import com.github.andreyasadchy.xtra.repository.PlayerRepository
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator
 import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadCoordinator.SelectedUrl
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.repository.streamfeed.StreamFeedRefreshCoordinator
 import com.github.andreyasadchy.xtra.ui.main.LiveNotificationScheduler
 import com.github.andreyasadchy.xtra.player.hls.TwitchHlsPlaylistParserFactory
@@ -212,6 +213,26 @@ class Media3PlayerViewModel(
     var directConnectionTest = false
     var useCustomProxy = false
     var customStreamProxyIndex = 0
+    private var proxyConfig: String? = null
+    private var proxyOrder = emptyList<String>()
+
+    // Freeze the order across automatic retries, including VAFT inspection and quality changes.
+    fun orderedProxyTemplates(config: String?, newSession: Boolean = false): List<String> {
+        if (newSession || config != proxyConfig) {
+            proxyConfig = config
+            proxyOrder = StreamProxyCooldown.shared.order(
+                StreamPreloadPolicy.customStreamProxyTemplates(config), SystemClock.elapsedRealtime(),
+            )
+        }
+        return proxyOrder
+    }
+
+    fun recordProxyFailure() {
+        proxyOrder.getOrNull(customStreamProxyIndex)?.let {
+            StreamProxyCooldown.shared.failed(it, SystemClock.elapsedRealtime())
+        }
+    }
+
     var vaftRequired = false
     var usingProxy = false
     var stopProxy = false

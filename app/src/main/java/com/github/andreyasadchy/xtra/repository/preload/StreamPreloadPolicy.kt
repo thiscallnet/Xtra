@@ -70,8 +70,10 @@ object StreamPreloadPolicy {
             .toList()
 
     fun customStreamProxyUrls(value: String?, channelLogin: String): List<String> =
-        customStreamProxyTemplates(value)
-            .map { it.replace("\$channel", channelLogin.trim().lowercase()) }
+        customStreamProxyUrls(customStreamProxyTemplates(value), channelLogin)
+
+    fun customStreamProxyUrls(templates: List<String>, channelLogin: String): List<String> =
+        templates.map { it.replace("\$channel", channelLogin.trim().lowercase()) }
             .filter(String::isNotBlank)
 
     fun customStreamProxyUrl(template: String?, channelLogin: String): String? =

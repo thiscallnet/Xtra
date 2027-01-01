@@ -9,6 +9,73 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LivePlaybackStallRecoveryStateTest {
+    @Test fun onlyAvailabilityFailuresCanAdvanceAnHttpRoute() {
+        for (status in listOf(0, 401, 403, 407, 429, 451)) assertFalse(isProxyAvailabilityStatus(status))
+        for (status in listOf(404, 408, 410, 502, 503)) assertEquals(true, isProxyAvailabilityStatus(status))
+    }
+
+    private val proxy = LivePlaybackStallRecoveryState()
+
+    private fun stall(start: Long, duration: Long) {
+        proxy.onBufferingChanged(0, true, start, proxy = true, backupAvailable = true)
+        proxy.onBufferingChanged(0, false, start + duration)
+        proxy.onPlaybackStarted(0, start + duration)
+    }
+
+    @Test fun startupNeedsBackupAndNewGenerationGetsFreshDeadline() {
+        proxy.onBufferingChanged(0, true, 0, proxy = true)
+        assertEquals(30_000L, proxy.remainingMs(0))
+        proxy.onPlaybackStarted(0, 100)
+        proxy.onBufferingChanged(0, true, 200, proxy = true)
+        assertNull(proxy.claimStalledRecovery(0, 12_199))
+        assertEquals(1, proxy.claimStalledRecovery(0, 12_200))
+        val next = proxy.beginRecoveryGeneration()
+        proxy.finishRecoveryAttempt(true)
+        proxy.onBufferingChanged(next, true, 13_000, proxy = true, backupAvailable = true)
+        assertNull(proxy.claimStalledRecovery(next, 20_999))
+        assertEquals(2, proxy.claimStalledRecovery(next, 21_000))
+    }
+
+    @Test fun thirdSignificantInterruptionTriggersOnce() {
+        proxy.onPlaybackStarted(0, 0)
+        stall(100, 2_000)
+        stall(4_000, 1_999)
+        stall(8_000, 2_000)
+        proxy.onBufferingChanged(0, true, 12_000, proxy = true)
+        assertNull(proxy.claimStalledRecovery(0, 13_999))
+        assertEquals(1, proxy.claimStalledRecovery(0, 14_000))
+        assertNull(proxy.claimStalledRecovery(0, 15_000))
+    }
+
+    @Test fun cumulativeDeadlineCanPrecedeThirdSignificantPause() {
+        proxy.onPlaybackStarted(0, 0)
+        stall(100, 6_000)
+        stall(8_000, 5_000)
+        proxy.onBufferingChanged(0, true, 18_000, proxy = true)
+        assertEquals(1_000L, proxy.remainingMs(18_000))
+        assertEquals(1, proxy.claimStalledRecovery(0, 19_000))
+    }
+
+    @Test fun rollingWindowClipsOldTimeWhileCurrentPauseGrows() {
+        proxy.onPlaybackStarted(0, 0)
+        stall(0, 7_000)
+        stall(50_000, 3_000)
+        proxy.onBufferingChanged(0, true, 64_000, proxy = true)
+        assertEquals(9_000L, proxy.remainingMs(64_000))
+        assertNull(proxy.claimStalledRecovery(0, 72_999))
+        assertEquals(1, proxy.claimStalledRecovery(0, 73_000))
+    }
+
+    @Test fun cooldownExpiresAndKeepsLastResortsInConfiguredOrder() {
+        val cooldown = StreamProxyCooldown()
+        val urls = listOf("a", "b", "c")
+        cooldown.failed("a", 0)
+        cooldown.failed("b", 50)
+        assertEquals(listOf("c", "a", "b"), cooldown.order(urls, 59_999))
+        assertEquals(listOf("a", "c", "b"), cooldown.order(urls, 60_000))
+        assertEquals(urls, cooldown.order(urls, 60_050))
+    }
+
     @Test
     fun terminalProxyFailuresAdvanceInOrderAndExhaustWithoutWrapping() {
         val urls = StreamPreloadPolicy.customStreamProxyUrls("a\na\nb\nc", "fixture")
