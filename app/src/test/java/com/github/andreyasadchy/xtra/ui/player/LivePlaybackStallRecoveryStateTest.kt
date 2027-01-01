@@ -9,6 +9,11 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class LivePlaybackStallRecoveryStateTest {
+    @Test fun onlyAvailabilityFailuresCanAdvanceAnHttpRoute() {
+        for (status in listOf(0, 401, 403, 407, 429, 451)) assertFalse(isProxyAvailabilityStatus(status))
+        for (status in listOf(404, 408, 410, 502, 503)) assertEquals(true, isProxyAvailabilityStatus(status))
+    }
+
     private val proxy = LivePlaybackStallRecoveryState()
 
     private fun stall(start: Long, duration: Long) {

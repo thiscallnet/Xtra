@@ -25,7 +25,9 @@ import org.junit.Test
 class StreamProxyRecoveryTest {
     @Test fun brokenPlaylistAdvancesToPlayableBackup() = exerciseBackup(200)
 
-    @Test fun rejectedPlaylistAdvancesToPlayableBackup() = exerciseBackup(403)
+    @Test fun unavailablePlaylistAdvancesToPlayableBackup() = exerciseBackup(503)
+
+    @Test fun forbiddenPlaylistStopsAndLeavesNextSessionOrderIntact() = exerciseBackup(403)
 
     @Test fun recoveredBackupDismissesVisibleTroubleshooter() = exerciseBackup(200, slowBackup = true)
 
@@ -111,7 +113,7 @@ class StreamProxyRecoveryTest {
                     .putBoolean(C.PLAYER_BUFFERING_POPUP, true)
                     .putBoolean(C.SETTINGS_CHAT_ENABLED, false)
                     .putString(C.PLAYER_QUALITY, "auto").commit()
-                ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                ActivityScenario.launch(MainActivity::class.java).use playback@{ scenario ->
                     scenario.onActivity { it.startStream(Stream(channelLogin = "xtrafixture", channelName = "Fixture")) }
                     val deadline = SystemClock.elapsedRealtime() + when (stall) {
                         Stall.STARTUP -> 15_000
@@ -119,12 +121,13 @@ class StreamProxyRecoveryTest {
                         Stall.REPEATED -> 45_000
                         null -> if (slowBackup) 55_000 else 35_000
                     }
+                    var denied = false
                     var primaryPosition = 0L
                     val dialogField = Media3Fragment::class.java.getDeclaredField("playbackTroubleshooterDialog")
                         .apply { isAccessible = true }
                     var played = false
                     var prompt: Dialog? = null
-                    while (!played && SystemClock.elapsedRealtime() < deadline) {
+                    while (!played && !denied && SystemClock.elapsedRealtime() < deadline) {
                         SystemClock.sleep(150)
                         scenario.onActivity { activity ->
                             val fragment = activity.supportFragmentManager.findFragmentById(R.id.playerContainer)
@@ -134,11 +137,21 @@ class StreamProxyRecoveryTest {
                                 prompt = (dialogField.get(fragment) as? Dialog)?.takeIf { it.isShowing }
                                 if (prompt != null) promptShown.countDown()
                             }
+                            if (status == 403) {
+                                denied = fragment.view?.findViewById<android.view.View>(R.id.playerErrorContainer)?.isShown == true
+                            }
                             val position = fragment.getCurrentPosition() ?: 0L
                             if (model.customStreamProxyIndex == 0) primaryPosition = maxOf(primaryPosition, position)
                             played = "/segment_000.ts" in paths && model.customStreamProxyIndex == 1 &&
                                 model.liveFirstFrameRendered && position in 501L..4_999L
                         }
+                    }
+                    if (status == 403) {
+                        assertTrue("No terminal error: $paths", denied)
+                        SystemClock.sleep(2_000)
+                        assertTrue("Rerouted a denial: $paths", paths.all { it == "/broken.m3u8" })
+                        scenario.onActivity { it.closePlayer() }
+                        return@playback
                     }
                     scenario.onActivity {
                         if (slowBackup) {
@@ -158,14 +171,15 @@ class StreamProxyRecoveryTest {
                     assertTrue("Unexpected order: $paths", paths.first() == "/broken.m3u8" && "/backup.m3u8" in paths)
                     assertTrue("Backup segments missing: $paths", paths.any { it.endsWith(".ts") })
                 }
-                if (stall == Stall.STARTUP) {
+                if (stall == Stall.STARTUP || status == 403) {
                     paths.clear()
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                         scenario.onActivity { it.startStream(Stream(channelLogin = "xtrafixture", channelName = "Fixture")) }
                         val deadline = SystemClock.elapsedRealtime() + 10_000
                         while (paths.isEmpty() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(100)
                         scenario.onActivity { it.closePlayer() }
-                        assertTrue("Reopened on recently failed proxy: $paths", paths.firstOrNull() == "/backup.m3u8")
+                        val expected = if (status == 403) "/broken.m3u8" else "/backup.m3u8"
+                        assertTrue("Wrong proxy after reopen: $paths", paths.firstOrNull() == expected)
                     }
                 }
             } finally {

@@ -3139,6 +3139,28 @@ class Media3Fragment : Media3PlayerFragment(), PlaybackVideoInfoHost, ClipEditor
     ): AutomaticLiveRecoveryResult {
         if (!isStreamRecoveryWanted(requestId)) return AutomaticLiveRecoveryResult.CANCELLED
         val controller = player ?: return AutomaticLiveRecoveryResult.CANCELLED
+        // MediaController does not preserve the HTTP exception. Check the service before
+        // any route change, including recovery from a reattached or resumed controller.
+        if (viewModel.useCustomProxy &&
+            controller.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+        ) {
+            val status = try {
+                controller.sendCustomCommand(SessionCommand(PlaybackService.GET_ERROR_CODE, Bundle.EMPTY), Bundle.EMPTY)
+                    .awaitFuture().takeIf { it.resultCode == SessionResult.RESULT_SUCCESS }
+                    ?.extras?.getInt(PlaybackService.RESULT) ?: 0
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                0
+            }
+            if (!isStreamRecoveryWanted(requestId) || player !== controller) return AutomaticLiveRecoveryResult.CANCELLED
+            if (!isProxyAvailabilityStatus(status)) {
+                controller.pause()
+                clearPlaybackTroubleshooter()
+                showPlayerError(R.string.player_error)
+                return AutomaticLiveRecoveryResult.CANCELLED
+            }
+        }
         if (BuildConfig.DEBUG) {
             Log.d(
                 "PlaybackRecovery",

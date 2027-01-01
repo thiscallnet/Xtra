@@ -3,6 +3,10 @@ package com.github.andreyasadchy.xtra.ui.player
 import androidx.media3.common.PlaybackException
 import kotlinx.coroutines.delay
 
+// Fail closed if the service cannot establish that an HTTP failure is recoverable.
+internal fun isProxyAvailabilityStatus(status: Int): Boolean =
+    status == 404 || status == 408 || status == 410 || status in 500..599
+
 internal fun isProxySourceFailure(code: Int): Boolean = when (code) {
     PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,

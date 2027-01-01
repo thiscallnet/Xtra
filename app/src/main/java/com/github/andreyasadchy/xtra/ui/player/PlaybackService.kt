@@ -101,6 +101,7 @@ import com.github.andreyasadchy.xtra.ui.player.clip.ClipSnapshot
 import com.github.andreyasadchy.xtra.ui.player.clip.HlsClipSnapshotMapper
 import com.github.andreyasadchy.xtra.ui.player.clip.LiveClipBufferManager
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
+import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PlaybackAudioSettings
 import com.github.andreyasadchy.xtra.util.AdaptiveLivePlaybackController
@@ -7122,6 +7123,19 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
+    private fun hasTerminalProxyError(player: Player): Boolean {
+        val error = player.playerError ?: return false
+        if (error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) return false
+        val status = generateSequence(error.cause) { it.cause }
+            .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
+        if (isProxyAvailabilityStatus(status)) return false
+        val item = player.currentMediaItem ?: return false
+        val channel = item.mediaId.split(':').getOrNull(2) ?: viewingChannelLogin.orEmpty()
+        return item.localConfiguration?.uri?.toString() in StreamPreloadPolicy.customStreamProxyUrls(
+            prefs().getString(C.PLAYER_PROXY_URL, null), channel,
+        )
+    }
+
     private fun scheduleBackgroundRecovery(delayOverrideMs: Long? = null) {
         val player = playbackPlayer ?: return
         if (mediaSession?.player?.deviceInfo?.playbackType == DeviceInfo.PLAYBACK_TYPE_REMOTE) return
@@ -7138,6 +7152,7 @@ class PlaybackService : MediaSessionService() {
         }
         val generation = livePlaybackSessionGeneration
         fun stillNeeded() = generation == livePlaybackSessionGeneration && playbackPlayer === player &&
+            !hasTerminalProxyError(player) &&
             backgroundPlayback && player.playWhenReady && !player.isPlaying &&
             player.playbackState != Player.STATE_READY && !liveRewindActive && !liveRewindTransitioning &&
             mediaSession?.player?.deviceInfo?.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE &&
