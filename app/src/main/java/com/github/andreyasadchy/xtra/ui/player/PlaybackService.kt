@@ -101,7 +101,6 @@ import com.github.andreyasadchy.xtra.ui.player.clip.ClipSnapshot
 import com.github.andreyasadchy.xtra.ui.player.clip.HlsClipSnapshotMapper
 import com.github.andreyasadchy.xtra.ui.player.clip.LiveClipBufferManager
 import com.github.andreyasadchy.xtra.ui.main.MainActivity
-import com.github.andreyasadchy.xtra.repository.preload.StreamPreloadPolicy
 import com.github.andreyasadchy.xtra.util.C
 import com.github.andreyasadchy.xtra.util.PlaybackAudioSettings
 import com.github.andreyasadchy.xtra.util.AdaptiveLivePlaybackController
@@ -602,6 +601,11 @@ class PlaybackService : MediaSessionService() {
                     if (backgroundPlayback && vaftCoordinatorJob?.isActive != true
                         && player.playWhenReady && viewingContentType == ViewingPlaybackMetadata.CONTENT_TYPE_LIVE
                     ) {
+                        if (hasTerminalHttpError(player)) {
+                            backgroundRecoveryJob?.cancel()
+                            player.pause()
+                            return
+                        }
                         scheduleBackgroundRecovery()
                     }
                 }
@@ -7123,17 +7127,14 @@ class PlaybackService : MediaSessionService() {
         }
     }
 
-    private fun hasTerminalProxyError(player: Player): Boolean {
+    private fun hasTerminalHttpError(player: Player): Boolean {
         val error = player.playerError ?: return false
         if (error.errorCode != PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) return false
         val status = generateSequence(error.cause) { it.cause }
             .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode ?: 0
-        if (isProxyAvailabilityStatus(status)) return false
-        val item = player.currentMediaItem ?: return false
-        val channel = item.mediaId.split(':').getOrNull(2) ?: viewingChannelLogin.orEmpty()
-        return item.localConfiguration?.uri?.toString() in StreamPreloadPolicy.customStreamProxyUrls(
-            prefs().getString(C.PLAYER_PROXY_URL, null), channel,
-        )
+        // The failure belongs to the active player. Settings can change while a
+        // request is in flight and cannot establish which route was denied.
+        return !isProxyAvailabilityStatus(status)
     }
 
     private fun scheduleBackgroundRecovery(delayOverrideMs: Long? = null) {
@@ -7152,7 +7153,7 @@ class PlaybackService : MediaSessionService() {
         }
         val generation = livePlaybackSessionGeneration
         fun stillNeeded() = generation == livePlaybackSessionGeneration && playbackPlayer === player &&
-            !hasTerminalProxyError(player) &&
+            !hasTerminalHttpError(player) &&
             backgroundPlayback && player.playWhenReady && !player.isPlaying &&
             player.playbackState != Player.STATE_READY && !liveRewindActive && !liveRewindTransitioning &&
             mediaSession?.player?.deviceInfo?.playbackType != DeviceInfo.PLAYBACK_TYPE_REMOTE &&

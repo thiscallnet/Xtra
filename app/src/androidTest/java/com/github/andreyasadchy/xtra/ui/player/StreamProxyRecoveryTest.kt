@@ -1,7 +1,12 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import android.app.Dialog
+import android.content.ComponentName
 import android.os.SystemClock
+import androidx.lifecycle.Lifecycle
+import androidx.media3.common.PlaybackException
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
@@ -31,6 +36,8 @@ class StreamProxyRecoveryTest {
 
     @Test fun recoveredBackupDismissesVisibleTroubleshooter() = exerciseBackup(200, slowBackup = true)
 
+    @Test fun backgroundDenialStopsEvenAfterProxySettingsChange() = exerciseBackup(403, background = true)
+
     private enum class Stall { STARTUP, SEGMENT, REPEATED }
 
     @Test fun hangingPlaylistSwitchesBeforeNormalRetryTimeout() = exerciseBackup(200, stall = Stall.STARTUP)
@@ -39,7 +46,8 @@ class StreamProxyRecoveryTest {
 
     @Test fun repeatedShortStallsSwitchEvenWhenEachDownloadResumes() = exerciseBackup(200, stall = Stall.REPEATED)
 
-    private fun exerciseBackup(status: Int, slowBackup: Boolean = false, stall: Stall? = null) {
+    private fun exerciseBackup(status: Int, slowBackup: Boolean = false, stall: Stall? = null, background: Boolean = false) {
+        val releaseDenial = CountDownLatch(1)
         val promptShown = CountDownLatch(1)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val prefs = instrumentation.targetContext.prefs()
@@ -67,6 +75,9 @@ class StreamProxyRecoveryTest {
                                     val path = input.readLine()?.split(' ')?.getOrNull(1) ?: return@connection
                                     while (!input.readLine().isNullOrEmpty()) Unit
                                     paths.add(path)
+                                    if (background && path == "/broken.m3u8") {
+                                        if (!releaseDenial.await(15, TimeUnit.SECONDS)) return@connection
+                                    }
                                     val bytes = when (path) {
                                         "/broken.m3u8" -> if (stall == null) "invalid playlist".toByteArray() else primary.toByteArray()
                                         "/backup.m3u8" -> assets.open("live_clip/ts/clip.m3u8").use { it.readBytes() }
@@ -107,14 +118,50 @@ class StreamProxyRecoveryTest {
                 }
             }
             try {
+                if (background) prefs.edit().putBoolean(C.SETTINGS_BACKGROUND_PLAYBACK, true)
+                    .putBoolean(C.PLAYER_HEADPHONE_BACKGROUND_PLAYBACK, true)
+                    .putBoolean(C.PLAYER_PICTURE_IN_PICTURE, false).commit()
                 prefs.edit().putBoolean(C.PLAYER_STREAM_PROXY, true)
-                    .putString(C.PLAYER_PROXY_URL, "$base/broken.m3u8\n$base/backup.m3u8")
+                    // A second configured route also launches a parallel playlist inspection.
+                    .putString(C.PLAYER_PROXY_URL, if (background) "$base/broken.m3u8" else "$base/broken.m3u8\n$base/backup.m3u8")
                     .putBoolean(C.PLAYER_VAFT_ENABLED, status == 403)
                     .putBoolean(C.PLAYER_BUFFERING_POPUP, true)
                     .putBoolean(C.SETTINGS_CHAT_ENABLED, false)
                     .putString(C.PLAYER_QUALITY, "auto").commit()
                 ActivityScenario.launch(MainActivity::class.java).use playback@{ scenario ->
                     scenario.onActivity { it.startStream(Stream(channelLogin = "xtrafixture", channelName = "Fixture")) }
+                    if (background) {
+                        val context = instrumentation.targetContext
+                        val observer = MediaController.Builder(
+                            context, SessionToken(context, ComponentName(context, PlaybackService::class.java)),
+                        ).setApplicationLooper(android.os.Looper.getMainLooper()).buildAsync().get(10, TimeUnit.SECONDS)
+                        try {
+                            val deadline = SystemClock.elapsedRealtime() + 10_000
+                            while (paths.isEmpty() && SystemClock.elapsedRealtime() < deadline) SystemClock.sleep(50)
+                            assertTrue("No pending request", "/broken.m3u8" in paths)
+                            scenario.moveToState(Lifecycle.State.CREATED)
+                            prefs.edit().putString(C.PLAYER_PROXY_URL, "$base/backup.m3u8").commit()
+                            instrumentation.runOnMainSync { assertTrue(observer.playWhenReady) }
+                            releaseDenial.countDown()
+                            var stopped = false
+                            val timeout = SystemClock.elapsedRealtime() + 8_000
+                            while (!stopped && SystemClock.elapsedRealtime() < timeout) {
+                                instrumentation.runOnMainSync {
+                                    stopped = !observer.playWhenReady &&
+                                        observer.playerError?.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                                }
+                                SystemClock.sleep(50)
+                            }
+                            assertTrue("Background service did not stop on denial", stopped)
+                            SystemClock.sleep(2_000)
+                            assertTrue("Retried denied request: $paths", paths == listOf("/broken.m3u8"))
+                        } finally {
+                            instrumentation.runOnMainSync { observer.release() }
+                            scenario.moveToState(Lifecycle.State.RESUMED)
+                            scenario.onActivity { it.closePlayer() }
+                        }
+                        return@playback
+                    }
                     val deadline = SystemClock.elapsedRealtime() + when (stall) {
                         Stall.STARTUP -> 15_000
                         Stall.SEGMENT -> 25_000
@@ -171,7 +218,7 @@ class StreamProxyRecoveryTest {
                     assertTrue("Unexpected order: $paths", paths.first() == "/broken.m3u8" && "/backup.m3u8" in paths)
                     assertTrue("Backup segments missing: $paths", paths.any { it.endsWith(".ts") })
                 }
-                if (stall == Stall.STARTUP || status == 403) {
+                if (stall == Stall.STARTUP || (status == 403 && !background)) {
                     paths.clear()
                     ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                         scenario.onActivity { it.startStream(Stream(channelLogin = "xtrafixture", channelName = "Fixture")) }
@@ -184,13 +231,15 @@ class StreamProxyRecoveryTest {
                 }
             } finally {
                 promptShown.countDown()
+                releaseDenial.countDown()
                 finished.countDown()
                 server.close()
                 worker.join(4000)
                 workers.forEach { it.join(4000) }
                 val editor = prefs.edit()
                 for (key in listOf(C.PLAYER_STREAM_PROXY, C.PLAYER_PROXY_URL, C.PLAYER_VAFT_ENABLED,
-                    C.PLAYER_BUFFERING_POPUP, C.SETTINGS_CHAT_ENABLED, C.PLAYER_QUALITY)) {
+                    C.PLAYER_BUFFERING_POPUP, C.SETTINGS_CHAT_ENABLED, C.PLAYER_QUALITY,
+                    C.SETTINGS_BACKGROUND_PLAYBACK, C.PLAYER_HEADPHONE_BACKGROUND_PLAYBACK, C.PLAYER_PICTURE_IN_PICTURE)) {
                     when (val value = saved[key]) {
                         is Boolean -> editor.putBoolean(key, value)
                         is String -> editor.putString(key, value)
