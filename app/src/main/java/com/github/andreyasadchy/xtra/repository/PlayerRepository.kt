@@ -208,6 +208,20 @@ internal fun parseFFZEmotes(response: List<FFZResponse.Emote>, source: Int, user
     }
 }
 
+internal class VodPlaybackSource(
+    val masterUrl: String,
+    val restrictedBitrates: List<String>,
+    val previewAllowed: Boolean,
+)
+
+// Only optimize an explicitly unrestricted response for this VOD. Missing or
+// unfamiliar fields leave playback to the signed master.
+internal fun permitsVodPreview(videoId: String?, signature: String?, token: JSONObject?): Boolean =
+    !videoId.isNullOrBlank() && !signature.isNullOrBlank() &&
+        token != null && token.optString("vod_id") == videoId &&
+        token.optJSONObject("authorization")?.opt("forbidden") == false &&
+        token.optJSONObject("chansub")?.optJSONArray("restricted_bitrates")?.length() == 0
+
 @OptIn(UnstableApi::class)
 class PlayerRepository(
     private val httpEngine: Lazy<HttpEngine?>,
@@ -802,7 +816,18 @@ class PlayerRepository(
         }
     }
 
-    suspend fun loadVideoPlaylistUrl(networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?): Pair<String, List<String>> = withContext(Dispatchers.IO) {
+    suspend fun loadVideoPlaylistUrl(networkLibrary: String?, gqlHeaders: Map<String, String>, videoId: String?, playerType: String?, supportedCodecs: String?): Pair<String, List<String>> {
+        val source = loadVodPlaybackSource(networkLibrary, gqlHeaders, videoId, playerType, supportedCodecs)
+        return source.masterUrl to source.restrictedBitrates
+    }
+
+    internal suspend fun loadVodPlaybackSource(
+        networkLibrary: String?,
+        gqlHeaders: Map<String, String>,
+        videoId: String?,
+        playerType: String?,
+        supportedCodecs: String?,
+    ): VodPlaybackSource = withContext(Dispatchers.IO) {
         val logger = diagnosticsLogger
         val diagnosticsToken = if (logger?.isEnabled == true) {
             logger.beginRequest(
@@ -849,20 +874,15 @@ class PlayerRepository(
             val signature = accessToken.first
             val token = accessToken.second
             val backupQualities = mutableListOf<String>()
-            token?.let { value ->
-                val json = try {
-                    JSONObject(value)
-                } catch (e: JSONException) {
-                    null
-                }
-                val array = json?.optJSONObject("chansub")?.optJSONArray("restricted_bitrates")
-                if (array != null) {
-                    for (i in 0 until array.length()) {
-                        val quality = array.optString(i)
-                        if (!quality.isNullOrBlank()) {
-                            backupQualities.add(quality)
-                        }
-                    }
+            val access = try {
+                token?.let { JSONObject(it) }
+            } catch (_: JSONException) {
+                null
+            }
+            access?.optJSONObject("chansub")?.optJSONArray("restricted_bitrates")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val quality = array.optString(i)
+                    if (!quality.isNullOrBlank()) backupQualities.add(quality)
                 }
             }
             val url = "https://usher.ttvnw.net/vod/v2/${videoId}.m3u8".toUri().buildUpon().apply {
@@ -887,7 +907,7 @@ class PlayerRepository(
                     resultCount = backupQualities.size + 1,
                 ),
             )
-            url to backupQualities
+            VodPlaybackSource(url, backupQualities, permitsVodPreview(videoId, signature, access))
         } catch (e: CancellationException) {
             logger?.finishRequest(diagnosticsToken, successful = false, code = "cancelled")
             throw e

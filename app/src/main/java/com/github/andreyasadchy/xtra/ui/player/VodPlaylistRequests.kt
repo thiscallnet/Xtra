@@ -1,6 +1,7 @@
 package com.github.andreyasadchy.xtra.ui.player
 
 import com.github.andreyasadchy.xtra.model.VideoQuality
+import com.github.andreyasadchy.xtra.repository.VodPlaybackSource
 import com.github.andreyasadchy.xtra.util.TwitchApiHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,7 +11,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 // to one failed controller/item and must still match when the observer resumes.
 internal class VodPlaylistRequests {
     class Request(val position: Long?, val refresh: Boolean)
-    class Response(val request: Request, val result: Result<Pair<String, List<String>>>)
+    class Response(val request: Request, val result: Result<VodPlaybackSource>)
 
     val result = MutableStateFlow<Response?>(null)
     private var current: Request? = null
@@ -20,8 +21,13 @@ internal class VodPlaylistRequests {
 
     // Only initial playback can use the storyboard. A guarded retry must go
     // straight to the regular master, even if its previous request failed.
-    fun previewQualities(request: Request, preview: String?, type: String?): List<VideoQuality> {
-        if (request !== current || request.refresh) return emptyList()
+    fun previewQualities(
+        request: Request,
+        source: VodPlaybackSource,
+        preview: String?,
+        type: String?,
+    ): List<VideoQuality> {
+        if (request !== current || request.refresh || !source.previewAllowed) return emptyList()
         return storyboardQualities(preview, type)
     }
 
@@ -34,7 +40,7 @@ internal class VodPlaylistRequests {
             return emptyList()
         }
         val clean = url.newBuilder().query(null).fragment(null).build().toString()
-        return TwitchApiHelper.getVideoUrlsFromPreview(clean, type, TwitchApiHelper.defaultQualityList)
+        return TwitchApiHelper.getVideoUrlsFromPreview(clean, type, TwitchApiHelper.previewQualityList)
             .map { (name, url) -> VideoQuality(name, url = url) }
     }
 
@@ -47,7 +53,11 @@ internal class VodPlaylistRequests {
     ): VideoQuality? {
         val name = restored ?: preferred
         val resolution = name.removeSuffix("p").toIntOrNull()
-        val rendition = if (resolution != null) "${resolution}p30" else name
+        val rendition = when {
+            name.equals("chunked", ignoreCase = true) -> PlaybackContract.SOURCE_QUALITY
+            resolution != null -> "${resolution}p30"
+            else -> name
+        }
         val selected = qualities.firstOrNull { it.name.equals(rendition, ignoreCase = true) }
         if (selected != null) usingPreview = true
         return selected
@@ -60,17 +70,16 @@ internal class VodPlaylistRequests {
         type: String?,
         source: String,
         saved: List<VideoQuality>?,
-    ): Pair<List<VideoQuality>, VideoQuality>? {
+    ): VideoQuality? {
         if (current != null) return null
         val inferred = storyboardQualities(preview, type)
         val direct = inferred.firstOrNull { it.url == source }
-        val options = if (direct != null) inferred else saved.orEmpty().filter {
-            it.name != PlaybackContract.AUTO_QUALITY && !it.url.isNullOrBlank()
-        }
-        val selected = direct ?: options.firstOrNull { it.url == source } ?: return null
+        val selected = direct ?: saved.orEmpty().firstOrNull {
+            it.name != PlaybackContract.AUTO_QUALITY && !it.url.isNullOrBlank() && it.url == source
+        } ?: return null
         begin(null, null)
         usingPreview = true
-        return options to selected
+        return selected
     }
 
     fun pickerRequest(): Request? = current?.takeIf { usingPreview && !it.refresh }
@@ -99,7 +108,7 @@ internal class VodPlaylistRequests {
         return Request(position, guard != null).also { current = it }
     }
 
-    suspend fun load(request: Request, fetch: suspend () -> Pair<String, List<String>>) {
+    suspend fun load(request: Request, fetch: suspend () -> VodPlaybackSource) {
         val response = try {
             Result.success(fetch())
         } catch (e: Exception) {
